@@ -16,10 +16,11 @@ from app.services.decision_router import ActionRoute
 from app.services.narrative_consistency import newly_accepted_event_ids
 from app.services.actor_evidence import actor_known_events
 from app.services.prompt_builder import build_story_messages
-from app.services.state_transition import StateTransitionService
+from app.services.state_transition import CURRENT_WORLD_STATE_SCHEMA_VERSION, StateTransitionService
 from app.services.state_engine import create_initial_world_state
 from app.services.story_graph import GRAPH_VERSION, GraphEdge, GraphNode, StoryGraphView, build_story_graph
 from app.services.story_patterns import detect_story_patterns
+from app.services.npl_multi_event import director_event_relation_context
 from app.services.story_threads import (
     director_thread_context,
     director_thread_relation_context,
@@ -98,6 +99,7 @@ def test_group_membership_and_evidence_fail_closed(defect):
         source = final.tasks[0].related_event_ids[-1]
         if defect == "pruned_source":
             final.events = [e for e in final.events if e.id != source]
+            _prune_n11_relations(final)
         elif defect == "private_source":
             next(e for e in final.events if e.id == source).known_by_character_ids = ["mira"]
         elif defect == "window_cap":
@@ -105,7 +107,7 @@ def test_group_membership_and_evidence_fail_closed(defect):
             final.events.extend(event(f"later-{i}", turn=final.turn_index, minute=final.minute_of_day,
                                       participants=("hero",), known=("hero",)) for i in range(8))
         else:
-            final.schema_version = 12 if defect == "legacy" else 15
+            final.schema_version = 12 if defect == "legacy" else CURRENT_WORLD_STATE_SCHEMA_VERSION + 1
         graph = build_story_graph(world, final)
     rows = summarize_goal_threads(graph)
     assert not any("shared" in t.task_ids for t in rows if t.goal_key == ("mira", "g1"))
@@ -904,6 +906,14 @@ def _two_goal_base():
     return world, WorldState.model_validate(state.model_dump(mode="python"))
 
 
+def _prune_n11_relations(state):
+    retained = {event.id for event in state.events}
+    state.npl_event_relations = [
+        row for row in state.npl_event_relations
+        if row.source_event_id in retained and row.target_event_id in retained
+    ]
+
+
 def _apply_and_reconcile_threads(world, current, payload):
     delta = StateDelta.model_validate(payload)
     outcome = StateTransitionService.apply_with_outcome(
@@ -978,17 +988,23 @@ def test_f3_persists_merge_then_split_lineage_and_survives_event_pruning():
     )
     assert not warnings
     assert repeated.story_threads == split_state.story_threads
+    assert repeated.npl_event_relations == split_state.npl_event_relations
 
     evidence_ids = {
         event_id for item in split_state.story_threads for event_id in item.evidence_event_ids
     }
     pruned = split_state.model_copy(deep=True)
     pruned.events = [event for event in pruned.events if event.id not in evidence_ids]
+    _prune_n11_relations(pruned)
     restored = WorldState.model_validate_json(pruned.model_dump_json())
     assert restored.story_threads == split_state.story_threads
     context = director_persistent_thread_context(restored)
     assert any(item["state"] == "split" for item in context)
     assert all(item["thread_id"] for item in context)
+    relation_context = director_event_relation_context(build_story_graph(world, split_state), split_state)
+    assert any(row["kind"] == "merge" for row in relation_context)
+    assert any(row["kind"] == "split" for row in relation_context)
+    assert any(row["kind"] == "reinforce" for row in relation_context)
 
 
 def test_terminal_goal_waits_for_in_flight_travel_after_plan_abandonment():
@@ -1085,6 +1101,7 @@ def test_persistent_thread_closure_waits_for_accepted_work_to_finish():
     # Prune the original goal evidence, but retain the accepted plan anchor:
     # F3 must still require a newer direct causal event to abandon that plan.
     active.events = [e for e in active.events if e.id == plan.last_event_id]
+    _prune_n11_relations(active)
     assert len(active.events) == 1
     assert thread(summarize_goal_threads(build_story_graph(world, active))).condition == "evidence_unavailable"
     terminal, _, _ = _apply_and_reconcile_threads(world, active, {
@@ -1105,6 +1122,7 @@ def test_persistent_thread_closure_waits_for_accepted_work_to_finish():
     # The goal terminal event is no longer retained; unrelated accepted events
     # fill the window without inventing any goal or plan progress.
     terminal.events = [e for e in terminal.events if e.id == plan.last_event_id]
+    _prune_n11_relations(terminal)
     terminal, _, _ = _apply_and_reconcile_threads(world, terminal, {
         "time_advance_minutes": 0,
         "events": [{"id": f"unrelated-{i}", "summary": "无关观察",
@@ -1134,6 +1152,7 @@ def test_persistent_thread_closure_waits_for_accepted_work_to_finish():
     # circumvent F3. The durable thread remains resolving even if the task ends.
     missing = terminal.model_copy(deep=True)
     missing.events = [e for e in missing.events if e.id != plan.last_event_id]
+    _prune_n11_relations(missing)
     rejected_delta = StateDelta.model_validate(close_payload)
     rejected = StateTransitionService.apply_with_outcome(world, missing, rejected_delta, missing.turn_index + 1)
     assert rejected.status == "accepted" and rejected.warnings
@@ -1158,8 +1177,10 @@ def test_primary_director_consumes_persistent_merge_split_lineage_in_saved_and_e
     offline, monkeypatch, pruned,
 ):
     world, _, state, _, _ = _persistent_split_state()
+    assert len(state.npl_event_relations) == 2
     if pruned:
         state.events = []
+        state.npl_event_relations = []
         assert not summarize_goal_threads(build_story_graph(world, state))
         state = WorldState.model_validate_json(state.model_dump_json())
         assert not actor_known_events(state, "mira")
@@ -1188,6 +1209,13 @@ def test_primary_director_consumes_persistent_merge_split_lineage_in_saved_and_e
             }
             assert "仅供导演" in ctx["director_story_thread_policy"]
             assert "不得重新开启" in ctx["director_story_thread_policy"]
+            relation_kinds = {row["kind"] for row in ctx["director_thread_relations"]}
+            assert "split" in relation_kinds
+            if not pruned:
+                assert "reinforce" in relation_kinds
+                assert "cause" in relation_kinds
+                assert "通过真实 NPC Goal progress/status 变化" in ctx["director_thread_relation_policy"]
+                assert "当前 last_event" in ctx["director_thread_relation_policy"]
             if pruned:
                 assert "director_goal_threads" not in ctx
                 assert "director_story_graph" not in ctx
@@ -1219,6 +1247,7 @@ def test_primary_director_consumes_persistent_merge_split_lineage_in_saved_and_e
 
     assert len(fake.contexts) == 2
     assert fake.contexts[0]["director_story_threads"] == fake.contexts[1]["director_story_threads"]
+    assert fake.contexts[0]["director_thread_relations"] == fake.contexts[1]["director_thread_relations"]
     assert saved["world_state"] == ephemeral["world_state"]
     assert saved["world_state"]["story_threads"] == state.model_dump(mode="json")["story_threads"]
     duplicate = offline.post(f"/api/sessions/{session_id}/turns", json=request_body)
@@ -1305,6 +1334,11 @@ def test_director_thread_relations_reach_api_prompt_without_actor_knowledge_leak
             ctx = dynamic(messages)
             self.contexts.append(ctx)
             relations = ctx["director_thread_relations"]
+            thread_relations = [
+                row for row in relations
+                if row["kind"] in {"shared_occurrence", "recorded_causal_fork"}
+            ]
+            cause_relations = [row for row in relations if row["kind"] == "cause"]
             policy = ctx["director_thread_relation_policy"]
             assert "仅供导演" in policy
             assert "空列表只表示当前有界证据" in policy
@@ -1331,8 +1365,11 @@ def test_director_thread_relations_reach_api_prompt_without_actor_knowledge_leak
                     ],
                 }
             elif kind == "fork":
-                assert len(relations) == 1
-                assert relations[0]["kind"] == "recorded_causal_fork"
+                assert len(thread_relations) == 1
+                assert thread_relations[0]["kind"] == "recorded_causal_fork"
+                assert len(cause_relations) == 2
+                assert all(set(row["known_by_character_ids"]) == {"mira", "ivy"}
+                           for row in cause_relations)
                 delta = {
                     "time_advance_minutes": 0,
                     "events": [{
@@ -1347,7 +1384,10 @@ def test_director_thread_relations_reach_api_prompt_without_actor_knowledge_leak
                     }],
                 }
             else:
-                assert relations == []
+                assert thread_relations == []
+                assert len(cause_relations) == 2
+                assert all(len(row["known_by_character_ids"]) == 1
+                           for row in cause_relations)
                 delta = {"time_advance_minutes": 0}
 
             return ModelResult(
@@ -1632,6 +1672,7 @@ def test_story_result_uses_two_distinct_f3_terminal_leaves_and_survives_pruning(
     # Old/pruned events are opaque references in canonical F3 goal/leaf records.
     restored = WorldState.model_validate_json(final.model_dump_json())
     restored.events = []
+    _prune_n11_relations(restored)
     assert StateTransitionService.project_story_result(world, restored) == result
     # Reproduce F3 retention clearing the goal event pointer. The persisted
     # terminal leaf still carries accepted progress/evidence references.
@@ -1928,3 +1969,438 @@ def test_same_world_player_action_changes_accepted_ending(offline, monkeypatch, 
         assert get_session(sid)["current_turn"].story_result.model_dump(mode="json") == result
     assert [ctx["observed_player_action"] for ctx in fake.contexts] == [action, action]
     assert saved["model"] == ep["model"] == fake.model
+
+
+def _n11_seed_goal():
+    world, current = _two_goal_base()
+    seeded, _, _ = _apply_and_reconcile_threads(world, current, {
+        "time_advance_minutes": 0,
+        "events": [{
+            "id": "n11-seed", "summary": "目标的初始证据",
+            "participant_character_ids": ["mira"],
+            "known_by_character_ids": ["mira"], "importance": 2,
+        }],
+        "npc_goal_updates": [{
+            "character_id": "mira", "goal_id": "g1", "status": "active",
+            "progress": 30, "source_event_id": "n11-seed",
+        }],
+    })
+    goal = next(row for row in seeded.npc_goals
+                if (row.character_id, row.goal_id) == ("mira", "g1"))
+    return world, seeded, goal.last_event_id
+
+
+@pytest.mark.parametrize(("kind", "progress", "status"), [
+    ("reinforce", 45, "active"),
+    ("inhibit", 30, "suspended"),
+    ("reinforce", 100, "completed"),
+    ("inhibit", 30, "failed"),
+])
+def test_n11_direct_cause_records_actual_goal_reinforcement_or_inhibition(kind, progress, status):
+    world, seeded, source_id = _n11_seed_goal()
+    final, _, _ = _apply_and_reconcile_threads(world, seeded, {
+        "time_advance_minutes": 0,
+        "events": [{
+            "id": f"n11-{kind}-{status}", "summary": "有直接来源的后续证据",
+            "participant_character_ids": ["mira"],
+            "known_by_character_ids": ["mira"],
+            "caused_by_event_ids": [source_id], "importance": 2,
+        }],
+        "npc_goal_updates": [{
+            "character_id": "mira", "goal_id": "g1", "status": status,
+            "progress": progress, "source_event_id": f"n11-{kind}-{status}",
+        }],
+    })
+    relations = [row for row in final.npl_event_relations if row.kind == kind]
+    assert len(relations) == 1
+    relation = relations[0]
+    goal = next(row for row in final.npc_goals
+                if (row.character_id, row.goal_id) == ("mira", "g1"))
+    assert relation.source_event_id == source_id
+    assert relation.target_event_id == goal.last_event_id
+    assert relation.progress_before == 30 and relation.progress_after == progress
+    assert relation.status_after == status
+    assert relation.thread_id in {row.id for row in final.story_threads}
+    restored = WorldState.model_validate_json(final.model_dump_json())
+    assert restored.npl_event_relations == final.npl_event_relations
+    graph = build_story_graph(world, restored)
+    context = director_event_relation_context(graph, restored)
+    assert any(row["kind"] == kind and row["source_event_id"] == source_id
+               and row["target_event_id"] == goal.last_event_id for row in context)
+    assert any(row["kind"] == "cause" and row["source_event_id"] == source_id
+               and row["target_event_id"] == goal.last_event_id for row in context)
+
+
+@pytest.mark.parametrize("defect", ["no_cause", "private_source", "no_joint_witness", "no_state_change"])
+def test_n11_does_not_infer_reinforcement_from_correlation_or_text(defect):
+    world, seeded, source_id = _n11_seed_goal()
+    if defect == "private_source":
+        # The deliberately altered prior snapshot is not a valid F3 replay
+        # input. Exercise the pure N11 derivation directly so this negative
+        # case tests audience validation rather than historical-state repair.
+        previous = seeded.model_copy(deep=True)
+        source = next(row for row in previous.events if row.id == source_id)
+        source.participant_character_ids = ["hero"]
+        source.known_by_character_ids = ["hero"]
+        delta = StateDelta.model_validate({
+            "time_advance_minutes": 0,
+            "events": [{
+                "id": "n11-negative-private-source", "summary": "来源对目标所有者保密",
+                "participant_character_ids": ["mira"],
+                "known_by_character_ids": ["mira"],
+                "caused_by_event_ids": [source_id], "importance": 2,
+            }],
+            "npc_goal_updates": [{
+                "character_id": "mira", "goal_id": "g1", "status": "active",
+                "progress": 45, "source_event_id": "n11-negative-private-source",
+            }],
+        })
+        outcome = StateTransitionService.apply_with_outcome(
+            world, previous, delta, previous.turn_index + 1,
+        )
+        assert outcome.status == "accepted"
+        target = next(row for row in outcome.state.events
+                      if row.id.endswith("n11-negative-private-source"))
+        assert source_id not in target.caused_by_event_ids
+        accepted_ids = newly_accepted_event_ids(previous, outcome.state)
+        from app.services.npl_multi_event import reconcile_event_relations
+        rows = reconcile_event_relations(
+            world, previous, outcome.state, delta, outcome.receipts,
+            accepted_ids, accepted_ids,
+        )
+        assert rows == tuple(previous.npl_event_relations)
+        return
+    if defect == "no_joint_witness":
+        # Mira is present at the event location and knows the accepted event,
+        # but is not a participant. The recorded cause remains valid because
+        # the source is known by both Mira and the actual participant, hero.
+        previous = seeded.model_copy(deep=True)
+        source = next(row for row in previous.events if row.id == source_id)
+        source.known_by_character_ids = ["mira", "hero"]
+        final, _, _ = _apply_and_reconcile_threads(world, previous, {
+            "time_advance_minutes": 0,
+            "current_location_id": "port",
+            "events": [{
+                "id": "n11-negative-no_joint_witness",
+                "summary": "Mira 目击但未参与的后续事件",
+                "location_id": "port",
+                "participant_character_ids": ["hero"],
+                "known_by_character_ids": ["mira"],
+                "caused_by_event_ids": [source_id], "importance": 2,
+            }],
+            "npc_goal_updates": [{
+                "character_id": "mira", "goal_id": "g1", "status": "active",
+                "progress": 45, "source_event_id": "n11-negative-no_joint_witness",
+            }],
+        })
+        target = next(row for row in final.events
+                      if row.id.endswith("n11-negative-no_joint_witness"))
+        assert target.participant_character_ids == ["hero"]
+        assert "mira" in target.known_by_character_ids
+        assert source_id in target.caused_by_event_ids
+        assert final.npl_event_relations == previous.npl_event_relations
+        return
+    participants = ["mira"]
+    known = ["mira"]
+    causes = [] if defect == "no_cause" else [source_id]
+    progress = 30 if defect == "no_state_change" else 45
+    final, _, _ = _apply_and_reconcile_threads(world, seeded, {
+        "time_advance_minutes": 0,
+        "events": [{
+            "id": f"n11-negative-{defect}", "summary": "相同地点和相似文字不构成因果",
+            "participant_character_ids": participants,
+            "known_by_character_ids": known,
+            "caused_by_event_ids": causes, "importance": 2,
+        }],
+        "npc_goal_updates": [{
+            "character_id": "mira", "goal_id": "g1", "status": "active",
+            "progress": progress, "source_event_id": f"n11-negative-{defect}",
+        }],
+    })
+    assert final.npl_event_relations == seeded.npl_event_relations
+
+
+def test_n11_relation_history_is_bounded_and_pruned_with_its_events():
+    world, state, _ = _n11_seed_goal()
+    for index in range(17):
+        previous = next(row for row in state.npc_goals
+                        if (row.character_id, row.goal_id) == ("mira", "g1"))
+        source_id = previous.last_event_id
+        progress = 31 + index
+        next_state, _, _ = _apply_and_reconcile_threads(world, state, {
+            "time_advance_minutes": 0,
+            "events": [{
+                "id": f"n11-chain-{index}", "summary": f"连续证据 {index}",
+                "participant_character_ids": ["mira"],
+                "known_by_character_ids": ["mira"],
+                "caused_by_event_ids": [source_id], "importance": 2,
+            }],
+            "npc_goal_updates": [{
+                "character_id": "mira", "goal_id": "g1", "status": "active",
+                "progress": progress, "source_event_id": f"n11-chain-{index}",
+            }],
+        })
+        state = next_state
+    assert len(state.npl_event_relations) == 16
+    legacy = state.model_dump(mode="json")
+    legacy.pop("npl_event_relations")
+    assert WorldState.model_validate(legacy).npl_event_relations == []
+    with pytest.raises(ValueError):
+        WorldState.model_validate(state.model_copy(update={
+            "npl_event_relations": state.npl_event_relations * 17,
+        }).model_dump(mode="python"))
+    assert state.npl_event_relations == sorted(
+        state.npl_event_relations, key=lambda row: (row.created_turn, row.id),
+    )
+    from app.services.state_transition import _retain_transition_events
+    pruned = state.model_copy(deep=True)
+    removed = pruned.npl_event_relations[0].source_event_id
+    pruned.events = [event for event in pruned.events if event.id != removed]
+    _retain_transition_events(pruned, pruned.turn_index)
+    assert all(row.source_event_id in {event.id for event in pruned.events}
+               and row.target_event_id in {event.id for event in pruned.events}
+               for row in pruned.npl_event_relations)
+    assert len(pruned.npl_event_relations) < len(state.npl_event_relations)
+    from app.services.npl_multi_event import reconcile_event_relations
+    threadless = state.model_copy(update={
+        "story_threads": [], "turn_index": state.turn_index + 1,
+    }, deep=True)
+    assert reconcile_event_relations(
+        world, state, threadless, StateDelta(time_advance_minutes=0),
+        (), frozenset(), frozenset(),
+    ) == ()
+
+
+def test_n11_f3_ignores_forged_relation_and_preserves_prior_ledger():
+    world, seeded, source_id = _n11_seed_goal()
+    final, delta, outcome = _apply_and_reconcile_threads(world, seeded, {
+        "time_advance_minutes": 0,
+        "events": [{
+            "id": "n11-valid-followup", "summary": "实际改变目标状态",
+            "participant_character_ids": ["mira"],
+            "known_by_character_ids": ["mira"],
+            "caused_by_event_ids": [source_id], "importance": 2,
+        }],
+        "npc_goal_updates": [{
+            "character_id": "mira", "goal_id": "g1", "status": "active",
+            "progress": 50, "source_event_id": "n11-valid-followup",
+        }],
+    })
+    accepted_ids = newly_accepted_event_ids(seeded, outcome.state)
+    from app.schemas import NplEventRelationRecord
+    actual = final.npl_event_relations[0]
+    forged_relation = NplEventRelationRecord(
+        id="forged-n11-relation", thread_id=actual.thread_id, goal=actual.goal,
+        kind="inhibit", source_event_id=actual.source_event_id,
+        target_event_id=actual.target_event_id, progress_before=30, progress_after=30,
+        status_before="active", status_after="suspended", created_turn=actual.created_turn,
+    )
+    forged = final.model_copy(update={"npl_event_relations": [forged_relation]}, deep=True)
+    forged_context = director_event_relation_context(build_story_graph(world, forged), forged)
+    assert not any(row["relation_id"] == forged_relation.id for row in forged_context)
+    repaired, warnings = StateTransitionService.apply_story_thread_reconciliation(
+        world, seeded, forged, delta, outcome.receipts, accepted_ids, accepted_ids,
+    )
+    assert not warnings
+    assert repaired.npl_event_relations == final.npl_event_relations
+    assert len(repaired.npl_event_relations) == 1
+
+
+def test_n11_old_relation_stops_projecting_when_goal_moves_to_unrelated_new_evidence():
+    world, seeded, source_id = _n11_seed_goal()
+    reinforced, _, _ = _apply_and_reconcile_threads(world, seeded, {
+        "time_advance_minutes": 0,
+        "events": [{
+            "id": "n11-first-reinforcement", "summary": "直接因果强化",
+            "participant_character_ids": ["mira"],
+            "known_by_character_ids": ["mira"],
+            "caused_by_event_ids": [source_id], "importance": 2,
+        }],
+        "npc_goal_updates": [{
+            "character_id": "mira", "goal_id": "g1", "status": "active",
+            "progress": 45, "source_event_id": "n11-first-reinforcement",
+        }],
+    })
+    assert len(reinforced.npl_event_relations) == 1
+    old_relation = reinforced.npl_event_relations[0]
+    next_state, _, _ = _apply_and_reconcile_threads(world, reinforced, {
+        "time_advance_minutes": 0,
+        "events": [{
+            "id": "n11-unrelated-progress", "summary": "没有直接因果链接的新进展",
+            "participant_character_ids": ["mira"],
+            "known_by_character_ids": ["mira"], "importance": 2,
+        }],
+        "npc_goal_updates": [{
+            "character_id": "mira", "goal_id": "g1", "status": "active",
+            "progress": 60, "source_event_id": "n11-unrelated-progress",
+        }],
+    })
+    assert old_relation in next_state.npl_event_relations
+    context = director_event_relation_context(build_story_graph(world, next_state), next_state)
+    assert not any(row["relation_id"] == old_relation.id for row in context)
+
+
+def _n11_condition_world(world):
+    # This N07 assertion needs only the goal condition evaluator. Exclude
+    # unrelated N05 fixture definitions whose own authority contract is
+    # intentionally revalidated by the N06 compiler, and register a minimal
+    # N02 item capability so branch_program binds cleanly without synthesizing
+    # an unrelated N05 "meeting" schedule against a no-op "work" rule.
+    condition_world = world.model_copy(deep=True)
+    from app.services import npl_constraints_scheduling as n05
+    from app.services import npl_entity_capabilities as n02
+    entities = [
+        entity.model_dump() for entity in condition_world.world_bible.entities
+        if entity.ref.kind != n05.KIND
+    ]
+    entities.append({
+        "ref": {"kind": "item", "id": "n11-token"},
+        "name": "N11 Token",
+        "components": {
+            n02.CONFIG: {
+                "type_id": n02.CONFIG,
+                "schema_version": 1,
+                "data": {
+                    "mode": "optional",
+                    "location_id": "port",
+                    "source_event_id": "n11-token-src",
+                    "changed_event_id": "n11-token-chg",
+                    "departure_event_id": "n11-token-dep",
+                    "not_before_turn": 1,
+                },
+            }
+        },
+        "provenance": {"source_kind": "creative_addition", "note": "N11 N07 test fixture"},
+    })
+    condition_world.world_bible = type(condition_world.world_bible).model_validate(
+        condition_world.world_bible.model_dump() | {"entities": entities}
+    )
+    return condition_world
+
+
+def test_n11_inhibition_changes_real_n07_objective_condition():
+    world, seeded, source_id = _n11_seed_goal()
+    condition_world = _n11_condition_world(world)
+    from test_npl2_n07_conditions import branch_program, expect, F, T
+    from test_npl2_n06_typed_dsl import effect, ref
+    branch_program(condition_world, {
+        "kind": "objective", "id": "n11-goal-active",
+        "owner": ref("character", "mira"), "goal_id": "g1", "status": "active",
+    }, observer="mira", effect_node=effect("e", "entity", "state_change", "item", "n11-token"))
+    expect(condition_world, seeded, T, "mira")
+    inhibited, _, _ = _apply_and_reconcile_threads(world, seeded, {
+        "time_advance_minutes": 0,
+        "events": [{
+            "id": "n11-goal-paused", "summary": "有直接来源的目标阻滞",
+            "participant_character_ids": ["mira"],
+            "known_by_character_ids": ["mira"],
+            "caused_by_event_ids": [source_id], "importance": 2,
+        }],
+        "npc_goal_updates": [{
+            "character_id": "mira", "goal_id": "g1", "status": "suspended",
+            "progress": 30, "source_event_id": "n11-goal-paused",
+        }],
+    })
+    assert len(inhibited.npl_event_relations) == 1
+    assert inhibited.npl_event_relations[0].kind == "inhibit"
+    expect(condition_world, inhibited, F, "mira")
+
+
+def test_n11_reinforcement_changes_real_n07_objective_condition():
+    world, seeded, source_id = _n11_seed_goal()
+    condition_world = _n11_condition_world(world)
+    from test_npl2_n07_conditions import branch_program, expect, F, T
+    from test_npl2_n06_typed_dsl import effect, ref
+    branch_program(condition_world, {
+        "kind": "objective", "id": "n11-goal-completed",
+        "owner": ref("character", "mira"), "goal_id": "g1", "status": "completed",
+    }, observer="mira", effect_node=effect("e", "entity", "state_change", "item", "n11-token"))
+    expect(condition_world, seeded, F, "mira")
+    completed, _, _ = _apply_and_reconcile_threads(world, seeded, {
+        "time_advance_minutes": 0,
+        "events": [{
+            "id": "n11-goal-completed", "summary": "有直接来源的目标完成证据",
+            "participant_character_ids": ["mira"],
+            "known_by_character_ids": ["mira"],
+            "caused_by_event_ids": [source_id], "importance": 2,
+        }],
+        "npc_goal_updates": [{
+            "character_id": "mira", "goal_id": "g1", "status": "completed",
+            "progress": 100, "source_event_id": "n11-goal-completed",
+        }],
+    })
+    assert len(completed.npl_event_relations) == 1
+    assert completed.npl_event_relations[0].kind == "reinforce"
+    expect(condition_world, completed, T, "mira")
+
+
+def test_n11_v18_snapshot_drops_unrecognized_relation_and_n12_director_extensions_and_migrates_to_v20():
+    world, seeded, source_id = _n11_seed_goal()
+    accepted, _, _ = _apply_and_reconcile_threads(world, seeded, {
+        "time_advance_minutes": 0,
+        "events": [{
+            "id": "n11-v18-followup", "summary": "旧版本不认识的关系扩展",
+            "participant_character_ids": ["mira"],
+            "known_by_character_ids": ["mira"],
+            "caused_by_event_ids": [source_id], "importance": 2,
+        }],
+        "npc_goal_updates": [{
+            "character_id": "mira", "goal_id": "g1", "status": "active",
+            "progress": 45, "source_event_id": "n11-v18-followup",
+        }],
+    })
+    assert len(accepted.npl_event_relations) == 1
+    legacy = accepted.model_dump(mode="json")
+    legacy["schema_version"] = 18
+    legacy["director_last_intervention_minute"] = 1200
+    legacy["director_last_intervention_turn"] = 99
+    legacy["director_cooldown_until_minute"] = 1260
+    from app.services.state_transition import migrate_world_state
+    migrated, changed = migrate_world_state(world, legacy)
+    assert changed
+    assert migrated.schema_version == 20
+    assert migrated.npl_event_relations == []
+    assert migrated.director_last_intervention_minute == 0
+    assert migrated.director_last_intervention_turn == 0
+    assert migrated.director_cooldown_until_minute == 0
+    assert migrated.story_threads == accepted.story_threads
+
+
+
+@pytest.mark.parametrize("defect", ["duplicate", "future", "pruned", "global_capacity"])
+def test_n11_world_state_rejects_invalid_relation_ledger_boundaries(defect):
+    world, seeded, source_id = _n11_seed_goal()
+    accepted, _, _ = _apply_and_reconcile_threads(world, seeded, {
+        "time_advance_minutes": 0,
+        "events": [{
+            "id": "n11-boundary-followup", "summary": "边界验证的直接因果事件",
+            "participant_character_ids": ["mira"],
+            "known_by_character_ids": ["mira"],
+            "caused_by_event_ids": [source_id], "importance": 2,
+        }],
+        "npc_goal_updates": [{
+            "character_id": "mira", "goal_id": "g1", "status": "active",
+            "progress": 45, "source_event_id": "n11-boundary-followup",
+        }],
+    })
+    assert len(accepted.npl_event_relations) == 1
+    raw = accepted.model_dump(mode="python")
+    relation = raw["npl_event_relations"][0]
+
+    if defect == "duplicate":
+        raw["npl_event_relations"] = [relation, dict(relation)]
+    elif defect == "future":
+        raw["npl_event_relations"] = [{
+            **relation, "created_turn": accepted.turn_index + 1,
+        }]
+    elif defect == "pruned":
+        raw["events"] = [
+            event for event in raw["events"] if event["id"] != source_id
+        ]
+    else:
+        # Exercise the schema-level global hard cap independently of the
+        # stricter per-thread retention policy (which is tested above).
+        raw["npl_event_relations"] = [dict(relation) for _ in range(257)]
+
+    with pytest.raises(ValueError):
+        WorldState.model_validate(raw)

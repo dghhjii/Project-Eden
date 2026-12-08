@@ -7,18 +7,20 @@ import json
 import re
 from hashlib import sha256
 
-from app.schemas import GameTurnRequest, StructuredActionOption, StructuredActionSelection, StructuredActionTarget
+from app.schemas import GameTurnRequest, StructuredActionOption, StructuredActionSelection, StructuredActionTarget, StructuredFactionActionTarget
 from app.services.decision_router import ActionRoute
 from app.services.opportunity_rules import (
     is_opportunity_rule, match_opportunity_rule, opportunity_rule_candidate,
 )
 from app.services.rule_engine import (
     MechanicsState, EntityState as MechanicsEntityState, RuleActionRequest, execute_action, resolve_objective_check,
+    is_v2_check, probe_v2_check, protected_layered_keys, validate_layered_values, GradedActionRule, DirectedContestActionRule, ReviewedProductionActionRule,
 )
 from app.services.state_engine import resolve_npc_presence
 from app.services.state_transition import CURRENT_WORLD_STATE_SCHEMA_VERSION
 from app.services.task_routing import classify_player_task
 from app.services.world_profile import resolve_world_profile
+from app.services.ure_cohort_initialization import validate_cohort_snapshot, is_cohort_promotion_rule, promotion_candidate
 
 MAX_OPTIONS = 18
 
@@ -28,8 +30,70 @@ def _digest(value):
                              separators=(",", ":")).encode("utf-8")).hexdigest()
 
 
-def action_options(world, state, scope):
-    """Return an entire eligible pool or no options on overflow; no truncation."""
+def _fixed_target(world, target_key):
+    if target_key is None:
+        return None
+    kind, identifier = target_key.split(":", 1)
+    if kind == "character":
+        return StructuredActionTarget(character_id=identifier,
+            name=next(c.name for c in world.world_bible.characters if c.id == identifier))
+    if kind == "faction":
+        return StructuredFactionActionTarget(faction_id=identifier,
+            name=next(f.name for f in world.world_bible.factions if f.id == identifier))
+    raise ValueError("unknown fixed structured target")
+
+
+def _reviewed_boolean_gate_transition(world, package, action_id, rule):
+    """Admit only bounded, checked actor toggles that gate a reviewed contest.
+
+    This is an explicit F8 button-selection exception, not a free-text routing
+    grant. F2/F3 still revalidate the complete rule and commit its effects.
+    """
+    if (is_cohort_promotion_rule(world, action_id)
+            or isinstance(rule, (GradedActionRule, DirectedContestActionRule))
+            or not is_v2_check(rule)
+            or rule.requires_target or rule.same_location
+            or not 1 <= rule.minutes <= 60
+            or rule.success_percent != 100
+            or rule.conditions or rule.costs or rule.failure_effects
+            or rule.objective_work is not None
+            or rule.objective_work_gate is not None
+            or rule.objective_allocation_gate is not None
+            or rule.objective_contest is not None
+            or rule.objective_parameter_evidence):
+        return False
+    if not rule.success_effects:
+        return False
+
+    changed = []
+    for effect in rule.success_effects:
+        attribute = package.attributes.get(effect.attribute)
+        if (effect.role != "actor" or effect.op != "set"
+                or type(effect.value) is not bool
+                or attribute is None or attribute.kind != "boolean"):
+            return False
+        changed.append(effect.attribute)
+    if len(changed) != len(set(changed)):
+        return False
+
+    # The boolean must be an actual actor-side condition of a distinct
+    # DirectedContestActionRule. Arbitrary boolean writes remain withheld.
+    reviewed_gate_attributes = {
+        condition.attribute
+        for other_id, other in package.actions.items()
+        if other_id != action_id and isinstance(other, DirectedContestActionRule)
+        for condition in other.conditions
+        if condition.role == "actor"
+        and condition.op in {"eq", "ne"}
+        and type(condition.value) is bool
+        and (spec := package.attributes.get(condition.attribute)) is not None
+        and spec.kind == "boolean"
+    }
+    return bool(changed) and set(changed).issubset(reviewed_gate_attributes)
+
+
+def _action_options(world, state, scope, *, contest_review=None, include_cohort_promotions: bool):
+    """Build one bounded option pool; F5 promotion admission is explicitly opt-in."""
     if (state.schema_version != CURRENT_WORLD_STATE_SCHEMA_VERSION
             or not state.current_location_id
             or sum(l.id == state.current_location_id for l in world.world_bible.locations) != 1):
@@ -45,12 +109,59 @@ def action_options(world, state, scope):
     if set(values) != set(package.attributes):
         return ()
     try:
+        validate_cohort_snapshot(world, state)
         for key, value in values.items():
             package.attributes[key].check(value)
+        # Match F2/F3's pre-sanitization contract for opt-in protected
+        # attributes. Do not issue a pool from a corrupt NPC/faction snapshot.
+        if protected_layered_keys(package):
+            entity_keys = {
+                *(f"character:{item.id}" for item in world.world_bible.characters),
+                *(f"faction:{item.id}" for item in world.world_bible.factions),
+            }
+            for key in sorted(entity_keys):
+                validate_layered_values(package, state.entity_attributes.get(key, {}))
+    except (ValueError, TypeError, KeyError):
+        return ()
+    from app.services import npl_dsl_compiler as npl_compiler
+    from app.services.npl_composition_executor import probe_player_entry
+    try:
+        player_entries = {p.player_rule: p for p in npl_compiler.activation_plans(world) if p.player_rule}
     except (ValueError, TypeError, KeyError):
         return ()
     eligible = []
+    withdrawal = None
+    from app.services.npl_constraints_scheduling import rule_available as n05_rule_available
+    from app.services.npl_environment_task import rule_available
     for key, rule in sorted(package.actions.items()):
+        if (not rule_available(world, state, key, state.current_location_id)
+                or not n05_rule_available(world, state, key, state.current_location_id)):
+            continue
+        if key in player_entries:
+            # The explicit reviewed transfer target is not arbitrary free
+            # text or an inferred JEV target. Only actual structured choices.
+            if scope[0] == "semantic_intent":
+                continue
+            plan = player_entries[key]
+            try:
+                probe_player_entry(world, state, plan)
+            except (ValueError, TypeError, KeyError):
+                continue
+            eligible.append((key, rule, plan.player_target))
+            if len(eligible) > MAX_OPTIONS:
+                return ()
+            continue
+        if isinstance(rule, DirectedContestActionRule):
+            from app.services.ure_contest_public_runtime import probe_contest_option
+            target_key = probe_contest_option(world, state, contest_review, scope, key)
+            if target_key is not None:
+                eligible.append((key, rule, target_key))
+                if len(eligible) > MAX_OPTIONS:
+                    return ()
+            exit_target = probe_contest_option(world, state, contest_review, scope, key, disengage=True)
+            if exit_target is not None:
+                withdrawal = exit_target
+            continue
         # F7 owns reserved opportunities, including zero-time refusal and
         # gated claims. Its exact lifecycle validation is mandatory, not a
         # bypass through the ordinary label or effect policy.
@@ -74,19 +185,49 @@ def action_options(world, state, scope):
             if len(eligible) > MAX_OPTIONS:
                 return ()
             continue
+        # Cohort promotion is a distinct F5 authority. It may be shown as a
+        # public option only through its own reviewed candidate validator and
+        # deterministic V2 probe; never let the generic F8 candidate route admit it.
+        if is_cohort_promotion_rule(world, key):
+            if not include_cohort_promotions:
+                continue
+            try:
+                if not is_v2_check(rule):
+                    continue
+                promotion_candidate(world, state, key, state.turn_index + 1)
+                mechanics = MechanicsState(entities={actor_key: MechanicsEntityState(
+                    location_id=state.current_location_id, attributes=dict(values))})
+                if not probe_v2_check(package, mechanics, RuleActionRequest(
+                        rule_id=key, actor_id=actor_key)):
+                    continue
+            except (ValueError, TypeError, KeyError):
+                continue
+            eligible.append((key, rule, None))
+            if len(eligible) > MAX_OPTIONS:
+                return ()
+            continue
+
         # General target selection and arbitrary parameters remain withheld.
         contest = rule.objective_contest
         if ((contest is None and (rule.requires_target or rule.same_location))
                 or rule.objective_allocation_gate is not None
-                or rule.label != rule.label.strip() or not (rule.minutes or rule.costs or rule.success_effects or rule.failure_effects)):
+                or rule.label != rule.label.strip() or not (isinstance(rule, GradedActionRule) or rule.minutes or rule.costs or rule.success_effects or rule.failure_effects)):
+            continue
+        # Defensive invariant: promotion actions were handled only by the
+        # dedicated F5 branch above, never by generic local/JEV admission.
+        if is_cohort_promotion_rule(world, key):
             continue
         policy = classify_player_task(GameTurnRequest(world=world, world_state=state, player_action=rule.label))
-        if (policy.route not in {"local", "jev"} or policy.candidate is None
-                or policy.candidate.action_id != key):
+        ordinary_candidate = (
+            policy.route in {"local", "jev"} and policy.candidate is not None
+            and policy.candidate.action_id == key
+        )
+        reviewed_gate_transition = _reviewed_boolean_gate_transition(world, package, key, rule)
+        if not ordinary_candidate and not reviewed_gate_transition:
             continue
         # JEV is unnecessary for interpreting an exact server-authored option;
         # the player explicitly selected it, not an ambiguous natural-language intent.
-        if policy.route == "jev" and not 0 < rule.success_percent < 100:
+        if ordinary_candidate and policy.route == "jev" and not 0 < rule.success_percent < 100:
             continue
         try:
             # Deterministic detached eligibility probe only. The executor
@@ -113,6 +254,29 @@ def action_options(world, state, scope):
             # Force each reachable branch only on a detached eligibility
             # package. Never preview the real F3 seed, expose a predicted
             # outcome, or pass this altered rule into actual execution.
+            if isinstance(rule, GradedActionRule):
+                from app.services.ure_check_settlement import probe_graded_option
+                if not probe_graded_option(world, state, key, rule, actors[0].id, scope):
+                    continue
+                eligible.append((key, rule, None))
+                if len(eligible) > MAX_OPTIONS:
+                    return ()
+                continue
+            if isinstance(rule, ReviewedProductionActionRule) and rule.reviewed_production.version == 2:
+                from app.services.ure_production_adapter import probe_reviewed_multi_rule
+                if probe_reviewed_multi_rule(rule, package.attributes, values, actor_key).status != "ready":
+                    continue
+                eligible.append((key, rule, None))
+                if len(eligible) > MAX_OPTIONS:
+                    return ()
+                continue
+            if is_v2_check(rule):
+                if not probe_v2_check(package, mechanics, RuleActionRequest(rule_id=key, actor_id=actor_key)):
+                    continue
+                eligible.append((key, rule, None))
+                if len(eligible) > MAX_OPTIONS:
+                    return ()
+                continue
             check = resolve_objective_check(package, rule, values)
             outcomes = ([100 if check.success else 0] if check is not None else
                         [0, 100] if 0 < rule.success_percent < 100 else [rule.success_percent])
@@ -138,33 +302,87 @@ def action_options(world, state, scope):
         eligible.append((key, rule, target_key))
         if len(eligible) > MAX_OPTIONS:
             return ()
-    if not eligible:
+    if len(eligible) + (withdrawal is not None) > MAX_OPTIONS:
+        return ()
+    if not eligible and withdrawal is None:
         return ()
     bound = _digest({"version": 1, "scope": scope, "world": world.model_dump(mode="json"),
                      "snapshot": state.model_dump(mode="json")})
-    return tuple(StructuredActionOption(
+    options = tuple(StructuredActionOption(
         selection=StructuredActionSelection(action_id=key, revision=state.turn_index,
             option_id=_digest({"bound": bound, "action_id": key,
                                **({"target": target_key} if target_key is not None else {})})),
-        label=rule.label, minutes=rule.minutes,
-        target=StructuredActionTarget(character_id=rule.objective_contest.target_character_id,
-            name=next(c.name for c in world.world_bible.characters
-                      if c.id == rule.objective_contest.target_character_id)) if target_key is not None else None,
-        minutes_are_limit=True if rule.objective_work is not None or target_key is not None else None,
+        label=rule.label + "（剧情组合）" if key in player_entries else rule.label,
+        minutes=rule.minutes,
+        target=_fixed_target(world, target_key),
+        minutes_are_limit=True if (isinstance(rule, GradedActionRule) or rule.objective_work is not None
+                                  or target_key is not None or (isinstance(rule, ReviewedProductionActionRule)
+                                  and rule.reviewed_production.version == 2)) else None,
     ) for key, rule, target_key in eligible)
+    if withdrawal is not None:
+        from app.services.ure_contest_disengagement import withdrawal_identity
+        withdrawal_id, withdrawal_label = withdrawal_identity(package)
+        options += (StructuredActionOption(
+            selection=StructuredActionSelection(action_id=withdrawal_id, revision=state.turn_index,
+                option_id=_digest({"bound": bound, "action_id": withdrawal_id, "target": withdrawal})),
+            label=withdrawal_label, minutes=0, target=_fixed_target(world, withdrawal)),)
+    return options
 
 
-def resolve_selection(world, state, selection, scope):
+def action_options(world, state, scope, *, contest_review=None):
+    """Return ordinary F8 options only; Cohort Promotion has its own response group."""
+    return _action_options(
+        world, state, scope, contest_review=contest_review,
+        include_cohort_promotions=False,
+    )
+
+
+def action_option_groups(world, state, scope, *, contest_review=None):
+    """Return ordinary F8 options and the dedicated F5 Cohort Promotion pool."""
+    combined = _action_options(
+        world, state, scope, contest_review=contest_review,
+        include_cohort_promotions=True,
+    )
+    ordinary = []
+    cohort_promotions = []
+    for option in combined:
+        if is_cohort_promotion_rule(world, option.selection.action_id):
+            cohort_promotions.append(option)
+        else:
+            ordinary.append(option)
+    return tuple(ordinary), tuple(cohort_promotions)
+
+
+def resolve_selection(world, state, selection, scope, *, contest_review=None):
     if selection.revision != state.turn_index:
         return None
-    matches = [o for o in action_options(world, state, scope) if o.selection == selection]
+    matches = [o for o in _action_options(
+        world, state, scope, contest_review=contest_review,
+        include_cohort_promotions=True,
+    ) if o.selection == selection]
     if len(matches) != 1:
         return None
     selected = matches[0]
+    package = resolve_world_profile(world.world_bible).rule_package
+    from app.services.ure_contest_disengagement import withdrawal_identity
+    withdrawal_id, _ = withdrawal_identity(package)
+    disengage = selection.action_id == withdrawal_id
+    action_id = selection.action_id
+    if disengage:
+        from app.services.ure_contest_public_runtime import validate_contest_world_binding
+        record = validate_contest_world_binding(world, contest_review)
+        action_id = record.plan.config.rule_id
+    directed = isinstance(package.actions.get(action_id), DirectedContestActionRule)
+    from app.services.npl_composition_executor import player_plan_for_rule
+    plan = player_plan_for_rule(world, action_id)
     return ActionRoute(mode="local", reason="deterministic_rule",
-        action_id=selected.selection.action_id, action_label=selected.label,
+        action_id=action_id, action_label=selected.label, contest_disengage=disengage,
         confidence=1.0, model="local-rule-engine", task_category="structured_intent",
-        initial_route="local", eligibility_reason="structured_rule_intent")
+        initial_route="local", eligibility_reason="structured_rule_intent",
+        npl_player_program=plan.program.program_id if plan else None,
+        npl_player_target=plan.player_target if plan else None,
+        contest_target_key=(("faction:" + selected.target.faction_id if isinstance(selected.target, StructuredFactionActionTarget)
+                            else "character:" + selected.target.character_id) if directed and selected.target else None))
 
 
 # 01C first finite slice: only affirmative, short, single-intent paraphrases

@@ -65,44 +65,10 @@ jobs:
           cache-dependency-path: apps/api/requirements.txt
       - name: Install dependencies
         run: python -m pip install --upgrade pip && pip install -r requirements.txt
-      - name: F3-F current transition narrative regression
-        run: pytest -q tests/test_api.py tests/test_state_engine.py -k 'current_transition_narrative_evidence or historical_matching_event_cannot_authorize_rejected_proposal or proposal_acceptance_receipts or deterministic_rejected_outcome or local_rule_acceptance_receipt or model_rule_outcome'
-      - name: F3-G rejected turn revision regression
-        run: pytest -q tests/test_f3_save_lifecycle.py -k 'rejected_turn_revision or invalid_turn_revision or background_revision_mismatch'
-      - name: F3-A JEV proposal ownership regression
-        run: pytest -q tests/test_jev_simulation.py -k jev_proposal_boundary
-      - name: F3-C player relationship source regression
-        run: pytest -q tests/test_player_relationship_evidence.py tests/test_legacy_relationships.py tests/test_state_engine.py -k 'player_relationship or relationships_are_clamped or legacy_relationship'
-      - name: F3-C inventory source and atomicity regression
-        run: pytest -q tests/test_inventory_evidence.py tests/test_legacy_resources.py tests/test_state_engine.py -k 'inventory or legacy_resource'
-      - name: F3-C world flag source and atomicity regression
-        run: pytest -q tests/test_world_flag_evidence.py tests/test_state_engine.py -k 'world_flag or inventory_and_flags'
-      - name: F3-E authoritative runtime persistence regression
-        run: pytest -q tests/test_runtime_metadata_persistence.py tests/test_database_migrations.py tests/test_f3_save_lifecycle.py tests/test_backup_restore.py
-      - name: F3-F post-event outcome regression
-        run: pytest -q tests/test_post_event_outcomes.py tests/test_plan_outcomes.py tests/test_source_claim_integrity.py
-      - name: F5 finite world construction exit matrix
-        run: pytest -q tests/test_f5_exit.py tests/test_world_profile.py tests/test_compilation_source.py tests/test_entity_extraction.py tests/test_entity_candidate_groups.py tests/test_compiler_source_evidence.py tests/test_world_review_candidates.py tests/test_world_review_lifecycle.py
-      - name: F5-H fixed corpus retrieval quality and prompt regression
-        run: pytest -q -s tests/test_retrieval_quality.py
-      - name: F6 local behavior regression
-        run: pytest -q tests/test_local_npc_behavior.py tests/test_actor_evidence.py tests/test_npc_appraisal.py tests/test_local_first_social.py tests/test_local_wait_relevance.py tests/test_local_npc_planner.py tests/test_local_plan_lifecycle.py tests/test_jev_semantic_completion.py tests/test_primary_interruption_context.py tests/test_f6_exit_matrix.py
-      - name: F7 retained event semantics regression
-        run: pytest -q tests/test_event_semantics.py tests/test_accepted_effects.py tests/test_story_patterns.py tests/test_goal_obstruction.py tests/test_story_graph.py tests/test_story_threads.py tests/test_director_opportunities.py tests/test_director_obstruction.py tests/test_director_decline.py tests/test_director_competition.py tests/test_shared_opportunity_presentation.py tests/test_shared_opportunity_waiver.py tests/test_shared_opportunity_expiry.py tests/test_opportunity_mechanism_dedup.py tests/test_opportunity_opening_presentation.py tests/test_external_resource_grant.py tests/test_external_pair.py tests/test_external_composer.py tests/test_f7_e11_multi_npc.py
-      - name: URE-01 exact objective Check regression
-        run: pytest -q tests/test_objective_resolution.py
-      - name: URE-02 exact objective work regression
-        run: pytest -q tests/test_objective_work.py
-      - name: URE-03 exact fictional contest regression
-        run: pytest -q tests/test_objective_contest.py tests/test_objective_contest_authority.py
-      - name: URE-04 composition source mapping and joint consumer regression
-        run: pytest -q tests/test_objective_resolution.py tests/test_objective_work.py tests/test_world_review_lifecycle.py tests/test_director_opportunities.py tests/test_director_competition.py
-      - name: NPL exact bounded primitives and typed composition regression
-        run: pytest -q tests/test_npl_resource_debit.py tests/test_npl_narrative_program.py
-      - name: F8 structured action option exact admission regression
-        run: pytest -q tests/test_structured_actions.py
+      # All prior named regression files are collected by pytest.ini testpaths.
+      # Run once to avoid duplicating the full suite; report slow tests and skips.
       - name: Run tests
-        run: pytest -q
+        run: python -m pytest -q -ra --durations=20
 
   windows-launcher:
     name: Windows launcher and save persistence

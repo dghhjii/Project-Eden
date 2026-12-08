@@ -1,3 +1,5 @@
+> **历史规范：** 本文已被2026-12-08的 [F11 V2轻量收尾方案](F11_V2_LIGHTWEIGHT_SCOPE.md) 取代，保留原文供追溯，不作为现行生产或验收任务。
+
 # Project Eden — F11 Visual System / Modular Portrait Production Plan V1.1
 
 > Status: **USER-CONFIRMED DESIGN BASELINE (2026-12-05); implementation deferred until F11.**

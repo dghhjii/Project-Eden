@@ -81,6 +81,7 @@ test("F8 live browser: import, review, play, feedback, save and restore", { time
     const [summary] = (await read("/api/sessions")).sessions;
     const sid = summary.session_id;
     const sessionPath = "/api/sessions/" + sid;
+    await page.locator(".director-style select").selectOption("daily_life");
     assert.equal((await read(sessionPath)).world_state.turn_index, 0);
     const trusted = () => page.locator('[aria-label="可信行动"]');
     const clickTurn = async (button, revision) => {
@@ -89,6 +90,7 @@ test("F8 live browser: import, review, play, feedback, save and restore", { time
         button.click()
       ]);
       assert.equal(response.status(), 200, await response.text());
+      assert.equal(response.request().postDataJSON().director_style, "daily_life");
       const result = await response.json();
       assert.equal(result.world_state.turn_index, revision);
       await page.locator(".narration-text").filter({ hasText: result.turn.narration }).waitFor();
@@ -119,6 +121,7 @@ test("F8 live browser: import, review, play, feedback, save and restore", { time
     page = await browser.newPage({ acceptDownloads: true });
     await page.goto(url);
     await page.getByRole("button", { name: "继续故事" }).click();
+    await page.locator(".director-style select").selectOption("daily_life");
     await verifyFeedback();
     assert.equal((await read(sessionPath)).turn_count, 3);
     await page.locator(".game-brand").click();
@@ -144,6 +147,9 @@ test("F8 live browser: import, review, play, feedback, save and restore", { time
     await page.getByRole("button", { name: "继续故事" }).click();
     await verifyFeedback();
     assert.deepEqual((await read(sessionPath)).world_state, third.world_state);
+    // Director style is a per-turn UI preference, not part of the SQLite save.
+    // Re-select it after restoring the backup before asserting the next request.
+    await page.locator(".director-style select").selectOption("daily_life");
     const fourth = await clickTurn(page.getByRole("button", { name: /前往档案馆/ }), 4);
     assert.equal(fourth.world_state.current_location_id, "archive");
     assert.equal(fourth.world_state.explored_location_ids.length, 2);

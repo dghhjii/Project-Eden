@@ -13,6 +13,7 @@ from app.services import jev_client, jev_simulation
 from app.services.jev_client import JevClient, JevResult
 from app.services.jev_simulation import build_social_decision_batch, propose_jev_social_simulation
 from app.services.social_transition import run_jev_social_simulation
+from app.services.state_transition import CURRENT_WORLD_STATE_SCHEMA_VERSION
 
 
 def make_world() -> WorldDefinition:
@@ -239,7 +240,7 @@ def test_jev_simulation_records_probabilistic_tendencies_only(monkeypatch) -> No
     )
 
     assert warnings == []
-    assert result.schema_version == 14
+    assert result.schema_version == CURRENT_WORLD_STATE_SCHEMA_VERSION
     assert result.last_jev_evaluation_day == 2
     assert result.last_jev_evaluation_turn == 5
     assert len(result.simulation_decisions) == 2

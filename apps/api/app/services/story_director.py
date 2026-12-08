@@ -151,7 +151,10 @@ async def direct_story_turn(
             elif isinstance(error, CompletionResponseError):
                 model, usage = error.model, error.usage
             fallback_cache = _attempt_metrics(model, usage, budget_decision.estimated_cost_usd)
-            logger.warning("Story direction fell back to local turn (%s)", type(error).__name__)
+            logger.warning(
+                "Story direction fell back to local turn (%s): %s",
+                type(error).__name__, error,
+            )
     else:
         record("story_port", "disabled")
         record("story_fallback", "disabled")

@@ -11,8 +11,10 @@ from typing import Literal
 
 from app.schemas import StoryThreadGoalRef, StoryThreadRecord, StateDelta, WorldDefinition, WorldState
 from app.services.story_graph import (
-    GRAPH_VERSION, StoryGraphView, build_story_graph, _opportunity_graph_records,
+    GRAPH_SCHEMA_FLOOR, GRAPH_VERSION, StoryGraphView, build_story_graph,
+    _opportunity_graph_records,
 )
+from app.services.state_transition import CURRENT_WORLD_STATE_SCHEMA_VERSION, STORY_THREAD_SCHEMA_VERSION
 from app.services.event_semantics import retained_event_semantics
 
 Condition = Literal["goal_active", "goal_suspended", "goal_completed",
@@ -23,7 +25,7 @@ MAX_STORY_THREAD_RECORDS = 128
 OPPORTUNITY_MILESTONE_KINDS = frozenset({
     "opportunity_opened", "opportunity_claimed_by_player",
     "opportunity_claimed_by_npc", "opportunity_declined_by_player",
-    "opportunity_expired",
+    "opportunity_expired", "opportunity_closed",
 })
 MAX_MILESTONES_PER_THREAD = 8
 
@@ -66,7 +68,8 @@ def summarize_goal_threads(graph: StoryGraphView) -> tuple[GoalThreadSummary, ..
     terminal goal with open work is resolving; a terminal goal alone is not
     a thread closure or world ending.
     """
-    if graph.version != GRAPH_VERSION or graph.state_schema_version not in {13, 14}:
+    if (graph.version != GRAPH_VERSION
+            or not GRAPH_SCHEMA_FLOOR <= graph.state_schema_version <= CURRENT_WORLD_STATE_SCHEMA_VERSION):
         return ()
     counts = Counter(n.key for n in graph.nodes)
     nodes = {n.key: n for n in graph.nodes if counts[n.key] == 1
@@ -186,7 +189,7 @@ def summarize_goal_threads(graph: StoryGraphView) -> tuple[GoalThreadSummary, ..
         for milestone in all_milestones:
             if milestone.kind in {
                 "opportunity_claimed_by_player", "opportunity_claimed_by_npc",
-                "opportunity_declined_by_player", "opportunity_expired",
+                "opportunity_declined_by_player", "opportunity_expired", "opportunity_closed",
             }:
                 predicates.append(milestone.kind)
         if all_milestones:
@@ -249,7 +252,8 @@ def summarize_thread_relations(graph: StoryGraphView) -> tuple[GoalThreadRelatio
     location, participant similarity, transitive path or missing-edge inference
     is used. These are director-only projections, not persisted lineage.
     """
-    if graph.version != GRAPH_VERSION or graph.state_schema_version not in {13, 14}:
+    if (graph.version != GRAPH_VERSION
+            or not GRAPH_SCHEMA_FLOOR <= graph.state_schema_version <= CURRENT_WORLD_STATE_SCHEMA_VERSION):
         return ()
 
     counts = Counter(node.key for node in graph.nodes)
@@ -373,7 +377,7 @@ def director_thread_relation_context(graph: StoryGraphView) -> list[dict]:
 
 def director_persistent_thread_context(state: WorldState) -> list[dict]:
     """Compact director-only view of durable identities and accepted lineage."""
-    if state.schema_version != 14:
+    if not STORY_THREAD_SCHEMA_VERSION <= state.schema_version <= CURRENT_WORLD_STATE_SCHEMA_VERSION:
         return []
     return [{
         "thread_id": item.id,

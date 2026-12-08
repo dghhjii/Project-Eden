@@ -7,7 +7,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app import main as main_module
-from app.database import create_database_backup, get_connection, restore_database_backup
+from app.database import CURRENT_SCHEMA_VERSION, create_database_backup, get_connection, restore_database_backup
 from app.repositories.sessions import create_session, get_session
 from app.repositories.sources import retrieve_source_context
 from app.schemas import StoryTurn, WorldDefinition
@@ -133,6 +133,12 @@ def test_old_v5_index_is_reused_and_other_saves_are_isolated(tmp_path, monkeypat
     old.write_bytes(create_database_backup())
     with closing(sqlite3.connect(old)) as c:
         c.execute("PRAGMA journal_mode=DELETE")
+        for column in ("graded_audit_json", "graded_audit_action_id", "graded_audit_commitment",
+                     "contest_audit_json", "contest_audit_action_id", "contest_audit_commitment",
+                     "composition_audit_json", "composition_audit_action_id",
+                     "composition_audit_commitment",
+                     "accepted_state_commitment"):
+            c.execute(f"ALTER TABLE session_turns DROP COLUMN {column}")
         c.execute("DROP TABLE world_reviews")
         c.execute("PRAGMA user_version=5")
         c.commit()
@@ -144,7 +150,7 @@ def test_old_v5_index_is_reused_and_other_saves_are_isolated(tmp_path, monkeypat
     assert retrieve_source_context(empty, "Nova") == []
     with get_connection() as c:
         assert [tuple(r) for r in c.execute("SELECT * FROM source_chunks ORDER BY session_id,chunk_index")] == before
-        assert c.execute("PRAGMA user_version").fetchone()[0] == 6
+        assert c.execute("PRAGMA user_version").fetchone()[0] == CURRENT_SCHEMA_VERSION
 
 
 def test_saved_turn_preserves_current_action_and_dynamic_prompt(monkeypatch):

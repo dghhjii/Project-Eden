@@ -1,8 +1,14 @@
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import { SceneStage } from "./components/SceneStage";
+import { AppearanceEditor } from "./components/AppearanceEditor";
+import type { FullPortraitProfile } from "./lib/fullPortraitLibrary";
+import { InventoryPanel } from "./components/InventoryPanel";
+import { FactionStatusPanel } from "./components/FactionStatusPanel";
+import { WorldEventTimeline } from "./components/WorldEventTimeline";
+import { WorldClock } from "./components/WorldClock";
 import { demoWorld } from "./data/demoWorld";
 import { advanceLocally } from "./lib/localRuntime";
-import { selectPendingSavedTurn, SavedTurnRequestError, type PendingSavedTurn, type StructuredActionOption } from "./lib/sessionTurnRequest";
+import { selectPendingSavedTurn, SavedTurnRequestError, type PendingSavedTurn, type StructuredActionOption, type RecipeTurnMetadata, type DirectorStyle } from "./lib/sessionTurnRequest";
 import { projectPlayerVisibleEvents } from "./lib/playerVisibleEvents";
 import { requestActionOptions, requestEphemeralStructuredTurn, openingTurn, compileReviewWorld, editReviewWorld, confirmReviewWorld, discardReviewWorld, requestNextTurn, listSavedSessions, createSavedSession, loadSavedSession, deleteSavedSession, requestSavedSessionTurn, getProviderSettings, saveProviderSettings, testProviderConnection, getJevSettings, saveJevSettings, testJevConnection, getBudgetSettings, saveBudgetSettings, createLocalInitialWorldState, downloadDatabaseBackup, restoreDatabaseBackup } from "./lib/worldClient";
 import type { BudgetSettings, BudgetSettingsInput, ModelPriceSettings, JevSettings, JevTestResult, ProviderSettings, ProviderTestResult, ReviewDraft, SessionCreateResult, SessionSummary, SourceIndexSummary, StoryTurn, WorldDefinition, WorldState } from "./types";
@@ -23,6 +29,7 @@ export default function App() {
   const pendingSavedTurnRef = useRef<PendingSavedTurn | null>(null);
   const [playerInput, setPlayerInput] = useState("");
   const [noDirectorIntervention, setNoDirectorIntervention] = useState(false);
+  const [directorStyle, setDirectorStyle] = useState<DirectorStyle>("balanced");
   const [world, setWorld] = useState<WorldDefinition | null>(null);
   const [pendingWorld, setPendingWorld] = useState<WorldDefinition | null>(null);
   const [pendingReview, setPendingReview] = useState<ReviewDraft | null>(null);
@@ -40,11 +47,19 @@ export default function App() {
   // A contacted backend remains authoritative for this playthrough, even
   // after a failed refresh, an empty pool, or an invalid response.
   const serverContactRef = useRef(false);
-  const [optionPool, setOptionPool] = useState<{ world: WorldDefinition; state: WorldState; sessionId: string | null; options: StructuredActionOption[]; refresh: number } | null>(null);
+  const [optionPool, setOptionPool] = useState<{ world: WorldDefinition; state: WorldState; sessionId: string | null; options: StructuredActionOption[]; cohortPromotions: StructuredActionOption[]; refresh: number } | null>(null);
   const [optionNotice, setOptionNotice] = useState("");
   const [structuredRetry, setStructuredRetry] = useState<StructuredActionOption | null>(null);
+  const [recipePanel, setRecipePanel] = useState<{
+    world: WorldDefinition; state: WorldState; sessionId: string | null;
+    metadata: RecipeTurnMetadata; notice: string;
+  } | null>(null);
+  const currentRecipe = recipePanel && recipePanel.world === world &&
+    recipePanel.state === worldState && recipePanel.sessionId === sessionId ? recipePanel : null;
   const currentOptions = optionPool && optionPool.world === world && optionPool.state === worldState &&
     optionPool.sessionId === sessionId && optionPool.refresh === optionRefresh ? optionPool.options : null;
+  const currentCohortPromotions = optionPool && optionPool.world === world && optionPool.state === worldState &&
+    optionPool.sessionId === sessionId && optionPool.refresh === optionRefresh ? optionPool.cohortPromotions : null;
   const refreshOptions = () => setOptionRefresh(n => n + 1);
 
   useEffect(() => {
@@ -65,8 +80,10 @@ export default function App() {
         setOptionNotice("存档状态已变化，请重新载入存档。");
         return;
       }
-      setOptionPool({ world, state: worldState, sessionId, options: result.options, refresh: optionRefresh });
-      setOptionNotice(result.options.length ? "" : "当前没有可信行动，可继续选择剧情或自由输入。");
+      setOptionPool({ world, state: worldState, sessionId, options: result.options,
+        cohortPromotions: result.cohort_promotions, refresh: optionRefresh });
+      setOptionNotice(result.options.length || result.cohort_promotions.length
+        ? "" : "当前没有可信行动，可继续选择剧情或自由输入。");
     }).catch(() => {
       if (!controller.signal.aborted) setOptionNotice("可信行动读取失败，可刷新重试。");
     });
@@ -116,6 +133,7 @@ export default function App() {
     }
     pendingSavedTurnRef.current = null;
     setNoDirectorIntervention(false);
+    setDirectorStyle("balanced");
     serverContactRef.current = false;
     setEphemeralMode("initial");
     setSessionId(created?.session_id ?? null);
@@ -143,6 +161,7 @@ export default function App() {
       }
       pendingSavedTurnRef.current = null;
       setNoDirectorIntervention(false);
+      setDirectorStyle("balanced");
       serverContactRef.current = false;
     setEphemeralMode("initial");
       setSessionId(saved.session_id);
@@ -275,32 +294,51 @@ export default function App() {
     const action = rawAction.trim();
     if (!world || !turn || !action || submittingRef.current) return;
     if (structuredRetry && option !== structuredRetry) return;
-    if (option && (!worldState || (option !== structuredRetry && !currentOptions?.includes(option)))) return;
+    if (option && (!worldState || (option !== structuredRetry &&
+        !currentOptions?.includes(option) && !currentCohortPromotions?.includes(option) &&
+        currentRecipe?.metadata.recipeOffer?.option !== option))) return;
     // React state may not have rendered yet when a second click arrives.
     submittingRef.current = true;
     setBusy(true);
     try {
       let nextTurn: StoryTurn;
+      let receivedState: WorldState | null = null;
+      let metadata: Partial<RecipeTurnMetadata> = {};
+      const checkPreview = (result: { world_state: WorldState | null } & Partial<RecipeTurnMetadata>) => {
+        if (result.recipePreview && (!result.world_state || !worldState ||
+            result.world_state.turn_index !== worldState.turn_index || option)) {
+          throw new Error("组合预览的回合身份不一致，请重新载入。");
+        }
+      };
       if (sessionId) {
         const pending = selectPendingSavedTurn(pendingSavedTurnRef.current, sessionId, action, undefined,
-          noDirectorIntervention ? "no_intervention" : undefined, option?.selection);
+          noDirectorIntervention ? "no_intervention" : undefined, option?.selection, directorStyle);
         pendingSavedTurnRef.current = pending;
-        const result = await requestSavedSessionTurn(sessionId, action, pending.requestId, pending.directorPreference, pending.selection);
+        const result = await requestSavedSessionTurn(sessionId, action, pending.requestId, pending.directorPreference, pending.selection, pending.directorStyle);
+        checkPreview(result);
         nextTurn = result.turn;
-        setWorldState(result.world_state);
+        receivedState = result.world_state;
+        metadata = result;
+        setWorldState(receivedState);
         pendingSavedTurnRef.current = null;
         setNoDirectorIntervention(false);
       } else if (option && worldState) {
-        const result = await requestEphemeralStructuredTurn(world, ephemeralMode === "initial" ? null : worldState, history, option.selection);
+        const result = await requestEphemeralStructuredTurn(world, ephemeralMode === "initial" ? null : worldState, history, option.selection, directorStyle);
+        checkPreview(result);
         nextTurn = result.turn;
-        setWorldState(result.world_state);
+        receivedState = result.world_state;
+        metadata = result;
+        setWorldState(receivedState);
         setEphemeralMode("server");
       } else {
-        const result = ephemeralMode === "offline"
+        const result: { turn: StoryTurn; world_state: WorldState | null } & Partial<RecipeTurnMetadata> = ephemeralMode === "offline"
           ? { turn: advanceLocally(world, action, (worldState?.turn_index ?? 0) + 1), world_state: null }
           : await requestNextTurn(world, history, action, ephemeralMode === "server" ? worldState : null,
-            !serverContactRef.current, () => { serverContactRef.current = true; });
+            !serverContactRef.current, () => { serverContactRef.current = true; }, directorStyle);
+        checkPreview(result);
         nextTurn = result.turn;
+        receivedState = result.world_state;
+        metadata = result;
         if (result.world_state) {
           setWorldState(result.world_state);
           setEphemeralMode("server");
@@ -314,6 +352,24 @@ export default function App() {
         }
       }
       setStructuredRetry(null);
+      if (receivedState && (metadata.recipePreview || metadata.recipeOffer)) {
+        setRecipePanel({
+          world, state: receivedState, sessionId,
+          metadata: {
+            recipeOffer: metadata.recipeOffer ?? null,
+            recipePreview: metadata.recipePreview ?? false,
+            recipePendingCalls: metadata.recipePendingCalls ?? 0,
+          },
+          notice: metadata.recipePreview ? nextTurn.narration + " " + nextTurn.dialogue : "",
+        });
+      } else setRecipePanel(null);
+      if (metadata.recipePreview) {
+        // Preview is not a committed narrative turn. The returned authoritative
+        // snapshot (including ephemeral usage projection) is already applied.
+        setPlayerInput("");
+        setError("");
+        return;
+      }
       setHistory((current) => [...current, action].slice(-6));
       setTurn(nextTurn);
       setPlayerInput("");
@@ -326,6 +382,7 @@ export default function App() {
           // authoritative snapshot instead of inventing a new local turn.
           const saved = await loadSavedSession(sessionId);
           if (!saved) throw new Error("存档不存在。");
+          setRecipePanel(null);
           setWorld(saved.world);
           setWorldState(saved.world_state);
           setSourceIndex(saved.source_index ?? null);
@@ -348,6 +405,7 @@ export default function App() {
         if (option) {
           if (actionError instanceof SavedTurnRequestError && actionError.status >= 400 && actionError.status < 500) {
             setStructuredRetry(null);
+            setRecipePanel(null);
             pendingSavedTurnRef.current = null;
             refreshOptions();
           } else setStructuredRetry(option);
@@ -417,24 +475,33 @@ export default function App() {
         setPlayerInput={setPlayerInput}
         noDirectorIntervention={noDirectorIntervention}
         setNoDirectorIntervention={setNoDirectorIntervention}
+        directorStyle={directorStyle}
+        setDirectorStyle={setDirectorStyle}
+        directorStyleEnabled={ephemeralMode !== "offline"}
         preferenceLocked={pendingSavedTurnRef.current !== null}
         options={currentOptions ?? []}
+        cohortPromotions={currentCohortPromotions ?? []}
         optionNotice={optionNotice}
         structuredRetry={structuredRetry}
+        recipePanel={currentRecipe}
+        onDiscardRecipe={() => { if (!submittingRef.current && !structuredRetry) setRecipePanel(null); }}
         onRefreshOptions={refreshOptions}
         onStructuredAction={option => submitAction(option.label, option)}
         onAction={submitAction}
         onSubmit={handleActionSubmit}
         sessionSaved={Boolean(sessionId)}
+        sessionId={sessionId}
         error={error}
         onExit={() => {
           if (submittingRef.current) return;
           pendingSavedTurnRef.current = null;
           setNoDirectorIntervention(false);
+          setDirectorStyle("balanced");
           setScreen("landing");
           setPendingWorld(null);
           setPendingReview(null);
           setStructuredRetry(null);
+          setRecipePanel(null);
           setOptionPool(null);
           serverContactRef.current = false;
           setSessionId(null);
@@ -1435,15 +1502,22 @@ interface GameViewProps {
   turn: StoryTurn;
   busy: boolean;
   sessionSaved: boolean;
+  sessionId: string | null;
   error: string;
   playerInput: string;
   setPlayerInput: (value: string) => void;
   noDirectorIntervention: boolean;
   setNoDirectorIntervention: (value: boolean) => void;
+  directorStyle: DirectorStyle;
+  setDirectorStyle: (value: DirectorStyle) => void;
+  directorStyleEnabled: boolean;
   preferenceLocked: boolean;
   options: StructuredActionOption[];
+  cohortPromotions: StructuredActionOption[];
   optionNotice: string;
   structuredRetry: StructuredActionOption | null;
+  recipePanel: { metadata: RecipeTurnMetadata; notice: string } | null;
+  onDiscardRecipe: () => void;
   onRefreshOptions: () => void;
   onStructuredAction: (option: StructuredActionOption) => Promise<void>;
   onAction: (action: string) => Promise<void>;
@@ -1452,14 +1526,29 @@ interface GameViewProps {
 }
 
 function GameView(props: GameViewProps) {
+  const [editingAppearance,setEditingAppearance] = useState(false);
+  const [appliedAppearance,setAppliedAppearance] = useState<{scope:string;characterId:string;profile:FullPortraitProfile} | null>(null);
+  const players=props.world.world_bible.characters.filter(c=>c.name===props.world.protagonist_name);
+  const player=players.length===1 ? players[0] : null;
+  const appearanceScope=JSON.stringify([props.sessionId,props.world.id]);
+  const currentAppearance=appliedAppearance?.scope===appearanceScope && appliedAppearance.characterId===player?.id
+    ? appliedAppearance : undefined;
   const playerEvents = projectPlayerVisibleEvents(props.world, props.worldState);
   const optionTarget = (option: StructuredActionOption) => {
     if (!option.target) return "";
+    if ("faction_id" in option.target) {
+      const { name, faction_id } = option.target;
+      return ` · 目标势力：${name || faction_id}（${faction_id}）`;
+    }
     const { name, character_id } = option.target;
     const ambiguous = props.world.world_bible.characters.filter(c => c.name === name).length !== 1;
     return ` · 目标：${name || character_id}${name && ambiguous ? `（${character_id}）` : ""}`;
   };
   const optionDuration = (option: StructuredActionOption) => `${option.minutes_are_limit ? "最多 " : ""}${option.minutes} 分钟`;
+  const promotionRetry = props.structuredRetry && props.cohortPromotions.some(
+    option => option.selection.option_id === props.structuredRetry?.selection.option_id,
+  ) ? props.structuredRetry : null;
+  const ordinaryRetry = props.structuredRetry && !promotionRetry ? props.structuredRetry : null;
   const apiConfigured = import.meta.env.VITE_USE_LOCAL_API !== "false";
   const modelUsage = props.worldState?.model_usage ?? [];
   const modelUsageSummary = modelUsage.reduce((totals, record) => ({
@@ -1496,14 +1585,22 @@ function GameView(props: GameViewProps) {
           world={props.world}
           scene={props.turn.scene}
           speakerName={props.turn.speaker_name}
+          previewPortraits={!props.sessionSaved}
+          sessionId={props.sessionId}
+          playerAppearance={currentAppearance}
           currentLocationId={props.worldState?.current_location_id ?? null}
         />
         <div className="game-vignette" />
         <header className="game-topbar">
           <button className="game-brand" disabled={props.busy} onClick={props.onExit}><span className="brand-symbol">E</span><span><strong>PROJECT EDEN</strong><small>世界与故事</small></span></button>
           <div className="game-world-label"><span>世界 001</span><strong>{props.world.title}</strong></div>
+          {player && <button className="button-quiet" disabled={props.busy} onClick={()=>setEditingAppearance(true)}>玩家外貌</button>}
           <div className="game-status"><span className="status-dot" /> {props.sessionSaved ? "本机自动存档已开启" : apiConfigured ? "本地 AI 服务 · 未保存" : "本地剧情预览 · 未保存"}</div>
         </header>
+        {editingAppearance && player && <AppearanceEditor key={appearanceScope} world={props.world}
+          player={player} sessionId={props.sessionId} applied={currentAppearance?.profile}
+          onApply={profile=>setAppliedAppearance({scope:appearanceScope,characterId:player.id,profile})}
+          onClose={()=>setEditingAppearance(false)} />}
         <div className="scene-caption"><span>场景演出</span><i /> <strong>{props.turn.chapter}</strong></div>
         <aside className="world-side-note world-state-note">
           <span>世界档案</span>
@@ -1521,38 +1618,12 @@ function GameView(props: GameViewProps) {
             </div>
           )}
           <div className="world-state-metrics">
-            <div><small>世界时间</small><b>{props.worldState?.world_time || "故事开始"}</b></div>
+            <div><small>世界时间</small><WorldClock worldState={props.worldState} /></div>
             <div><small>已探索</small><b>{props.worldState?.explored_location_ids.length ?? 0} 处</b></div>
             <div><small>已知事件</small><b>{playerEvents.count}</b></div>
             <div><small>人物记忆</small><b>{props.worldState?.npc_memories.length ?? 0}</b></div>
           </div>
-          {playerEvents.recent.length > 0 && (
-            <div className="world-state-events">
-              <small>世界动态 · 最近事件</small>
-              {playerEvents.recent.map(({ event, causes }) => {
-                  const eventLocation = props.world.world_bible.locations.find((item) => item.id === event.location_id);
-                  const isLocal = event.location_id === props.worldState?.current_location_id;
-                  const eventKind = event.event_type || "story_event";
-                  const eventKindLabel: Record<string, string> = {
-                    opening_scene: "开场",
-                    npc_schedule: "日程活动",
-                    npc_interaction: "人物互动",
-                    faction_action: "势力行动",
-                    story_event: "剧情事件"
-                  };
-                  return <div className="world-event-row" key={event.id}>
-                    <div className="world-event-heading">
-                      <span className={isLocal ? "event-local" : "event-remote"}>{isLocal ? "当前地点" : "远处"}</span>
-                      <b>{eventKindLabel[eventKind] || "世界事件"}</b>
-                      {event.world_time && <time>{event.world_time}</time>}
-                    </div>
-                    <p>{event.summary}</p>
-                    <em>{eventLocation?.name || "地点未明确"}</em>
-                    {causes && <small className="world-event-cause">前因：{causes}</small>}
-                  </div>;
-                })}
-            </div>
-          )}
+          <WorldEventTimeline projection={playerEvents} />
           {props.worldState && (
             ((props.worldState.npc_goals?.length ?? 0) > 0
               || (props.worldState.tasks?.length ?? 0) > 0
@@ -1644,64 +1715,6 @@ function GameView(props: GameViewProps) {
                           : "服务商未返回 Token 用量"} · {record.estimated_cost_usd == null
                             ? "价格未配置"
                             : ("估算 " + formatUsd(record.estimated_cost_usd))}</p>
-                      </div>;
-                    })}
-                </div>
-              )}
-              {(props.worldState.faction_states ?? []).length > 0 && (
-                <div className="world-faction-list">
-                  <b>势力生态</b>
-                  {[...(props.worldState.faction_states ?? [])]
-                    .sort((left, right) => right.influence - left.influence)
-                    .slice(0, 6)
-                    .map((factionState) => {
-                      const faction = props.world.world_bible.factions.find(
-                        (item) => item.id === factionState.faction_id
-                      );
-                      const members = factionState.member_character_ids.map((id) =>
-                        props.world.world_bible.characters.find((item) => item.id === id)?.name || id
-                      );
-                      const resources = Object.entries(factionState.resource_levels || {})
-                        .sort(([left], [right]) => left.localeCompare(right))
-                        .slice(0, 4);
-                      const relations = (props.worldState?.faction_relations ?? [])
-                        .filter((item) =>
-                          item.faction_a_id === factionState.faction_id
-                          || item.faction_b_id === factionState.faction_id
-                        )
-                        .slice(0, 3)
-                        .map((item) => {
-                          const otherId = item.faction_a_id === factionState.faction_id
-                            ? item.faction_b_id : item.faction_a_id;
-                          const otherName = props.world.world_bible.factions.find(
-                            (candidate) => candidate.id === otherId
-                          )?.name || otherId;
-                          return otherName + " · " + item.label + " (" + (item.score > 0 ? "+" : "") + item.score + ")";
-                        });
-                      const evidence = props.worldState?.events.find(
-                        (item) => item.id === factionState.last_event_id
-                      )?.summary;
-                      return <div className="world-faction-row" key={factionState.faction_id}>
-                        <div className="world-faction-heading">
-                          <b>{faction?.name || factionState.faction_id}</b>
-                          <span>{members.length} 名成员</span>
-                        </div>
-                        {members.length > 0 && <p>成员：{members.slice(0, 5).join("、")}</p>}
-                        <div className="world-faction-metric">
-                          <span>影响力</span>
-                          <div className="world-progress-track"><i style={{ width: factionState.influence + "%" }} /></div>
-                          <small>{factionState.influence}</small>
-                        </div>
-                        <div className="world-faction-metric">
-                          <span>凝聚力</span>
-                          <div className="world-progress-track"><i style={{ width: factionState.cohesion + "%" }} /></div>
-                          <small>{factionState.cohesion}</small>
-                        </div>
-                        {resources.length > 0 && (
-                          <p>资源可用度：{resources.map(([name, value]) => name + " " + value).join(" · ")}</p>
-                        )}
-                        {relations.length > 0 && <p>对外关系：{relations.join("；")}</p>}
-                        {evidence && <small className="world-faction-evidence">最近行动：{evidence}</small>}
                       </div>;
                     })}
                 </div>
@@ -1835,7 +1848,8 @@ function GameView(props: GameViewProps) {
             </div>
           ))}
           {relationship && <div className="world-state-relationship"><small>{props.turn.speaker_name} · 人物关系</small><b>{relationship.label || "关系变化中"} · {relationship.score > 0 ? "+" : ""}{relationship.score}</b></div>}
-          {props.worldState && props.worldState.inventory.length > 0 && <div className="world-state-inventory"><small>随身物品</small><p>{props.worldState.inventory.map((item) => item.name + (item.quantity > 1 ? " ×" + item.quantity : "")).join("、")}</p></div>}
+          {props.worldState && <InventoryPanel inventory={props.worldState.inventory} />}
+          {props.worldState && <FactionStatusPanel world={props.world} worldState={props.worldState} />}
           {props.sourceIndex && (
             <div className="world-source-index">
               <small>原著资料 · 已建立本机索引</small>
@@ -1865,6 +1879,18 @@ function GameView(props: GameViewProps) {
           </div>
           <div className="player-actions">
             <div className="choice-heading"><span>接下来，你要怎么做？</span><small>选择行动，或写下自己的决定</small></div>
+            <label className="director-style">
+              <span>导演风格</span>
+              <select value={props.directorStyle} disabled={props.busy || props.preferenceLocked || !props.directorStyleEnabled}
+                onChange={event => props.setDirectorStyle(event.currentTarget.value as DirectorStyle)}>
+                <option value="natural_simulation">自然模拟</option>
+                <option value="daily_life">日常生活</option>
+                <option value="balanced">均衡</option>
+                <option value="epic">史诗</option>
+                <option value="high_pressure">高压（仅利用已有压力线索）</option>
+              </select>
+              <small>{props.directorStyleEnabled ? "只调整导演选择倾向，不强迫人物行动或制造危机。" : "离线预览不运行 Director，连接本机 API 后可选择风格。"}</small>
+            </label>
             {props.sessionSaved && <label className="director-preference">
               <input type="checkbox" checked={props.noDirectorIntervention}
                 disabled={props.busy || props.preferenceLocked}
@@ -1874,9 +1900,33 @@ function GameView(props: GameViewProps) {
             <div className="choice-list" aria-label="可信行动">
               <div className="choice-heading"><span>可信行动</span><button type="button" className="button-quiet" disabled={props.busy || !!props.structuredRetry} onClick={props.onRefreshOptions}>刷新行动</button></div>
               {props.optionNotice && <small role="status">{props.optionNotice}</small>}
-              {props.structuredRetry ? <button type="button" className="choice-button" disabled={props.busy} onClick={() => void props.onStructuredAction(props.structuredRetry!)}><span>重试：{props.structuredRetry.label}{optionTarget(props.structuredRetry)}</span><small>{optionDuration(props.structuredRetry)}</small></button> :
-                props.options.map(option => <button type="button" className="choice-button" key={option.selection.option_id} disabled={props.busy} onClick={() => void props.onStructuredAction(option)}><span>{option.label}{optionTarget(option)}</span><small>{optionDuration(option)}</small></button>)}
+              {props.structuredRetry
+                ? ordinaryRetry && <button type="button" className="choice-button" disabled={props.busy} onClick={() => void props.onStructuredAction(ordinaryRetry)}><span>重试：{ordinaryRetry.label}{optionTarget(ordinaryRetry)}</span><small>{optionDuration(ordinaryRetry)}</small></button>
+                : props.options.map(option => <button type="button" className="choice-button" key={option.selection.option_id} disabled={props.busy} onClick={() => void props.onStructuredAction(option)}><span>{option.label}{optionTarget(option)}</span><small>{optionDuration(option)}</small></button>)}
             </div>
+            {props.recipePanel && !props.structuredRetry && <div className="choice-list" aria-label="组合提议">
+              <div className="choice-heading"><span>组合提议 · 尚未执行</span></div>
+              {props.recipePanel.notice && <p role="status">{props.recipePanel.notice}</p>}
+              {props.recipePanel.metadata.recipePreview && <small>预览未推进剧情回合；规划用量（模型调用）：{props.recipePanel.metadata.recipePendingCalls}</small>}
+              {props.recipePanel.metadata.recipeOffer && <>
+                <small>请检查各节点及依赖；实际效果由后端重新校验并结算。</small>
+                {props.recipePanel.metadata.recipeOffer.nodes.map(node =>
+                  <div key={node.node_id}><strong>{node.node_id} · {node.label}</strong><small> · {({ production: "生产", allocation: "分配", evolution: "演化" } as Record<string, string>)[node.operation]} · {node.time_mode === "instant" ? "即时" : node.minutes + " 分钟"} × {node.repeat}</small></div>
+                )}
+                <small>依赖：{props.recipePanel.metadata.recipeOffer.edges.map(([from, to]) => from + " → " + to).join("；") || "无"}</small>
+                <button type="button" className="choice-button" disabled={props.busy}
+                  onClick={() => void props.onStructuredAction(props.recipePanel!.metadata.recipeOffer!.option)}>
+                  <span>确认组合提议</span><small>{optionDuration(props.recipePanel.metadata.recipeOffer.option)}</small>
+                </button>
+              </>}
+              <button type="button" className="button-quiet" disabled={props.busy} onClick={props.onDiscardRecipe}>关闭提议（不执行）</button>
+            </div>}
+            {(props.cohortPromotions.length > 0 || promotionRetry) && <div className="choice-list" aria-label="群体晋升">
+              <div className="choice-heading"><span>群体晋升</span></div>
+              {props.structuredRetry
+                ? promotionRetry && <button type="button" className="choice-button" disabled={props.busy} onClick={() => void props.onStructuredAction(promotionRetry)}><span>重试：{promotionRetry.label}{optionTarget(promotionRetry)}</span><small>{optionDuration(promotionRetry)}</small></button>
+                : props.cohortPromotions.map(option => <button type="button" className="choice-button" key={option.selection.option_id} disabled={props.busy} onClick={() => void props.onStructuredAction(option)}><span>{option.label}{optionTarget(option)}</span><small>{optionDuration(option)}</small></button>)}
+            </div>}
             <div className="choice-list">
               {props.turn.choices.map((choice, index) => (
                 <button className="choice-button" key={choice.id} disabled={props.busy || !!props.structuredRetry} onClick={() => void props.onAction(choice.label)}><span className="choice-index">0{index + 1}</span><span>{choice.label}</span><b>↗</b></button>

@@ -52,7 +52,11 @@ def add_refusal_alias(world):
 def opened(offline, monkeypatch, world, initial, expected="slot"):
     fake, calls = fake_api(monkeypatch, {"time_advance_minutes": 0})
     sid = seed(world, initial)
-    result = both(offline, world, initial.model_dump(mode="json"), sid, "观察", "open")
+    # Keep this mechanism-dedup test independent of N12's balanced ranking:
+    # the original slot is competitive, while a V1 alias is a routine offer.
+    # Epic style deliberately ranks the competitive slot first.
+    result = both(offline, world, initial.model_dump(mode="json"), sid, "观察", "open",
+                  director_style="epic")
     assert opened_ids(result["world_state"]) == [expected]
     assert choices(result)["director-opportunity-" + expected] == (LABEL if expected == "slot" else ALIAS_LABEL)
     return result["world_state"], sid, fake, calls

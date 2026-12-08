@@ -12,6 +12,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, model_validator
 
 from app.services.objective_resolution import BASIS_POINTS, MAX_CHECK_VALUE
+from app.services.ure_math import Quantity
 
 
 class ContestSideSpec(BaseModel):
@@ -29,7 +30,8 @@ class ContestSideSpec(BaseModel):
 
     def points_at_readiness(self, readiness_bp: int) -> int:
         participation_bp = min(self.cohort_count * readiness_bp, self.participation_cap * BASIS_POINTS)
-        return participation_bp * self.points_per_round * self.compatibility_bp // (BASIS_POINTS ** 2)
+        return Quantity(participation_bp * self.points_per_round, BASIS_POINTS,
+                        "contest_point").scaled(self.compatibility_bp).floor()
 
 
 class ObjectiveContestSpec(BaseModel):

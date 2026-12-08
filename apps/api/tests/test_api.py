@@ -188,10 +188,12 @@ def test_provider_settings_never_returns_api_key(tmp_path, monkeypatch) -> None:
 
     env_path = tmp_path / ".env"
     monkeypatch.setattr(main_module, "ENV_PATH", env_path)
-    monkeypatch.delenv("LLM_BASE_URL", raising=False)
-    monkeypatch.delenv("LLM_API_KEY", raising=False)
-    monkeypatch.delenv("LLM_MODEL", raising=False)
-    monkeypatch.delenv("LLM_CHAT_COMPLETIONS_PATH", raising=False)
+    # Register even absent keys for monkeypatch undo: the endpoint writes
+    # directly to os.environ rather than through this fixture.
+    for key in ("LLM_BASE_URL", "LLM_API_KEY", "LLM_MODEL",
+                "LLM_CHAT_COMPLETIONS_PATH"):
+        monkeypatch.setenv(key, "")
+        monkeypatch.delenv(key)
 
     response = client.put(
         "/api/settings/provider",
@@ -218,6 +220,8 @@ def test_provider_settings_keep_existing_key_when_input_is_blank(tmp_path, monke
     env_path = tmp_path / ".env"
     monkeypatch.setattr(main_module, "ENV_PATH", env_path)
     monkeypatch.setenv("LLM_API_KEY", "already-saved-key")
+    for key in ("LLM_BASE_URL", "LLM_MODEL", "LLM_CHAT_COMPLETIONS_PATH"):
+        monkeypatch.setenv(key, "")
 
     response = client.put(
         "/api/settings/provider",
@@ -340,6 +344,13 @@ def test_budget_settings_are_saved_locally_and_prices_are_returned(tmp_path, mon
 
     env_path = tmp_path / ".env"
     monkeypatch.setattr(main_module, "ENV_PATH", env_path)
+    # The budget endpoint also mutates process settings directly.
+    for key in ("EDEN_BUDGET_ENABLED", "EDEN_SESSION_BUDGET_USD",
+                "EDEN_PRIMARY_MAX_OUTPUT_TOKENS", "EDEN_STORY_RESERVE_RATIO"):
+        monkeypatch.setenv(key, "")
+    for provider in ("PRIMARY", "JEV"):
+        for price in ("INPUT", "CACHED_INPUT", "OUTPUT"):
+            monkeypatch.setenv(f"EDEN_{provider}_{price}_USD_PER_MILLION", "")
     response = client.put(
         "/api/settings/budget",
         json={

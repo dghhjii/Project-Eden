@@ -11,6 +11,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, model_validator
 
 from app.services.objective_resolution import DENOMINATOR, MAX_CHECK_VALUE, ObjectiveCheckResult
+from app.services.ure_math import Quantity, integrate_rate
 
 
 class WorkInput(BaseModel):
@@ -49,7 +50,8 @@ class ObjectiveWorkSpec(BaseModel):
         if self.kind == "progress":
             if self.base_rate is None or any(x is not None for x in batch_fields):
                 raise ValueError("progress fields conflict")
-            if self.base_rate * self.efficiency_bp * self.compatibility_bp % DENOMINATOR:
+            if Quantity(self.base_rate, 1, self.output_unit).scaled(
+                    self.efficiency_bp, self.compatibility_bp).mantissa % DENOMINATOR:
                 raise ValueError("choose finer integer progress units for exact per-minute rate")
         elif (self.base_rate is not None or any(x is None for x in batch_fields)
               or self.efficiency_bp != 10000 or self.compatibility_bp != 10000):
@@ -58,7 +60,8 @@ class ObjectiveWorkSpec(BaseModel):
 
     @property
     def rate(self) -> int:
-        return (self.base_rate or 0) * self.efficiency_bp * self.compatibility_bp // DENOMINATOR
+        return Quantity(self.base_rate or 0, 1, self.output_unit).scaled(
+            self.efficiency_bp, self.compatibility_bp).floor()
 
     def effect_bound(self, minutes: int) -> int:
         # Conservative legacy routing guard, not arithmetic across resource units.
@@ -121,7 +124,7 @@ def compute_work(spec: ObjectiveWorkSpec, values: dict[str, int], *,
         limits = [(requested_minutes, "time_budget"), *[(n, "resource_limit") for n in resource_caps],
                   ((room + rate - 1) // rate if rate else 0, "target_capacity" if rate else "zero_rate")]
         minutes, limit = min(limits, key=lambda item: item[0])
-        gain = min(room, rate * minutes)
+        gain = min(room, integrate_rate(Quantity(rate, 1, spec.output_unit), minutes).whole)
         batches = 0
         debit_units = minutes
     else:

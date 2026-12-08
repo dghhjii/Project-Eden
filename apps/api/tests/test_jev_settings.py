@@ -10,9 +10,12 @@ def test_jev_settings_store_key_without_returning_it(tmp_path, monkeypatch) -> N
 
     env_path = tmp_path / ".env"
     monkeypatch.setattr(main_module, "ENV_PATH", env_path)
-    monkeypatch.delenv("JEV_API_KEY", raising=False)
-    monkeypatch.delenv("JEV_ENABLED", raising=False)
-    monkeypatch.delenv("JEV_MODEL", raising=False)
+    # The settings endpoint writes directly to os.environ. Register every
+    # key before deleting it, including keys initially absent on clean CI.
+    # delenv(..., raising=False) alone does not track absent keys for undo.
+    for key in ("JEV_API_KEY", "JEV_ENABLED", "JEV_MODEL"):
+        monkeypatch.setenv(key, "")
+        monkeypatch.delenv(key)
     monkeypatch.setenv("LLM_BASE_URL", "https://gateway.example/v1")
     monkeypatch.setenv("LLM_API_KEY", "unrelated-main-key")
 

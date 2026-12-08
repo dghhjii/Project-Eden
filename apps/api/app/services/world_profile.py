@@ -12,6 +12,7 @@ from pydantic import BaseModel, ConfigDict, computed_field
 
 from app.schemas import WorldBible
 from app.services.rule_engine import RulePackage
+from app.services.objective_resolution import MixedObjectiveCheckSpec, LayeredObjectiveCheckSpec
 
 MechanicsMode = Literal["disabled", "attributes_only", "enabled", "invalid"]
 
@@ -54,6 +55,15 @@ def resolve_world_profile(bible: WorldBible) -> WorldProfile:
     """
     try:
         package = RulePackage.model_validate(bible.mechanics or {}).model_copy(deep=True)
+        locations = {item.id for item in bible.locations}
+        for rule in package.actions.values():
+            check = rule.objective_check
+            if isinstance(check, MixedObjectiveCheckSpec) and not set(
+                    check.mixed_attributes.environment_factors_bp).issubset(locations):
+                raise ValueError("mixed capability references an unknown world location")
+            if isinstance(check, LayeredObjectiveCheckSpec) and not set(
+                    check.layered_attributes.environment_factors_bp).issubset(locations):
+                raise ValueError("layered capability references an unknown world location")
     except (ValueError, TypeError):
         package = None
     return WorldProfile(

@@ -9,6 +9,7 @@ from collections import Counter
 
 from app.schemas import StoryResult, WorldDefinition, WorldState
 from app.services.story_threads import _persistent_goal_summary
+from app.services.state_transition import CURRENT_WORLD_STATE_SCHEMA_VERSION, STORY_THREAD_SCHEMA_VERSION
 from app.services import opportunity_rules
 
 TERMINAL = {"resolved", "failed", "abandoned"}
@@ -17,7 +18,8 @@ GOAL_THREAD_STATE = {"completed": "resolved", "failed": "failed", "abandoned": "
 
 def project_story_result(world: WorldDefinition, state: WorldState) -> StoryResult | None:
     rules = world.world_bible.story_result_rules
-    if not rules or state.schema_version != 14 or state.turn_index < 1:
+    if (not rules or state.turn_index < 1
+            or not STORY_THREAD_SCHEMA_VERSION <= state.schema_version <= CURRENT_WORLD_STATE_SCHEMA_VERSION):
         return None
     if len(rules) > 16 or len({rule.id for rule in rules}) != len(rules):
         return None

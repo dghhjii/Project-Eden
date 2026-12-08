@@ -335,7 +335,7 @@ def mixed_openings(snapshot):
 
 @pytest.mark.parametrize("genre", GENRES, ids=["fantasy", "science-fiction"])
 @pytest.mark.parametrize("selection,free_key,selected", [
-    ("local", "free", "alias"),
+    ("local", "free", "free"),
     ("local", "a-free", "a-free"),
     ("pair:supply:second", "free", "second"),
     ("open:free", "free", "free"),
@@ -358,8 +358,12 @@ def test_cross_genre_mixed_pool_actual_choice_and_shared_limits(
     # Exact same finite typed pool in both reskins. Not merely a genre label:
     # the bound resource and reward attributes and actual rule labels differ.
     final = final_snapshot(world, initial)
-    ranked = ranked_opportunity_candidates(world, initial, final, (), frozenset())
-    expected = sorted(["alias", "second", free_key])
+    # Balanced Director policy ranks standalone opportunities before paired
+    # competition candidates; stable IDs break ties within each policy class.
+    # Assert the policy order explicitly rather than imposing global lexical order.
+    ranked = ranked_opportunity_candidates(
+        world, initial, final, (), frozenset(), director_style="balanced")
+    expected = [free_key, "alias", "second"]
     assert [p.payload.opportunity_id for p in ranked] == expected
     assert [p.action_kind for p in ranked] == [
         "system.opportunity_open" if key == free_key else "system.external_pair"
@@ -367,7 +371,8 @@ def test_cross_genre_mixed_pool_actual_choice_and_shared_limits(
     assert len({p.proposal_id for p in ranked}) == 3
     assert len({p.payload.mechanism_digest for p in ranked
                 if p.action_kind == "system.external_pair"}) == 2
-    assert ranked_opportunity_candidates(world, initial, final, (), frozenset()) == ranked
+    assert ranked_opportunity_candidates(
+        world, initial, final, (), frozenset(), director_style="balanced") == ranked
 
     neutral = {"time_advance_minutes": 0}
     fake, calls = configure_api(monkeypatch, neutral)
@@ -557,7 +562,14 @@ def test_primary_creative_pair_actual_bounded_consumer(offline, monkeypatch, cas
         context = json.loads(call.state)
         assert context.get("creative_pair_suggestion") == hint
         assert "no_intervention" in call.questions["director_opportunity"]["criteria"]
-        assert set(context) <= {"turn_index", "candidates", "creative_pair_suggestion"}
+        assert set(context) <= {"turn_index", "candidates", "director_style",
+                                "director_policy", "creative_pair_suggestion"}
+        assert context["director_style"] == "balanced"
+        policy = context["director_policy"]
+        assert policy["style"] == context["director_style"]
+        assert policy["cooldown_minutes"] == 60
+        assert policy["strategy"] in {"observe", "foreshadow", "advance_existing_story",
+                                      "raise_pressure", "alleviate", "resolve"}
         assert "creative_pair_suggestion" not in context or hint in call.questions["director_opportunity"]["criteria"]
     assert balance(state) == (2 if expected else 0)
     assert len(records(state)) == len(accepted_grants(state)) == int(expected is not None)

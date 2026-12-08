@@ -1272,3 +1272,28 @@ Eligible retained event requires unique nonempty ID, turn and game clock not in 
 ## F6-P03 derived arrival appraisal (candidate)
 
 Opt-in character local utility only. Requires unique actor-known retained typed departure/arrival events, matching owned arrived travel, exact clocks/location/lineage and completed travel dependency of candidate plan step. No interpretation of natural-language summaries. One latest eligible receipt per candidate (v1 goal-continuation encouragement max 30, minus one per ten elapsed game minutes, zero at 300); no sum across arrivals, no persisted emotional or belief state, no relation/goal/resource effect, no added time. Recompute from accepted snapshot; zero elapsed/reload/replay identical, pruned/invalid evidence no bonus (unknown, not evidence of no emotion). Existing action proposals and acceptance remain authoritative. First bounded feedback only, not a full psychology model. See F6 plan; F11 acceptance precedes final F10 live provider verification.
+
+## URE2 U06 dual-entry equivalence (EDEN-ADR-URE2-001, 2026-12-04)
+
+Dual-entry gameplay state equality is a standing contract between the
+ephemeral `POST /api/game/turn` path and the saved
+`POST /api/sessions/{id}/turns` path: given the same reviewed world, the same
+equivalent starting state and the same action, both must produce identical
+game-time, character attributes, resources, accepted events, NPC
+goals/plans/tasks, opportunities, competition results and offered player
+choices.
+
+Exactly one field is exempt: `ure_progress_checkpoints_json`. Per the U06
+execution contract this checkpoint may be minted only under a trusted saved
+scope (`scope[0] == "saved"`); the ephemeral path must not create one. The
+exemption is therefore precise, single-field and directional, not a general
+licence for entry divergence.
+
+The field remains authoritative saved state: it participates in save
+integrity, atomic F3 commit, replay, restore and old-save migration checks. It
+is excluded only from the per-request gameplay comparison.
+
+Tests must not weaken the shared dual-entry helper. A test that needs this
+exemption uses an explicit local projection that removes only this field, and
+documents the ruling. Any future U06 capability needs its own reviewed
+shared-support scope rather than inheriting this exemption.

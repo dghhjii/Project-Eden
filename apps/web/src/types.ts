@@ -164,7 +164,7 @@ export interface WorldDefinition {
 
 export type SceneMood = "mystery" | "warm" | "tension" | "somber" | "serene";
 export type SceneTransition = "cut" | "fade" | "dissolve";
-export type SceneSlot = "left" | "center" | "right";
+export type SceneSlot = "far_left" | "left" | "center" | "right" | "far_right";
 export type CharacterExpression = "neutral" | "smile" | "serious" | "surprised" | "sad" | "angry" | "thinking";
 
 export interface SceneCharacterPlan {
@@ -405,6 +405,9 @@ export interface WorldState {
   simulation_decisions?: SimulationDecisionState[];
   last_jev_evaluation_day?: number;
   last_jev_evaluation_turn?: number;
+  director_last_intervention_minute?: number;
+  director_last_intervention_turn?: number;
+  director_cooldown_until_minute?: number;
   tasks?: WorldTaskState[];
   relationships: RelationshipState[];
   npc_relationships?: NPCRelationshipState[];

@@ -120,6 +120,55 @@ def test_npl03_no_partial_or_unauthorized_program(fault):
     assert not grant.grant_legal(world, final, KEY)
 
 
+@pytest.mark.parametrize("mechanism", [
+    "objective_check", "objective_work", "objective_work_gate",
+    "objective_allocation_gate", "objective_contest",
+])
+def test_npl03_v5_debit_consumer_rejects_every_ure_mechanism(mechanism):
+    """EDEN-ADR-URE2-002: a V5 debit consumer must stay an ordinary rule.
+
+    The composable debit subclass must not escape the non-URE guard that main
+    already enforced for the V4 base class. This covers all five specialised
+    URE mechanisms, not only the Check consumer that first exposed the gap.
+    The paired-opening claim rule is a different object and is unaffected.
+    """
+    from test_objective_resolution import check_config
+    from test_objective_work import work_config
+    from test_director_opportunities import configure_numeric_allocation
+
+    world, initial, source = prepare()
+    final = settled(world, initial)
+    assert pair.proposals_for(world, final), "fixture must be eligible before the fault"
+    config = check_config()
+    world.world_bible.mechanics["attributes"]["aptitude"] = {
+        "kind": "integer", "label": "能力", "default": 80,
+        "minimum": 0, "maximum": 100, "unit": "skill-point"}
+    final.entity_attributes["character:hero"]["aptitude"] = 80
+    rule = world.world_bible.mechanics["actions"][RULE]
+    if mechanism == "objective_check":
+        rule["objective_check"] = config
+    elif mechanism == "objective_work":
+        rule["objective_work"] = work_config(
+            output_attribute="aptitude", output_unit="skill-point")
+    elif mechanism == "objective_work_gate":
+        rule["objective_work_gate"] = config
+    elif mechanism == "objective_allocation_gate":
+        rule["objective_allocation_gate"] = config
+    else:
+        rule["objective_contest"] = config
+    assert not pair.proposals_for(world, final)
+    assert not grant.grant_proposals(world, final)
+
+
+def test_npl03_v5_paired_claim_keeps_lawful_allocation_gate():
+    """The claim rule is a distinct consumer and keeps its reviewed gate."""
+    world, initial, source = prepare()
+    final = settled(world, initial)
+    slot, opening, claim = op.config_for(world, "slot")
+    assert claim.objective_allocation_gate is not None
+    assert pair.proposals_for(world, final)
+
+
 def test_npl03_exact_normalized_reference_atomicity_and_retention(monkeypatch):
     from app.services.action_executor import ExternalPairHandler
     from app.domain.actions import ActionProposal, OpportunityOpenPayload, ResourceGrantPayload

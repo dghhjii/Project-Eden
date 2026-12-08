@@ -429,6 +429,18 @@ def confirmed_rule_receipt(
 def safe_rule_outcome_turn(
     state: WorldState, receipt: RuleActionAcceptance | None,
 ) -> StoryTurn:
+    if receipt is not None and "【URE Contest-v2；" in receipt.event_summary:
+        return safe_outcome_turn(state, chapter="竞赛阶段结算", narration=receipt.event_summary,
+                                 dialogue="本次只确认已经结算的对抗阶段。")
+    if receipt is not None and receipt.outcome == "partial":
+        return safe_outcome_turn(state, chapter="行动部分达成",
+                                 narration=receipt.event_summary,
+                                 dialogue="本次只确认已结算的部分成果。")
+    if (receipt is not None and receipt.outcome == "failure"
+            and "【URE Check-graded-v1；" in receipt.event_summary):
+        return safe_outcome_turn(state, chapter="行动未达成预期",
+                                 narration=receipt.event_summary,
+                                 dialogue="本次尝试已结算失败成本与耗时。")
     if receipt is not None and receipt.outcome == "failure":
         return safe_outcome_turn(
             state, chapter="行动未达成预期",
@@ -453,6 +465,11 @@ def reconcile_rule_action_outcome(
         from app.services.world_profile import resolve_world_profile
         package = resolve_world_profile(context.world.world_bible).rule_package
         rule = package.actions.get(proposal.action_id) if package is not None else None
+        from app.services.rule_engine import GradedActionRule
+        if isinstance(rule, GradedActionRule):
+            return safe_outcome_turn(context.accepted_state, chapter="多等级检定结算",
+                                     narration=receipt.event_summary,
+                                     dialogue="请根据实际结算结果决定下一步。")
         if rule is not None and rule.objective_work is not None:
             return safe_outcome_turn(context.accepted_state, chapter="客观工作结算",
                                      narration=receipt.event_summary,
@@ -808,6 +825,10 @@ def reconcile_director_opening(
         STATE, MAX_DEFINITIONS, definitions, event_id, open_candidate,
         canonical_opening_event, claim_available,
     )
+    from app.services.state_transition import (
+        CURRENT_WORLD_STATE_SCHEMA_VERSION as OPPORTUNITY_SCHEMA_CEILING,
+        STORY_THREAD_SCHEMA_VERSION as OPPORTUNITY_SCHEMA_FLOOR,
+    )
 
     world, previous, final = context.world, context.current_state, context.accepted_state
     from app.services.external_resource_grant import paired_keys
@@ -832,7 +853,8 @@ def reconcile_director_opening(
     if (before_opening is not None and opening_key is not None
             and accepted_opening is not None and fresh == {opening_key}
             and 1 <= len(entities) <= MAX_DEFINITIONS
-            and previous.schema_version == before_opening.schema_version == final.schema_version == 14
+            and previous.schema_version == before_opening.schema_version == final.schema_version
+            and OPPORTUNITY_SCHEMA_FLOOR <= final.schema_version <= OPPORTUNITY_SCHEMA_CEILING
             and final.turn_index == before_opening.turn_index == previous.turn_index + 1):
         try:
             # Re-derive the exact detached F2 candidate, not a second action.
@@ -842,6 +864,12 @@ def reconcile_director_opening(
             expected = open_candidate(world, before_opening, opening_key)
             event = canonical_opening_event(world, before_opening, opening_key)
             expected.events.append(event)
+            # N12's F3 opening receipt also starts the director's game-time
+            # cooldown. Rebuild that same accepted policy state here so the
+            # reconciliation candidate matches F3 exactly; natural events do
+            # not pass through this director-only receipt path.
+            from app.services.director_policy import record_director_intervention
+            record_director_intervention(expected)
             if (event.id in new_ids and event.id not in {e.id for e in before_opening.events}
                     and accepted_opening == event.model_dump_json()
                     and expected == final and claim_available(world, final, opening_key)):
@@ -886,6 +914,11 @@ def reconcile_director_grant(turn, context, before, key, accepted_event):
             expected = grant_candidate(world, before, key)
             event = canonical_event(world, before, key)
             expected.events.append(event)
+            # F3 stamps the accepted Director intervention after the resource
+            # write. Mirror that exact policy-owned cooldown before comparing
+            # the complete snapshot; otherwise valid grant/debit receipts fail.
+            from app.services.director_policy import record_director_intervention
+            record_director_intervention(expected)
             if (expected == final and event.id in ids
                     and not any(e.id == event.id for e in before.events)
                     and event.model_dump_json() == accepted_event):
@@ -939,6 +972,11 @@ def reconcile_director_pair(turn, context, before, proposal, accepted_events):
             and fresh_grants == {proposal.payload.grant_id}):
         try:
             expected, events = settled_candidate(world, before, proposal)
+            # F3 records one cooldown for the accepted pair as a single
+            # Director intervention. Include that same owned mutation in the
+            # read-side reconstruction, without relaxing the snapshot check.
+            from app.services.director_policy import record_director_intervention
+            record_director_intervention(expected)
             if (expected == final and all(e.id in ids for e in events)
                     and tuple(e.model_dump_json() for e in events) == accepted_events):
                 notice = "\n".join(e.summary for e in events)

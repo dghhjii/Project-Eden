@@ -14,7 +14,10 @@ from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.domain.source_provenance import SourceSpanMismatch
-from app.database import MAX_DATABASE_BACKUP_BYTES, create_database_backup, restore_database_backup
+from app.services.rule_engine import ContestReviewRequired, has_directed_contest
+from app.database import (MAX_DATABASE_BACKUP_BYTES, AuditStorageCapacityError,
+                          ContestAuditBackupIntegrityError,
+                          create_database_backup, restore_database_backup)
 from app.schemas import (
     BudgetSettingsRequest,
     BudgetSettingsResponse,
@@ -28,6 +31,7 @@ from app.schemas import (
     ProviderSettingsResponse,
     ProviderTestResponse,
     GameTurnResponse,
+    StoryTurn,
     SessionCreateRequest,
     SessionCreateResponse,
     SessionDeleteResponse,
@@ -37,6 +41,10 @@ from app.schemas import (
     SessionTurnResponse,
     WorldCompileRequest,
     WorldCompileResponse,
+)
+from app.repositories.appearances import (
+    AppearanceConflict, PlayerPortraitEdit, read_appearance, edit_player_appearance,
+    FullPortraitInitialization, initialize_full_appearance, read_player_image,
 )
 from app.repositories.sources import retrieve_source_context
 from app.repositories.sessions import (
@@ -49,7 +57,17 @@ from app.repositories.sessions import (
     list_sessions,
 )
 from app.services.story_director import direct_story_turn
-from app.services.decision_router import route_player_action
+from app.services.decision_router import (ActionRoute, route_player_action, is_recipe_planning_request,
+                                          _explicit_recipe_request)
+from app.services.ure_recipe_preview_usage import (
+    saved_turn_lease, load_pending, check_preview_capacity, store_preview_usage,
+    clear_committed, usage_summary,
+)
+from app.services.budget_manager import prepare_runtime_budget
+from app.services.usage_tracking import append_runtime_usage
+from app.compat.legacy_runtime import (runtime_metadata_from_legacy_state,
+                                      project_runtime_metadata_to_legacy_state)
+from app.services.ure_dynamic_recipe import issue_recipe_offer, resolve_recipe_offer
 from app.services.turn_coordinator import TurnRejected, coordinate_turn
 from app.services.routing_telemetry import record, trace_turn
 from app.services.llm_client import OpenAICompatibleClient, cache_metrics_from_usage
@@ -62,7 +80,9 @@ from app.services.world_review import (
     ReviewConflict, review_workspace,
 )
 from app.services.state_engine import create_initial_world_state
-from app.services.structured_actions import action_options, resolve_selection
+from app.services.ure_initialization import InitializationReviewRequired, has_initialization_record
+from app.services.ure_cohort_initialization import has_cohort_record
+from app.services.structured_actions import action_option_groups, resolve_selection
 
 logger = logging.getLogger(__name__)
 
@@ -81,7 +101,7 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=origins,
     allow_credentials=False,
-    allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["Content-Type", "Authorization"],
 )
 
@@ -95,6 +115,10 @@ def health() -> dict[str, str]:
 def download_database_backup_endpoint() -> Response:
     try:
         payload = create_database_backup()
+    except AuditStorageCapacityError:
+        raise HTTPException(status_code=409, detail="私有检定存档超过可恢复备份容量。") from None
+    except ContestAuditBackupIntegrityError:
+        raise HTTPException(status_code=409, detail="私有对抗证据无效，未生成可恢复备份。") from None
     except OSError:
         raise HTTPException(status_code=500, detail="创建本机存档备份失败。") from None
 
@@ -457,16 +481,29 @@ def _turn_rejected_http_error(error: TurnRejected) -> HTTPException:
 
 
 def _ephemeral_snapshot(world, state):
+    from app.services.npl_dsl_compiler import validate_snapshot as validate_n06_snapshot
+    try:
+        validate_n06_snapshot(world, state)
+    except (ValueError, TypeError, KeyError) as error:
+        raise HTTPException(status_code=409, detail="N06 剧情程序定义或快照无效。") from error
     if (state.turn_index == 0 and not state.current_location_id
             and not state.explored_location_ids and not state.events):
+        if has_initialization_record(world) or has_cohort_record(world):
+            raise HTTPException(status_code=409, detail="请使用已确认校准的新存档初始快照；临时空白请求不能确认审核。")
         return create_initial_world_state(world)
     return state
 
 
-def _structured_route_or_conflict(world, state, selection, scope):
+def _structured_route_or_conflict(world, state, selection, scope, *, contest_review=None):
     if selection is None:
         return None
-    route = resolve_selection(world, state, selection, scope)
+    binding = resolve_recipe_offer(world, state, selection, scope=scope)
+    if binding is not None:
+        return ActionRoute(mode="local", reason="deterministic_rule", action_id=binding.rule_id,
+                           action_label=binding.rule.label, confidence=1.0, model="local-rule-engine",
+                           task_category="deterministic_rule", initial_route="local",
+                           eligibility_reason="exact_rule", dynamic_recipe=binding)
+    route = resolve_selection(world, state, selection, scope, contest_review=contest_review)
     if route is None:
         raise HTTPException(status_code=409, detail={
             "code": "invalid_action_option",
@@ -479,11 +516,39 @@ def _saved_option_scope(session_id, session):
     return ("saved", session_id, session["database_generation"])
 
 
+@app.post("/api/game/narrative-programs/{program_id}/preview")
+def preview_ephemeral_narrative_program(program_id: str, request: ActionOptionsRequest):
+    """Read-only N07 root decision; never accept a caller-supplied observer."""
+    from app.services.npl_condition_evaluator import player_preview
+    state = _ephemeral_snapshot(request.world, request.world_state)
+    try:
+        return player_preview(request.world, state, program_id)
+    except (ValueError, TypeError, KeyError):
+        raise HTTPException(status_code=409, detail="剧情程序当前不可预览。") from None
+
+
+@app.get("/api/sessions/{session_id}/narrative-programs/{program_id}/preview")
+def preview_saved_narrative_program(session_id: str, program_id: str):
+    """A real read-only repository connection; do not repair or advance saves."""
+    from app.services.npl_condition_evaluator import player_preview
+    try:
+        session = get_session(session_id, read_only=True)
+        if session is None:
+            raise HTTPException(status_code=404, detail="存档不存在或已被删除。")
+        state = session["world_state"]
+        if state.turn_index != session["turn_count"]:
+            raise ValueError("inconsistent saved revision")
+        return player_preview(session["world"], state, program_id)
+    except (ValueError, TypeError, KeyError):
+        raise HTTPException(status_code=409, detail="剧情程序当前不可预览。") from None
+
+
 @app.post("/api/game/action-options", response_model=ActionOptionsResponse, response_model_exclude_none=True)
 def game_action_options_endpoint(request: ActionOptionsRequest) -> ActionOptionsResponse:
     state = _ephemeral_snapshot(request.world, request.world_state)
+    options, cohort_promotions = action_option_groups(request.world, state, ("ephemeral",))
     return ActionOptionsResponse(revision=state.turn_index,
-        options=list(action_options(request.world, state, ("ephemeral",))))
+        options=list(options), cohort_promotions=list(cohort_promotions))
 
 
 @app.get("/api/sessions/{session_id}/action-options", response_model=ActionOptionsResponse, response_model_exclude_none=True)
@@ -494,14 +559,58 @@ def saved_action_options_endpoint(session_id: str) -> ActionOptionsResponse:
     state = session["world_state"]
     if state.turn_index != session["turn_count"]:
         raise HTTPException(status_code=409, detail="存档回合编号不一致。")
+    options, cohort_promotions = action_option_groups(
+        session["world"], state, _saved_option_scope(session_id, session),
+        contest_review=session["world_review"],
+    )
     return ActionOptionsResponse(revision=state.turn_index,
-        options=list(action_options(session["world"], state, _saved_option_scope(session_id, session))))
+        options=list(options), cohort_promotions=list(cohort_promotions))
+
+
+def _preview_turn(request, route):
+    return StoryTurn(chapter="组合方案", narration="已检查可用规则，尚未执行任何组合。",
+                     speaker_name=request.world.protagonist_name,
+                     speaker_role=request.world.protagonist_role,
+                     dialogue="请确认方案后再执行。" if route.recipe_proposal else "目前没有可确认的组合方案。",
+                     choices=[])
+
+
+async def _read_only_recipe_route(request, metadata, *, saved_scope=True):
+    runtime = prepare_runtime_budget(metadata, request.world_state.turn_index)
+    if saved_scope:
+        route = await route_player_action(request, runtime_metadata=runtime)
+    else:
+        projected = project_runtime_metadata_to_legacy_state(request.world_state, runtime)
+        route = await route_player_action(request.model_copy(update={"world_state": projected}))
+    if not route.recipe_planning_only:
+        raise HTTPException(status_code=409, detail="规划请求不符合组合提议准入条件。")
+    return route
+
+
+def _configured_npl_recipe_port():
+    """Supply only configured N13 transport; preserve local director choices."""
+    port = JevClient()
+    return port if port.configured else None
 
 
 @app.post("/api/game/turn", response_model=GameTurnResponse)
 @trace_turn("ephemeral")
 async def game_turn_endpoint(request: GameTurnRequest) -> GameTurnResponse:
     current_state = _ephemeral_snapshot(request.world, request.world_state)
+    preview_request = request.model_copy(update={"world_state": current_state})
+    if request.structured_action is None and is_recipe_planning_request(preview_request):
+        prior = runtime_metadata_from_legacy_state(current_state)
+        route = await _read_only_recipe_route(preview_request, prior, saved_scope=False)
+        runtime = prepare_runtime_budget(prior, current_state.turn_index)
+        if route.usage is not None or route.estimated_cost_usd is not None:
+            append_runtime_usage(runtime, turn_index=current_state.turn_index + 1,
+                                 provider="jev", task_type="action_routing", model=route.model,
+                                 usage=route.usage, estimated_cost_usd=route.estimated_cost_usd)
+        projected = project_runtime_metadata_to_legacy_state(current_state, runtime)
+        return GameTurnResponse(turn=_preview_turn(preview_request, route), world_state=projected,
+            model=route.model, cache=CacheMetrics(), recipe_usage=usage_summary(runtime, prior),
+            recipe_proposal=issue_recipe_offer(request.world, current_state, route.recipe_proposal,
+                                               scope=("ephemeral",)))
     structured_route = _structured_route_or_conflict(
         request.world, current_state, request.structured_action, ("ephemeral",))
     request = request.model_copy(update={"world_state": current_state, "structured_action": None,
@@ -509,7 +618,9 @@ async def game_turn_endpoint(request: GameTurnRequest) -> GameTurnResponse:
     try:
         candidate = await coordinate_turn(
             request, direct_story=direct_story_turn, run_social=run_jev_social_simulation,
+            recipe_port=_configured_npl_recipe_port(),
             ephemeral_semantic_route=route_player_action,
+            replay_scope=("ephemeral", "ephemeral"),
             **({"structured_route": structured_route} if structured_route is not None else {}),
         )
     except TurnRejected as error:
@@ -518,8 +629,12 @@ async def game_turn_endpoint(request: GameTurnRequest) -> GameTurnResponse:
         turn=candidate.turn,
         world_state=candidate.world_state,
         state_warnings=candidate.state_warnings,
+        npl_composition_observations=list(candidate.npl_composition_observations),
         model=candidate.model,
         cache=candidate.cache,
+        recipe_proposal=(issue_recipe_offer(request.world, candidate.world_state,
+                                             candidate.route_decision.recipe_proposal, scope=("ephemeral",))
+                         if candidate.route_decision is not None else None),
     )
     record("turn_end", "ephemeral_returned")
     return response
@@ -527,6 +642,7 @@ async def game_turn_endpoint(request: GameTurnRequest) -> GameTurnResponse:
 
 @app.post("/api/sessions", response_model=SessionCreateResponse)
 def create_session_endpoint(request: SessionCreateRequest) -> SessionCreateResponse:
+    from app.services.npl_dsl_compiler import ProgramReviewRequired
     try:
         created = create_session(
             request.world,
@@ -537,6 +653,14 @@ def create_session_endpoint(request: SessionCreateRequest) -> SessionCreateRespo
         )
     except SourceSpanMismatch as error:
         raise HTTPException(status_code=422, detail="来源坐标与原文不匹配。") from error
+    except InitializationReviewRequired as error:
+        raise HTTPException(status_code=409, detail="初始数值配置必须经当前世界审核确认。") from error
+    except ContestReviewRequired:
+        raise HTTPException(status_code=409, detail="竞赛配置必须经当前世界审核确认。") from None
+    except ProgramReviewRequired:
+        raise HTTPException(status_code=409, detail="N06 剧情程序必须经当前世界审核确认。") from None
+    except AuditStorageCapacityError:
+        raise HTTPException(status_code=409, detail="存档容量已达可恢复备份上限，未创建新存档。") from None
     return SessionCreateResponse(**created)
 
 
@@ -551,6 +675,49 @@ def get_session_endpoint(session_id: str) -> SessionDetail:
     if session is None:
         raise HTTPException(status_code=404, detail="存档不存在或已被删除。")
     return SessionDetail(**session)
+
+
+@app.get("/api/sessions/{session_id}/appearances/{character_id}")
+def get_saved_appearance(session_id: str, character_id: str):
+    try:
+        return read_appearance(session_id, character_id)
+    except KeyError:
+        raise HTTPException(status_code=404, detail="存档或角色不存在。") from None
+    except ValueError:
+        raise HTTPException(status_code=409, detail="外貌记录不可用。") from None
+
+
+@app.put("/api/sessions/{session_id}/appearances/{character_id}/full")
+def initialize_saved_full_appearance(session_id: str, character_id: str,
+                                     request: FullPortraitInitialization):
+    try:
+        return initialize_full_appearance(session_id, character_id, request)
+    except KeyError:
+        raise HTTPException(status_code=404, detail="存档或角色不存在。") from None
+    except (AppearanceConflict, ValueError):
+        raise HTTPException(status_code=409, detail="外貌记录冲突，请重新读取存档。") from None
+
+
+@app.patch("/api/sessions/{session_id}/appearances/{character_id}")
+def edit_saved_player_appearance(session_id: str, character_id: str, request: PlayerPortraitEdit):
+    try:
+        return edit_player_appearance(session_id, character_id, request)
+    except KeyError:
+        raise HTTPException(status_code=404, detail="存档或角色不存在。") from None
+    except PermissionError:
+        raise HTTPException(status_code=403, detail="只能编辑唯一确定的玩家角色。") from None
+    except (AppearanceConflict, ValueError):
+        raise HTTPException(status_code=409, detail="外貌已变化，请重新打开编辑器。") from None
+
+
+@app.get("/api/sessions/{session_id}/appearances/{character_id}/image/{portrait_id}")
+def get_player_portrait_image(session_id: str, character_id: str, portrait_id: str):
+    try:
+        png = read_player_image(session_id, character_id, portrait_id)
+    except (KeyError, ValueError):
+        raise HTTPException(status_code=404, detail="图片不存在或不可用。") from None
+    return Response(png, media_type="image/png", headers={
+        "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"})
 
 
 def _load_session_or_conflict(session_id: str):
@@ -586,9 +753,51 @@ async def create_session_turn_endpoint(
     session_id: str,
     request: SessionTurnRequest,
 ) -> SessionTurnResponse:
-    session = _load_session_or_conflict(session_id)
+    try:
+        with saved_turn_lease(session_id, exclusive=(request.structured_action is None
+                and _explicit_recipe_request(request.player_action))):
+            return await _create_session_turn(session_id, request)
+    except TurnRequestIdentityError as exc:
+        raise _turn_identity_http_error(exc) from exc
+    except (ValueError, OSError) as exc:
+        raise HTTPException(status_code=409, detail="存档或规划用量账本暂不可用，本回合未提交。") from exc
+
+
+async def _create_session_turn(session_id, request):
+    potential_preview = request.structured_action is None and _explicit_recipe_request(request.player_action)
+    session = (get_session(session_id, read_only=True) if potential_preview else _load_session_or_conflict(session_id))
     if session is None:
         raise HTTPException(status_code=404, detail="存档不存在或已被删除。")
+    if potential_preview:
+        preview = GameTurnRequest(world=session["world"], world_state=session["world_state"],
+                                  history=session["history"], player_action=request.player_action,
+                                  director_style=request.director_style)
+        if is_recipe_planning_request(preview):
+            if request.request_id is not None and not check_turn_request(
+                    session_id, request.request_id, request.player_action,
+                    director_preference=request.director_preference,
+                    director_style=request.director_style,
+                    expected_database_generation=session["database_generation"], read_only=True):
+                raise HTTPException(status_code=409, detail="存档已更新。")
+            pending, journal = load_pending(session_id, session)
+            check_preview_capacity(session, pending, journal, request.request_id)
+            route = await _read_only_recipe_route(preview, pending)
+            runtime = store_preview_usage(session_id, session, pending, journal, request.request_id, route)
+            fresh = get_session(session_id, read_only=True)
+            if (fresh is None or fresh["database_generation"] != session["database_generation"]
+                    or fresh["world_state"] != session["world_state"] or fresh["world"] != session["world"]
+                    or fresh["runtime_metadata"] != session["runtime_metadata"]
+                    or fresh["turn_count"] != session["turn_count"]):
+                raise HTTPException(status_code=409, detail="规划期间存档已更新。")
+            return SessionTurnResponse(turn=_preview_turn(preview, route), world_state=session["world_state"],
+                model=route.model, cache=CacheMetrics(), recipe_usage=usage_summary(runtime, session["runtime_metadata"]),
+                recipe_proposal=issue_recipe_offer(session["world"], session["world_state"], route.recipe_proposal,
+                                                   scope=_saved_option_scope(session_id, session)),
+                session_id=session_id, turn_index=session["turn_count"])
+        session = _load_session_or_conflict(session_id)
+        if session is None:
+            raise HTTPException(status_code=404, detail="存档不存在。")
+    pending_runtime, pending_journal = load_pending(session_id, session)
     structured_identity = ({"structured_action": request.structured_action}
                            if request.structured_action is not None else {})
     if request.request_id is not None:
@@ -596,6 +805,7 @@ async def create_session_turn_endpoint(
             if not check_turn_request(
                 session_id, request.request_id, request.player_action,
                 director_preference=request.director_preference,
+                director_style=request.director_style,
                 expected_database_generation=session["database_generation"],
                 **structured_identity,
             ):
@@ -610,7 +820,7 @@ async def create_session_turn_endpoint(
 
     structured_route = _structured_route_or_conflict(
         session["world"], session["world_state"], request.structured_action,
-        _saved_option_scope(session_id, session))
+        _saved_option_scope(session_id, session), contest_review=session["world_review"])
     player_action = structured_route.action_label if structured_route else request.player_action
     current_location = next(
         (
@@ -640,6 +850,7 @@ async def create_session_turn_endpoint(
         history=session["history"],
         player_action=player_action,
         director_preference=request.director_preference,
+        director_style=request.director_style,
     )
     try:
         candidate = await coordinate_turn(
@@ -647,13 +858,19 @@ async def create_session_turn_endpoint(
             direct_story=direct_story_turn,
             run_social=run_jev_social_simulation,
             route_player=route_player_action,
-            runtime_metadata=session["runtime_metadata"],
+            runtime_metadata=pending_runtime,
+            recipe_port=_configured_npl_recipe_port(),
+            replay_scope=("saved", session_id),
+            world_review=session["world_review"],
+            **({"contest_review": session["world_review"]} if structured_route is not None and structured_route.contest_target_key else {}),
             **({"structured_route": structured_route} if structured_route is not None else {}),
         )
     except TurnRejected as error:
         raise _turn_rejected_http_error(error) from None
     # Only the saved-turn caller commits. Never fall back to legacy runtime
     # metadata here: the captured typed authority must survive the candidate.
+    if candidate.route_decision is not None and candidate.route_decision.recipe_planning_only:
+        raise HTTPException(status_code=409, detail="规划必须走只读入口。")
     if candidate.runtime_metadata is None:
         raise RuntimeError("Saved turn candidate has no runtime metadata")
     next_history = [*session["history"], player_action]
@@ -667,13 +884,20 @@ async def create_session_turn_endpoint(
             expected_turn_count=session["turn_count"],
             request_id=request.request_id,
             director_preference=request.director_preference,
+            director_style=request.director_style,
             runtime_metadata=candidate.runtime_metadata,
             expected_database_generation=session["database_generation"],
             expected_runtime_metadata=session["runtime_metadata"],
+            **({"graded_audits": candidate.graded_audits} if candidate.graded_audits else {}),
+            **({"contest_audits": candidate.contest_audits} if candidate.contest_audits else {}),
+            **({"composition_audits": candidate.composition_audits} if candidate.composition_audits else {}),
             **structured_identity,
         )
     except TurnRequestIdentityError as error:
         raise _turn_identity_http_error(error) from None
+    except AuditStorageCapacityError:
+        raise HTTPException(status_code=409, detail={"code": "audit_backup_capacity",
+            "message": "存档容量已达可恢复备份上限，本回合未提交。"}) from None
     except ValueError:
         raise HTTPException(
             status_code=409, detail={"code": "invalid_save_snapshot",
@@ -686,13 +910,19 @@ async def create_session_turn_endpoint(
         )
 
     # append_turn returned a committed revision; candidate-ready is not commit.
+    clear_committed(session_id, pending_journal)
     record("turn_end", "saved_committed")
     return SessionTurnResponse(
         turn=candidate.turn,
         world_state=candidate.world_state,
         state_warnings=candidate.state_warnings,
+        npl_composition_observations=list(candidate.npl_composition_observations),
         model=candidate.model,
         cache=candidate.cache,
+        recipe_proposal=(issue_recipe_offer(session["world"], candidate.world_state,
+                                             candidate.route_decision.recipe_proposal,
+                                             scope=_saved_option_scope(session_id, session))
+                         if candidate.route_decision is not None else None),
         session_id=session_id,
         turn_index=turn_index,
     )

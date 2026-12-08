@@ -1,0 +1,97 @@
+.world-clock {
+  display: inline-flex;
+  min-width: 176px;
+  flex-direction: column;
+  gap: 9px;
+  padding: 12px 15px;
+  border: 1px solid rgba(202, 203, 232, .2);
+  border-radius: 10px;
+  background: linear-gradient(145deg, rgba(8, 12, 27, .88), rgba(16, 19, 39, .78));
+  box-shadow: 0 10px 28px rgba(0, 0, 0, .2);
+  color: #e9e6f1;
+  backdrop-filter: blur(14px);
+}
+
+.world-clock__heading {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: #aaa5c9;
+}
+
+.world-clock__symbol {
+  color: #d8c59c;
+  font-size: 14px;
+  line-height: 1;
+}
+
+.world-clock__eyebrow {
+  font: 8px/1.2 var(--mono, ui-monospace, monospace);
+  letter-spacing: .15em;
+}
+
+.world-clock__reading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.world-clock__day {
+  color: #d9d2c1;
+  font-family: var(--serif, Georgia, serif);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.world-clock__time {
+  color: #f2ead9;
+  font: 600 25px/1 var(--mono, ui-monospace, monospace);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: .02em;
+}
+
+.world-clock__unknown {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.world-clock__unknown strong {
+  color: #e6d6b7;
+  font-family: var(--serif, Georgia, serif);
+  font-size: 16px;
+  font-weight: 500;
+}
+
+.world-clock__unknown span {
+  color: #999bb0;
+  font-size: 10px;
+}
+
+.world-clock__metadata {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px 12px;
+  padding-top: 7px;
+  border-top: 1px solid rgba(202, 203, 232, .12);
+  color: #888ba4;
+  font: 8px/1.5 var(--mono, ui-monospace, monospace);
+}
+
+.world-clock__metadata b {
+  color: #c9c2b4;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 620px) {
+  .world-clock {
+    min-width: 148px;
+    padding: 10px 12px;
+  }
+
+  .world-clock__time {
+    font-size: 22px;
+  }
+}

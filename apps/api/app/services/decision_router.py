@@ -22,6 +22,12 @@ from app.compat.legacy_runtime import budget_metadata_from_legacy_state
 from app.domain.runtime import SessionRuntimeMetadata
 from app.services.budget_manager import check_runtime_budget
 from app.services.world_profile import resolve_world_profile
+from app.services.ure_recipe_capabilities import build_recipe_capabilities
+from app.services.ure_recipe_dependencies import build_recipe_dependencies
+from app.services.ure_recipe_consumer import (
+    RECIPE_CACHE, RECIPE_TELEMETRY, question_payload, request_recipe_from_result,
+    serialize_admitted_recipe,
+)
 from app.services.narrative_consistency import (
     AcceptedNarrativeContext, confirmed_rule_receipt, safe_rule_outcome_turn,
 )
@@ -45,6 +51,45 @@ class ActionRoute:
     task_category: TaskCategory | None = None
     initial_route: RouteMode | None = None
     eligibility_reason: EligibilityReason | None = None
+    # Only saved server-recomputed structured choices set this internal binding.
+    contest_target_key: str | None = None
+    contest_disengage: bool = False
+    # Server-recomputed F8 selection for reviewed N08 player entry only.
+    npl_player_program: str | None = None
+    npl_player_target: str | None = None
+    # Read-only URE2-U11 proposal; never an accepted action or world-state write.
+    recipe_proposal: dict[str, Any] | None = None
+    recipe_planning_only: bool = False
+    dynamic_recipe: object | None = None
+
+
+def _explicit_recipe_request(text: str) -> bool:
+    """Require an explicit multi-step planning request; ordinary prose stays on its old route."""
+    normalized = text.strip().casefold()
+    markers = (
+        "配方", "工序", "生产流程", "制作流程", "生产计划", "制作计划",
+        "行动计划", "行动方案", "制定计划", "安排步骤", "设计步骤",
+        "设计一套", "安排一套", "多步骤", "recipe", "workflow",
+    )
+    return bool(normalized) and any(marker in normalized for marker in markers)
+
+
+def is_recipe_planning_request(request: GameTurnRequest) -> bool:
+    """Explicit opt-in; exact local and dedicated authority routes retain priority."""
+    if not _explicit_recipe_request(request.player_action):
+        return False
+    eligibility = classify_player_task(request)
+    if (eligibility.route == "local" or eligibility.reason == "dedicated_authority_required"
+            or eligibility.category in {"negated", "high_impact", "target_required", "ambiguous", "invalid_context"}):
+        return False
+    from app.services.opportunity_rules import match_opportunity_rule
+    if match_opportunity_rule(request.world, request.player_action) is not None:
+        return False
+    from app.services.rule_engine import (ReviewedProductionActionRule, ReviewedAllocationActionRule,
+                                          ReviewedEvolutionActionRule)
+    package = resolve_world_profile(request.world.world_bible).rule_package
+    return package is not None and any(isinstance(rule, (ReviewedProductionActionRule,
+        ReviewedAllocationActionRule, ReviewedEvolutionActionRule)) for rule in package.actions.values())
 
 
 async def route_player_action(
@@ -58,6 +103,7 @@ async def route_player_action(
     metadata = dict(task_category=eligibility.category, initial_route=eligibility.route,
                     eligibility_reason=eligibility.reason)
     candidate = eligibility.candidate
+    recipe_requested = is_recipe_planning_request(request)
     semantic_options = ()
     semantic_text = request.player_action
     if eligibility.category == "unknown":
@@ -68,18 +114,43 @@ async def route_player_action(
         metadata = dict(task_category="structured_intent", initial_route="jev",
                         eligibility_reason="structured_rule_intent")
         actions = [(o.selection.action_id, o.label, o.minutes) for o in semantic_options]
-    elif eligibility.route == "deepseek" or candidate is None:
-        return ActionRoute(mode="deepseek", reason="no_unambiguous_local_rule", **metadata)
     elif eligibility.route == "local":
         return ActionRoute(mode="local", reason="deterministic_rule", action_id=candidate.action_id,
                            action_label=candidate.label, confidence=1.0,
                            model="local-rule-engine", **metadata)
+    elif eligibility.route == "deepseek" or candidate is None:
+        if not recipe_requested:
+            return ActionRoute(mode="deepseek", reason="no_unambiguous_local_rule", **metadata)
+        actions = []
     else:
         actions = [(candidate.action_id, candidate.label, candidate.minutes)]
+
+    # A planning request in a U11-enabled world cannot itself execute a rule.
+    from app.services.ure_dynamic_recipe import _catalog, player_actor
+    package = resolve_world_profile(request.world.world_bible).rule_package
+    recipe_capabilities = {}
+    if recipe_requested and package is not None:
+        try:
+            recipe_capabilities = _catalog(request.world, request.world_state, package, player_actor(request.world))
+        except (ValueError, TypeError, KeyError):
+            pass
+    from app.services.rule_engine import (
+        ReviewedProductionActionRule, ReviewedAllocationActionRule, ReviewedEvolutionActionRule,
+    )
+    recipe_world = recipe_requested and package is not None and any(
+        isinstance(rule, (ReviewedProductionActionRule, ReviewedAllocationActionRule,
+                          ReviewedEvolutionActionRule)) for rule in package.actions.values()
+    )
+    if recipe_world:
+        metadata["recipe_planning_only"] = True
+        actions = []
+        semantic_options = ()
 
     client = jev_client if jev_client is not None else JevClient()
     if not client.configured:
         record("route_port", "disabled")
+        if recipe_world:
+            record("recipe_port", "disabled")
         return ActionRoute(mode="deepseek", reason="jev_unavailable", **metadata)
 
     protagonist = next(
@@ -134,8 +205,9 @@ async def route_player_action(
             "不确定时选择 deepseek；本路由不修改世界状态。",
         ],
     }
-    questions = {
-        "route": {
+    questions = {}
+    if action_map:
+        questions["route"] = {
             "type": "choice",
             "instructions": (
                 "判断当前玩家输入能否安全地直接映射到一个候选本地行动。"
@@ -144,7 +216,25 @@ async def route_player_action(
             ),
             "criteria": criteria,
         }
-    }
+    recipe_dependencies = None
+    if recipe_requested and player_entity_id:
+        if recipe_capabilities:
+            state["recipe_capabilities"] = [
+                capability.prompt_record() for capability in recipe_capabilities.values()
+            ]
+            state["recipe_proposal_rules"] = [
+                "配方只是只读提议，不执行、不消耗资源、不推进时间、不写入存档。",
+                "只使用当前列出的 capability_id；不得编造规则、写入属性、结果或权限。",
+            ]
+            recipe_dependencies = build_recipe_dependencies(
+                request.world, request.world_state, actor_key=player_entity_id,
+                scope=("saved" if runtime_metadata is not None else "ephemeral",
+                       str(request.world.id)),
+                capabilities=recipe_capabilities,
+            )
+            questions.update(question_payload())
+    if not questions:
+        return ActionRoute(mode="deepseek", reason="no_unambiguous_local_rule", **metadata)
     if semantic_options:
         location = next((loc for loc in request.world.world_bible.locations
                          if loc.id == request.world_state.current_location_id), None)
@@ -162,10 +252,12 @@ async def route_player_action(
         else budget_metadata_from_legacy_state(request.world_state),
         "jev",
         json.dumps({"state": state, "questions": questions}, ensure_ascii=False, separators=(",", ":")),
-        24,
+        24 + (2400 if recipe_capabilities else 0),
     )
     if not budget_decision.allowed:
         record("route_port", "budget_denied")
+        if recipe_world:
+            record("recipe_port", "budget_denied")
         return ActionRoute(mode="deepseek", reason="budget_skipped_jev", **metadata)
     record("route_port", "attempted", 1)
     try:
@@ -184,22 +276,39 @@ async def route_player_action(
         )
 
     record("route_port", "received")
-    answer = result.answers.get("route", {})
-    if semantic_options:
-        selected, confidence = _strict_semantic_answer(answer, criteria)
-        if (selected in action_map and
-                (request.player_action != semantic_text or semantic_intent_options(request) != semantic_options)):
-            selected, confidence = None, 0.0
+    recipe_proposal = None
+    if recipe_capabilities and recipe_dependencies is not None:
+        recipe_outcome = request_recipe_from_result(
+            result, dependencies=recipe_dependencies,
+            registered_capabilities=recipe_capabilities,
+            telemetry=RECIPE_TELEMETRY, cache=RECIPE_CACHE, source="player",
+        )
+        record("recipe_port", "admitted" if recipe_outcome.ok else "rejected")
+        if recipe_outcome.ok:
+            recipe_proposal = serialize_admitted_recipe(recipe_outcome.admitted)
+            recipe_proposal["dependency_commitment"] = recipe_dependencies.commitment()
+            recipe_proposal["revision"] = request.world_state.turn_index
+    if "route" in questions:
+        answer = result.answers.get("route", {})
+        if semantic_options:
+            selected, confidence = _strict_semantic_answer(answer, criteria)
+            if (selected in action_map and
+                    (request.player_action != semantic_text or semantic_intent_options(request) != semantic_options)):
+                selected, confidence = None, 0.0
+        else:
+            selected, confidence, _ = read_choice_answer(answer)
     else:
-        selected, confidence, _ = read_choice_answer(answer)
+        selected, confidence = None, 0.0
     if selected not in action_map or confidence < MIN_LOCAL_ROUTE_CONFIDENCE:
         return ActionRoute(
             mode="deepseek",
-            reason="jev_escalated" if selected in {"deepseek", "none", "ambiguous"} else "jev_low_confidence",
+            reason=("no_unambiguous_local_rule" if "route" not in questions else
+                    ("jev_escalated" if selected in {"deepseek", "none", "ambiguous"} else "jev_low_confidence")),
             confidence=confidence,
             model=result.model,
             usage=result.usage,
             estimated_cost_usd=budget_decision.estimated_cost_usd,
+            recipe_proposal=recipe_proposal,
             **metadata,
         )
     action_id, label, _minutes = action_map[selected]
@@ -261,13 +370,14 @@ def build_local_action_turn(
     package = resolve_world_profile(request.world.world_bible).rule_package
     rule = package.actions.get(route.action_id) if package is not None else None
     target = (rule.objective_contest.target_key if rule is not None
-              and rule.objective_contest is not None else None)
+              and rule.objective_contest is not None else route.contest_target_key or route.npl_player_target)
     delta = StateDelta(
         time_advance_minutes=0,
         rule_actions=[{
             "action_id": route.action_id,
-            "summary": route.action_label,
+            "summary": rule.label if route.contest_disengage or route.npl_player_program else route.action_label,
             **({"target_entity_id": target} if target is not None else {}),
+            **({"location_id": request.world_state.current_location_id} if route.contest_target_key or route.npl_player_target else {}),
             "importance": 2,
         }],
     )

@@ -9,6 +9,14 @@ from dataclasses import dataclass, replace
 from typing import Literal
 
 from app.schemas import WorldDefinition, WorldState
+from app.services.state_transition import (
+    CURRENT_WORLD_STATE_SCHEMA_VERSION, STORY_THREAD_SCHEMA_VERSION,
+)
+
+# Goal/plan/task graph nodes require the v13 accepted-event reference contract;
+# durable thread records begin at STORY_THREAD_SCHEMA_VERSION. Both projections
+# must stay closed to snapshots newer than this build can validate.
+GRAPH_SCHEMA_FLOOR = 13
 from app.services.actor_evidence import eligible_retained_events
 from app.services.event_semantics import retained_event_semantics
 
@@ -38,7 +46,7 @@ class GraphEdge:
     kind: Literal["recorded_cause", "record_reference", "belongs_to_goal",
                   "opportunity_opened", "opportunity_claimed_by_player",
                   "opportunity_claimed_by_npc", "opportunity_declined_by_player",
-                  "opportunity_expired", "configured_anchor_goal"]
+                  "opportunity_expired", "opportunity_closed", "configured_anchor_goal"]
     source: NodeKey
     target: NodeKey
     known_by: tuple[str, ...] | None = None
@@ -75,7 +83,7 @@ def _opportunity_graph_records(world: WorldDefinition, state: WorldState, events
     """
     from app.services.opportunity_rules import (
         config_for, definitions, decline_rule_id, declined_turn, event_id as opening_event_id,
-        expired_turn, expiry_event_id, is_active, npc_claim_event_id, npc_claimed_turn,
+        expired_turn, expiry_event_id, is_active, npc_claim_event_id, npc_claimed_turn, closed_turn,
         opening_audience, player_declined_turn, protagonist, read_record, rule_id,
     )
 
@@ -147,6 +155,10 @@ def _opportunity_graph_records(world: WorldDefinition, state: WorldState, events
                 add("opportunity_expired", expiry_event_id(key, expiry),
                     audience, expiry, allow_raw=True)
 
+            closure = closed_turn(record)
+            if closure is not None:
+                add("opportunity_closed", record.close_receipt_id, audience, closure, allow_raw=True)
+
             unique = {}
             for ref in refs:
                 unique[(ref[0], ref[1], ref[2])] = ref
@@ -156,7 +168,7 @@ def _opportunity_graph_records(world: WorldDefinition, state: WorldState, events
                 # Preserve only an explicit unknown marker; never infer a branch.
                 revisions = [record.opened_turn]
                 revisions.extend(turn for turn in (
-                    record.claimed_turn, npc_turn, expiry, *declined_turns
+                    record.claimed_turn, npc_turn, expiry, closure, *declined_turns
                 ) if turn is not None)
                 node = GraphNode(("opportunity", key), max(revisions), "evidence_unavailable")
                 grouped.setdefault(goal_key, []).append((node, ()))
@@ -168,6 +180,8 @@ def _opportunity_graph_records(world: WorldDefinition, state: WorldState, events
                 status = "claimed_by_npc"
             elif expiry is not None:
                 status = "expired"
+            elif closure is not None:
+                status = "closed"
             elif any(turn is not None for turn in declined_turns):
                 status = "declined"
             elif is_active(record, state):
@@ -180,6 +194,7 @@ def _opportunity_graph_records(world: WorldDefinition, state: WorldState, events
                 "claimed_by_npc": "opportunity_claimed_by_npc",
                 "declined": "opportunity_declined_by_player",
                 "expired": "opportunity_expired",
+                "closed": "opportunity_closed",
                 "open": "opportunity_opened",
             }.get(status)
             if required_edge and not any(ref[0] == required_edge for ref in refs):
@@ -209,7 +224,7 @@ def build_story_graph(world: WorldDefinition, state: WorldState) -> StoryGraphVi
     co-location, inferred cause, or historical receipt replay.
     """
     clock = (state.day_index, state.minute_of_day)
-    if not 1 <= state.schema_version <= 14:
+    if not 1 <= state.schema_version <= CURRENT_WORLD_STATE_SCHEMA_VERSION:
         return StoryGraphView(GRAPH_VERSION, state.schema_version, state.turn_index, clock, (), ())
     window = recent_event_window(state)
     semantics = {e.event_id: e for e in retained_event_semantics(world, state)}
@@ -223,7 +238,7 @@ def build_story_graph(world: WorldDefinition, state: WorldState) -> StoryGraphVi
 
     # A legacy snapshot may still have valid event/knowledge records, but
     # do not promote its goal/plan/task graph until existing migration runs.
-    if state.schema_version in {13, 14}:
+    if GRAPH_SCHEMA_FLOOR <= state.schema_version <= CURRENT_WORLD_STATE_SCHEMA_VERSION:
         opportunities_by_goal = _opportunity_graph_records(world, state, events)
         bible = world.world_bible
         character_counts = Counter(c.id for c in bible.characters)
@@ -326,7 +341,7 @@ def build_story_graph(world: WorldDefinition, state: WorldState) -> StoryGraphVi
     # Static reviewed hooks/conflicts are associations, not causal evidence.
     # Attach only to existing evidence-bound goal nodes; do not create a goal
     # or replay an occurrence merely because a theme is configured.
-    if state.schema_version in {13, 14}:
+    if GRAPH_SCHEMA_FLOOR <= state.schema_version <= CURRENT_WORLD_STATE_SCHEMA_VERSION:
         bible = world.world_bible
         goal_nodes = {n.key for n in nodes if n.key[0] == "goal"}
         counts = Counter((kind, record.id) for kind, records in (

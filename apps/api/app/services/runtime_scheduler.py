@@ -117,7 +117,10 @@ class RuntimeScheduler:
             return self._admission("empty")
         if (count > SOCIAL_LIMITS.questions or list(questions) != list(metadata)
                 or any(not 2 <= len(question.get("criteria", {})) <= SOCIAL_LIMITS.choice_options
-                       for question in questions.values())
+                       for question in questions.values() if question.get("type") != "recipe")
+                or any(question.get("type") == "recipe" and
+                       (key != "npc_recipe_proposal" or metadata[key].get("decision_type") != "npc_recipe")
+                       for key, question in questions.items())
                 or len(json.dumps(payload, ensure_ascii=False, separators=(",", ":")))
                    > SOCIAL_LIMITS.state_characters
                 or sum(meta.get("entity_type") == "faction" for meta in metadata.values())

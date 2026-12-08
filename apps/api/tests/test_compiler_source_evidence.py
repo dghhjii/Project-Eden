@@ -210,3 +210,127 @@ def test_prompt_version_and_legacy_save_schema():
     assert "provenance.evidence" in messages[0]["content"]
     legacy = draft(dict(source_kind="source_fact", source_excerpt="旧原文"))
     assert WorldDefinition.model_validate(legacy).world_bible.characters[0].provenance.source_kind == "source_fact"
+
+
+@pytest.mark.parametrize("shape", ["single_component", "mixed_components", "malformed_version"])
+def test_n02_compiler_strips_model_authored_item_lifecycle_whole_entity(
+    monkeypatch, shape,
+):
+    """Real fake-provider compile API cannot mint reviewed runtime item authority."""
+    from app.services.npl_entity_capabilities import CONFIG
+
+    world = make_legacy_world()
+    world["world_bible"] = {"entities": [
+        {
+            "ref": {"kind": "item", "id": "ordinary-background-object"},
+            "name": "普通背景物",
+            "provenance": {
+                "source_kind": "creative_addition",
+                "note": "Unprivileged model content remains a harmless definition",
+            },
+        },
+        {
+            "ref": {"kind": "item", "id": "untrusted-lifecycle"},
+            "name": "未经审核的可变物品",
+            "provenance": {
+                "source_kind": "creative_addition",
+                "note": "Untrusted model must not grant lifecycle execution",
+            },
+            "components": {
+                CONFIG: {
+                    "type_id": CONFIG,
+                    "schema_version": 99 if shape == "malformed_version" else 1,
+                    "data": {
+                        "mode": "optional", "location_id": "starting-location",
+                        "source_event_id": "untrusted-introduction",
+                        "changed_event_id": "untrusted-change",
+                        "departure_event_id": "untrusted-depart",
+                        "not_before_turn": 1,
+                    },
+                },
+                **({
+                    "other_metadata": {
+                        "type_id": "other_metadata", "schema_version": 1,
+                        "data": {"label": "not a grant"},
+                    },
+                } if shape == "mixed_components" else {}),
+            },
+        },
+    ]}
+    result = compile_api(monkeypatch, "测试世界的背景物。", world)
+    entity_ids = [definition.ref.id for definition in result.world.world_bible.entities]
+    assert "ordinary-background-object" in entity_ids
+    assert "untrusted-lifecycle" not in entity_ids
+    assert not any(
+        CONFIG in definition.components
+        for definition in result.world.world_bible.entities
+    )
+    # Stripping the privileged component alone would leave a misleading ghost
+    # identity; the entire unauthorized entity must disappear.
+    assert len(entity_ids) == 1
+
+
+@pytest.mark.parametrize("variant", ["normal", "mixed", "unknown_version"])
+def test_n03_model_compilation_cannot_self_authorize_social_or_secret_access(
+    monkeypatch, variant,
+):
+    """Actual mock-model compiler excludes the whole unreviewed N03 capability."""
+    from app.services.npl_social_information import CONFIG as N03_CONFIG
+
+    world = make_legacy_world()
+    world["world_bible"] = {"entities": [
+        {"ref": {"kind": "artifact", "id": "normal-prop"}, "name": "无害背景物"},
+        {"ref": {"kind": "npl_social_info", "id": "unreviewed-secret"},
+         "name": "未经审核的信息解密授权",
+         "provenance": {"source_kind": "creative_addition",
+                        "note": "Never allow a model-supplied N03 permission"},
+         "components": {
+             N03_CONFIG: {
+                 "type_id": N03_CONFIG,
+                 "schema_version": 99 if variant == "unknown_version" else 1,
+                 "data": {
+                     "family": "information", "operation": "transmit",
+                     "actor_id": "mira", "target_id": "worker",
+                     "source_event_id": "invented-choice", "not_before_turn": 1,
+                     "subject_event_id": "private-event",
+                 }},
+             **({"metadata": {"type_id": "metadata", "schema_version": 1,
+                              "data": {"note": "unprivileged"}}}
+                if variant == "mixed" else {}),
+         }},
+    ]}
+    candidate = compile_api(monkeypatch, "无害背景物。", world)
+    entities = candidate.world.world_bible.entities
+    assert [e.ref.storage_key for e in entities] == ["artifact:normal-prop"]
+    assert not any(N03_CONFIG in e.components for e in entities)
+
+
+@pytest.mark.parametrize("version", [1, 99])
+def test_n04_model_compilation_cannot_grant_environment_authority(monkeypatch, version):
+    from app.services.npl_environment_task import CONFIG, KIND
+    world = make_legacy_world()
+    world["world_bible"] = {"entities": [
+        {"ref": {"kind": "artifact", "id": "harmless"}, "name": "普通背景物"},
+        {"ref": {"kind": KIND, "id": "unreviewed-closure"}, "name": "未审核的禁入令",
+         "components": {CONFIG: {"type_id": CONFIG, "schema_version": version,
+             "data": {"operation": "location_state_change", "actor_id": "unknown",
+                      "source_event_id": "invented", "location_id": "unknown",
+                      "duration_minutes": 720}}}},
+    ]}
+    candidate = compile_api(monkeypatch, "普通背景物。", world)
+    assert [e.ref.storage_key for e in candidate.world.world_bible.entities] == ["artifact:harmless"]
+
+
+@pytest.mark.parametrize("version",[1,99])
+def test_n05_model_compilation_cannot_self_grant_scheduled_authority(monkeypatch,version):
+    from app.services.npl_constraints_scheduling import CONFIG,KIND
+    world=make_legacy_world()
+    world["world_bible"]={"entities":[
+        {"ref":{"kind":"artifact","id":"harmless"},"name":"普通背景物"},
+        {"ref":{"kind":KIND,"id":"unreviewed-schedule"},"name":"未经授权的计划",
+         "components":{CONFIG:{"type_id":CONFIG,"schema_version":version,"data":{
+             "operation":"schedule","actor_id":"unknown","source_event_id":"fabricated",
+             "rule_id":"missing","location_id":"missing","duration_minutes":30,"delay_minutes":20}}}},
+    ]}
+    candidate=compile_api(monkeypatch,"普通背景物。",world)
+    assert [e.ref.storage_key for e in candidate.world.world_bible.entities]==["artifact:harmless"]

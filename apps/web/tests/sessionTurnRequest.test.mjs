@@ -9,7 +9,7 @@ const source = await readFile(new URL("../src/lib/sessionTurnRequest.ts", import
 const { outputText } = ts.transpileModule(source, {
   compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext }
 });
-const { selectPendingSavedTurn, savedTurnHttpError, SavedTurnRequestError, playerIntentBody, parseActionOptions, assertStructuredTurnIdentity } =
+const { selectPendingSavedTurn, savedTurnHttpError, SavedTurnRequestError, playerIntentBody, parseActionOptions, assertStructuredTurnIdentity, parseRecipeTurnMetadata } =
   await import("data:text/javascript;base64," + Buffer.from(outputText).toString("base64"));
 
 test("same session and exact action retry reuses original identity", () => {
@@ -99,17 +99,28 @@ test("option conflict retains HTTP status without claiming a committed turn", ()
 });
 
 
-test("bounded trusted option wire envelope rejects the entire invalid pool", () => {
+test("bounded trusted option wire envelope keeps F5 promotions separate and rejects invalid pools", () => {
   const selection = { action_id: "rest", revision: 4, option_id: "a".repeat(64) };
   const option = { label: "休息", minutes: 10, selection };
-  const valid = { revision: 4, options: [option] };
+  const valid = { revision: 4, options: [option], cohort_promotions: [] };
   assert.deepEqual(parseActionOptions(valid), valid);
-  assert.deepEqual(parseActionOptions({ revision: 4, options: [] }), { revision: 4, options: [] });
+  assert.deepEqual(parseActionOptions({ revision: 4, options: [] }),
+    { revision: 4, options: [], cohort_promotions: [] });
   const fixed = { ...option, target: { character_id: "mira", name: "米拉" }, minutes_are_limit: true };
   assert.deepEqual(parseActionOptions({ revision: 4, options: [fixed] }).options, [fixed]);
+  const promotion = {
+    label: "群体晋升", minutes: 1,
+    selection: { action_id: "promote_member", revision: 4, option_id: "b".repeat(64) }
+  };
+  const separated = { revision: 4, options: [option], cohort_promotions: [promotion] };
+  assert.deepEqual(parseActionOptions(separated), separated);
   for (const bad of [
     null, {}, { ...valid, revision: -1 }, { ...valid, options: null },
+    { ...valid, cohort_promotions: null },
     { ...valid, options: [option, option] },
+    { ...valid, cohort_promotions: [promotion, { ...promotion,
+      selection: { ...promotion.selection, action_id: "promote_two", option_id: "c".repeat(64) } }] },
+    { ...valid, cohort_promotions: [option] },
     { ...valid, options: Array.from({ length: 19 }, (_, i) => ({ ...option,
       selection: { ...selection, action_id: "a" + i, option_id: i.toString(16).padStart(64, "0") } })) },
     ...[
@@ -122,7 +133,6 @@ test("bounded trusted option wire envelope rejects the entire invalid pool", () 
     ].map(item => ({ ...valid, options: [item] })),
   ]) assert.throws(() => parseActionOptions(bad), /可信行动列表无效/);
 });
-
 test("structured response must identify the exact successor and saved session", () => {
   const selection = { action_id: "rest", revision: 4, option_id: "a".repeat(64) };
   const accepted = { session_id: "save-a", turn_index: 5, world_state: { turn_index: 5 } };
@@ -134,4 +144,62 @@ test("structured response must identify the exact successor and saved session", 
     { ...accepted, world_state: null },
   ]) assert.throws(() => assertStructuredTurnIdentity(bad, selection, "save-a"), /回合身份不一致/);
   assert.throws(() => assertStructuredTurnIdentity({ world_state: { turn_index: 4 } }, selection), /回合身份不一致/);
+});
+
+
+const recipeSelection = { action_id: "u11-" + "a".repeat(48), revision: 4, option_id: "b".repeat(64) };
+const recipeOffer = {
+  version: 2, recipe_id: "workshop", revision: 4,
+  structure_digest: "c".repeat(64), dependency_commitment: "d".repeat(64),
+  selection: recipeSelection, max_total_minutes: 720,
+  nodes: [
+    { node_id: "make", label: "制作", operation: "production", minutes: 3, repeat: 1, time_mode: "elapsed" },
+    { node_id: "grow", label: "训练", operation: "evolution", minutes: 5, repeat: 1, time_mode: "elapsed" },
+  ],
+  edges: [["make", "grow"]],
+};
+
+test("recipe preview remains distinct from a committed turn and uses exact explicit selector", () => {
+  const result = parseRecipeTurnMetadata({ recipe_proposal: recipeOffer, recipe_usage: { pending_calls: 1 } }, 4);
+  assert.equal(result.recipePreview, true);
+  assert.equal(result.recipePendingCalls, 1);
+  assert.deepEqual(result.recipeOffer.option.selection, recipeSelection);
+  assert.deepEqual(playerIntentBody("确认组合提议", result.recipeOffer.option.selection),
+    { structured_action: recipeSelection });
+  assert.equal(parseRecipeTurnMetadata({ recipe_proposal: recipeOffer }, 4).recipePreview, false);
+  assert.deepEqual(parseRecipeTurnMetadata({ recipe_proposal: null, recipe_usage: { pending_calls: 0 } }, 4),
+    { recipeOffer: null, recipePreview: true, recipePendingCalls: 0 });
+  assert.deepEqual(parseRecipeTurnMetadata({}, 4),
+    { recipeOffer: null, recipePreview: false, recipePendingCalls: 0 });
+});
+
+test("stale or malformed recipe offers cannot become confirmation buttons", () => {
+  for (const bad of [
+    { ...recipeOffer, version: 1 },
+    { ...recipeOffer, revision: 3 },
+    { ...recipeOffer, selection: { ...recipeSelection, revision: 3 } },
+    { ...recipeOffer, selection: { ...recipeSelection, action_id: "ordinary" } },
+    { ...recipeOffer, selection: { ...recipeSelection, option_id: "bad" } },
+    { ...recipeOffer, nodes: [recipeOffer.nodes[0], recipeOffer.nodes[0]] },
+    { ...recipeOffer, nodes: [{ ...recipeOffer.nodes[0], operation: "contest" }, recipeOffer.nodes[1]] },
+    { ...recipeOffer, edges: [["make", "missing"]] },
+  ]) assert.throws(() => parseRecipeTurnMetadata({ recipe_proposal: bad }, 4), /组合提议无效/);
+  assert.throws(() => parseRecipeTurnMetadata({ recipe_usage: { pending_calls: -1 } }, 4), /组合提议无效/);
+});
+
+
+test("director style is part of saved retry identity but balanced preserves legacy identity", () => {
+  let generated = 0;
+  const create = () => "request-" + ++generated;
+  const balanced = selectPendingSavedTurn(null, "save-a", "继续", create);
+  assert.equal(balanced.directorStyle, "balanced");
+  const daily = selectPendingSavedTurn(balanced, "save-a", "继续", create,
+    undefined, undefined, "daily_life");
+  assert.notEqual(daily.requestId, balanced.requestId);
+  assert.equal(daily.directorStyle, "daily_life");
+  assert.equal(selectPendingSavedTurn(daily, "save-a", "继续", create,
+    undefined, undefined, "daily_life"), daily);
+  const epic = selectPendingSavedTurn(daily, "save-a", "继续", create,
+    undefined, undefined, "epic");
+  assert.notEqual(epic.requestId, daily.requestId);
 });

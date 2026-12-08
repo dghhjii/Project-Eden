@@ -25,9 +25,10 @@ from app.services.opportunity_rules import (
 )
 from app.services.rule_engine import (
     MechanicsState, EntityState as MechanicsEntityState, RuleActionRequest,
-    execute_action, checked_integer_add,
+    execute_action, checked_integer_add, protected_layered_keys,
 )
 from app.services.world_profile import resolve_world_profile
+from app.services.state_transition import CURRENT_WORLD_STATE_SCHEMA_VERSION
 
 CONFIG = "eden_external_resource_grant"
 STATE = "eden_external_resource_grant_state"
@@ -138,6 +139,8 @@ def config_for(world, key, opportunity_id=None):
     package = resolve_world_profile(world.world_bible).rule_package
     if package is None or is_opportunity_rule(world, spec.consumer_rule_id):
         raise ValueError("grant requires an ordinary existing rule")
+    if spec.attribute_id in protected_layered_keys(package):
+        raise ValueError("external resource cannot write protected layered attribute")
     attr = package.attributes.get(spec.attribute_id)
     rule = package.actions.get(spec.consumer_rule_id)
     if (attr is None or attr.kind != "integer" or attr.minimum != 0
@@ -313,7 +316,7 @@ def _eligible(world, state, key, opportunity_id=None):
     entity, spec, player, package, attr, rule, digest = config_for(world, key, opportunity_id)
     if is_composable(spec) and opportunity_id is None:
         raise ValueError("selection required for composable grant")
-    if (state.schema_version != 14 or spec.mode != "optional"
+    if (state.schema_version != CURRENT_WORLD_STATE_SCHEMA_VERSION or spec.mode != "optional"
             or state.turn_index < spec.not_before_turn or state.current_location_id != spec.location_id
             or len(state.events) >= 200 or len(state.entity_states) >= 2000
             or len(event_id(key, state.turn_index)) > 96

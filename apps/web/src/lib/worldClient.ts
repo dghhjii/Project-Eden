@@ -1,6 +1,6 @@
 import type { BudgetSettings, BudgetSettingsInput, JevSettings, JevSettingsInput, JevTestResult, ProviderSettings, ProviderSettingsInput, ProviderTestResult, SessionCreateResult, SessionDetail, SessionSummary, SessionTurnResult, StoryTurn, WorldDefinition, WorldState } from "../types";
 import { advanceLocally, createOpeningTurn } from "./localRuntime";
-import { savedTurnHttpError, playerIntentBody, parseActionOptions, assertStructuredTurnIdentity, type DirectorPreference, type StructuredActionSelection, type ActionOptionsResponse } from "./sessionTurnRequest";
+import { savedTurnHttpError, playerIntentBody, parseActionOptions, parseRecipeTurnMetadata, assertStructuredTurnIdentity, type RecipeTurnMetadata, type DirectorPreference, type DirectorStyle, type StructuredActionSelection, type ActionOptionsResponse } from "./sessionTurnRequest";
 import { createReviewClient } from "./worldReviewClient";
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL || "").replace(/\/$/, "");
@@ -39,14 +39,15 @@ export async function requestNextTurn(
   playerAction: string,
   state: WorldState | null = null,
   allowOffline = true,
-  onServerContact?: () => void
-): Promise<{ turn: StoryTurn; world_state: WorldState | null }> {
+  onServerContact?: () => void,
+  directorStyle: DirectorStyle = "balanced"
+): Promise<{ turn: StoryTurn; world_state: WorldState | null } & Partial<RecipeTurnMetadata>> {
   if (USE_LOCAL_API) {
     let response: Response | undefined;
     // Only an actual transport failure permits an initial offline preview.
     // An authoritative rejection or malformed response must never manufacture
     // a successful local turn, even when the option pool was empty.
-    const body = JSON.stringify({ world, history: history.slice(-6), player_action: playerAction, world_state: state ?? undefined });
+    const body = JSON.stringify({ world, history: history.slice(-6), player_action: playerAction, world_state: state ?? undefined, director_style: directorStyle });
     try {
       response = await fetch(apiUrl("/api/game/turn"), {
         method: "POST", headers: { "Content-Type": "application/json" }, body
@@ -64,7 +65,7 @@ export async function requestNextTurn(
 }
 
 export async function requestActionOptions(world: WorldDefinition, state: WorldState | null, sessionId: string | null, signal?: AbortSignal, onServerContact?: () => void): Promise<ActionOptionsResponse> {
-  if (!USE_LOCAL_API) return { revision: state?.turn_index ?? 0, options: [] };
+  if (!USE_LOCAL_API) return { revision: state?.turn_index ?? 0, options: [], cohort_promotions: [] };
   const response = await fetch(apiUrl(sessionId ? "/api/sessions/" + encodeURIComponent(sessionId) + "/action-options" : "/api/game/action-options"),
     sessionId ? { signal } : { signal, method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ world, world_state: state ?? undefined }) });
   if (!signal?.aborted) onServerContact?.();
@@ -72,30 +73,30 @@ export async function requestActionOptions(world: WorldDefinition, state: WorldS
   return parseActionOptions(await response.json());
 }
 
-export async function requestEphemeralStructuredTurn(world: WorldDefinition, state: WorldState | null, history: string[], selection: StructuredActionSelection): Promise<{ turn: StoryTurn; world_state: WorldState }> {
+export async function requestEphemeralStructuredTurn(world: WorldDefinition, state: WorldState | null, history: string[], selection: StructuredActionSelection, directorStyle: DirectorStyle = "balanced"): Promise<{ turn: StoryTurn; world_state: WorldState } & RecipeTurnMetadata> {
   if (!USE_LOCAL_API) throw new Error("可信行动需要本机 API。");
   const response = await fetch(apiUrl("/api/game/turn"), {
     method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ world, world_state: state ?? undefined, history: history.slice(-6), ...playerIntentBody("", selection) })
+    body: JSON.stringify({ world, world_state: state ?? undefined, history: history.slice(-6), director_style: directorStyle, ...playerIntentBody("", selection) })
   });
   const result = await readAuthoritativeTurn(response);
   assertStructuredTurnIdentity(result, selection);
   return result;
 }
 
-async function readAuthoritativeTurn(response: Response): Promise<{ turn: StoryTurn; world_state: WorldState }> {
+async function readAuthoritativeTurn(response: Response): Promise<{ turn: StoryTurn; world_state: WorldState } & RecipeTurnMetadata> {
   if (!response.ok) throw savedTurnHttpError(response.status, (await response.json().catch(() => ({})))?.detail);
   return validateAuthoritativeTurn(await response.json());
 }
 
-function validateAuthoritativeTurn(payload: any): { turn: StoryTurn; world_state: WorldState } {
+function validateAuthoritativeTurn(payload: any): { turn: StoryTurn; world_state: WorldState } & RecipeTurnMetadata {
   if (!payload?.turn || typeof payload.turn.narration !== "string" ||
       !Array.isArray(payload.turn.choices) || !payload.world_state ||
       !Number.isInteger(payload.world_state.turn_index) || payload.world_state.turn_index < 0 ||
       !Number.isInteger(payload.world_state.schema_version)) {
     throw new Error("本机 API 返回的回合状态不完整，本回合未应用。");
   }
-  return { turn: payload.turn, world_state: payload.world_state };
+  return { turn: payload.turn, world_state: payload.world_state, ...parseRecipeTurnMetadata(payload, payload.world_state.turn_index) };
 }
 
 export function openingTurn(world: WorldDefinition): StoryTurn {
@@ -279,23 +280,28 @@ export async function requestSavedSessionTurn(
   playerAction: string,
   requestId: string,
   directorPreference?: DirectorPreference,
-  selection?: StructuredActionSelection
-): Promise<SessionTurnResult> {
+  selection?: StructuredActionSelection,
+  directorStyle: DirectorStyle = "balanced"
+): Promise<SessionTurnResult & RecipeTurnMetadata> {
   const response = await fetch(apiUrl("/api/sessions/" + encodeURIComponent(sessionId) + "/turns"), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ ...playerIntentBody(playerAction, selection), request_id: requestId, director_preference: directorPreference })
+    body: JSON.stringify({ ...playerIntentBody(playerAction, selection), request_id: requestId, director_preference: directorPreference, director_style: directorStyle })
   });
   if (!response.ok) {
     const payload = await response.json().catch(() => ({}));
     throw savedTurnHttpError(response.status, payload?.detail);
   }
   const payload = await response.json();
-  if (selection) {
-    validateAuthoritativeTurn(payload);
-    assertStructuredTurnIdentity(payload, selection, sessionId);
+  const validated = validateAuthoritativeTurn(payload);
+  // Keep the structured response's exact session/revision rejection contract.
+  // Validate it before the generic saved-envelope check, so its identity
+  // error remains actionable to the existing same-request retry path.
+  if (selection) assertStructuredTurnIdentity(payload, selection, sessionId);
+  if (payload.session_id !== sessionId || payload.turn_index !== validated.world_state.turn_index) {
+    throw new Error("本机 API 返回的存档身份不一致。");
   }
-  return payload as SessionTurnResult;
+  return { ...payload, ...validated } as SessionTurnResult & RecipeTurnMetadata;
 }
 
 
@@ -432,4 +438,41 @@ export async function restoreDatabaseBackup(file: File): Promise<number> {
     throw new Error("恢复结果无法确认，请重新检查本机存档。");
   }
   return payload.session_count as number;
+}
+
+/** V2 appearance is presentation-only and scoped to the selected session. */
+export interface SavedAppearanceRecord {
+  generation: number;
+  profile: import("./fullPortraitLibrary").FullPortraitProfile | null;
+  sex: import("./fullPortraitLibrary").PortraitSex | null;
+}
+export type FullAppearanceRecord = SavedAppearanceRecord;
+function appearanceUrl(sessionId: string, characterId: string): string {
+  return apiUrl("/api/sessions/" + encodeURIComponent(sessionId) + "/appearances/" + encodeURIComponent(characterId));
+}
+export function playerPortraitImageUrl(sessionId: string, characterId: string, portraitId: string): string {
+  return appearanceUrl(sessionId, characterId) + "/image/" + encodeURIComponent(portraitId);
+}
+async function readAppearanceResponse(response: Response): Promise<SavedAppearanceRecord> {
+  if (!response.ok) throw new Error(response.status === 409 ? "外貌冲突、图片无效或图库不可用，请重新读取。" : "无法读取或保存外貌。");
+  const value = await response.json();
+  if (!Number.isSafeInteger(value.generation) || value.generation < 0 || !("profile" in value)) throw new Error("外貌记录无效。");
+  return value;
+}
+export async function readSavedAppearance(sessionId: string, characterId: string): Promise<SavedAppearanceRecord> {
+  return readAppearanceResponse(await fetch(appearanceUrl(sessionId, characterId), {cache:"no-store"}));
+}
+export async function savePlayerAppearance(sessionId: string, characterId: string, previous: SavedAppearanceRecord,
+    selection: {portrait_id:string} | {image_base64:string;sex:import("./fullPortraitLibrary").PortraitSex}): Promise<SavedAppearanceRecord> {
+  return readAppearanceResponse(await fetch(appearanceUrl(sessionId, characterId), {
+    method:"PATCH", headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({generation:previous.generation,expected_profile:previous.profile,...selection}),
+  }));
+}
+export async function loadOrInitializeFullAppearance(sessionId: string, characterId: string): Promise<FullAppearanceRecord | null> {
+  const current = await readSavedAppearance(sessionId, characterId);
+  if (current.profile) return current;
+  return readAppearanceResponse(await fetch(appearanceUrl(sessionId, characterId)+"/full",{
+    method:"PUT", headers:{"Content-Type":"application/json"},body:JSON.stringify({generation:current.generation}),
+  }));
 }

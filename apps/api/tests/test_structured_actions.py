@@ -47,7 +47,8 @@ def ephemeral_options(client, world, snapshot):
 
 
 def choose(options, key=RULE):
-    return next(o["selection"] for o in options["options"] if o["selection"]["action_id"] == key)
+    pool = [*options["options"], *options.get("cohort_promotions", [])]
+    return next(o["selection"] for o in pool if o["selection"]["action_id"] == key)
 
 
 def saved_turn(client, sid, selection, request_id="option", **extra):
@@ -1534,3 +1535,532 @@ def test_f8_reviewed_world_to_play_and_restore_actual_api(offline, monkeypatch):
         assert fourth["world_state"]["model_usage_total_calls"] == 2
         assert ok(reloaded.get("/api/sessions/" + sid))["world_state"] == fourth["world_state"]
     assert len(compiler.calls) == len(jev.calls) == len(fake.calls) == 1 and calls == [1, 2, 3, 4]
+
+
+def test_reviewed_boolean_gate_transitions_are_public_but_arbitrary_boolean_writes_are_not():
+    from test_ure_contest_api_integration import authored_contest
+    from app.services.state_engine import create_initial_world_state
+    from app.services.structured_actions import resolve_selection
+
+    world, _config = authored_contest()
+    mechanics = world.world_bible.mechanics
+    mechanics["attributes"]["admission_permit"] = {
+        "label": "Admission permit", "kind": "boolean", "default": False,
+    }
+    mechanics["attributes"]["unrelated_flag"] = {
+        "label": "Unrelated flag", "kind": "boolean", "default": False,
+    }
+    mechanics["actions"]["contest"]["conditions"] = [
+        {"role": "actor", "attribute": "admission_permit", "op": "eq", "value": True},
+    ]
+    for action_id, label, value in (
+        ("open_gate", "领取许可", True),
+        ("close_gate", "交还许可", False),
+    ):
+        rule = copy.deepcopy(mechanics["actions"]["stow"])
+        rule["label"] = label
+        rule["success_effects"] = [{
+            "role": "actor", "attribute": "admission_permit", "op": "set", "value": value,
+        }]
+        mechanics["actions"][action_id] = rule
+
+    unrelated = copy.deepcopy(mechanics["actions"]["stow"])
+    unrelated["label"] = "切换无关标记"
+    unrelated["success_effects"] = [{
+        "role": "actor", "attribute": "unrelated_flag", "op": "set", "value": True,
+    }]
+    mechanics["actions"]["unrelated_toggle"] = unrelated
+
+    unsafe = copy.deepcopy(mechanics["actions"]["stow"])
+    unsafe["label"] = "带额外成本的许可切换"
+    unsafe["costs"] = [{
+        "role": "actor", "attribute": "readiness", "op": "add", "value": -1,
+    }]
+    unsafe["success_effects"] = [{
+        "role": "actor", "attribute": "admission_permit", "op": "set", "value": True,
+    }]
+    mechanics["actions"]["unsafe_gate"] = unsafe
+
+    state = create_initial_world_state(world)
+    before_world = world.model_dump(mode="json")
+    before_state = state.model_dump(mode="json")
+    options = action_options(world, state, ("ephemeral",))
+    ids = {option.selection.action_id for option in options}
+
+    assert {"open_gate", "close_gate"}.issubset(ids)
+    assert "unrelated_toggle" not in ids
+    assert "unsafe_gate" not in ids
+    for action_id in ("open_gate", "close_gate"):
+        selection = next(o.selection for o in options if o.selection.action_id == action_id)
+        route = resolve_selection(world, state, selection, ("ephemeral",))
+        assert route is not None and route.action_id == action_id
+    assert world.model_dump(mode="json") == before_world
+    assert state.model_dump(mode="json") == before_state
+
+
+def test_f5_cohort_promotion_uses_dedicated_public_route_and_keeps_ledger_authority(offline, monkeypatch):
+    from copy import deepcopy
+    from app.schemas import GameTurnRequest, StateDelta, WorldDefinition, WorldState
+    from app.services.state_transition import StateTransitionService
+    from app.services.world_profile import resolve_world_profile
+    from app.services.ure_cohort_initialization import (
+        cohort_ledger, is_cohort_promotion_rule, promotion_candidate,
+    )
+    import app.services.structured_actions as structured_actions
+    from app.services.structured_actions import _reviewed_boolean_gate_transition
+    from app.main import _saved_option_scope
+    from app.repositories.sessions import get_session
+    from test_world_review_lifecycle import install_mock, compile_draft, confirm, ok
+    from test_objective_resolution import check_config
+
+    # Use the same real typed DirectedContestActionRule/configuration as the
+    # existing U05 review-binding integration fixture. The boolean condition
+    # is an independent reviewed consumer of the F5 promotion effect.
+    from test_ure_contest_api_integration import authored_contest
+    authored_world, contest_config = authored_contest()
+    authored = authored_world.model_dump(mode="json")
+    mechanics = authored["world_bible"]["mechanics"]
+    mechanics["attributes"]["promotion_gate"] = {
+        "label": "Promotion gate", "kind": "boolean", "default": False,
+    }
+    mechanics["actions"]["promote_member"] = {
+        "label": "不再留级",
+        "minutes": 1,
+        "objective_check": check_config(
+            formula_version=2, probability_exponent=1, difficulty=0,
+        ),
+        "costs": [{
+            "role": "actor", "attribute": "aptitude", "op": "add", "value": -1,
+        }],
+        "success_effects": [{
+            "role": "actor", "attribute": "promotion_gate", "op": "set", "value": True,
+        }],
+    }
+    # Reuse the existing reviewed U02 rule ID for the ordinary-label collision;
+    # its F8 source binding remains keyed by "practice", not by this display label.
+    mechanics["actions"]["practice"]["label"] = "我想不再留级"
+    mechanics["attributes"]["supply"] = {
+        "label": "补给", "kind": "integer", "default": 2, "minimum": 0, "maximum": 5,
+    }
+    mechanics["actions"]["use_supply"] = {
+        "label": "使用补给", "minutes": 10,
+        "costs": [{"role": "actor", "attribute": "supply", "op": "add", "value": -2}],
+    }
+    mechanics["actions"]["contest"]["conditions"] = [{
+        "role": "actor", "attribute": "promotion_gate", "op": "eq", "value": True,
+    }]
+    contest_config["world_id"] = authored_world.id
+    contest_plan = {"version": 1, "config": contest_config, "deployment": None}
+
+    install_mock(monkeypatch, authored)
+    source = "Lyra practiced in the harbor. Rival studied independently."
+    draft = ok(compile_draft(offline, source=source))
+    raw_world = deepcopy(draft["world"])
+    raw_world["world_bible"]["mechanics"] = deepcopy(mechanics)
+    calibration_plan = {
+        "version": 1, "attribute_id": "aptitude",
+        "variables": [
+            {"key": "character:lyra", "lower": 20, "upper": 100, "critical": True},
+            {"key": "character:rival", "lower": 20, "upper": 100,
+             "template": {"reference": "ordinary-study", "lower": 45, "upper": 45}},
+        ],
+        "constraints": [{
+            "reference": "source-fact", "kind": "fact", "confidence_bp": 10000,
+            "left": "character:lyra", "lower": 60, "upper": 60, "hard": True,
+            "span": {"char_start": 0, "char_end": 28},
+        }],
+    }
+    cohort_plan = {
+        "version": 1,
+        "cohort_id": "promotion-gate-test",
+        "attribute_id": "aptitude",
+        "template_ref": "ordinary-student",
+        "promotion_rule_id": "promote_member",
+        "location_id": "harbor",
+        "promotion_limit": 2,
+        "bands": [{"tick": 40, "count": 1}, {"tick": 55, "count": 9999}],
+    }
+    pending = ok(offline.post(
+        "/api/worlds/review/" + draft["draft_id"] + "/edit",
+        json={
+            "expected_revision_id": draft["revision"]["revision_id"],
+            "world": raw_world,
+            "calibration_plan": calibration_plan,
+            "cohort_plan": cohort_plan,
+            "contest_plan": contest_plan,
+        },
+    ))
+    saved = ok(confirm(offline, pending))
+    world = WorldDefinition.model_validate(saved["world"])
+    state = WorldState.model_validate(saved["world_state"])
+    package = resolve_world_profile(world.world_bible).rule_package
+    assert package is not None
+
+    # This is a genuine F5 promotion authority, not a lookalike action.
+    assert is_cohort_promotion_rule(world, "promote_member")
+    promotion_rule = package.actions["promote_member"]
+    initial_aptitude = state.entity_attributes["character:lyra"]["aptitude"]
+    assert type(initial_aptitude) is int and initial_aptitude >= 1
+    assert promotion_rule.costs[0].attribute == "aptitude"
+    assert promotion_rule.costs[0].value == -1
+    assert promotion_rule.success_effects[0].attribute == "promotion_gate"
+    assert not _reviewed_boolean_gate_transition(
+        world, package, "promote_member", promotion_rule,
+    )
+
+    # Use the confirmed saved review receipt for the real DirectedContestActionRule.
+    # The ephemeral API must reject this world rather than invent a review receipt.
+    saved_session = get_session(saved["session_id"])
+    saved_scope = _saved_option_scope(saved["session_id"], saved_session)
+    saved_review = saved_session["world_review"]
+
+    # The ordinary F8 options array must never contain a Cohort Promotion.
+    # The dedicated F5 candidate is returned in its own response group.
+    original_classify = structured_actions.classify_player_task
+    def reject_generic_classification(request):
+        if request.player_action == promotion_rule.label:
+            pytest.fail("cohort promotion reached generic F8 classification")
+        return original_classify(request)
+    monkeypatch.setattr(structured_actions, "classify_player_task", reject_generic_classification)
+
+    ordinary = structured_actions.action_options(
+        world, state, saved_scope, contest_review=saved_review,
+    )
+    assert "promote_member" not in {option.selection.action_id for option in ordinary}
+    grouped_ordinary, promotions = structured_actions.action_option_groups(
+        world, state, saved_scope, contest_review=saved_review,
+    )
+    assert "promote_member" not in {option.selection.action_id for option in grouped_ordinary}
+    assert "promote_member" in {option.selection.action_id for option in promotions}
+    promotion_option = next(
+        option for option in promotions if option.selection.action_id == "promote_member"
+    )
+    assert structured_actions.resolve_selection(
+        world, state, promotion_option.selection, saved_scope,
+        contest_review=saved_review,
+    ) is not None
+
+    # The saved public endpoint separates the dedicated F5 group from ordinary F8.
+    saved_pool = saved_options(offline, saved["session_id"])
+    assert "promote_member" not in {
+        option["selection"]["action_id"] for option in saved_pool["options"]
+    }
+    assert "promote_member" in {
+        option["selection"]["action_id"] for option in saved_pool["cohort_promotions"]
+    }
+
+    # Exact and prefixed ordinary text are F5-only, never F8 candidates.
+    import asyncio
+    import app.services.decision_router as decision_router
+    import app.services.turn_coordinator as turn_coordinator
+    from app.services.decision_router import route_player_action as route_player_action_impl
+
+    def sqlite_session_snapshot():
+        with get_connection() as connection:
+            session_row = connection.execute(
+                "SELECT * FROM game_sessions WHERE id=?", (saved["session_id"],)
+            ).fetchone()
+            turn_rows = connection.execute(
+                "SELECT * FROM session_turns WHERE session_id=? ORDER BY turn_index",
+                (saved["session_id"],),
+            ).fetchall()
+        return (
+            dict(session_row) if session_row is not None else None,
+            tuple(dict(row) for row in turn_rows),
+        )
+
+    ordinary_texts = (
+        promotion_rule.label,
+        promotion_rule.label + "。",
+        "我要" + promotion_rule.label + "。",
+        "我选择" + promotion_rule.label + "。",
+        "I want to " + promotion_rule.label + ".",
+        "I choose to " + promotion_rule.label + ".",
+        "请执行 " + promotion_rule.label + "。",
+        "请执行一下" + promotion_rule.label,
+        "请执行：" + promotion_rule.label,
+        "请执行一下：" + promotion_rule.label,
+        "请帮我完成 " + promotion_rule.label,
+        "我决定执行 " + promotion_rule.label,
+        "我想执行 " + promotion_rule.label + "。",
+    )
+    # This ordinary F8 label collides with the F5 "我想" intent prefix.
+    # It must stay classified as ambiguous, but fail closed before StoryDirector.
+    ambiguous_texts = (
+        "我想" + promotion_rule.label,
+        "我想" + promotion_rule.label + "。",
+    )
+    ambiguous_action_queries = (
+        "使用补给？", "使用补给?", "使用补给；", "使用补给;",
+    )
+    saved_rejection_texts = ordinary_texts + ambiguous_texts + ambiguous_action_queries
+    # Mention, negation and unrelated ordinary actions must not be mistaken
+    # for a direct command to exercise the dedicated F5 authority.
+    non_commands = (
+        ("不要执行 " + promotion_rule.label, "negated_intent"),
+        ("我不想执行 " + promotion_rule.label, "negated_intent"),
+        ("关于“" + promotion_rule.label + "”的讨论仍在继续。", "narrative_required"),
+    )
+    for player_text, expected_reason in non_commands:
+        eligibility = original_classify(GameTurnRequest(
+            world=world, world_state=state, player_action=player_text,
+        ))
+        assert eligibility.reason == expected_reason
+        assert eligibility.category != "dedicated_authority"
+    # A normal F8 action remains routable; the exact ordinary-label
+    # collision with the F5 "我想" prefix is conservatively ambiguous.
+    ordinary_eligibility = original_classify(GameTurnRequest(
+        world=world, world_state=state, player_action="收起工具",
+    ))
+    assert ordinary_eligibility.category == "deterministic_rule"
+    assert ordinary_eligibility.reason == "exact_rule"
+    assert ordinary_eligibility.candidate is not None
+    assert ordinary_eligibility.candidate.action_id == "stow"
+    ordinary_route = asyncio.run(route_player_action_impl(GameTurnRequest(
+        world=world, world_state=state, player_action="收起工具",
+    )))
+    assert ordinary_route.mode == "local"
+    assert ordinary_route.action_id == "stow"
+
+    for collision_text in ambiguous_texts:
+        collision_eligibility = original_classify(GameTurnRequest(
+            world=world, world_state=state, player_action=collision_text,
+        ))
+        assert collision_eligibility.category == "ambiguous"
+        assert collision_eligibility.reason == "dedicated_authority_required"
+        assert collision_eligibility.candidate is None
+
+    supply_value = state.entity_attributes["character:lyra"]["supply"]
+    assert supply_value == 2
+    exact_supply = original_classify(GameTurnRequest(
+        world=world, world_state=state, player_action="使用补给",
+    ))
+    assert exact_supply.category == "deterministic_rule"
+    assert exact_supply.candidate is not None and exact_supply.candidate.action_id == "use_supply"
+    for query_text in ambiguous_action_queries:
+        query_eligibility = original_classify(GameTurnRequest(
+            world=world, world_state=state, player_action=query_text,
+        ))
+        assert query_eligibility.category == "ambiguous"
+        assert query_eligibility.reason == "dedicated_authority_required"
+        assert query_eligibility.candidate is None
+
+    for player_text in ordinary_texts:
+        eligibility = original_classify(GameTurnRequest(
+            world=world, world_state=state, player_action=player_text,
+        ))
+        assert eligibility.category == "dedicated_authority"
+        assert eligibility.reason == "dedicated_authority_required"
+        assert eligibility.candidate is None
+
+        class ForbiddenJev:
+            def __init__(self, *args, **kwargs):
+                pytest.fail("F5-only intent must not instantiate the ordinary JEV router")
+
+        with monkeypatch.context() as patch:
+            patch.setattr(decision_router, "JevClient", ForbiddenJev)
+            route = asyncio.run(route_player_action_impl(GameTurnRequest(
+                world=world, world_state=state, player_action=player_text,
+            )))
+        assert route.mode == "deepseek"
+        assert route.action_id == ""
+        assert route.eligibility_reason == "dedicated_authority_required"
+
+    for player_text in ambiguous_texts:
+        eligibility = original_classify(GameTurnRequest(
+            world=world, world_state=state, player_action=player_text,
+        ))
+        assert eligibility.category == "ambiguous"
+        assert eligibility.reason == "dedicated_authority_required"
+        assert eligibility.candidate is None
+
+    # Real Saved Turn API: reject before route_player_action, StoryDirector,
+    # F3 settlement, or append_turn. Compare complete SQLite session/turn rows.
+    import app.services.action_executor as action_executor
+    route_calls, story_calls, f2_calls, f3_calls, append_calls, usage_calls = (
+        [], [], [], [], [], [],
+    )
+
+    def forbidden_route(request, **kwargs):
+        route_calls.append(request.player_action)
+        pytest.fail("F5-only text reached ordinary F8 route_player_action")
+
+    async def forbidden_story(*args, **kwargs):
+        story_calls.append(True)
+        pytest.fail("F5-only text reached StoryDirector")
+
+    def forbidden_f2(*args, **kwargs):
+        f2_calls.append(True)
+        pytest.fail("route-level F5 rejection reached F2 ActionExecutor")
+
+    def forbidden_f3(*args, **kwargs):
+        f3_calls.append(True)
+        pytest.fail("route-level F5 rejection reached F3 settlement")
+
+    def forbidden_usage(*args, **kwargs):
+        usage_calls.append(True)
+        pytest.fail("route-level F5 rejection recorded provider usage or cost")
+
+    def forbidden_append(*args, **kwargs):
+        append_calls.append(True)
+        pytest.fail("route-level F5 rejection reached append_turn")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(main_module, "route_player_action", forbidden_route)
+        patch.setattr(main_module, "direct_story_turn", forbidden_story)
+        patch.setattr(main_module, "append_turn", forbidden_append)
+        patch.setattr(action_executor, "execute_action", forbidden_f2)
+        patch.setattr(turn_coordinator.StateTransitionService, "apply_with_outcome", forbidden_f3)
+        patch.setattr(turn_coordinator, "append_runtime_usage", forbidden_usage)
+        patch.setattr(turn_coordinator, "append_model_usage", forbidden_usage)
+        for index, player_text in enumerate(saved_rejection_texts):
+            before_sqlite = sqlite_session_snapshot()
+            assert before_sqlite[0] is not None
+            assert before_sqlite[0]["turn_count"] == 0
+            assert before_sqlite[1] == ()
+            rejected = offline.post(
+                f"/api/sessions/{saved['session_id']}/turns",
+                json={"player_action": player_text, "request_id": f"f5-ordinary-text-{index}"},
+            )
+            assert rejected.status_code == 409, rejected.text
+            after_sqlite = sqlite_session_snapshot()
+            assert after_sqlite == before_sqlite
+            persisted_state = WorldState.model_validate_json(after_sqlite[0]["world_state_json"])
+            assert persisted_state.entity_attributes["character:lyra"]["aptitude"] == initial_aptitude
+            assert persisted_state.entity_attributes["character:lyra"]["supply"] == supply_value
+            assert persisted_state.turn_index == state.turn_index
+            assert persisted_state.minute_of_day == state.minute_of_day
+            assert after_sqlite[0]["runtime_metadata_json"] == before_sqlite[0]["runtime_metadata_json"]
+
+    assert route_calls == story_calls == f2_calls == f3_calls == append_calls == usage_calls == []
+
+    # A narrative mention may reach StoryDirector, but its detached prompt
+    # world must not contain the F5 action; even a forged model rule_action is
+    # rejected before F3, usage accounting or append_turn.
+    import json
+    from app.schemas import CacheMetrics
+    from app.services.prompt_builder import build_story_messages
+    story_candidate_ids = []
+
+    async def attempted_story(request, **kwargs):
+        assert "promote_member" not in request.world.world_bible.mechanics["actions"]
+        assert "promote_member" in world.world_bible.mechanics["actions"]
+        messages = build_story_messages(request)
+        projected = json.loads(messages[2]["content"].split("\n", 1)[1])
+        candidate_ids = [item["action_id"] for item in projected["available_rule_actions"]]
+        story_candidate_ids.append(candidate_ids)
+        assert "promote_member" not in candidate_ids
+        assert "stow" in candidate_ids
+        return (
+            NEUTRAL,
+            StateDelta(time_advance_minutes=0, rule_actions=[{
+                "action_id": "promote_member", "summary": promotion_rule.label,
+            }]),
+            "fake-story",
+            CacheMetrics(),
+        )
+
+    before_story_sqlite = sqlite_session_snapshot()
+    with monkeypatch.context() as patch:
+        patch.setattr(main_module, "direct_story_turn", attempted_story)
+        patch.setattr(turn_coordinator.StateTransitionService, "apply_with_outcome", forbidden_f3)
+        patch.setattr(main_module, "append_turn", forbidden_append)
+        patch.setattr(turn_coordinator, "append_runtime_usage", forbidden_usage)
+        patch.setattr(turn_coordinator, "append_model_usage", forbidden_usage)
+        narrative_rejection = offline.post(
+            f"/api/sessions/{saved['session_id']}/turns",
+            json={
+                "player_action": "关于“" + promotion_rule.label + "”的讨论仍在继续。",
+                "request_id": "f5-story-director-candidate-fence",
+            },
+        )
+        assert narrative_rejection.status_code == 409, narrative_rejection.text
+    assert len(story_candidate_ids) == 1
+    assert sqlite_session_snapshot() == before_story_sqlite
+
+    ephemeral_response = offline.post("/api/game/action-options", json={
+
+        "world": world.model_dump(mode="json"),
+        "world_state": state.model_dump(mode="json"),
+    })
+    # A stateless contest is a real v2 path now, but this world has no reviewed
+    # contest record, so no contest/promotion option may be offered. The blanket
+    # "saved only" 409 is gone; the option pool itself stays closed.
+    assert ephemeral_response.status_code == 200, ephemeral_response.text
+    offered_ids = {o["selection"]["action_id"]
+                   for o in ephemeral_response.json()["options"]}
+    assert "promote_member" not in offered_ids
+    assert "contest" not in offered_ids
+
+    # If the F5-specific candidate validator rejects, the dedicated F5 group
+    # loses the option; there is no generic fallback or ordinary-list leakage.
+    real_candidate = structured_actions.promotion_candidate
+    def reject_promotion_candidate(*args, **kwargs):
+        raise ValueError("fixture: reviewed promotion unavailable")
+    monkeypatch.setattr(structured_actions, "promotion_candidate", reject_promotion_candidate)
+    rejected_ordinary, rejected_promotions = structured_actions.action_option_groups(
+        world, state, saved_scope, contest_review=saved_review,
+    )
+    assert "promote_member" not in {
+        option.selection.action_id for option in rejected_ordinary
+    }
+    assert "promote_member" not in {
+        option.selection.action_id for option in rejected_promotions
+    }
+    rejected_pool = saved_options(offline, saved["session_id"])
+    assert "promote_member" not in {
+        option["selection"]["action_id"] for option in rejected_pool["cohort_promotions"]
+    }
+    monkeypatch.setattr(structured_actions, "promotion_candidate", real_candidate)
+
+    # The legitimate reviewed F5 option still traverses the real Saved Turn API.
+    before_f5_commit = sqlite_session_snapshot()
+    accepted_f5 = saved_turn(
+        offline, saved["session_id"], promotion_option.selection.model_dump(mode="json"),
+        "f5-dedicated-saved-turn",
+    )
+    assert accepted_f5.status_code == 200, accepted_f5.text
+    accepted_payload = accepted_f5.json()
+    accepted_state = WorldState.model_validate(accepted_payload["world_state"])
+    accepted_ledger = cohort_ledger(world, accepted_state)
+    assert accepted_state.turn_index == 1
+    assert accepted_state.model_usage_total_calls == 0
+    assert get_session(saved["session_id"])["runtime_metadata"].total_calls == 0
+    assert accepted_state.entity_attributes["character:lyra"]["aptitude"] == initial_aptitude - 1
+    assert accepted_ledger is not None and len(accepted_ledger.members) == 1
+    assert accepted_ledger.members[0].ordinal == 0
+    assert sum(
+        event.id == "turn-1-rule-promote_member"
+        and event.source_action_id == "turn-1-rule-promote_member"
+        for event in accepted_state.events
+    ) == 1
+    after_f5_commit = sqlite_session_snapshot()
+    assert after_f5_commit[0]["turn_count"] == 1
+    assert len(after_f5_commit[1]) == len(before_f5_commit[1]) + 1
+    assert after_f5_commit[1][-1]["turn_index"] == 1
+    assert after_f5_commit[1][-1]["player_action"] == promotion_rule.label
+
+    # The independent F5 candidate validator remains live and accepts the
+    # reviewed next promotion; normal F2/F3 settlement writes its canonical
+    # member fact and source-linked event atomically with the boolean effect.
+    assert promotion_candidate(world, state, "promote_member", state.turn_index + 1) is not None
+    outcome = StateTransitionService.apply_with_outcome(
+        world,
+        state,
+        StateDelta(time_advance_minutes=0, rule_actions=[{
+            "action_id": "promote_member", "summary": promotion_rule.label,
+        }]),
+        1,
+        player_action=promotion_rule.label,
+        replay_scope=("ephemeral", "ephemeral"),
+    )
+    assert outcome.state.entity_attributes["character:lyra"]["promotion_gate"] is True
+    assert outcome.state.entity_attributes["character:lyra"]["aptitude"] == initial_aptitude - 1
+    ledger = cohort_ledger(world, outcome.state)
+    assert ledger is not None and len(ledger.members) == 1
+    assert ledger.members[0].ordinal == 0
+    assert any(
+        event.id == "turn-1-rule-promote_member"
+        and event.source_action_id == "turn-1-rule-promote_member"
+        for event in outcome.state.events
+    )

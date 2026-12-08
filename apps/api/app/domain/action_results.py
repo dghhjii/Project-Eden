@@ -66,11 +66,23 @@ class ActionExecutionResult(DomainModel):
     proposal_id: StrictStr = Field(min_length=1, max_length=96)
     precondition_result: ActionPreconditionResult
     status: Literal["accepted", "blocked"]
-    outcome: Literal["success", "failure"] | None = None
+    outcome: Literal["success", "partial", "failure"] | None = None
     reason_code: StrictStr | None = Field(default=None, min_length=1, max_length=80)
     warnings: tuple[StrictStr, ...] = Field(default_factory=tuple, max_length=32)
     consumed_minutes: StrictInt = Field(default=0, ge=0)
     candidate_state: WorldState
+    # Invocation-local proof only. Existing wire/state/save serialization is unchanged.
+    objective_replay_commitment: StrictStr | None = Field(
+        default=None, pattern=r"^[0-9a-f]{64}$", exclude=True)
+
+    graded_receipt: object | None = Field(default=None, exclude=True)
+    contest_receipt: object | None = Field(default=None, exclude=True)
+    # U10 composition aggregate receipt: a distinct settlement authority, never
+    # combined with the standalone graded/contest receipts on one action.
+    composition_receipt: object | None = Field(default=None, exclude=True)
+    # U07 V2: invocation-local production witness, distinct from composition.
+    # F3 independently recomputes the exact solver result before committing.
+    production_receipt: object | None = Field(default=None, exclude=True)
 
     @model_validator(mode="after")
     def validate_execution_result(self) -> ActionExecutionResult:
@@ -82,7 +94,30 @@ class ActionExecutionResult(DomainModel):
         if self.status == "accepted" and not self.precondition_result.is_valid:
             raise ValueError("an action with failed preconditions cannot be accepted")
 
+        authorities = [a for a in (self.graded_receipt, self.contest_receipt,
+                                   self.composition_receipt, self.production_receipt) if a is not None]
+        if self.production_receipt is not None:
+            from app.services.ure_production_batches import ProductionResult
+
+            if type(self.production_receipt) is not ProductionResult:
+                raise ValueError("typed production receipt required")
+            if len(authorities) != 1 or self.objective_replay_commitment is not None:
+                raise ValueError("multiple settlement authorities")
+        if self.outcome == "partial" and not authorities:
+            raise ValueError("partial outcome requires an exact objective receipt")
+        if self.contest_receipt is not None and (
+                self.graded_receipt is not None or self.composition_receipt is not None
+                or self.objective_replay_commitment is not None):
+            raise ValueError("multiple settlement authorities")
+        if self.composition_receipt is not None and (
+                self.graded_receipt is not None
+                or self.objective_replay_commitment is not None):
+            raise ValueError("multiple settlement authorities")
         if self.status == "blocked":
+            if (self.objective_replay_commitment is not None or self.graded_receipt is not None
+                    or self.contest_receipt is not None or self.composition_receipt is not None
+                    or self.production_receipt is not None):
+                raise ValueError("a blocked action cannot carry an objective replay receipt")
             if self.consumed_minutes != 0:
                 raise ValueError("a blocked action cannot consume time")
             if self.outcome is not None:

@@ -1,0 +1,49 @@
+name: F11 V2 targeted acceptance
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: f11-v2-targeted-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  api:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: apps/api
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: apps/api/requirements.txt
+      - run: python -m pip install -r requirements.txt
+      - name: Real V2 API, five-person scene and schema regression
+        run: python -m pytest -q tests/test_f11_appearances.py tests/test_f11_full_portraits.py tests/test_f11_asset_pipeline.py tests/test_scene_director.py tests/test_ure2_u10_composition_audit_storage.py tests/test_f3_save_lifecycle.py
+      - name: Verify checked-in F11 V2 PNG pack and provenance
+        run: python ../../scripts/f11/prepare_full_portraits.py validate ../../apps/web/public/assets/eden-pack/full-portraits
+  web:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: apps/web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --no-audit --no-fund
+      - run: npm run typecheck
+      - run: node --test tests/fullPortraitLibrary.test.mjs tests/backgroundLibrary.test.mjs
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: apps/api/requirements.txt
+      - run: python -m pip install -r ../api/requirements.txt
+      - run: npx playwright install chromium --with-deps
+      - name: Actual V2 browser and local API
+        run: node --test tests/f11FullPortraitFlow.browser.mjs
+      - run: npm run build

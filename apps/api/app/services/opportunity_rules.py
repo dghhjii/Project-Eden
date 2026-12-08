@@ -15,7 +15,7 @@ from pydantic import Field, StrictInt, StrictStr
 from app.domain.entities import ComponentInstance, DomainModel, EntityRef, EntityState
 from app.schemas import WorldDefinition, WorldEventRecord, WorldState
 from app.services.world_profile import resolve_world_profile
-from app.services.rule_engine import resolve_allocation_gate
+from app.services.rule_engine import resolve_allocation_gate, protected_layered_keys
 
 CONFIG = "eden_director_opportunity"
 STATE = "eden_director_opportunity_state"
@@ -64,6 +64,16 @@ class PlayerWaivedOpportunityRecord(OpportunityRecord):
     player_declined_turn: StrictInt = Field(ge=1)
     npc_claimed_turn: StrictInt | None = Field(default=None, ge=1)
     npc_character_id: StrictStr | None = Field(default=None, min_length=1, max_length=64)
+
+
+class ClosedOpportunityRecord(OpportunityRecord):
+    """N04 issuer closure; not a player refusal or a fabricated expiry."""
+    closed_turn: StrictInt = Field(ge=1)
+    close_receipt_id: StrictStr = Field(min_length=1, max_length=96)
+
+
+def closed_turn(record: OpportunityRecord) -> int | None:
+    return record.closed_turn if isinstance(record, ClosedOpportunityRecord) else None
 
 
 class ExpiredOpportunityRecord(OpportunityRecord):
@@ -217,7 +227,8 @@ def config_for(world: WorldDefinition, key: str):
         if key != key.rstrip("-_"):
             raise ValueError("unsupported competitive opportunity identifier")
         attribute = package.attributes.get(spec.npc_reward_attribute)
-        if attribute is None or attribute.kind != "integer":
+        if (attribute is None or attribute.kind != "integer"
+                or spec.npc_reward_attribute in protected_layered_keys(package)):
             raise ValueError("unsupported NPC opportunity reward")
     return entity, spec, rule
 
@@ -249,10 +260,16 @@ def _pruned_occurrence(state: WorldState, revision: int) -> bool:
     # A missing occurrence in a small/recent snapshot is inconsistent, not
     # evidence that a configured opportunity was legitimately opened.
     from app.services.state_transition import MAX_WORLD_EVENTS
+    from app.services.npl_constraints_scheduling import retained_n10_fire_ids
+    pins = retained_n10_fire_ids(state)
+    ordinary = [event for event in state.events if event.id not in pins]
+    # A pin consumes a bounded slot, but is not evidence of the age of
+    # the ordinary rolling window. With no pins this is the original test.
     return (len(state.events) == MAX_WORLD_EVENTS
+            and len(ordinary) == MAX_WORLD_EVENTS - len(pins)
             and all(revision < e.turn_index <= state.turn_index
                     and (e.day_index - 1) * 1440 + e.minute_of_day <= clock(state)
-                    for e in state.events)
+                    for e in ordinary)
             and len({e.id for e in state.events}) == MAX_WORLD_EVENTS)
 
 
@@ -305,6 +322,17 @@ def _read_record(world: WorldDefinition, state: WorldState, key: str, spec: Oppo
                     record.npc_character_id != spec.goal_character_id
                     or not record.player_declined_turn < record.npc_claimed_turn <= state.turn_index))):
             raise ValueError("invalid personal waiver chronology")
+    elif component.schema_version == 6:
+        if isinstance(spec, CompetitiveOpportunityConfig) or spec.mode != "optional":
+            raise ValueError("N04 closure requires ordinary optional opportunity")
+        record = ClosedOpportunityRecord.model_validate(component.data)
+        from app.services.npl_environment_task import closed_receipt_valid
+        if (record.claimed_turn is not None
+                or not record.opened_turn < record.closed_turn <= state.turn_index
+                or not closed_receipt_valid(world, state, key, record.closed_turn,
+                                            record.close_receipt_id,
+                                            record.opened_minute, record.deadline_minute)):
+            raise ValueError("invalid reviewed N04 closure")
     elif component.schema_version == 5:
         if not isinstance(spec, CompetitiveOpportunityConfig) or spec.mode != "optional":
             raise ValueError("expiry requires optional shared config")
@@ -495,7 +523,7 @@ def read_record(world: WorldDefinition, state: WorldState, key: str, spec: Oppor
 
 def is_active(record: OpportunityRecord, state: WorldState) -> bool:
     return (record.claimed_turn is None and declined_turn(record) is None and npc_claimed_turn(record) is None
-            and expired_turn(record) is None
+            and expired_turn(record) is None and closed_turn(record) is None
             and record.opened_minute <= clock(state) < record.deadline_minute)
 
 
@@ -553,6 +581,9 @@ def open_legal(world: WorldDefinition, state: WorldState, key: str) -> bool:
         if not 1 <= len(entities) <= MAX_DEFINITIONS or len(state.events) >= 200 or len(state.entity_states) >= 2000:
             return False
         definition, spec, rule = config_for(world, key)
+        from app.services.npl_environment_task import task_offer_available
+        if not task_offer_available(world, state, key):
+            return False
         mechanism = _mechanism_key(definition, spec, rule)
         if (spec.mode != "optional" or state.turn_index < spec.not_before_turn
                 or state.current_location_id != spec.location_id or not reward_possible(world, state, rule)
@@ -582,6 +613,7 @@ def open_legal(world: WorldDefinition, state: WorldState, key: str) -> bool:
                                     or player_declined_turn(rec) == state.turn_index
                                     or npc_claimed_turn(rec) == state.turn_index
                                     or expired_turn(rec) == state.turn_index
+                                    or closed_turn(rec) == state.turn_index
                                     or clock(state) - rec.opened_minute < COOLDOWN_MINUTES):
                 return False
         return True
@@ -624,6 +656,9 @@ def claim_available(world: WorldDefinition, state: WorldState, key: str) -> bool
         if not 1 <= len(definitions(world)) <= MAX_DEFINITIONS:
             return False
         _, spec, rule = config_for(world, key)
+        from app.services.npl_environment_task import task_offer_available
+        if not task_offer_available(world, state, key):
+            return False
         rec = read_record(world, state, key, spec)
         if (rec is None or not is_active(rec, state) or player_declined_turn(rec) is not None
                 or state.current_location_id != spec.location_id

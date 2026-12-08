@@ -5,7 +5,10 @@ import json
 import sqlite3
 import uuid
 from datetime import datetime, timezone
-from typing import Any, Literal
+from typing import Any, Literal, TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from app.services.state_transition import GradedAuditCapture, ContestAuditCapture
 
 from app.database import get_connection, get_database_generation
 from app.compat.legacy_runtime import (
@@ -16,10 +19,12 @@ from app.domain.runtime import (
     SessionRuntimeMetadata, load_persisted_runtime_metadata, runtime_continues,
     validate_runtime_money,
 )
-from app.schemas import DirectorPreference, StoryTurn, WorldDefinition, WorldState, StructuredActionSelection
+from app.schemas import DirectorPreference, DirectorStyle, StoryTurn, WorldDefinition, WorldState, StructuredActionSelection
 from app.domain.source_provenance import validate_world_source_spans
 from app.domain.world_review import WorldReviewReceipt, validate_review_snapshot
 from app.services.state_engine import create_initial_world_state, migrate_world_state
+from app.services.ure_initialization import apply_reviewed_initialization, validate_initialization_review_binding
+from app.services.ure_cohort_initialization import apply_reviewed_cohort, validate_cohort_review_binding
 from app.repositories.sources import get_source_index_summary, store_source_document
 
 MAX_STORED_ACTIONS = 2000
@@ -31,6 +36,28 @@ def _now() -> str:
 
 def _json(value: Any) -> str:
     return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+
+
+def _world_id_of(raw_world_json: str) -> str:
+    """The authoritative world id of the immutable stored world row."""
+    return WorldDefinition.model_validate_json(raw_world_json).id
+
+
+def _is_composition_turn(state, turn_index: int) -> bool:
+    """True when the accepted state carries a reserved composition parent event.
+
+    This is a semantic classification over the accepted event namespace, not a
+    caller boolean or a marker-text bypass. Only the trusted composition path can
+    mint a ``turn-N-composition-v2-<digest>`` parent id.
+    """
+    from app.services.ure_composition_receipts import split_composition_event
+    for event in state.events:
+        if event.turn_index != turn_index:
+            continue
+        split = split_composition_event(event.id)
+        if split is not None and split[1] is None:
+            return True
+    return False
 
 
 def create_session(
@@ -45,11 +72,18 @@ def create_session(
     now = _now()
     session_id = "session-" + uuid.uuid4().hex[:16]
     session_title = (title or world.title or "未命名故事").strip()[:80]
+    from app.services.ure_contest_public_runtime import validate_contest_world_binding, validate_contest_snapshot
+    validate_contest_world_binding(world, review_receipt)
+    from app.services.npl_dsl_compiler import validate_creation
+    validate_creation(world, review_receipt)
     validate_world_source_spans(world, source_text)
     world_json = _json(world.model_dump(mode="json"))
     # A caller or opening generator cannot predeclare a settled result.
     opening_turn = opening_turn.model_copy(update={"story_result": None})
     world_state = create_initial_world_state(world, opening_turn)
+    apply_reviewed_initialization(world, world_state, source_text, review_receipt)
+    apply_reviewed_cohort(world, world_state, source_text, review_receipt)
+    validate_contest_snapshot(world, world_state)
     runtime_metadata = runtime_metadata_from_legacy_state(world_state)
     world_record_id = world.id
     source_index = None
@@ -142,11 +176,11 @@ def list_sessions(limit: int = 50) -> list[dict[str, Any]]:
     return [dict(row) for row in rows]
 
 
-def get_session(session_id: str) -> dict[str, Any] | None:
-    with get_connection() as connection:
+def get_session(session_id: str, *, read_only: bool = False) -> dict[str, Any] | None:
+    with (get_connection(read_only=True) if read_only else get_connection()) as connection:
         # The first read may import or repair a projection. Serialize the
         # snapshot and optional repair against external SQLite writers too.
-        connection.execute("BEGIN IMMEDIATE")
+        connection.execute("BEGIN" if read_only else "BEGIN IMMEDIATE")
         row = connection.execute(
             """
             SELECT s.*, w.world_json, r.receipt_json AS world_review_json,
@@ -172,9 +206,18 @@ def get_session(session_id: str) -> dict[str, Any] | None:
             validate_review_snapshot(row["world_json"], review, row["review_source_text"] or "",
                                      row["review_source_name"] or "")
             validate_world_source_spans(world, row["review_source_text"] or "")
+        from app.services.npl_dsl_compiler import require_program_review
+        require_program_review(world, review)
+        validate_initialization_review_binding(world, review)
+        validate_cohort_review_binding(world, review)
+        from app.services.ure_contest_public_runtime import validate_contest_world_binding, validate_contest_snapshot
+        validate_contest_world_binding(world, review)
         raw_state_json = row["world_state_json"]
         raw_metadata = row["runtime_metadata_json"]
         raw_state, metadata, projection_changed = decode_runtime_snapshot(raw_state_json, raw_metadata)
+        from app.services.rule_engine import has_directed_contest
+        if has_directed_contest(world):
+            validate_contest_snapshot(world, WorldState.model_validate(raw_state))
         world_state, migrated = migrate_world_state(world, raw_state)
         # Only SQL NULL authorizes legacy import. Non-NULL metadata was
         # validated before any malformed redundant fields were parsed.
@@ -182,6 +225,8 @@ def get_session(session_id: str) -> dict[str, Any] | None:
             metadata = runtime_metadata_from_legacy_state(world_state)
         projected_state = project_runtime_metadata_to_legacy_state(world_state, metadata)
         if raw_metadata is None or migrated or projection_changed or projected_state != world_state:
+            if read_only:
+                raise ValueError("preview requires an already migrated and canonical save")
             repaired = connection.execute(
                 """
                 UPDATE game_sessions
@@ -201,6 +246,24 @@ def get_session(session_id: str) -> dict[str, Any] | None:
             if repaired.rowcount != 1:
                 raise ValueError("Session snapshot changed during runtime projection repair")
         world_state = projected_state
+        from app.repositories.contest_audits import validate_contest_history
+        from app.repositories.composition_audits import (
+            validate_composition_history,
+        )
+        from app.services.validation_context import new_context
+        # One explicit context scoped to this read transaction: the composition
+        # validator and the merged contest walk read the same immutable bundles
+        # and reviewed profile. It is never durable and never authorizes anything.
+        context = new_context()
+        validate_contest_history(connection, row["id"], world, review,
+                                 world_state, int(row["turn_count"]),
+                                 context=context)
+        # The live load path validates the commitment chain and the last
+        # composition turn; the full replay of every retained row belongs to the
+        # backup/restore validator, so a long save does not pay O(turns) on load.
+        validate_composition_history(connection, row["id"], world, review,
+                                     world_state, int(row["turn_count"]),
+                                     full=False, context=context)
 
         current_turn = StoryTurn.model_validate(json.loads(row["current_turn_json"]))
         # Current turn is a presentation snapshot, never a second result authority.
@@ -249,7 +312,8 @@ class TurnRequestIdentityError(Exception):
 
 
 def _request_hash(player_action: str, director_preference: DirectorPreference | None = None,
-                  structured_action: StructuredActionSelection | None = None) -> str:
+                  structured_action: StructuredActionSelection | None = None,
+                  director_style: DirectorStyle = "balanced") -> str:
     # Preserve exact action text and legacy hashes for omitted/null preference.
     # An explicit opt-in changes the semantic request and must not reuse its ID.
     semantic = ({"player_action": player_action} if structured_action is None else
@@ -258,6 +322,8 @@ def _request_hash(player_action: str, director_preference: DirectorPreference | 
         if director_preference != "no_intervention":
             raise ValueError("unsupported director preference")
         semantic["director_preference"] = director_preference
+    if director_style != "balanced":
+        semantic["director_style"] = director_style
     payload = json.dumps(
         semantic,
         ensure_ascii=False,
@@ -293,12 +359,14 @@ def _check_turn_request(
 def check_turn_request(
     session_id: str, request_id: str, player_action: str,
     *, director_preference: DirectorPreference | None = None,
+    director_style: DirectorStyle = "balanced",
     expected_database_generation: int | None = None,
     structured_action: StructuredActionSelection | None = None,
+    read_only: bool = False,
 ) -> bool:
     """Read-only preflight; false means the loaded snapshot was superseded."""
-    request_hash = _request_hash(player_action, director_preference, structured_action)
-    with get_connection() as connection:
+    request_hash = _request_hash(player_action, director_preference, structured_action, director_style)
+    with (get_connection(read_only=True) if read_only else get_connection()) as connection:
         if (expected_database_generation is not None
                 and get_database_generation() != expected_database_generation):
             return False
@@ -316,12 +384,16 @@ def append_turn(
     request_id: str | None = None,
     *,
     director_preference: DirectorPreference | None = None,
+    director_style: DirectorStyle = "balanced",
     runtime_metadata: SessionRuntimeMetadata | None = None,
     expected_database_generation: int | None = None,
     expected_runtime_metadata: SessionRuntimeMetadata | None = None,
     structured_action: StructuredActionSelection | None = None,
+    graded_audits: tuple[GradedAuditCapture, ...] = (),
+    contest_audits: tuple[ContestAuditCapture, ...] = (),
+    composition_audits: tuple = (),
 ) -> int | None:
-    request_hash = (_request_hash(player_action, director_preference, structured_action)
+    request_hash = (_request_hash(player_action, director_preference, structured_action, director_style)
                     if request_id is not None else None)
     now = _now()
     next_turn_index = expected_turn_count + 1
@@ -350,11 +422,34 @@ def append_turn(
         if projected_state.turn_index != next_turn_index:
             return None
         existing = connection.execute(
-            "SELECT runtime_metadata_json, world_state_json FROM game_sessions WHERE id=? AND turn_count=?",
+            "SELECT s.runtime_metadata_json, s.world_state_json, w.world_json, "
+            "r.receipt_json AS world_review_json, d.source_text AS review_source_text, "
+            "d.source_name AS review_source_name FROM game_sessions s "
+            "JOIN worlds w ON w.id=s.world_id "
+            "LEFT JOIN world_reviews r ON r.world_id=w.id "
+            "LEFT JOIN source_documents d ON d.session_id=s.id "
+            "WHERE s.id=? AND s.turn_count=?",
             (session_id, expected_turn_count),
         ).fetchone()
         if existing is None:
             return None
+        # Commit exactly the canonical projected snapshot the load path will read
+        # back. ``migrate_world_state`` is idempotent and also performs the
+        # projection repair that a later read would otherwise apply, so binding the
+        # post-state commitment to the value written cannot drift from the value
+        # read. This runs under the same CAS transaction.
+        world_for_state = WorldDefinition.model_validate_json(existing["world_json"])
+        projected_state, _ = migrate_world_state(
+            world_for_state, projected_state.model_dump(mode="json"))
+        # Recheck the new opt-in ledger against the immutable reviewed world
+        # inside the same CAS transaction. Old rows keep their original path.
+        from app.services.ure_cohort_initialization import validate_cohort_continuation, _reserved
+        if ("ure-cohort-initialization" in existing["world_json"]
+                or "eden_ure_cohort_ledger" in existing["world_state_json"]
+                or any(_reserved(item) for item in projected_state.entity_states)):
+            world = WorldDefinition.model_validate_json(existing["world_json"])
+            old_payload, _, _ = decode_runtime_snapshot(existing["world_state_json"], existing["runtime_metadata_json"])
+            validate_cohort_continuation(world, WorldState.model_validate(old_payload), projected_state)
         if existing["runtime_metadata_json"] is not None:
             prior = load_persisted_runtime_metadata(existing["runtime_metadata_json"])
             if expected_runtime_metadata is not None and prior != expected_runtime_metadata:
@@ -370,6 +465,38 @@ def append_turn(
             prior = runtime_metadata_from_legacy_payload(payload)
         if not runtime_continues(prior, runtime_metadata, next_turn_index):
             return None
+        # Encode only from the authoritative stored pre-turn world/state,
+        # never from a model, client snapshot or caller-supplied JSON.
+        from app.repositories.graded_audits import prepare_committed_graded_audit
+        audit_json, audit_action, audit_commitment = prepare_committed_graded_audit(
+            session_id, next_turn_index, existing, projected_state, graded_audits)
+        from app.repositories.contest_audits import prepare_committed_contest_audit
+        contest_json, contest_action, contest_commitment = prepare_committed_contest_audit(
+            connection, session_id, next_turn_index, existing, projected_state, contest_audits,
+            structured_action=structured_action, player_action=player_action,
+            composition_present=_is_composition_turn(projected_state, next_turn_index))
+        from app.services.turn_state_commitment import build_state_commitment
+        world_id = _world_id_of(existing["world_json"])
+        # Private per-turn post-state evidence (schema 10). Computed under this
+        # transaction from the exact final accepted value the UPDATE below writes,
+        # never from a caller/model supplied digest, and before the composition
+        # bundle binds it.
+        accepted_state_commitment = build_state_commitment(
+            world_id, session_id, next_turn_index, projected_state)
+        from app.repositories.composition_audits import (
+            prepare_committed_composition_audit,
+        )
+        composition_turn = _is_composition_turn(projected_state, next_turn_index)
+        # Semantic classification: a composition turn is a turn whose accepted
+        # state carries the reserved parent event this repository can recompute.
+        # It is never inferred from caller booleans or marker text.
+        if composition_turn != bool(composition_audits):
+            raise ValueError("Composition turn/evidence classification mismatch")
+        composition_json, composition_action, composition_commitment = (
+            prepare_committed_composition_audit(
+                connection, session_id, next_turn_index, existing, projected_state,
+                composition_audits, post_state_commitment=accepted_state_commitment,
+                structured_action=structured_action, player_action=player_action))
         result = connection.execute(
             """
             UPDATE game_sessions
@@ -395,9 +522,12 @@ def append_turn(
             """
             INSERT INTO session_turns (
                 session_id, turn_index, player_action, turn_json, created_at,
-                request_id, request_hash
+                request_id, request_hash, graded_audit_json, graded_audit_action_id, graded_audit_commitment,
+                contest_audit_json, contest_audit_action_id, contest_audit_commitment,
+                composition_audit_json, composition_audit_action_id, composition_audit_commitment,
+                accepted_state_commitment
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 session_id,
@@ -407,6 +537,10 @@ def append_turn(
                 now,
                 request_id,
                 request_hash,
+                audit_json, audit_action, audit_commitment,
+                contest_json, contest_action, contest_commitment,
+                composition_json, composition_action, composition_commitment,
+                accepted_state_commitment,
             ),
         )
 

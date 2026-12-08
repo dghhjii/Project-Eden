@@ -4,6 +4,7 @@ import sqlite3
 import pytest
 
 from app.repositories.sessions import get_session
+from app.services.state_transition import CURRENT_WORLD_STATE_SCHEMA_VERSION
 from app.database import (
     CURRENT_SCHEMA_VERSION,
     _ensure_schema,
@@ -127,7 +128,7 @@ def test_legacy_database_migrates_and_session_remains_readable(tmp_path, monkeyp
             ("legacy-session",),
         ).fetchone()
 
-    assert version == CURRENT_SCHEMA_VERSION == 6
+    assert version == CURRENT_SCHEMA_VERSION == 11
     assert "world_state_json" in columns
     assert "source_documents" in tables
     assert "source_chunks" in tables
@@ -138,14 +139,14 @@ def test_legacy_database_migrates_and_session_remains_readable(tmp_path, monkeyp
     assert session["world"].title == "旧世界"
     assert session["world_state"].turn_index == 0
     assert session["world_state"].events == []
-    assert session["world_state"].schema_version == 14
+    assert session["world_state"].schema_version == CURRENT_WORLD_STATE_SCHEMA_VERSION
     assert session["source_index"] is None
     with get_connection() as migrated:
         persisted = json.loads(migrated.execute(
             "SELECT world_state_json FROM game_sessions WHERE id = ?",
             ("legacy-session",),
         ).fetchone()["world_state_json"])
-    assert persisted["schema_version"] == 14
+    assert persisted["schema_version"] == CURRENT_WORLD_STATE_SCHEMA_VERSION
     assert persisted["entity_states"] == []
 
 
@@ -216,7 +217,7 @@ def test_v11_world_state_migrates_on_load_and_preserves_legacy_fields(tmp_path, 
 
     loaded = get_session(created["session_id"])
     assert loaded is not None
-    assert loaded["world_state"].schema_version == 14
+    assert loaded["world_state"].schema_version == CURRENT_WORLD_STATE_SCHEMA_VERSION
     assert loaded["world_state"].turn_index == 7
     assert loaded["world_state"].day_index == 3
     assert loaded["world_state"].minute_of_day == 540
@@ -235,7 +236,7 @@ def test_v11_world_state_migrates_on_load_and_preserves_legacy_fields(tmp_path, 
             "SELECT world_state_json FROM game_sessions WHERE id = ?",
             (created["session_id"],),
         ).fetchone()["world_state_json"])
-    assert persisted["schema_version"] == 14
+    assert persisted["schema_version"] == CURRENT_WORLD_STATE_SCHEMA_VERSION
     assert persisted["entity_states"] == []
 
 
@@ -291,12 +292,14 @@ def _create_v3_fixture(path) -> None:
 
 
 def _assert_current_schema(connection) -> None:
-    assert connection.execute("PRAGMA user_version").fetchone()[0] == 6
+    assert connection.execute("PRAGMA user_version").fetchone()[0] == CURRENT_SCHEMA_VERSION
     assert {row[1] for row in connection.execute("PRAGMA table_info(world_reviews)")} == {"world_id", "receipt_json"}
     session_columns = {row[1]: tuple(row) for row in connection.execute("PRAGMA table_info(game_sessions)")}
     assert session_columns["runtime_metadata_json"][2:5] == ("TEXT", 0, None)
     columns = {row[1]: tuple(row) for row in connection.execute("PRAGMA table_info(session_turns)")}
-    for name in ("request_id", "request_hash"):
+    for name in ("request_id", "request_hash", "graded_audit_json", "graded_audit_action_id", "graded_audit_commitment",
+                 "contest_audit_json", "contest_audit_action_id", "contest_audit_commitment",
+                 "composition_audit_json", "composition_audit_action_id", "composition_audit_commitment", "accepted_state_commitment"):
         assert columns[name][2:5] == ("TEXT", 0, None)
     indexes = {row[1]: tuple(row) for row in connection.execute("PRAGMA index_list(session_turns)")}
     assert indexes["idx_session_turns_request_id"][2] == 1
@@ -525,7 +528,14 @@ def test_v4_upgrade_preserves_legacy_rows_and_request_identity(tmp_path, monkeyp
     with get_connection() as connection:
         _assert_current_schema(connection)
         assert _legacy_rows(connection) == before
-        assert [tuple(row) for row in connection.execute("SELECT * FROM session_turns ORDER BY id")] == turns
+        # Legacy rows keep their exact original values; every column added by the
+        # migrations after v4 is NULL, never a fabricated default.
+        columns = [row[1] for row in connection.execute("PRAGMA table_info(session_turns)")]
+        added = len(columns) - len(turns[0])
+        assert [tuple(row) for row in connection.execute(
+            "SELECT * FROM session_turns ORDER BY id")] == [
+            turn + tuple([None] * added) for turn in turns
+        ]
         assert [row[0] for row in connection.execute(
             "SELECT runtime_metadata_json FROM game_sessions ORDER BY id"
         )] == [None, None]

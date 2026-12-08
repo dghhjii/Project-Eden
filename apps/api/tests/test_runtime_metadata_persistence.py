@@ -6,6 +6,7 @@ import pytest
 from app.compat.legacy_runtime import runtime_metadata_from_legacy_state
 from app.database import create_database_backup, get_connection, restore_database_backup
 from app.domain.runtime import load_persisted_runtime_metadata
+from app.services.state_transition import CURRENT_WORLD_STATE_SCHEMA_VERSION
 from app.repositories.sessions import append_turn, create_session, get_session, TurnRequestIdentityError
 from app.schemas import ModelUsageRecord, StoryTurn, WorldDefinition
 from app.services.usage_tracking import append_model_usage
@@ -74,7 +75,7 @@ def test_lazy_import_preserves_cumulative_totals_and_is_idempotent(saved):
     expected = runtime_metadata_from_legacy_state(legacy)
     row = _row(sid)
     assert first.flags == {"story": "retained"}
-    assert first.schema_version == 14
+    assert first.schema_version == CURRENT_WORLD_STATE_SCHEMA_VERSION
     assert load_persisted_runtime_metadata(row["runtime_metadata_json"]) == expected
     assert first.model_usage_total_calls == 550
     assert first.budget_spent_usd == 3.75
@@ -358,7 +359,9 @@ def test_runtime_corrupt_nonnull_or_unrecoverable_world_never_overwrites_live_ba
     else:
         state = json.loads(before["world_state_json"])
         if case == "bad_world_version":
-            state["schema_version"] = 15
+            # A snapshot from a newer build must be refused, so the fixture has
+            # to be one version ahead of the current constant.
+            state["schema_version"] = CURRENT_WORLD_STATE_SCHEMA_VERSION + 1
         else:
             state["flags"] = ["bad"]
         _write_raw(sid,state_json=json.dumps(state))

@@ -3,7 +3,7 @@ from __future__ import annotations
 import re
 from hashlib import sha256
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Literal
 
 from app.compat.legacy_entities import (
@@ -12,10 +12,13 @@ from app.compat.legacy_entities import (
 from app.domain.actions import ActionRequest, ActionProposal
 from app.domain.entities import EntityRef
 from app.services.rule_engine import (
-    RuleError, RulePackage, MechanicsState, EntityState as MechanicsEntityState,
+    RuleError, RulePackage, GradedActionRule, DirectedContestActionRule, MechanicsState, EntityState as MechanicsEntityState,
     RuleActionRequest, execute_action, resolve_objective_check, resolve_objective_work,
     resolve_objective_contest, read_contest_counters, resolve_present_gate,
-    resolve_allocation_gate,
+    resolve_allocation_gate, is_v2_check, v2_check_inputs, check_replay_identity,
+    protected_layered_keys, validate_layered_values,
+    ReviewedCompositionActionRule,
+    ReviewedEvolutionActionRule, ReviewedProductionActionRule,
 )
 from app.services.world_profile import resolve_world_profile
 from app.services.inventory_transition import (
@@ -45,6 +48,7 @@ from app.schemas import (
     WorldEventRecord,
     WorldState,
     NPCPresenceRecord,
+    NplCompositionObservation,
 )
 
 MAX_WORLD_EVENTS = 200
@@ -52,7 +56,14 @@ MAX_NPC_MEMORIES = 500
 MAX_WORLD_TASKS = 100
 MAX_INVENTORY_ITEMS = 100
 MAX_WORLD_FLAGS = 200
-CURRENT_WORLD_STATE_SCHEMA_VERSION = 14
+CURRENT_WORLD_STATE_SCHEMA_VERSION = 20
+STORY_THREAD_SCHEMA_VERSION = 14
+PROGRESS_CHECKPOINT_SCHEMA_VERSION = 15
+EVOLUTION_CHECKPOINT_SCHEMA_VERSION = 16
+COMPOSITION_CHECKPOINT_SCHEMA_VERSION = 17
+NPL_PROGRAM_INSTANCE_SCHEMA_VERSION = 18
+NPL_EVENT_RELATION_SCHEMA_VERSION = 19
+DIRECTOR_COOLDOWN_SCHEMA_VERSION = 20
 _ID_PATTERN = re.compile(r"[^a-zA-Z0-9_-]+")
 
 
@@ -79,6 +90,156 @@ def _validated_rule_package(world: WorldDefinition) -> RulePackage | None:
     return resolve_world_profile(world.world_bible).rule_package
 
 
+def _composition_recipe_digest(world, package, rule_id):
+    from app.services.ure_composition_review import composition_review_digest
+    return composition_review_digest(world, rule_id)
+
+
+def _composition_activity_id(state, world, rule_id, actor_key, scope, attempt_id):
+    """One in-flight activity per (scope, actor, recipe digest).
+
+    Delegates to the single trusted derivation so F2 and F3 always agree by
+    construction. A new explicit invocation with no unfinished activity starts a
+    fresh one from the authorized attempt identity; an unfinished one is resumed.
+    """
+    from app.services.ure_composition_trusted import resolve_activity_id
+    return resolve_activity_id(state, world, rule_id, actor_key, scope, attempt_id)
+
+
+def _composition_prior(state, activity_id):
+    """The cursor a new chunk continues from (empty for a fresh activity)."""
+    if activity_id is None:
+        return ()
+    from app.services.ure_composition_checkpoint import decode_activities
+    entry = decode_activities(state).get(activity_id)
+    return () if entry is None else tuple(entry.cursor)
+
+
+def _commit_composition_cursor(state, world, recomputed, activity_id, rule_id,
+                               actor_key, scope, package, turn_index=None, *, dynamic_recipe=None):
+    """Persist the resumable activity cursor in the SAME F3 transaction."""
+    from app.services.ure_composition_checkpoint import (
+        ActivityCheckpoint, decode_activities, encode_activities, upsert_activity,
+    )
+    if activity_id is None:
+        return
+    entries = decode_activities(state)
+    prior = entries.get(activity_id)
+    recipe_digest = (dynamic_recipe.structure_digest if dynamic_recipe is not None
+                     else _composition_recipe_digest(world, package, rule_id))
+    from app.services.ure_composition_trusted import _review_revision
+    entry = ActivityCheckpoint(
+        activity_id=activity_id, world_id=world.id, scope=scope,
+        actor_key=actor_key, source_rule_id=rule_id,
+        review_revision=(dynamic_recipe.dependency_digest if dynamic_recipe is not None else _review_revision(world)),
+        recipe_id=recomputed.composed.result.recipe_id,
+        recipe_digest=recipe_digest,
+        dependency_digest=(dynamic_recipe.dependency_digest if dynamic_recipe is not None else recipe_digest),
+        status=recomputed.status,
+        cursor=tuple(recomputed.cursor_after),
+        decisions=tuple(recomputed.composed.branch_decisions),
+        skipped=tuple(recomputed.composed.skipped),
+        continuation=_continuation_from_cursor(recomputed.cursor_after),
+        windows=tuple(recomputed.composed.node_windows),
+        baseline_minute=(prior.baseline_minute if prior is not None
+                         else recomputed.baseline_minute),
+        elapsed_minutes=((prior.elapsed_minutes if prior is not None else 0)
+                         + recomputed.elapsed_minutes),
+        turn_index=(recomputed.baseline_state.turn_index + 1
+                    if turn_index is None else turn_index),
+        pending_decision=None,
+        stop_reason=recomputed.composed.stop_reason[:240],
+    )
+    entries[activity_id] = entry
+    encode_activities(entries, state, pinned=(activity_id,))
+
+
+def _continuation_from_cursor(cursor):
+    """Per-node settled instance counts derived from the canonical cursor."""
+    counts = {}
+    for key in cursor:
+        node_id = key.split("#", 1)[0]
+        counts[node_id] = counts.get(node_id, 0) + 1
+    return tuple(sorted(counts.items()))
+
+
+def _composition_trace(recomputed, activity_id):
+    """Bounded public correlation for the accepted parent event."""
+    from app.services.ure_composition_receipts import composition_event_trace
+    composed = recomputed.composed
+    from app.services.ure_composition_receipts import CompositionAuditBundle
+    # Build a temporary bundle-shaped view purely for the public trace; no
+    # private baseline or receipts leak because the trace is derived fields only.
+    trace = (f"【URE Composition-v2；status={recomputed.status}；"
+             f"outcome={recomputed.outcome}；nodes={len(composed.receipts)}；"
+             f"minutes={recomputed.elapsed_minutes}；"
+             f"cursor={len(recomputed.cursor_after)}")
+    parts = [trace]
+    for receipt in composed.receipts:
+        if receipt.operation in ("check", "contest") and receipt.family_commitment:
+            grade = receipt.grade or receipt.outcome or "-"
+            parts.append(f"{receipt.node_id}:{receipt.family}:{grade}:"
+                         f"{receipt.family_commitment[:16]}")
+    return "；".join(parts) + "】"
+
+
+def _append_composition_child_events(
+    state, recomputed, request, *, event_id, actor, participants, known_by,
+    event_location_id, world_time, day_index, minute_of_day, importance,
+):
+    """Append exactly one trusted child event per accepted audited instance.
+
+    The parent is the reserved backend-only ``turn-N-composition-v2-<digest>``
+    event. Each accepted Check/Contest instance owns one deterministic child id
+    under it, carries the family-derived bounded summary from the typed receipt,
+    and is causally linked to the parent through the existing
+    ``caused_by_event_ids``/``source_action_id`` evidence fields. No public event
+    schema is added, and a skipped/refused instance has no receipt so it produces
+    no event.
+    """
+    if event_id is None:
+        return ()
+    from app.domain.entities import EntityRef
+    child_ids = []
+    for receipt in recomputed.composed.receipts:
+        if receipt.operation not in ("check", "contest") or receipt.event_id is None:
+            continue
+        child_id = receipt.event_id
+        start = receipt.start_minute
+        if start is None:
+            child_day, child_minute, child_time = day_index, minute_of_day, world_time
+        else:
+            child_day = start // 1440 + 1
+            child_minute = start % 1440
+            child_time = _format_world_time(child_day, child_minute)
+        targets = []
+        child_participants = list(participants)
+        if receipt.target_key:
+            kind, identifier = receipt.target_key.split(":", 1)
+            targets.append(EntityRef(kind=kind, id=identifier))
+            if kind == "character" and identifier not in child_participants:
+                child_participants.append(identifier)
+        child_participants = list(dict.fromkeys(child_participants))[:12]
+        # The audited instance's audience is exactly its participants: the acting
+        # character and the reviewed target. It never inherits co-present
+        # bystanders of the whole turn window.
+        child_known_by = list(child_participants)
+        summary = receipt.summary or _composition_trace(recomputed, None)
+        state.events.append(WorldEventRecord(
+            id=child_id, turn_index=state.turn_index + 1, summary=summary[:500],
+            location_id=event_location_id,
+            participant_character_ids=child_participants,
+            known_by_character_ids=child_known_by,
+            event_type="rule_action", world_time=child_time,
+            day_index=child_day, minute_of_day=child_minute,
+            importance=importance, caused_by_event_ids=[event_id],
+            actor_ref=request.actor_ref, target_refs=targets,
+            source_action_id=child_id,
+        ))
+        child_ids.append(child_id)
+    return tuple(child_ids)
+
+
 def migrate_world_state(
     world: WorldDefinition,
     raw_state: dict[str, object] | WorldState,
@@ -88,11 +249,37 @@ def migrate_world_state(
         state = raw_state.model_copy(deep=True)
         source_version = state.schema_version
         had_entity_states = True
-        had_story_threads = source_version >= CURRENT_WORLD_STATE_SCHEMA_VERSION
-        if source_version < CURRENT_WORLD_STATE_SCHEMA_VERSION:
+        had_story_threads = source_version >= STORY_THREAD_SCHEMA_VERSION
+        had_progress_checkpoints = source_version >= PROGRESS_CHECKPOINT_SCHEMA_VERSION
+        had_evolution_checkpoints = source_version >= EVOLUTION_CHECKPOINT_SCHEMA_VERSION
+        had_composition_checkpoints = (
+            source_version >= COMPOSITION_CHECKPOINT_SCHEMA_VERSION)
+        had_npl_program_instances = source_version >= NPL_PROGRAM_INSTANCE_SCHEMA_VERSION
+        had_npl_event_relations = source_version >= NPL_EVENT_RELATION_SCHEMA_VERSION
+        had_director_policy = source_version >= DIRECTOR_COOLDOWN_SCHEMA_VERSION
+        if source_version < STORY_THREAD_SCHEMA_VERSION:
             # A same-named key in a legacy snapshot was an ignored extension,
             # not an accepted F7 thread record. Never promote it during upgrade.
             state.story_threads = []
+        if source_version < PROGRESS_CHECKPOINT_SCHEMA_VERSION:
+            state.ure_progress_checkpoints_json = None
+        if source_version < EVOLUTION_CHECKPOINT_SCHEMA_VERSION:
+            state.ure_evolution_checkpoints_json = None
+        if source_version < COMPOSITION_CHECKPOINT_SCHEMA_VERSION:
+            # A v16 snapshot that self-claims this previously unknown field is
+            # not an authoritative resumable cursor. Drop it on upgrade.
+            state.ure_composition_checkpoints_json = None
+        if source_version < NPL_PROGRAM_INSTANCE_SCHEMA_VERSION:
+            # A pre-v18 snapshot cannot promote a same-named extra into an
+            # F7-linked process identity or waiting cursor.
+            state.npl_program_instances = []
+        if source_version < NPL_EVENT_RELATION_SCHEMA_VERSION:
+            # A pre-v19 snapshot cannot promote an unknown event-relation ledger.
+            state.npl_event_relations = []
+        if source_version < DIRECTOR_COOLDOWN_SCHEMA_VERSION:
+            state.director_last_intervention_minute = 0
+            state.director_last_intervention_turn = 0
+            state.director_cooldown_until_minute = 0
     else:
         if not isinstance(raw_state, dict):
             raise ValueError("WorldState snapshot must be a JSON object")
@@ -101,11 +288,54 @@ def migrate_world_state(
             raise ValueError("WorldState schema_version must be an integer")
         had_entity_states = "entity_states" in raw_state
         had_story_threads = (
-            source_version >= CURRENT_WORLD_STATE_SCHEMA_VERSION
-            and "story_threads" in raw_state
+            source_version >= STORY_THREAD_SCHEMA_VERSION and "story_threads" in raw_state
         )
-        if source_version < CURRENT_WORLD_STATE_SCHEMA_VERSION and "story_threads" in raw_state:
-            raw_state = {key: value for key, value in raw_state.items() if key != "story_threads"}
+        had_progress_checkpoints = (
+            source_version >= PROGRESS_CHECKPOINT_SCHEMA_VERSION
+            and "ure_progress_checkpoints_json" in raw_state
+        )
+        had_evolution_checkpoints = (
+            source_version >= EVOLUTION_CHECKPOINT_SCHEMA_VERSION
+            and "ure_evolution_checkpoints_json" in raw_state
+        )
+        had_composition_checkpoints = (
+            source_version >= COMPOSITION_CHECKPOINT_SCHEMA_VERSION
+            and "ure_composition_checkpoints_json" in raw_state
+        )
+        had_npl_program_instances = (
+            source_version >= NPL_PROGRAM_INSTANCE_SCHEMA_VERSION
+            and "npl_program_instances" in raw_state
+        )
+        had_npl_event_relations = (
+            source_version >= NPL_EVENT_RELATION_SCHEMA_VERSION
+            and "npl_event_relations" in raw_state
+        )
+        had_director_policy = (
+            source_version >= DIRECTOR_COOLDOWN_SCHEMA_VERSION
+            and all(key in raw_state for key in (
+                "director_last_intervention_minute", "director_last_intervention_turn",
+                "director_cooldown_until_minute",
+            ))
+        )
+        rejected_legacy = set()
+        if source_version < STORY_THREAD_SCHEMA_VERSION:
+            rejected_legacy.add("story_threads")
+        if source_version < PROGRESS_CHECKPOINT_SCHEMA_VERSION:
+            rejected_legacy.add("ure_progress_checkpoints_json")
+        if source_version < EVOLUTION_CHECKPOINT_SCHEMA_VERSION:
+            rejected_legacy.add("ure_evolution_checkpoints_json")
+        if source_version < COMPOSITION_CHECKPOINT_SCHEMA_VERSION:
+            rejected_legacy.add("ure_composition_checkpoints_json")
+        if source_version < NPL_PROGRAM_INSTANCE_SCHEMA_VERSION:
+            rejected_legacy.add("npl_program_instances")
+        if source_version < NPL_EVENT_RELATION_SCHEMA_VERSION:
+            rejected_legacy.add("npl_event_relations")
+        if source_version < DIRECTOR_COOLDOWN_SCHEMA_VERSION:
+            rejected_legacy.update({"director_last_intervention_minute", "director_last_intervention_turn",
+                                    "director_cooldown_until_minute"})
+        if rejected_legacy.intersection(raw_state):
+            raw_state = {key: value for key, value in raw_state.items()
+                         if key not in rejected_legacy}
         if source_version < 13 and isinstance(raw_state.get("events"), list):
             # These keys were not part of the old wire contract. Do not
             # promote ignored legacy extras into authoritative metadata.
@@ -128,6 +358,12 @@ def migrate_world_state(
         source_version < CURRENT_WORLD_STATE_SCHEMA_VERSION
         or not had_entity_states
         or not had_story_threads
+        or not had_progress_checkpoints
+        or not had_evolution_checkpoints
+        or not had_composition_checkpoints
+        or not had_npl_program_instances
+        or not had_npl_event_relations
+        or not had_director_policy
     )
     for event in state.events:
         if event.sync_legacy_event_refs(legacy_only=source_version < 13):
@@ -147,6 +383,16 @@ def migrate_world_state(
                 break
     state.schema_version = CURRENT_WORLD_STATE_SCHEMA_VERSION
     validate_extension_entity_states(world, state)
+    from app.services.npl_entity_capabilities import validate_lifecycle_snapshot
+    validate_lifecycle_snapshot(world, state)
+    from app.services.npl_social_information import validate_snapshot as validate_n03_snapshot
+    validate_n03_snapshot(world, state)
+    from app.services.npl_environment_task import validate_snapshot as validate_n04_snapshot
+    validate_n04_snapshot(world, state)
+    from app.services.npl_constraints_scheduling import validate_snapshot as validate_n05_snapshot
+    validate_n05_snapshot(world, state)
+    from app.services.npl_dsl_compiler import validate_snapshot as validate_n06_snapshot
+    validate_n06_snapshot(world, state)
     return state, migrated
 
 
@@ -336,7 +582,7 @@ class RuleActionAcceptance(ProposalAcceptance):
     action_id: str
     execution_proposal_id: str
     proposal_json: str
-    outcome: Literal["success", "failure"]
+    outcome: Literal["success", "partial", "failure"]
     event_summary: str
     actor_key: str
     target_keys: tuple[str, ...]
@@ -397,6 +643,51 @@ class NPCPlanActionAcceptance(PostEventAcceptance):
 
 
 @dataclass(frozen=True)
+class GradedAuditCapture:
+    """Private accepted F3 evidence; never a narrative receipt or public schema."""
+
+    request: ActionRequest = field(repr=False)
+    proposal: ActionProposal = field(repr=False)
+    receipt: object = field(repr=False)
+    after_attributes: dict = field(repr=False)
+    minutes: int
+    event_id: str
+
+
+@dataclass(frozen=True)
+class ContestAuditCapture:
+    """Private accepted invocation evidence, not a wire response."""
+    request: ActionRequest = field(repr=False)
+    proposal: ActionProposal = field(repr=False)
+    candidate: object = field(repr=False)
+    candidate_state: WorldState = field(repr=False)
+    minutes: int
+    event_id: str
+
+
+@dataclass(frozen=True)
+class CompositionAuditCapture:
+    """Private accepted U10 evidence for one composed turn, not a wire response.
+
+    Carries the *claim* the executor produced. The repository never trusts these
+    fields: it re-reads the stored pre-turn state, re-settles the recipe, and
+    compares every result before the bundle is written.
+    """
+    rule_id: str
+    activity_id: str
+    baseline_minute: int
+    status: str
+    outcome: str
+    minutes: int
+    request: ActionRequest = field(repr=False)
+    candidate_state: WorldState = field(repr=False)
+    budget_minutes: int = 720
+    cursor_before: tuple[str, ...] = ()
+    event_id: str = ""
+    dynamic_recipe: object | None = field(default=None, repr=False)
+
+
+@dataclass(frozen=True)
 class ProposalTransitionOutcome:
     """Internal accepted result with invocation-local event receipts."""
 
@@ -406,6 +697,9 @@ class ProposalTransitionOutcome:
     status: Literal["accepted", "rejected"]
     dispatch_event_ids: frozenset[str] = frozenset()
     accepted_expiry_events: tuple[str, ...] = ()
+    graded_audits: tuple[GradedAuditCapture, ...] = field(default=(), repr=False)
+    contest_audits: tuple[ContestAuditCapture, ...] = field(default=(), repr=False)
+    composition_audits: tuple[CompositionAuditCapture, ...] = field(default=(), repr=False)
 
 
 
@@ -425,6 +719,7 @@ class SocialSimulationProposal:
     warnings: tuple[str, ...] = ()
     npc_plan_creations: tuple[NPCPlanProposal, ...] = ()
     npc_opportunity_claims: tuple[ActionProposal, ...] = ()
+    npc_recipe_admissions: tuple[NPCPlanProposal, ...] = ()
 
 
 def _historical_event_rejection(current_state: WorldState) -> str | None:
@@ -489,21 +784,31 @@ def social_proposal_base_digest(state: WorldState) -> str:
     return sha256(state.model_dump_json().encode("utf-8")).hexdigest()
 
 
-def _retain_transition_events(state: WorldState, turn_index: int) -> set[str]:
-    """Existing bounded ledger and direct causal retention policy."""
+def _retain_transition_events(
+    state: WorldState, turn_index: int, protected_v2_ids: frozenset[str] | set[str] = frozenset(),
+) -> set[str]:
+    """Bounded ledger; retain accepted current-turn v2 replay evidence first."""
     current_action_ids = {
         event.id for event in state.events
         if event.turn_index == turn_index
         and event.event_type in {"npc_action", "faction_action"}
         and event.actor_ref is not None
     }
-    if len(state.events) > MAX_WORLD_EVENTS and current_action_ids:
-        # Supported primary + social batches have far fewer than 200
-        # actions. Keep the bound even for an oversized legacy input.
-        protected = [
-            event.id for event in state.events if event.id in current_action_ids
-        ][-MAX_WORLD_EVENTS:]
-        keep = set(protected)
+    protected_v2 = {event.id for event in state.events
+                    if event.id in protected_v2_ids and event.turn_index == turn_index
+                    and event.event_type == "rule_action"}
+    from app.services.npl_constraints_scheduling import retained_n10_fire_ids
+    fire_pins = retained_n10_fire_ids(state)
+    if len(state.events) > MAX_WORLD_EVENTS and (current_action_ids or protected_v2 or fire_pins):
+        # The current v2 rule-action limit is one. Preserve its accepted proof
+        # before filling the remaining slots with existing action identities.
+        keep = set(protected_v2) | fire_pins
+        remaining = MAX_WORLD_EVENTS - len(keep)
+        if remaining:
+            keep.update([
+                event.id for event in state.events if event.id in current_action_ids
+                and event.id not in keep
+            ][-remaining:])
         remaining = MAX_WORLD_EVENTS - len(keep)
         if remaining:
             keep.update([
@@ -513,12 +818,43 @@ def _retain_transition_events(state: WorldState, turn_index: int) -> set[str]:
     else:
         state.events = state.events[-MAX_WORLD_EVENTS:]
     retained_event_ids = {event.id for event in state.events}
+    state.npl_event_relations = [
+        row for row in state.npl_event_relations
+        if row.source_event_id in retained_event_ids
+        and row.target_event_id in retained_event_ids
+    ]
     for event in state.events:
         event.caused_by_event_ids = [
             event_id for event_id in event.caused_by_event_ids
             if event_id in retained_event_ids
         ]
     return retained_event_ids
+
+
+def _prune_retained_evidence(state: WorldState, retained: set[str]) -> None:
+    """The ordinary F3 reference pruning contract, also used by N05 appends."""
+    state.npl_event_relations = [
+        row for row in state.npl_event_relations
+        if row.source_event_id in retained and row.target_event_id in retained
+    ]
+    state.npc_memories = [m for m in state.npc_memories if m.source_event_id in retained][-MAX_NPC_MEMORIES:]
+    for row in (*state.npc_goals, *state.npc_plans, *state.faction_states,
+                *state.faction_relations, *state.npc_relationships):
+        if row.last_event_id and row.last_event_id not in retained:
+            row.last_event_id = ""
+    for plan in state.npc_plans:
+        for step in plan.steps:
+            if step.last_event_id and step.last_event_id not in retained:
+                step.last_event_id = ""
+    for task in state.tasks:
+        task.related_event_ids = [key for key in task.related_event_ids if key in retained]
+    for travel in state.npc_travel:
+        if travel.departure_event_id and travel.departure_event_id not in retained:
+            travel.departure_event_id = ""
+        if travel.arrival_event_id and travel.arrival_event_id not in retained:
+            travel.arrival_event_id = ""
+    for relationship in state.relationships:
+        relationship.evidence_event_ids = [key for key in relationship.evidence_event_ids if key in retained]
 
 
 class StateTransitionService:
@@ -540,9 +876,12 @@ class StateTransitionService:
         from app.services.action_executor import ActionExecutor
         from app.services.action_preconditions import build_action_validation_context, validate_action_preconditions
         from app.services.opportunity_rules import (
-            SYSTEM, config_for, event_id, open_candidate, protagonist, snapshot_digest, canonical_opening_event,
+            SYSTEM, config_for, event_id, protagonist, snapshot_digest, canonical_opening_event,
         )
-        if not isinstance(proposal.payload, OpportunityOpenPayload):
+        from app.services.npl_capability_registry import dispatch_standalone
+        from app.services.director_policy import director_cooldown_active, record_director_intervention
+        if (not isinstance(proposal.payload, OpportunityOpenPayload)
+                or director_cooldown_active(current_state)):
             return current_state, None
         if (proposal.payload.base_digest != snapshot_digest(current_state)
                 or _historical_event_rejection(current_state) is not None):
@@ -563,10 +902,215 @@ class StateTransitionService:
             result = ActionExecutor().execute(context, request, proposal, checks)
             if result.status != "accepted" or result.outcome != "success" or result.consumed_minutes:
                 return current_state, None
-            expected = open_candidate(world, current_state, key)
+            expected = dispatch_standalone(world, current_state, request, proposal)
             if result.candidate_state != expected or player is None:
                 return current_state, None
             event = canonical_opening_event(world, current_state, key)
+            expected.events.append(event)
+            record_director_intervention(expected)
+            validate_extension_entity_states(world, expected)
+            from app.services.npl_entity_capabilities import validate_lifecycle_snapshot
+            validate_lifecycle_snapshot(world, expected)
+            if len(expected.events) > MAX_WORLD_EVENTS or _historical_event_rejection(expected) is not None:
+                return current_state, None
+            return expected, event
+        except (ValueError, TypeError, KeyError):
+            return current_state, None
+
+    @staticmethod
+    def apply_reviewed_constraint_schedule(world: WorldDefinition, current_state: WorldState, proposal):
+        """F3 commits only the independently recomputed N05 stage and exact receipt."""
+        from app.domain.actions import ConstraintSchedulePayload
+        from app.services.action_executor import ActionExecutor
+        from app.services.action_preconditions import build_action_validation_context, validate_action_preconditions
+        from app.services.npl_constraints_scheduling import request_for, candidate, canonical_event, validate_snapshot
+        if (not isinstance(proposal.payload, ConstraintSchedulePayload)
+                or _historical_event_rejection(current_state) is not None):
+            return current_state, None
+        try:
+            request = request_for(world, current_state, proposal)
+            context = build_action_validation_context(world, current_state)
+            checks = validate_action_preconditions(context, request, proposal)
+            result = ActionExecutor().execute(context, request, proposal, checks)
+            expected = candidate(world, current_state, proposal)
+            if (not checks.is_valid or result.status != "accepted"
+                    or result.outcome != "success" or result.consumed_minutes
+                    or result.candidate_state != expected):
+                return current_state, None
+            event = canonical_event(world, current_state, proposal)
+            expected.events.append(event)
+            if len(expected.events) > MAX_WORLD_EVENTS:
+                # Reuse the canonical bounded ledger; never evict an
+                # already accepted occurrence in this invocation to make
+                # room for a new scheduled effect.
+                current_ids = {e.id for e in expected.events if e.turn_index == expected.turn_index}
+                protected_rules = {e.id for e in expected.events
+                                   if e.turn_index == expected.turn_index and e.event_type == "rule_action"}
+                retained = _retain_transition_events(expected, expected.turn_index, protected_rules)
+                if not current_ids.issubset(retained):
+                    return current_state, None
+                _prune_retained_evidence(expected, retained)
+                # Existing lifecycle/closure authority must survive this
+                # extra bounded retention operation unchanged.
+                migrate_world_state(world, expected)
+                from app.services import opportunity_rules
+                for entity in opportunity_rules.definitions(world):
+                    if any(row.ref == entity.ref for row in expected.entity_states):
+                        _, spec, _ = opportunity_rules.config_for(world, entity.ref.id)
+                        opportunity_rules.read_record(world, expected, entity.ref.id, spec)
+            validate_extension_entity_states(world, expected)
+            validate_snapshot(world, expected)
+            if len(expected.events) > MAX_WORLD_EVENTS or _historical_event_rejection(expected) is not None:
+                return current_state, None
+            return expected, next(e for e in expected.events if e.id == event.id)
+        except (ValueError, TypeError, KeyError, StopIteration):
+            return current_state, None
+
+    @staticmethod
+    def apply_director_dynamic_recipe(
+        world: WorldDefinition, current_state: WorldState, candidate: WorldState,
+        receipt_ids: tuple[str, ...],
+    ):
+        """Stamp one N13 accepted composition as one Director intervention.
+
+        N08 has already recomputed every primitive through its owning F3
+        handler on detached state. This final F3 seam verifies the exact new
+        receipt set and records one policy cooldown for the complete recipe.
+        """
+        from app.services.director_policy import (
+            director_cooldown_active, record_director_intervention,
+        )
+        from app.services.npl_social_information import validate_snapshot as validate_n03_snapshot
+        from app.services.npl_environment_task import validate_snapshot as validate_n04_snapshot
+        from app.services.npl_constraints_scheduling import validate_snapshot as validate_n05_snapshot
+        from app.services.npl_dsl_compiler import validate_snapshot as validate_n06_snapshot
+        if (not isinstance(candidate, WorldState)
+                or director_cooldown_active(current_state)
+                or candidate.turn_index != current_state.turn_index
+                or type(receipt_ids) is not tuple or not receipt_ids
+                or any(type(value) is not str or not value for value in receipt_ids)
+                or len(receipt_ids) != len(set(receipt_ids))
+                or _historical_event_rejection(current_state) is not None):
+            return current_state, ()
+        prior_ids = {event.id for event in current_state.events}
+        new_events = tuple(event for event in candidate.events if event.id not in prior_ids)
+        if (len(new_events) != len(receipt_ids)
+                or {event.id for event in new_events} != set(receipt_ids)
+                or any(event.id in prior_ids for event in new_events)
+                or len(candidate.events) > MAX_WORLD_EVENTS
+                or _historical_event_rejection(candidate) is not None):
+            return current_state, ()
+        expected = candidate.model_copy(deep=True)
+        record_director_intervention(expected)
+        try:
+            validate_extension_entity_states(world, expected)
+            # N13 composes independently owned N03/N04/N05 effects. Each
+            # owner validates its own durable state and receipt invariants;
+            # N06 validates the program-definition boundary, not those
+            # runtime records, so all four validators are required here.
+            validate_n03_snapshot(world, expected)
+            validate_n04_snapshot(world, expected)
+            validate_n05_snapshot(world, expected)
+            validate_n06_snapshot(world, expected)
+        except (ValueError, TypeError, KeyError):
+            return current_state, ()
+        if _historical_event_rejection(expected) is not None:
+            return current_state, ()
+        return expected, new_events
+
+    @staticmethod
+    def apply_reviewed_environment_task(world: WorldDefinition, current_state: WorldState, proposal):
+        """Recompute the exact N04 detached result before accepting its receipt."""
+        from app.domain.actions import EnvironmentTaskPayload
+        from app.services.action_executor import ActionExecutor
+        from app.services.action_preconditions import (
+            build_action_validation_context, validate_action_preconditions,
+        )
+        from app.services.npl_environment_task import (
+            request_for, candidate, canonical_event, validate_snapshot,
+        )
+        if (not isinstance(proposal.payload, EnvironmentTaskPayload)
+                or _historical_event_rejection(current_state) is not None):
+            return current_state, None
+        try:
+            request = request_for(world, current_state, proposal)
+            context = build_action_validation_context(world, current_state)
+            checks = validate_action_preconditions(context, request, proposal)
+            result = ActionExecutor().execute(context, request, proposal, checks)
+            expected = candidate(world, current_state, proposal)
+            if (not checks.is_valid or result.status != "accepted"
+                    or result.outcome != "success" or result.consumed_minutes
+                    or result.candidate_state != expected):
+                return current_state, None
+            event = canonical_event(world, current_state, proposal)
+            expected.events.append(event)
+            # N04 environment consequences are natural simulation effects,
+            # not Director interventions; they must not start the N12 cooldown.
+            validate_extension_entity_states(world, expected)
+            validate_snapshot(world, expected)
+            if len(expected.events) > MAX_WORLD_EVENTS or _historical_event_rejection(expected) is not None:
+                return current_state, None
+            return expected, event
+        except (ValueError, TypeError, KeyError):
+            return current_state, None
+
+    @staticmethod
+    def apply_reviewed_social_information(world: WorldDefinition, current_state: WorldState, proposal):
+        """F3 independently recomputes an accepted actor consequence before append."""
+        from app.domain.actions import SocialInformationPayload
+        from app.services.action_executor import ActionExecutor
+        from app.services.action_preconditions import (
+            build_action_validation_context, validate_action_preconditions,
+        )
+        from app.services.npl_social_information import (
+            request_for, candidate, canonical_event, validate_snapshot,
+        )
+        if (not isinstance(proposal.payload, SocialInformationPayload)
+                or _historical_event_rejection(current_state) is not None):
+            return current_state, None
+        try:
+            request = request_for(world, current_state, proposal)
+            context = build_action_validation_context(world, current_state)
+            checks = validate_action_preconditions(context, request, proposal)
+            result = ActionExecutor().execute(context, request, proposal, checks)
+            expected = candidate(world, current_state, proposal)
+            if (not checks.is_valid or result.status != "accepted"
+                    or result.outcome != "success" or result.consumed_minutes
+                    or result.candidate_state != expected):
+                return current_state, None
+            occurrence = canonical_event(world, current_state, proposal)
+            expected.events.append(occurrence)
+            validate_extension_entity_states(world, expected)
+            validate_snapshot(world, expected)
+            if (len(expected.events) > MAX_WORLD_EVENTS
+                    or _historical_event_rejection(expected) is not None):
+                return current_state, None
+            return expected, occurrence
+        except (ValueError, TypeError, KeyError):
+            return current_state, None
+
+    @staticmethod
+    def apply_director_entity_lifecycle(world: WorldDefinition, current_state: WorldState, proposal):
+        """Independently reconstruct the reviewed lifecycle and its accepted event."""
+        from app.domain.actions import EntityLifecyclePayload
+        from app.services.action_executor import ActionExecutor
+        from app.services.action_preconditions import build_action_validation_context, validate_action_preconditions
+        from app.services.npl_entity_capabilities import request_for, candidate, canonical_event
+        from app.services.director_policy import director_cooldown_active, record_director_intervention
+        if (not isinstance(proposal.payload, EntityLifecyclePayload)
+                or director_cooldown_active(current_state)
+                or _historical_event_rejection(current_state) is not None):
+            return current_state, None
+        try:
+            request = request_for(world, current_state, proposal)
+            context = build_action_validation_context(world, current_state)
+            checks = validate_action_preconditions(context, request, proposal)
+            result = ActionExecutor().execute(context, request, proposal, checks)
+            expected = candidate(world, current_state, proposal)
+            if (not checks.is_valid or result.status != "accepted" or result.outcome != "success"
+                    or result.consumed_minutes or result.candidate_state != expected):
+                return current_state, None
+            event = canonical_event(world, current_state, proposal)
             expected.events.append(event)
             validate_extension_entity_states(world, expected)
             if len(expected.events) > MAX_WORLD_EVENTS or _historical_event_rejection(expected) is not None:
@@ -581,8 +1125,11 @@ class StateTransitionService:
         from app.domain.actions import ResourceGrantPayload
         from app.services.action_executor import ActionExecutor
         from app.services.action_preconditions import build_action_validation_context, validate_action_preconditions
-        from app.services.external_resource_grant import grant_request, grant_candidate, canonical_event
+        from app.services.external_resource_grant import grant_request, canonical_event
+        from app.services.npl_capability_registry import dispatch_standalone
+        from app.services.director_policy import director_cooldown_active, record_director_intervention
         if (not isinstance(proposal.payload, ResourceGrantPayload)
+                or director_cooldown_active(current_state)
                 or _historical_event_rejection(current_state) is not None):
             return current_state, None
         try:
@@ -590,12 +1137,13 @@ class StateTransitionService:
             context = build_action_validation_context(world, current_state)
             checks = validate_action_preconditions(context, request, proposal)
             result = ActionExecutor().execute(context, request, proposal, checks)
-            expected = grant_candidate(world, current_state, proposal.payload.grant_id)
+            expected = dispatch_standalone(world, current_state, request, proposal)
             if (result.status != "accepted" or result.outcome != "success"
                     or result.consumed_minutes or result.candidate_state != expected):
                 return current_state, None
             event = canonical_event(world, current_state, proposal.payload.grant_id)
             expected.events.append(event)
+            record_director_intervention(expected)
             validate_extension_entity_states(world, expected)
             if len(expected.events) > MAX_WORLD_EVENTS or _historical_event_rejection(expected) is not None:
                 return current_state, None
@@ -610,7 +1158,9 @@ class StateTransitionService:
         from app.services.action_executor import ActionExecutor
         from app.services.action_preconditions import build_action_validation_context, validate_action_preconditions
         from app.services.external_pair import request_for, candidate, settled_candidate
+        from app.services.director_policy import director_cooldown_active, record_director_intervention
         if (not isinstance(proposal.payload, ExternalPairPayload)
+                or director_cooldown_active(current_state)
                 or _historical_event_rejection(current_state) is not None):
             return current_state, ()
         try:
@@ -622,6 +1172,7 @@ class StateTransitionService:
                     or result.consumed_minutes or result.candidate_state != candidate(world, current_state, proposal)):
                 return current_state, ()
             expected, events = settled_candidate(world, current_state, proposal)
+            record_director_intervention(expected)
             validate_extension_entity_states(world, expected)
             if len(expected.events) > MAX_WORLD_EVENTS or _historical_event_rejection(expected) is not None:
                 return current_state, ()
@@ -700,6 +1251,11 @@ class StateTransitionService:
 
         state, _ = migrate_world_state(world, current_state)
         warnings = list(proposal.warnings)
+        from app.services.ure_npc_recipe import is_recipe_plan, validate_recipe_creation
+        approved_recipes = tuple(p for p in proposal.npc_recipe_admissions
+                                 if p in proposal.npc_plan_creations and validate_recipe_creation(world, state, p))
+        if len(approved_recipes) > 1:
+            approved_recipes = ()
         if (
             proposal.npc_actions or proposal.faction_actions
             or proposal.npc_interactions or proposal.npc_relationship_changes
@@ -716,6 +1272,7 @@ class StateTransitionService:
                     npc_interactions=list(proposal.npc_interactions),
                     npc_relationship_changes=list(proposal.npc_relationship_changes),
                 ), proposal.evaluated_turn, allow_npc_relationship_changes=True,
+                **({"_npc_recipe_admissions": approved_recipes} if approved_recipes else {}),
             )
             warnings.extend(action_warnings)
         # Recheck original intent, then bind the same action to the actual
@@ -762,10 +1319,21 @@ class StateTransitionService:
         receipts: tuple[ProposalAcceptance, ...],
         primary_event_ids: frozenset[str],
         accepted_event_ids: frozenset[str],
+        *,
+        defer_npl_reconciliation: bool = False,
     ) -> tuple[WorldState, tuple[str, ...]]:
-        """F3-authorized, same-transaction persistence of derived thread lifecycle."""
+        """F3-authorized, same-transaction persistence of derived thread lifecycle.
+
+        The turn coordinator may defer only the cross-record WorldState check
+        until N09 has projected the matching process lifecycle. F7 lineage is
+        still validated here; the final WorldState is validated by N09 before
+        the accepted turn is returned.
+        """
         from app.services.story_threads import (
             _stable_id, reconcile_persistent_story_threads, summarize_thread_relations,
+        )
+        from app.services.npl_multi_event import (
+            reconcile_event_relations, validate_event_relation_transition,
         )
         previous, _ = migrate_world_state(world, previous_state)
         candidate, _ = migrate_world_state(world, candidate_state)
@@ -781,13 +1349,79 @@ class StateTransitionService:
                 delta, receipts, primary_event_ids, accepted_event_ids,
             )
             updated = candidate.model_copy(update={"story_threads": list(records)}, deep=True)
-            updated = WorldState.model_validate(updated.model_dump(mode="python"))
+            relations = reconcile_event_relations(
+                world, previous, updated, delta, receipts,
+                primary_event_ids, accepted_event_ids,
+            )
+            updated = updated.model_copy(update={"npl_event_relations": list(relations)}, deep=True)
+            validate_event_relation_transition(
+                world, previous, updated, delta, receipts,
+                primary_event_ids, accepted_event_ids,
+            )
+            if defer_npl_reconciliation and updated.npl_program_instances:
+                # Validate every ordinary WorldState invariant while temporarily
+                # excluding only the N09 projection that is about to be reconciled
+                # against these exact F7 records in the same F3 transaction.
+                without_npl = updated.model_copy(
+                    update={"npl_program_instances": []}, deep=True,
+                )
+                validated = WorldState.model_validate(without_npl.model_dump(mode="python"))
+                updated = validated.model_copy(
+                    update={"npl_program_instances": list(updated.npl_program_instances)},
+                    deep=True,
+                )
+            else:
+                updated = WorldState.model_validate(updated.model_dump(mode="python"))
             return updated, warnings
         except (ValueError, TypeError):
             preserved = candidate.model_copy(
-                update={"story_threads": list(previous.story_threads)}, deep=True,
+                update={
+                    "story_threads": list(previous.story_threads),
+                    "npl_event_relations": list(previous.npl_event_relations),
+                }, deep=True,
             )
             return preserved, ("持久剧情线程状态转移未通过 F3 校验，本回合未写入线程变更。",)
+
+    @staticmethod
+    def apply_npl_program_instance_reconciliation(
+        world: WorldDefinition,
+        previous_state: WorldState,
+        candidate_state: WorldState,
+        observations: tuple[NplCompositionObservation, ...],
+    ) -> tuple[WorldState, tuple[str, ...]]:
+        """F3-authorized N09 process lifecycle, linked to accepted F7 threads."""
+        from app.services.npl_program_lifecycle import (
+            reconcile_program_instances, validate_program_instance_transition,
+        )
+        previous, _ = migrate_world_state(world, previous_state)
+        candidate, _ = migrate_world_state(world, candidate_state)
+        if candidate.turn_index != previous.turn_index + 1:
+            return candidate, ()
+        records, warnings = reconcile_program_instances(
+            world, previous, candidate, observations,
+        )
+        validate_program_instance_transition(
+            world, previous, candidate, records, observations,
+        )
+        updated = candidate.model_copy(
+            update={"npl_program_instances": list(records)}, deep=True,
+        )
+        return WorldState.model_validate(updated.model_dump(mode="python")), warnings
+
+    @staticmethod
+    def apply_npl_program_execution_patches(
+        world: WorldDefinition,
+        previous_state: WorldState,
+        candidate_state: WorldState,
+        patches: tuple,
+    ) -> WorldState:
+        """F3-owned N10 cursor consumption and monotone execution ledger."""
+        from app.services.npl_program_scheduler import apply_execution_patches
+        previous, _ = migrate_world_state(world, previous_state)
+        candidate, _ = migrate_world_state(world, candidate_state)
+        if candidate.turn_index != previous.turn_index + 1:
+            return candidate
+        return apply_execution_patches(world, previous, candidate, patches)
 
     @staticmethod
     def _validate_story_thread_lineage(
@@ -1002,9 +1636,49 @@ class StateTransitionService:
             visit(thread_id)
 
     @staticmethod
+    def apply_npc_recipe_turn(world, current_state, plan_id, *, scope):
+        """F3 independently rebinds and recomputes a selected accepted F6 plan."""
+        from app.services.action_executor import execute_npc_recipe
+        from app.services.ure_dynamic_recipe import bind_dynamic_recipe, settle_dynamic_recipe
+        from app.services.ure_npc_recipe import accepted_recipe_plan
+        from app.services.ure_composition_receipts import composition_parent_event_id
+        try:
+            if _historical_event_rejection(current_state) is not None:
+                raise ValueError("invalid historical event graph")
+            plan, payload = accepted_recipe_plan(world, current_state, plan_id)
+            binding = bind_dynamic_recipe(world, current_state, payload, scope=scope,
+                actor_key="character:" + plan.character_id, npc_plan_id=plan_id)
+            parent = composition_parent_event_id(world.id, binding.rule_id,
+                current_state.turn_index + 1, binding.actor_key)
+            request, claimed_binding, claimed = execute_npc_recipe(world, current_state.model_copy(deep=True),
+                plan_id, scope=scope)
+            recomputed = settle_dynamic_recipe(world, current_state, binding,
+                attempt_id=parent, composition_event_id=parent)
+            if (claimed_binding != binding or claimed != recomputed or not recomputed.accepted
+                    or request.requested_by != "npc" or request.action_id != parent
+                    or request.actor_ref.storage_key != binding.actor_key
+                    or request.evidence_event_ids != [plan.last_event_id]):
+                raise ValueError("NPC recipe execution does not match authority")
+            state, warnings = project_npc_recipe_execution(world, current_state, binding, recomputed, parent)
+            capture = CompositionAuditCapture(rule_id=binding.rule_id, activity_id=recomputed.activity_id,
+                baseline_minute=recomputed.baseline_minute, status=recomputed.status,
+                outcome=recomputed.outcome, minutes=recomputed.elapsed_minutes, request=request,
+                candidate_state=recomputed.candidate_state, event_id=parent, dynamic_recipe=binding)
+            return ProposalTransitionOutcome(state, tuple(warnings), (), "accepted",
+                frozenset({parent}), composition_audits=(capture,) if scope[0] == "saved" else ())
+        except (ValueError, TypeError, KeyError, AttributeError):
+            return ProposalTransitionOutcome(current_state.model_copy(deep=True),
+                ("NPC 数学组合未通过本地权威结算。",), (), "rejected")
+
+    @staticmethod
     def apply_with_outcome(
         world: WorldDefinition, current_state: WorldState,
         delta: StateDelta, turn_index: int, *, player_action: str | None = None,
+        replay_scope: tuple[str, str] | None = None,
+        contest_review=None, contest_rule_id: str | None = None,
+        contest_disengage: bool = False,
+        world_review=None, dynamic_recipe=None, recipe_planning_only=False,
+        n08_player_plan=None,
     ) -> ProposalTransitionOutcome:
         """Return detached state and exact proposal-to-event acceptance receipts."""
         if turn_index != current_state.turn_index + 1:
@@ -1012,14 +1686,40 @@ class StateTransitionService:
                 current_state.model_copy(deep=True),
                 ("状态转移的目标回合编号与当前状态不连续。",), (), "rejected",
             )
+        if recipe_planning_only:
+            # Planning is never a simulation turn. The HTTP preview owns F4 usage.
+            return ProposalTransitionOutcome(current_state.model_copy(deep=True), (), (), "rejected")
         receipts: list[ProposalAcceptance] = []
         dispatch_ids: set[str] = set()
         expiry_events: list[str] = []
+        graded_audits: list[GradedAuditCapture] = []
+        contest_audits: list[ContestAuditCapture] = []
+        composition_audits: list[CompositionAuditCapture] = []
         state, warnings = StateTransitionService.apply_legacy_delta(
             world, current_state, delta, turn_index, _proposal_receipts=receipts,
             _dispatch_event_ids=dispatch_ids, _player_action=player_action,
-            _accepted_expiry_events=expiry_events,
+            _accepted_expiry_events=expiry_events, _replay_scope=replay_scope,
+            _graded_audits=graded_audits, _contest_audits=contest_audits,
+            _composition_audits=composition_audits,
+            _contest_review=contest_review, _contest_rule_id=contest_rule_id,
+            _contest_disengage=contest_disengage,
+            _world_review=world_review,
+            **({"_n08_player_plan": n08_player_plan} if n08_player_plan is not None else {}),
+            **({"_dynamic_recipe": dynamic_recipe} if dynamic_recipe is not None else {}),
         )
+        # A saved Progress Work candidate is part of the selected action's
+        # authoritative settlement. If F3 cannot independently reproduce it,
+        # reject the entire saved turn so append_turn cannot persist a narrative
+        # fallback, turn count, elapsed time, or partial state.
+        saved_progress_rejection_warnings = {
+            "U06 进度存档候选无效，未接受。",
+            "U06 保存进度候选与 F3 权威结算不一致，整回合拒绝。",
+        }
+        if (replay_scope is not None and replay_scope[0] == "saved"
+                and any(item in saved_progress_rejection_warnings for item in warnings)):
+            return ProposalTransitionOutcome(
+                current_state.model_copy(deep=True), tuple(warnings), (), "rejected",
+            )
         prior_ids = {event.id for event in current_state.events}
         retained_ids = {event.id for event in state.events
                         if event.turn_index == turn_index and event.id not in prior_ids}
@@ -1027,7 +1727,18 @@ class StateTransitionService:
             event.id for event in state.events
             if event.id in prior_ids and event.turn_index <= current_state.turn_index
         }
-        if state.turn_index != turn_index:
+        saved_scope = replay_scope is not None and replay_scope[0] == "saved"
+        if dynamic_recipe is not None:
+            from app.services.ure_composition_receipts import composition_parent_event_id
+            parent = composition_parent_event_id(world.id, dynamic_recipe.rule_id, turn_index, dynamic_recipe.actor_key)
+            if parent not in retained_ids or not any(r.event_id == parent for r in receipts):
+                return ProposalTransitionOutcome(current_state.model_copy(deep=True), tuple(warnings), (), "rejected")
+        if (state.turn_index != turn_index or len(graded_audits) > 1
+                or any(a.event_id not in retained_ids for a in graded_audits)
+                or len(contest_audits) > 1 or any(a.event_id not in retained_ids for a in contest_audits)
+                or len(composition_audits) > 1
+                or any(a.event_id not in retained_ids for a in composition_audits)
+                or (contest_rule_id is not None and saved_scope and len(contest_audits) != 1)):
             return ProposalTransitionOutcome(
                 current_state.model_copy(deep=True), tuple(warnings), (), "rejected",
             )
@@ -1037,6 +1748,7 @@ class StateTransitionService:
                   or (isinstance(receipt, PostEventAcceptance)
                       and receipt.event_id in retained_historical_ids)),
             "accepted", frozenset(dispatch_ids), tuple(expiry_events),
+            tuple(graded_audits), tuple(contest_audits), tuple(composition_audits),
         )
 
 
@@ -1052,15 +1764,49 @@ class StateTransitionService:
         _dispatch_event_ids: set[str] | None = None,
         _player_action: str | None = None,
         _accepted_expiry_events: list[str] | None = None,
+        _replay_scope: tuple[str, str] | None = None,
+        _graded_audits: list[GradedAuditCapture] | None = None,
+        _contest_audits: list[ContestAuditCapture] | None = None,
+        _composition_audits: list[CompositionAuditCapture] | None = None,
+        _contest_review=None, _contest_rule_id: str | None = None,
+        _contest_disengage: bool = False,
+        _world_review=None, _dynamic_recipe=None,
+        _npc_recipe_admissions=(), _n08_player_plan=None,
     ) -> tuple[WorldState, list[str]]:
         """Validate model-proposed state changes, then apply them deterministically."""
         rejection = _historical_event_rejection(current_state)
         if rejection is not None:
             return current_state.model_copy(deep=True), [rejection]
+        from app.services.ure_cohort_initialization import validate_cohort_snapshot
+        try:
+            validate_cohort_snapshot(world, current_state)
+        except (ValueError, TypeError, KeyError):
+            return current_state.model_copy(deep=True), ["群体分配快照无效，拒绝本回合，未重置成员。"]
+        # N08's structured entry is an internal, detached candidate path.
+        # A legacy/model delta must never independently settle its reserved
+        # transfer even when a different caller bypasses the coordinator.
+        if delta.rule_actions or _n08_player_plan is not None:
+            from app.services.npl_composition_executor import validate_player_entry_delta
+            try:
+                validate_player_entry_delta(world, current_state, delta, _n08_player_plan)
+            except (ValueError, TypeError, KeyError):
+                return current_state.model_copy(deep=True), ["剧情组合行动缺少有效的玩家授权，未执行。"]
         state, _ = migrate_world_state(world, current_state)
         warnings: list[str] = []
         rule_package = _validated_rule_package(world)
+        if _dynamic_recipe is not None:
+            try:
+                from app.services.ure_dynamic_recipe import extend_package, rebind_dynamic_recipe
+                _dynamic_recipe = rebind_dynamic_recipe(world, current_state, _dynamic_recipe)
+                if (_dynamic_recipe.scope != _replay_scope or _player_action != _dynamic_recipe.rule.label
+                        or len(delta.rule_actions) != 1 or delta.rule_actions[0].action_id != _dynamic_recipe.rule_id
+                        or delta != StateDelta(time_advance_minutes=0, rule_actions=delta.rule_actions)):
+                    raise ValueError("dynamic recipe requires an isolated explicit action")
+                rule_package = extend_package(rule_package, _dynamic_recipe)
+            except (ValueError, TypeError, KeyError):
+                return current_state.model_copy(deep=True), ["组合方案已失效，未执行。"]
         composed_transition_ids: set[str] = set()
+        v2_event_ids: set[str] = set()
         if rule_package is None:
             warnings.append("世界规则包格式无效，本回合已停用通用规则行动。")
         else:
@@ -1125,12 +1871,58 @@ class StateTransitionService:
                 validate_debit_snapshot(world, current_state)
             except (ValueError, TypeError, KeyError):
                 return current_state.model_copy(deep=True), ["外部损耗所需原始资源快照无效，拒绝本回合。"]
+            # The opt-in v2 contract cannot silently replenish or reset its
+            # input/cost/effect counters through the legacy initializer.
+            checks_v2 = [r for r in rule_package.actions.values() if is_v2_check(r)]
+            if checks_v2 or protected_layered_keys(rule_package):
+                try:
+                    actors = [c for c in world.world_bible.characters if c.name == world.protagonist_name]
+                    if len(actors) != 1:
+                        raise RuleError("invalid v2 check actor")
+                    values = current_state.entity_attributes.get(f"character:{actors[0].id}", {})
+                    if protected_layered_keys(rule_package):
+                        # No sanitation of any materialized protected entity,
+                        # including non-player characters and factions.
+                        entity_keys = {
+                            *(f"character:{item.id}" for item in world.world_bible.characters),
+                            *(f"faction:{item.id}" for item in world.world_bible.factions),
+                        }
+                        for key in sorted(entity_keys):
+                            validate_layered_values(
+                                rule_package, current_state.entity_attributes.get(key, {}))
+                    for check_rule in checks_v2:
+                        v2_check_inputs(rule_package, check_rule, values)
+                    # Same-turn internal social acceptance receives the already
+                    # accepted primary snapshot. Preserve its canonical v2
+                    # occurrence, not arbitrary story prose or prior-turn events.
+                    if allow_npc_relationship_changes and current_state.turn_index == turn_index:
+                        configured_ids = {
+                            f"turn-{turn_index}-rule-{_safe_id(rule_id)}"[:96]
+                            for rule_id, rule in rule_package.actions.items()
+                            if is_v2_check(rule) or isinstance(rule, DirectedContestActionRule)
+                        }
+                        v2_event_ids.update(
+                            event.id for event in current_state.events
+                            if event.turn_index == turn_index and event.id in configured_ids
+                            and event.event_type == "rule_action" and event.source_action_id == event.id
+                            and event.actor_ref == EntityRef(kind="character", id=actors[0].id)
+                            and ("【URE Check-v2/" in event.summary or "【URE Check-graded-v1；" in event.summary
+                                 or "【URE Contest-v2；" in event.summary)
+                            and event.summary.endswith("】")
+                        )
+                except (ValueError, TypeError, KeyError):
+                    return current_state.model_copy(deep=True), ["新版检定原始数值无效，拒绝本回合，未重置数值。"]
             warnings.extend(_ensure_entity_attributes(state, world, rule_package))
         rule_action_elapsed = 0
         objective_work_attempt = False
         contest_attempt = False
+        directed_attempt = False
         allocation_attempt = False
         composed_transition_attempt = False
+        composition_attempt = False
+        evolution_attempt = False
+        multi_production_attempt = False
+        v2_check_attempt = False
         location_ids = {item.id for item in world.world_bible.locations}
         character_ids = {item.id for item in world.world_bible.characters}
         faction_definitions = {item.id: item for item in world.world_bible.factions}
@@ -1142,6 +1934,18 @@ class StateTransitionService:
             }
             for faction in world.world_bible.factions
         }
+        static_faction_members_by_id = {
+            faction_id: frozenset(members)
+            for faction_id, members in faction_members_by_id.items()
+        }
+        # N03 reviewed membership is an accepted durable state transition.
+        # Preserve it during legacy F3 normalization rather than overwriting
+        # the authoritative member roster with static WorldBible affiliation.
+        from app.services.npl_social_information import reviewed_member, dynamic_member
+        for faction_id, members in faction_members_by_id.items():
+            for character_id in sorted(character_ids - members):
+                if reviewed_member(world, state, faction_id, character_id):
+                    members.add(character_id)
         faction_states_by_id = {item.faction_id: item for item in state.faction_states}
         for faction_id, faction in faction_definitions.items():
             members = sorted(faction_members_by_id[faction_id])
@@ -1590,7 +2394,12 @@ class StateTransitionService:
             if (
                 not actor_ids
                 or any(character_id not in character_ids for character_id in actor_ids)
-                or any(character_id not in faction_members_by_id[faction_id] for character_id in actor_ids)
+                or any(
+                    character_id not in faction_members_by_id[faction_id]
+                    or (character_id not in static_faction_members_by_id[faction_id]
+                        and not dynamic_member(world, state, faction_id, character_id))
+                    for character_id in actor_ids
+                )
             ):
                 warnings.append("势力行动者必须是该势力中已定义的人物成员。")
                 continue
@@ -1892,29 +2701,74 @@ class StateTransitionService:
                     )
                 }
                 executor = ActionExecutor(handlers={
-                    "rule": RulePackageActionHandler(execution_turn_index=turn_index),
+                    "rule": RulePackageActionHandler(execution_turn_index=turn_index, replay_scope=_replay_scope,
+                        contest_review=_contest_review or _world_review,
+                        contest_rule_id=_contest_rule_id,
+                        contest_disengage=_contest_disengage, player_action=_player_action,
+                        **({"dynamic_recipe": _dynamic_recipe} if _dynamic_recipe is not None else {})),
                 })
                 from app.services.opportunity_rules import (
                     is_opportunity_rule, is_claim_rule, is_decline_rule, match_opportunity_rule, opportunity_rule_candidate,
                 )
                 for proposal_index, proposal in enumerate(delta.rule_actions):
                     opportunity_claim = is_opportunity_rule(world, proposal.action_id)
+                    from app.services.ure_cohort_initialization import is_cohort_promotion_rule, promotion_candidate, cohort_ledger
+                    cohort_promotion = is_cohort_promotion_rule(world, proposal.action_id)
+                    expected_promotion = None
                     objective_rule = rule_package.actions.get(proposal.action_id)
+                    graded_attempt = isinstance(objective_rule, GradedActionRule)
+                    directed_attempt = isinstance(objective_rule, DirectedContestActionRule)
                     objective_report = None
                     work_report = None
                     contest_report = None
                     allocation_report = None
+                    composition_attempt = isinstance(
+                        objective_rule, ReviewedCompositionActionRule)
+                    evolution_attempt = isinstance(
+                        objective_rule, ReviewedEvolutionActionRule)
+                    multi_production_attempt = (isinstance(objective_rule, ReviewedProductionActionRule)
+                                                and objective_rule.reviewed_production.version == 2)
+                    production_recomputed = None
+                    if multi_production_attempt:
+                        label = objective_rule.label.strip()
+                        from app.services.ure_production_adapter import reviewed_plan
+                        try:
+                            plan = reviewed_plan(objective_rule.reviewed_production, rule_package.attributes)
+                            actor_key = f"character:{protagonist_id}"
+                            original = current_state.entity_attributes.get(actor_key, {})
+                            projected = state.entity_attributes.get(actor_key, {})
+                            keys = set(plan.world_keys()) | {c.attribute for c in objective_rule.conditions}
+                            if (not label or (_player_action or "").strip() != label
+                                    or proposal.summary.strip() != label or opportunity_claim or cohort_promotion
+                                    or proposal.target_entity_id
+                                    or sum(r.label.strip().casefold() == label.casefold()
+                                           for r in rule_package.actions.values()) != 1
+                                    or any(k not in original or original[k] != projected.get(k) for k in keys)):
+                                raise RuleError("explicit multi-production action and live inventory required")
+                        except (ValueError, TypeError, KeyError):
+                            warnings.append("多资源生产需要玩家明确选择及有效库存。")
+                            continue
+                    authoritative_baseline = None
+                    composition_recomputed = None
+                    evolution_recomputed = None
+                    v2_replay_identity = None
+                    v2_trace = None
                     if objective_rule is not None and (objective_rule.objective_check is not None
                                                        or objective_rule.objective_work is not None
                                                        or objective_rule.objective_contest is not None
-                                                       or objective_rule.objective_allocation_gate is not None):
+                                                       or objective_rule.objective_allocation_gate is not None
+                                                       or directed_attempt):
                         # Explicit player intent and actor-only public checks; a
                         # model proposal cannot initiate or choose the result.
                         label = objective_rule.label.strip()
+                        expected_player_label = label
+                        if directed_attempt and _contest_disengage:
+                            from app.services.ure_contest_disengagement import withdrawal_identity
+                            expected_player_label = withdrawal_identity(rule_package)[1]
                         gated_claim = objective_rule.objective_allocation_gate is not None
                         if ((opportunity_claim and not gated_claim)
                                 or (gated_claim and not is_claim_rule(world, proposal.action_id))
-                                or not label or (_player_action or "").strip() != label
+                                or not label or (_player_action or "").strip() != expected_player_label
                                 or proposal.summary.strip() != label
                                 or sum(r.label.strip().casefold() == label.casefold()
                                        for r in rule_package.actions.values()) != 1):
@@ -1924,7 +2778,28 @@ class StateTransitionService:
                         contest_attempt = objective_rule.objective_contest is not None
                         allocation_attempt = gated_claim
                         composed_transition_attempt = proposal.action_id in composed_transition_ids
+                        v2_check_attempt = is_v2_check(objective_rule)
                         try:
+                            if directed_attempt and (_contest_rule_id != proposal.action_id
+                                    or _contest_audits is None
+                                    or (_contest_review is None
+                                        and (_replay_scope is None
+                                             or _replay_scope[0] != "ephemeral"))
+                                    or opportunity_claim or cohort_promotion
+                                    or current_state.entity_attributes != state.entity_attributes
+                                    or current_state.faction_states != state.faction_states
+                                    or current_state.entity_states != state.entity_states
+                                    or current_state.npc_travel != state.npc_travel
+                                    or current_state.current_location_id != state.current_location_id
+                                    or current_state.turn_index != state.turn_index
+                                    or current_state.day_index != state.day_index
+                                    or current_state.minute_of_day != state.minute_of_day):
+                                raise RuleError("directed contest requires original reviewed structured snapshot")
+                            if cohort_promotion:
+                                if (opportunity_claim or not v2_check_attempt
+                                        or cohort_ledger(world, current_state) != cohort_ledger(world, state)):
+                                    raise RuleError("cohort promotion snapshot changed")
+                                expected_promotion = promotion_candidate(world, state, proposal.action_id, turn_index)
                             if gated_claim:
                                 actor_key = f"character:{protagonist_id}"
                                 allocation_report = resolve_allocation_gate(
@@ -1936,20 +2811,41 @@ class StateTransitionService:
                                 if (allocation_report is None or not allocation_report.success
                                         or allocation_report != projected_gate):
                                     raise RuleError("allocation gate not met or snapshot changed")
-                            # Inspect original attributes before legacy sanitation can
-                            # replace a corrupt input with the configured default.
-                            objective_report = resolve_objective_check(
-                                rule_package, objective_rule,
-                                current_state.entity_attributes.get(f"character:{protagonist_id}", {}),
-                            )
-                            projected_report = resolve_objective_check(
-                                rule_package, objective_rule,
-                                state.entity_attributes.get(f"character:{protagonist_id}", {}),
-                            )
-                            if objective_rule.objective_check is not None and (
-                                    objective_report is None or projected_report is None
-                                    or objective_report.capability != projected_report.capability):
-                                raise RuleError("objective snapshot changed")
+                            if graded_attempt:
+                                actor_key = f"character:{protagonist_id}"
+                                if (cohort_promotion or opportunity_claim
+                                        or current_state.entity_attributes.get(actor_key) != state.entity_attributes.get(actor_key)
+                                        or current_state.current_location_id != state.current_location_id
+                                        or current_state.turn_index != state.turn_index
+                                        or current_state.day_index != state.day_index
+                                        or current_state.minute_of_day != state.minute_of_day):
+                                    raise RuleError("graded original snapshot changed")
+                            else:
+                                # Inspect original attributes before legacy sanitation can
+                                # replace a corrupt input with the configured default.
+                                objective_report = resolve_objective_check(
+                                    rule_package, objective_rule,
+                                    current_state.entity_attributes.get(f"character:{protagonist_id}", {}),
+                                    location_id=current_state.current_location_id,
+                                )
+                                projected_report = resolve_objective_check(
+                                    rule_package, objective_rule,
+                                    state.entity_attributes.get(f"character:{protagonist_id}", {}),
+                                    location_id=state.current_location_id,
+                                )
+                                if objective_rule.objective_check is not None and (
+                                        objective_report is None or projected_report is None
+                                        or objective_report.capability != projected_report.capability):
+                                    raise RuleError("objective snapshot changed")
+                                if v2_check_attempt:
+                                    actor_key = f"character:{protagonist_id}"
+                                    if (v2_check_inputs(rule_package, objective_rule,
+                                                       current_state.entity_attributes.get(actor_key, {}))
+                                            != v2_check_inputs(rule_package, objective_rule,
+                                                               state.entity_attributes.get(actor_key, {}))
+                                            or state.current_location_id != current_state.current_location_id
+                                            or objective_report != projected_report):
+                                        raise RuleError("v2 check snapshot changed")
                             if objective_work_attempt:
                                 actor_key = f"character:{protagonist_id}"
                                 original_values = current_state.entity_attributes.get(actor_key, {})
@@ -2046,33 +2942,68 @@ class StateTransitionService:
                         warnings.append("玩家必须位于通用行动指定的地点。")
                         continue
                     event_id = f"turn-{turn_index}-rule-{_safe_id(proposal.action_id)}"[:96]
+                    composition_parent = None
+                    if (composition_attempt
+                            and objective_rule.reviewed_composition.version == 2):
+                        # Reserved backend-only namespace for a composed v2 turn.
+                        # The id is derived from the turn identity, so ordinary
+                        # narration can never mint or collide with it.
+                        from app.services.ure_composition_receipts import (
+                            composition_parent_event_id,
+                        )
+                        event_id = composition_parent_event_id(
+                            world.id, proposal.action_id, turn_index,
+                            f"character:{protagonist_id}")
+                        composition_parent = event_id
                     if event_id in existing_event_ids:
                         warnings.append("重复的通用行动事件已被忽略。")
                         continue
                     # The one-rule-per-turn contract is unchanged; settlement sees
                     # the current private snapshot before the facade advances time.
                     try:
-                        context = build_action_validation_context(world, state)
-                        request = ActionRequest(
-                            action_id=event_id,
-                            intent=proposal.summary.strip() or proposal.action_id,
-                            actor_ref=EntityRef(kind="character", id=protagonist_id),
-                            target_refs=[known_entities[target_id]] if target_id else [],
-                            location_ref=EntityRef(kind="location", id=proposal.location_id)
-                            if proposal.location_id else None,
-                            requested_by="player",
-                            expected_turn_index=state.turn_index,
-                            rule_version=rule_package.version,
-                        )
-                        candidate_proposal = adapt_rule_action_proposal(
-                            proposal, request, context.entity_catalog,
-                        )
+                        if v2_check_attempt and not graded_attempt:
+                            v2_replay_identity = check_replay_identity(
+                                rule_package, proposal.action_id,
+                                current_state.entity_attributes.get(f"character:{protagonist_id}", {}),
+                                current_state.current_location_id, world_id=world.id,
+                                scope=_replay_scope, attempt_id=event_id,
+                                actor_key=f"character:{protagonist_id}",
+                            )
+                        if composition_attempt or evolution_attempt or multi_production_attempt:
+                            # ADR-URE2-016: capture the authoritative baseline
+                            # before any injectable F2 executor runs. The verifier
+                            # below recomputes from this detached copy, never from
+                            # the executor's context, result or metadata.
+                            authoritative_baseline = (current_state if _dynamic_recipe is not None else state).model_copy(deep=True)
+                        context = build_action_validation_context(world, current_state if directed_attempt or _dynamic_recipe is not None else state)
+                        if directed_attempt:
+                            from app.services.ure_contest_public_runtime import bind_public_contest, build_directed_action_pair
+                            binding = bind_public_contest(world, current_state, _contest_review,
+                                                         _replay_scope, proposal.action_id)
+                            request, candidate_proposal = build_directed_action_pair(
+                                world, current_state, binding, proposal, context)
+                        else:
+                            request = ActionRequest(
+                                action_id=event_id,
+                                intent=proposal.summary.strip() or proposal.action_id,
+                                actor_ref=EntityRef(kind="character", id=protagonist_id),
+                                target_refs=[known_entities[target_id]] if target_id else [],
+                                location_ref=EntityRef(kind="location", id=proposal.location_id or actor_location_id)
+                                if proposal.location_id or (graded_attempt and actor_location_id) else None,
+                                requested_by="player",
+                                expected_turn_index=state.turn_index,
+                                rule_version=rule_package.version,
+                            )
+                            candidate_proposal = adapt_rule_action_proposal(
+                                proposal, request, context.entity_catalog,
+                            )
                         preconditions = validate_action_preconditions(
                             context, request, candidate_proposal,
+                            **({"dynamic_recipe": _dynamic_recipe} if _dynamic_recipe is not None else {}),
                         )
                         result = executor.execute(context, request, candidate_proposal, preconditions)
-                    except (ValueError, TypeError) as exc:
-                        warnings.append(f"通用行动未执行：{str(exc)[:120]}。")
+                    except (ImportError, ValueError, TypeError) as exc:
+                        warnings.append("对抗行动未执行。" if directed_attempt else f"通用行动未执行：{str(exc)[:120]}。")
                         continue
                     if result.status == "blocked":
                         # Preserve legacy reason strings for shared preconditions;
@@ -2089,9 +3020,182 @@ class StateTransitionService:
                         )
                         warnings.append(f"通用行动未执行：{reason[:120]}。")
                         continue
-                    if result.outcome not in ("success", "failure"):
+                    if result.outcome not in (("success", "partial", "failure") if graded_attempt or directed_attempt
+                                              else ("success", "partial", "failure") if composition_attempt or multi_production_attempt
+                                              else ("success", "failure")):
                         warnings.append("通用行动未执行：缺少有效结算结果。")
                         continue
+                    from app.services.npl_resource_capabilities import is_registered_transfer, verify_transfer_candidate
+                    if is_registered_transfer(world, rule_package, proposal.action_id, objective_rule):
+                        try:
+                            if result.outcome != "success" or result.consumed_minutes != objective_rule.minutes:
+                                raise ValueError("transfer outcome or time mismatch")
+                            verify_transfer_candidate(world, context.state, request, candidate_proposal,
+                                                      rule_package, result.candidate_state)
+                        except (ValueError, TypeError, KeyError):
+                            warnings.append("资源转移未通过权威守恒及权限检查，未接受。")
+                            continue
+                    composition_activity_id = None
+                    composition_budget = 720
+                    composition_cursor_before = ()
+                    if composition_attempt or evolution_attempt:
+                        # ADR-URE2-016: the reviewed settlement is recomputed from
+                        # the detached pre-execution baseline and the exact
+                        # reviewed configuration. The injected F2 result is only a
+                        # claim: its candidate state, outcome, interval and
+                        # checkpoints must all agree with this recomputation, or
+                        # nothing is accepted and nothing is persisted.
+                        from app.services.ure_composition_trusted import (
+                            PER_TURN_BUDGET_MINUTES, settle_reviewed_composition,
+                            settle_reviewed_evolution,
+                        )
+                        try:
+                            if authoritative_baseline is None:
+                                raise RuleError("reviewed baseline missing")
+                            if composition_attempt:
+                                # The trusted settlement derives the in-flight
+                                # activity identity itself, so F2 and F3 agree by
+                                # construction rather than by caller cooperation.
+                                composition_budget = PER_TURN_BUDGET_MINUTES
+                                if _dynamic_recipe is not None:
+                                    from app.services.ure_dynamic_recipe import settle_dynamic_recipe
+                                    composition_recomputed = settle_dynamic_recipe(world, authoritative_baseline,
+                                        _dynamic_recipe, attempt_id=event_id, composition_event_id=composition_parent)
+                                else:
+                                    composition_cursor_before = _composition_prior(
+                                        authoritative_baseline,
+                                        _composition_activity_id(
+                                            authoritative_baseline, world,
+                                            proposal.action_id,
+                                            request.actor_ref.storage_key, _replay_scope,
+                                            event_id))
+                                    composition_recomputed = settle_reviewed_composition(
+                                        world, rule_package, authoritative_baseline,
+                                        proposal.action_id,
+                                        actor_key=request.actor_ref.storage_key,
+                                        replay_scope=_replay_scope,
+                                        attempt_id=event_id,
+                                        budget_minutes=composition_budget,
+                                        review_receipt=_world_review,
+                                        composition_event_id=composition_parent,
+                                    )
+                                composition_activity_id = (
+                                    composition_recomputed.activity_id)
+                                recomputed = composition_recomputed
+                            else:
+                                evolution_recomputed = settle_reviewed_evolution(
+                                    rule_package, authoritative_baseline,
+                                    proposal.action_id,
+                                    owner_key=objective_rule.reviewed_evolution.owner_key,
+                                    absolute_start_minute=(authoritative_baseline.day_index - 1) * 1440
+                                    + authoritative_baseline.minute_of_day,
+                                    replay_scope=_replay_scope,
+                                    attempt_id=event_id,
+                                )
+                                recomputed = evolution_recomputed
+                        except (ImportError, ValueError, TypeError, KeyError):
+                            warnings.append(
+                                "组合行动权威重算失败，未接受。"
+                                if composition_attempt
+                                else "进化行动权威重算失败，未接受。")
+                            continue
+                        if not recomputed.accepted:
+                            # A stopped/rolled-back recipe, or a wholly
+                            # ineffective interval, is refused here even when an
+                            # injected F2 claimed accepted/success.
+                            warnings.append(
+                                "组合行动权威重算未产生有效效果，未接受。"
+                                if composition_attempt
+                                else "进化行动权威重算未产生有效效果，未接受。")
+                            continue
+                        recomputed_state = recomputed.candidate_state
+                        mismatched = [
+                            field for field in type(authoritative_baseline).model_fields
+                            if getattr(result.candidate_state, field)
+                            != getattr(recomputed_state, field)
+                        ]
+                        # "The recipe executed" is not "it succeeded". A lawful
+                        # partial/failure/ongoing result is accepted as long as it
+                        # exactly matches the independent recomputation; a stopped
+                        # or wholly ineffective recipe was already refused above.
+                        expected_outcome = ("success", "partial", "failure") \
+                            if composition_attempt else ("success",)
+                        if (not preconditions.is_valid
+                                or result.outcome not in expected_outcome
+                                or (composition_attempt
+                                    and result.outcome != recomputed.outcome)
+                                or (not composition_attempt
+                                    and result.outcome != "success")
+                                or result.consumed_minutes != recomputed.elapsed_minutes
+                                or mismatched):
+                            warnings.append(
+                                "组合行动候选与独立重算的权威效果/时间不一致，未接受。")
+                            continue
+                    if multi_production_attempt:
+                        from app.services.ure_production_adapter import recompute_multi_action
+                        from app.services.ure_production_batches import ProductionResult
+                        try:
+                            (production_recomputed, expected_outcome, expected_minutes,
+                             expected_receipt) = recompute_multi_action(
+                                world, authoritative_baseline, rule_package, objective_rule,
+                                actor_key=request.actor_ref.storage_key, scope=_replay_scope,
+                                attempt_id=event_id)
+                            if (not preconditions.is_valid or result.candidate_state != production_recomputed
+                                    or result.outcome != expected_outcome
+                                    or result.consumed_minutes != expected_minutes
+                                    or type(result.production_receipt) is not ProductionResult
+                                    or result.production_receipt != expected_receipt
+                                    or result.graded_receipt is not None
+                                    or result.contest_receipt is not None
+                                    or result.composition_receipt is not None
+                                    or result.objective_replay_commitment is not None):
+                                raise RuleError("multi-resource production authoritative settlement mismatch")
+                        except (ValueError, TypeError, KeyError):
+                            warnings.append("多资源生产候选与权威结算不一致，未接受。")
+                            continue
+                    if directed_attempt:
+                        from app.services.ure_contest_public_runtime import (
+                            bind_public_contest, contest_action_outcome, contest_event_label, contest_event_summary,
+                        )
+                        try:
+                            from app.services.ure_contest_settlement import verify_reviewed_contest
+                            binding = bind_public_contest(world, current_state, _contest_review,
+                                                         _replay_scope, proposal.action_id)
+                            from app.services.ure_contest_disengagement import verify_disengagement
+                            verify = verify_disengagement if _contest_disengage else verify_reviewed_contest
+                            detached, directed_receipt = verify(
+                                result.contest_receipt, result.candidate_state, world, current_state,
+                                binding, request, candidate_proposal, scope=_replay_scope)
+                            if (not preconditions.is_valid
+                                    or result.outcome != contest_action_outcome(directed_receipt)
+                                    or result.consumed_minutes != directed_receipt.result.minutes
+                                    or detached.entity_attributes != result.candidate_state.entity_attributes):
+                                raise RuleError("directed contest authoritative settlement mismatch")
+                        except (ImportError, ValueError, TypeError, KeyError):
+                            warnings.append("对抗候选与权威结算不一致，未接受。")
+                            continue
+                    if graded_attempt:
+                        from app.services.ure_check_settlement import (
+                            settle_graded_action, outcome_for_grade, graded_event_summary,
+                        )
+                        from app.services.ure_check_runtime import RuntimeGradedReceipt
+                        try:
+                            pure, receipt = settle_graded_action(
+                                world, current_state, request, candidate_proposal, scope=_replay_scope)
+                            actor_key = request.actor_ref.storage_key
+                            expected = state.model_copy(deep=True)
+                            expected.entity_attributes[actor_key] = dict(pure.state.entities[actor_key].attributes)
+                            if (not preconditions.is_valid
+                                    or type(result.graded_receipt) is not RuntimeGradedReceipt
+                                    or result.graded_receipt != receipt
+                                    or result.outcome != outcome_for_grade(receipt.receipt.grade)
+                                    or result.consumed_minutes != pure.minutes
+                                    or result.candidate_state != expected):
+                                raise RuleError("graded authoritative settlement mismatch")
+                            v2_trace = graded_event_summary(receipt, pure.minutes)
+                        except (ValueError, TypeError, KeyError):
+                            warnings.append("多等级检定候选与权威结算不一致，未接受。")
+                            continue
                     if objective_report is not None or allocation_report is not None:
                         # A checked state transition (including a gated claim)
                         # must match the exact detached rule effects, not just
@@ -2105,6 +3209,7 @@ class StateTransitionService:
                                     location_id=actor_location_id)}),
                                 RuleActionRequest(rule_id=proposal.action_id, actor_id=actor_key),
                                 seed=0,
+                                **({"replay_identity": v2_replay_identity} if v2_replay_identity else {}),
                             )
                             expected_attributes = {key: dict(values) for key, values in state.entity_attributes.items()}
                             expected_attributes[actor_key] = dict(pure.state.entities[actor_key].attributes)
@@ -2112,20 +3217,50 @@ class StateTransitionService:
                                     or result.outcome != pure.status
                                     or result.consumed_minutes != pure.minutes
                                     or result.candidate_state.entity_attributes != expected_attributes
-                                    or (objective_report is not None and pure.status != (
+                                    or (objective_report is not None and not v2_check_attempt and pure.status != (
                                         "success" if objective_report.success else "failure"))):
                                 raise RuleError("checked transition mismatch")
+                            if v2_check_attempt:
+                                if (pure.replay is None or v2_replay_identity is None
+                                        or result.objective_replay_commitment != pure.replay.commitment()):
+                                    raise RuleError("v2 authoritative replay receipt mismatch")
+                                v2_trace = objective_report.public_summary(v2_replay_identity, pure.replay)
                         except (ValueError, TypeError, KeyError):
                             warnings.append("客观检定或分配候选与权威数值结算不一致，未接受。")
+                            continue
+                    saved_progress = None
+                    if (work_report is not None and objective_rule.objective_work.kind == "progress"
+                            and _replay_scope is not None and _replay_scope[0] == "saved"
+                            and _player_action is not None
+                            and _player_action.strip() == objective_rule.label.strip()):
+                        try:
+                            from app.services.ure_progress_saved_consumer import prepare_saved_progress_candidate
+                            saved_progress = prepare_saved_progress_candidate(
+                                world, state, request, candidate_proposal, scope=_replay_scope,
+                            )
+                        except (ImportError, ValueError, TypeError, KeyError):
+                            warnings.append("U06 进度存档候选无效，未接受。")
                             continue
                     if work_report is not None:
                         expected_attributes = {key: dict(values) for key, values in state.entity_attributes.items()}
                         expected_attributes[f"character:{protagonist_id}"].update(dict(work_report.after))
+                        saved_progress_mismatch = (
+                            saved_progress is not None and (
+                                saved_progress.status == "blocked"
+                                or saved_progress.elapsed_minutes != result.consumed_minutes
+                                or result.candidate_state.ure_progress_checkpoints_json
+                                   != saved_progress.state.ure_progress_checkpoints_json
+                            )
+                        )
                         if (not work_report.executed or result.outcome != "success"
                                 or (work_report.entry_gate is not None and not preconditions.is_valid)
                                 or result.consumed_minutes != work_report.minutes
-                                or result.candidate_state.entity_attributes != expected_attributes):
-                            warnings.append("客观工作候选与权威资源/时间结算不一致，未接受。")
+                                or result.candidate_state.entity_attributes != expected_attributes
+                                or saved_progress_mismatch):
+                            if saved_progress_mismatch:
+                                warnings.append("U06 保存进度候选与 F3 权威结算不一致，整回合拒绝。")
+                            else:
+                                warnings.append("客观工作候选与权威资源/时间/进度存档结算不一致，未接受。")
                             continue
                     if contest_report is not None:
                         expected_attributes = {key: dict(values) for key, values in state.entity_attributes.items()}
@@ -2140,6 +3275,15 @@ class StateTransitionService:
                                 or result.candidate_state.entity_attributes != expected_attributes):
                             warnings.append("客观竞赛候选与权威积分/额度/时间结算不一致，未接受。")
                             continue
+                    # F3 independently revalidates the exact cohort promotion.
+                    # Accept only the computed ledger; unrelated extension writes
+                    # or a forged individual cannot pass candidate comparison.
+                    if cohort_promotion:
+                        if (expected_promotion is None or result.outcome != "success"
+                                or result.candidate_state.entity_states != expected_promotion.entity_states):
+                            warnings.append("群体成员提升候选与权威分配不一致，未接受。")
+                            continue
+                        state.entity_states = expected_promotion.entity_states
                     # F3 independently revalidates the exact single-slot change.
                     # No unrelated extension state can be copied from a handler.
                     if opportunity_claim:
@@ -2158,8 +3302,50 @@ class StateTransitionService:
                         state.entity_states = expected_claim.entity_states
                     # Only RulePackage attributes and the validated claim component
                     # are accepted here. F3 owns the actual occurrence and clock.
-                    state.entity_attributes = result.candidate_state.entity_attributes
-                    rule_action_elapsed = max(rule_action_elapsed, result.consumed_minutes)
+                    if directed_attempt and _contest_disengage:
+                        state.entity_states = detached.entity_states
+                    if composition_attempt:
+                        # ADR-URE2-016: copy only the fields the trusted
+                        # recomputation produced. The candidate is never the
+                        # source, so a tampered unrelated field cannot leak in
+                        # even if it survived the comparison above.
+                        from app.services.ure_composition_trusted import (
+                            AUTHORITATIVE_FIELDS,
+                        )
+                        resolved = composition_recomputed.candidate_state
+                        for field in AUTHORITATIVE_FIELDS:
+                            setattr(state, field, getattr(resolved, field))
+                        # A pause/ongoing result commits its legal completed chunk
+                        # cursor in the SAME transaction as the state and clock, so
+                        # the next explicit resume continues from the exact cursor.
+                        _commit_composition_cursor(
+                            state, world, composition_recomputed,
+                            composition_activity_id, proposal.action_id,
+                            request.actor_ref.storage_key, _replay_scope,
+                            rule_package, turn_index, dynamic_recipe=_dynamic_recipe)
+                        rule_action_elapsed = max(
+                            rule_action_elapsed,
+                            composition_recomputed.elapsed_minutes)
+                    elif evolution_attempt:
+                        # The U09 carry must be persisted in the same session
+                        # snapshot as the attribute it produced. Copying only
+                        # entity_attributes (the old behaviour) discarded the
+                        # remainder and let a stale fraction be re-spent.
+                        from app.services.ure_composition_trusted import (
+                            AUTHORITATIVE_FIELDS,
+                        )
+                        resolved = evolution_recomputed.candidate_state
+                        for field in AUTHORITATIVE_FIELDS:
+                            setattr(state, field, getattr(resolved, field))
+                        rule_action_elapsed = max(
+                            rule_action_elapsed, evolution_recomputed.minutes)
+                    else:
+                        state.entity_attributes = (production_recomputed.entity_attributes if multi_production_attempt
+                                                   else result.candidate_state.entity_attributes)
+                        if saved_progress is not None:
+                            # F3 copies the checkpoint only after independent recomputation above.
+                            state.ure_progress_checkpoints_json = saved_progress.state.ure_progress_checkpoints_json
+                        rule_action_elapsed = max(rule_action_elapsed, result.consumed_minutes)
 
                     actor = characters_by_id[protagonist_id]
                     target_character_id = target_id.removeprefix("character:") if target_id and target_id.startswith("character:") else None
@@ -2167,6 +3353,9 @@ class StateTransitionService:
                     participants = [protagonist_id]
                     if target_character_id and target_character_id in character_ids:
                         participants.append(target_character_id)
+                    if directed_attempt:
+                        participants.extend(ref.id for ref in request.participant_refs if ref.kind == "character")
+                    participants = list(dict.fromkeys(participants))[:12]
                     event_location_id = proposal.location_id or actor_location_id
                     known_by = list(participants)
                     if event_location_id and not opportunity_decline:
@@ -2176,21 +3365,35 @@ class StateTransitionService:
                         characters_by_id[target_character_id].name if target_character_id in characters_by_id else
                         faction_definitions[target_faction_id].name if target_faction_id in faction_definitions else ""
                     )
-                    result_label = "行动成功" if result.outcome == "success" else "行动未达成预期"
+                    result_label = {"success": "行动成功", "partial": "行动部分达成",
+                                    "failure": "行动未达成预期"}[result.outcome]
+                    if cohort_promotion:
+                        result_label = f"已识别第{len(cohort_ledger(world, current_state).members) + 1}名群体成员"
                     if contest_report is not None:
                         result_label = "竞赛区间已结算"
+                    if directed_attempt:
+                        result_label = contest_event_label(directed_receipt)
                     summary = f"{actor.name}尝试{proposal.summary.strip()[:240]}"
                     if target_name:
                         summary += f"（目标：{target_name}）"
                     summary += f"，{result_label}。"
+                    if composition_attempt:
+                        # The accepted parent event carries the bounded composition
+                        # summary derived from the actual receipts, never free text.
+                        trace = _composition_trace(
+                            composition_recomputed, composition_activity_id)
+                        summary = summary[:500 - len(trace)] + trace
+                    if directed_attempt:
+                        trace = contest_event_summary(directed_receipt)
+                        summary = summary[:500 - len(trace)] + trace
                     if contest_report is not None:
                         trace = contest_report.public_summary()
                         summary = summary[:500 - len(trace)] + trace
                     if work_report is not None:
                         trace = work_report.public_summary()
                         summary = summary[:500 - len(trace)] + trace
-                    if objective_report is not None:
-                        trace = objective_report.public_summary()
+                    if graded_attempt or objective_report is not None:
+                        trace = v2_trace if v2_check_attempt else objective_report.public_summary()
                         summary = summary[:500 - len(trace)] + trace
                     state.events.append(WorldEventRecord(
                         id=event_id, turn_index=turn_index, summary=summary[:500],
@@ -2200,7 +3403,60 @@ class StateTransitionService:
                         minute_of_day=current_state.minute_of_day, importance=proposal.importance,
                         **_accepted_action_event_fields(request),
                     ))
-                    bind_occurrence("rule_action", proposal_index, state.events[-1])
+                    parent_event = state.events[-1]
+                    bind_occurrence("rule_action", proposal_index, parent_event)
+                    if (graded_attempt and _graded_audits is not None
+                            and _replay_scope is not None and _replay_scope[0] == "saved"):
+                        _graded_audits.append(GradedAuditCapture(
+                            request.model_copy(deep=True), candidate_proposal.model_copy(deep=True),
+                            receipt, dict(pure.state.entities[actor_key].attributes),
+                            pure.minutes, event_id,
+                        ))
+                    if (directed_attempt and _contest_audits is not None
+                            and _replay_scope is not None and _replay_scope[0] == "saved"):
+                        _contest_audits.append(ContestAuditCapture(request.model_copy(deep=True),
+                            candidate_proposal.model_copy(deep=True), directed_receipt, detached,
+                            directed_receipt.result.minutes, event_id))
+                    composition_spec_version = (
+                        objective_rule.reviewed_composition.version
+                        if composition_attempt else None)
+                    if (composition_attempt and composition_spec_version == 2
+                            and _composition_audits is not None
+                            and _replay_scope is not None and _replay_scope[0] == "saved"):
+                        _composition_audits.append(CompositionAuditCapture(
+                            rule_id=proposal.action_id,
+                            activity_id=composition_activity_id,
+                            baseline_minute=composition_recomputed.baseline_minute,
+                            status=composition_recomputed.status,
+                            outcome=composition_recomputed.outcome,
+                            minutes=composition_recomputed.elapsed_minutes,
+                            request=request.model_copy(deep=True),
+                            candidate_state=composition_recomputed.candidate_state.model_copy(deep=True),
+                            budget_minutes=composition_budget,
+                            cursor_before=composition_cursor_before,
+                            event_id=event_id, dynamic_recipe=_dynamic_recipe,
+                        ))
+                    if composition_parent is not None:
+                        # One trusted child event per accepted audited instance.
+                        # Skipped/refused/rolled-back instances have no receipt and
+                        # therefore produce no event.
+                        children = _append_composition_child_events(
+                            state, composition_recomputed, request,
+                            event_id=composition_parent,
+                            actor=actor, participants=participants, known_by=known_by,
+                            event_location_id=event_location_id,
+                            world_time=current_state.world_time,
+                            day_index=current_state.day_index,
+                            minute_of_day=current_state.minute_of_day,
+                            importance=proposal.importance)
+                        existing_event_ids.update(children)
+                    if v2_check_attempt or directed_attempt or composition_parent is not None:
+                        v2_event_ids.add(event_id)
+                        if composition_parent is not None:
+                            v2_event_ids.update(
+                                receipt.event_id for receipt in
+                                composition_recomputed.composed.receipts
+                                if receipt.event_id is not None)
                     if _proposal_receipts is not None:
                         _proposal_receipts.append(RuleActionAcceptance(
                             kind="rule_action", proposal_index=proposal_index, event_id=event_id,
@@ -2209,7 +3465,7 @@ class StateTransitionService:
                             proposal_json=proposal.model_dump_json(), outcome=result.outcome,
                             event_summary=summary[:500], actor_key=request.actor_ref.storage_key,
                             target_keys=tuple(ref.storage_key for ref in request.target_refs),
-                            location_id=event_location_id, event_json=state.events[-1].model_dump_json(),
+                            location_id=event_location_id, event_json=parent_event.model_dump_json(),
                         ))
                     existing_event_ids.add(event_id)
                     source_event_ids[event_id] = event_id
@@ -2232,9 +3488,15 @@ class StateTransitionService:
         previous_absolute_minutes = (state.day_index - 1) * 1440 + state.minute_of_day
         requested_elapsed = max(0, min(delta.time_advance_minutes, 720))
         # Explicit reviewed work owns the action interval; a model cannot add
-        # unused time to partial work or advance a blocked attempt.
+        # unused time to partial work or advance a blocked attempt. A reviewed
+        # composition/evolution settlement is such explicit work: charging the
+        # model's requested minutes instead would report a duration the U09
+        # interval witness does not record.
         elapsed = (min(rule_action_elapsed, 720)
-                   if (objective_work_attempt or contest_attempt or allocation_attempt or composed_transition_attempt)
+                   if (objective_work_attempt or contest_attempt or directed_attempt
+                       or allocation_attempt or composed_transition_attempt
+                       or v2_check_attempt or composition_attempt
+                       or evolution_attempt or multi_production_attempt)
                    else max(requested_elapsed, min(rule_action_elapsed, 720)))
         absolute_minutes = previous_absolute_minutes + elapsed
         state.day_index = absolute_minutes // 1440 + 1
@@ -2438,10 +3700,16 @@ class StateTransitionService:
 
         if delta.current_location_id:
             location_id = delta.current_location_id.strip()
-            if location_id in location_ids:
+            from app.services.npl_environment_task import location_available
+            if (location_id in location_ids and (
+                location_id == state.current_location_id
+                or location_available(world, state, location_id)
+            )):
                 state.current_location_id = location_id
                 if location_id not in state.explored_location_ids:
                     state.explored_location_ids.append(location_id)
+            elif location_id in location_ids:
+                warnings.append("地点当前暂时停止进入，当前地点未改变。")
             else:
                 warnings.append("忽略了不存在的地点 ID，当前地点未改变。")
 
@@ -2538,6 +3806,12 @@ class StateTransitionService:
                 continue
             if reserved_competition_event(world, occurrence_id, turn_index):
                 warnings.append("忽略了模型伪造的共享机会行动事件。")
+                continue
+            from app.services.ure_composition_receipts import is_composition_event_id
+            if is_composition_event_id(occurrence_id):
+                # The reserved composition parent/child namespace is backend-only;
+                # model-authored story text can never mint or collide with it.
+                warnings.append("忽略了模型伪造的组合行动事件。")
                 continue
             if not safe_id:
                 warnings.append("忽略了缺少有效 ID 的世界事件。")
@@ -2954,7 +4228,11 @@ class StateTransitionService:
             for plan in state.npc_plans
             if plan.status in {"active", "paused"}
         }
+        from app.services.ure_npc_recipe import is_recipe_plan
         for proposal_index, proposal in enumerate(delta.npc_plan_creations):
+            if is_recipe_plan(proposal) and proposal not in _npc_recipe_admissions:
+                warnings.append("未授权的数学组合计划已拒绝。")
+                continue
             plan_id = _safe_id(proposal.id)
             character_id = proposal.character_id.strip()
             goal_id = proposal.goal_id.strip()
@@ -3106,6 +4384,9 @@ class StateTransitionService:
             plan = plans_by_id.get(proposal.plan_id.strip())
             if not valid_plan_record(plan) or plan.character_id != character_id or plan.status != "active":
                 warnings.append("NPC 行动没有引用该人物拥有的活动计划。")
+                continue
+            if is_recipe_plan(plan):
+                warnings.append("数学组合计划只能由本地求解器执行。")
                 continue
             step = next((item for item in plan.steps if item.id == proposal.step_id), None)
             if step is None or step.action_type != proposal.action_type:
@@ -3949,7 +5230,7 @@ class StateTransitionService:
         accepted_expiry_id = None
         if expiry is not None:
             candidate, occurrence = expiry
-            _retain_transition_events(candidate, turn_index)
+            _retain_transition_events(candidate, turn_index, v2_event_ids)
             try:
                 key = next(e.target_refs[0].id for e in candidate.events if e.id == occurrence)
                 record = read_record(world, candidate, key, config_for(world, key)[1])
@@ -3960,7 +5241,7 @@ class StateTransitionService:
                 # If bounded retention cannot support a consistent terminal
                 # record, retain the old clock-based closed eligibility only.
                 pass
-        retained_event_ids = _retain_transition_events(state, turn_index)
+        retained_event_ids = _retain_transition_events(state, turn_index, v2_event_ids)
         if accepted_expiry_id is not None and _accepted_expiry_events is not None:
             _accepted_expiry_events.append(next(e.model_dump_json() for e in state.events
                                                  if e.id == accepted_expiry_id))
@@ -4055,3 +5336,62 @@ class StateTransitionService:
                     continue
                 _dispatch_event_ids.add(event.id)
         return state, warnings[:30]
+
+
+def project_npc_recipe_execution(world, baseline, binding, recomputed, event_id):
+    """Shared deterministic projection for F3 and SQLite independent replay.
+
+    No model delta is accepted. The ordinary F3 clock/lifecycle facade runs
+    once; the trusted solver owns all mechanical effects and the exact plan
+    completion record. Goal progress is deliberately not inferred.
+    """
+    from app.services.ure_npc_recipe import accepted_recipe_plan
+    from app.services.ure_composition_trusted import AUTHORITATIVE_FIELDS
+    from app.services.ure_composition_receipts import composition_parent_event_id
+    plan, payload = accepted_recipe_plan(world, baseline, binding.npc_plan_id)
+    index = baseline.turn_index + 1
+    if (payload != binding.payload or not recomputed.accepted
+            or recomputed.status != "completed"
+            or event_id != composition_parent_event_id(world.id, binding.rule_id, index, binding.actor_key)
+            or event_id in {e.id for e in baseline.events}):
+        raise ValueError("NPC recipe projection not authorized")
+    state, warnings = StateTransitionService.apply_legacy_delta(
+        world, baseline, StateDelta(time_advance_minutes=recomputed.elapsed_minutes), index)
+    if (state.turn_index != index or
+            (state.day_index - 1) * 1440 + state.minute_of_day !=
+            recomputed.baseline_minute + recomputed.elapsed_minutes):
+        raise ValueError("NPC recipe clock rejected")
+    matching = [p for p in state.npc_plans if p.id == plan.id]
+    if len(matching) != 1 or matching[0] != plan:
+        raise ValueError("NPC plan changed during the execution interval")
+    if state.entity_attributes != baseline.entity_attributes:
+        raise ValueError("unrelated mechanical effect during NPC recipe clock advance")
+    for field_name in AUTHORITATIVE_FIELDS:
+        setattr(state, field_name, getattr(recomputed.candidate_state, field_name))
+    package = resolve_world_profile(world.world_bible).rule_package
+    _commit_composition_cursor(state, world, recomputed, recomputed.activity_id,
+        binding.rule_id, binding.actor_key, binding.scope, package, index, dynamic_recipe=binding)
+    finished = plan.model_copy(deep=True)
+    finished.status = "completed"
+    finished.status_reason = "本地数学结算完成；未自动推定目标达成。"
+    finished.current_step_id = ""
+    finished.last_event_id = event_id
+    finished.updated_turn = index
+    for step in finished.steps:
+        step.status = "completed"
+        step.progress = 100
+        step.updated_turn = index
+        step.last_event_id = event_id
+    state.npc_plans = [finished if p.id == plan.id else p for p in state.npc_plans]
+    state.events = [*state.events, WorldEventRecord(
+        id=event_id, turn_index=index,
+        summary=("NPC 已执行数学组合。" + _composition_trace(recomputed, recomputed.activity_id))[:500],
+        actor_ref=EntityRef(kind="character", id=plan.character_id),
+        source_action_id=event_id, location_id=plan.steps[0].location_id,
+        participant_character_ids=[plan.character_id], known_by_character_ids=[plan.character_id],
+        caused_by_event_ids=[plan.last_event_id], event_type="rule_action",
+        world_time=baseline.world_time, day_index=baseline.day_index,
+        minute_of_day=baseline.minute_of_day, importance=2)][-MAX_WORLD_EVENTS:]
+    if plan.last_event_id not in {e.id for e in state.events}:
+        raise ValueError("NPC recipe source evidence would be evicted")
+    return state, warnings

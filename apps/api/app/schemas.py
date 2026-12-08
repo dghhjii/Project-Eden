@@ -258,7 +258,7 @@ class WorldDefinition(BaseModel):
 
 SceneMood = Literal["mystery", "warm", "tension", "somber", "serene"]
 SceneTransition = Literal["cut", "fade", "dissolve"]
-SceneSlot = Literal["left", "center", "right"]
+SceneSlot = Literal["far_left", "left", "center", "right", "far_right"]
 CharacterExpression = Literal["neutral", "smile", "serious", "surprised", "sad", "angry", "thinking"]
 
 
@@ -273,7 +273,7 @@ class ScenePlan(BaseModel):
     background_location_id: str | None = Field(default=None, max_length=64)
     mood: SceneMood = "mystery"
     transition: SceneTransition = "fade"
-    characters: list[SceneCharacterPlan] = Field(default_factory=list, max_length=3)
+    characters: list[SceneCharacterPlan] = Field(default_factory=list, max_length=5)
 
 
 class StoryTurn(BaseModel):
@@ -302,7 +302,7 @@ class ModelUsageRecord(BaseModel):
     id: str = Field(min_length=1, max_length=96)
     turn_index: int = Field(ge=0)
     provider: Literal["primary", "jev"]
-    task_type: Literal["story_turn", "action_routing", "social_simulation", "director_selection"]
+    task_type: Literal["story_turn", "action_routing", "social_simulation", "director_selection", "recipe_planning"]
     model: str = Field(default="unknown", max_length=120)
     input_tokens: int = Field(default=0, ge=0)
     output_tokens: int = Field(default=0, ge=0)
@@ -602,6 +602,52 @@ class StoryThreadGoalRef(BaseModel):
     goal_id: str = Field(min_length=1, max_length=64)
 
 
+class NplEventRelationRecord(BaseModel):
+    """F3-accepted relation between a prior cause and a goal-changing event."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    id: str = Field(min_length=1, max_length=96)
+    thread_id: str = Field(min_length=1, max_length=96)
+    goal: StoryThreadGoalRef
+    kind: Literal["reinforce", "inhibit"]
+    source_event_id: str = Field(min_length=1, max_length=96)
+    target_event_id: str = Field(min_length=1, max_length=96)
+    progress_before: int = Field(ge=0, le=100)
+    progress_after: int = Field(ge=0, le=100)
+    status_before: Literal["active", "suspended", "completed", "failed", "abandoned"]
+    status_after: Literal["active", "suspended", "completed", "failed", "abandoned"]
+    created_turn: int = Field(ge=1)
+
+    @model_validator(mode="after")
+    def direction_matches_actual_change(self):
+        progress_direction = (
+            1 if self.progress_after > self.progress_before else
+            -1 if self.progress_after < self.progress_before else 0
+        )
+        positive_status = {
+            ("suspended", "active"), ("active", "completed"),
+            ("suspended", "completed"),
+        }
+        negative_status = {
+            ("active", "suspended"), ("active", "failed"),
+            ("active", "abandoned"), ("suspended", "failed"),
+            ("suspended", "abandoned"),
+        }
+        status_pair = (self.status_before, self.status_after)
+        status_direction = (1 if status_pair in positive_status else
+                            -1 if status_pair in negative_status else 0)
+        if progress_direction and status_direction and progress_direction != status_direction:
+            raise ValueError("N11 event relation has conflicting goal progress/status direction")
+        direction = progress_direction or status_direction
+        expected = "reinforce" if direction > 0 else "inhibit" if direction < 0 else None
+        if expected is None or self.kind != expected:
+            raise ValueError("N11 relation kind must match an actual directional goal-state change")
+        if self.source_event_id == self.target_event_id:
+            raise ValueError("N11 event relation cannot be self-referential")
+        return self
+
+
 class StoryThreadRecord(BaseModel):
     """Durable director-only thread identity and accepted merge/split lineage."""
 
@@ -618,6 +664,79 @@ class StoryThreadRecord(BaseModel):
     evidence_event_ids: list[str] = Field(default_factory=list, max_length=16)
     last_progress_turn: int = Field(default=0, ge=0)
     last_progress_event_id: str = Field(default="", max_length=96)
+    created_turn: int = Field(ge=0)
+    updated_turn: int = Field(ge=0)
+
+
+class NplProgramContinuationFrame(BaseModel):
+    """Pinned parent edge needed to resume a temporal node inside a composition."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    program_id: StrictStr = Field(min_length=1, max_length=48)
+    fingerprint: StrictStr = Field(pattern=r"^[a-f0-9]{64}$")
+    node_id: StrictStr = Field(min_length=1, max_length=48)
+    kind: Literal["sequence", "parallel", "branch", "nested", "delay", "repeat"]
+    child_id: StrictStr = Field(min_length=1, max_length=48)
+    child_index: StrictInt = Field(ge=-1, le=7)
+
+
+class NplProgramWaitBoundaryRecord(BaseModel):
+    """Persisted N08 wait boundary; N10 alone may consume it for due-time execution."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    root_program_id: StrictStr = Field(min_length=1, max_length=48)
+    program_id: StrictStr = Field(min_length=1, max_length=48)
+    fingerprint: StrictStr = Field(pattern=r"^[a-f0-9]{64}$")
+    node_id: StrictStr = Field(min_length=1, max_length=48)
+    child_id: StrictStr = Field(min_length=1, max_length=48)
+    kind: Literal["delay", "repeat"]
+    due_minute: int = Field(ge=0)
+    remaining_iterations: int = Field(ge=0, le=8)
+    trial_iterations: Literal[0, 1]
+    committed_iterations: Literal[0]
+    # Ordered outermost-to-innermost path from the N09 root to this temporal
+    # node. Empty is retained for backward-compatible root-only N09 cursors.
+    continuation: list[NplProgramContinuationFrame] = Field(default_factory=list, max_length=8)
+
+    @model_validator(mode="after")
+    def detached_iteration_accounting(self):
+        if self.kind == "delay":
+            if self.remaining_iterations or self.trial_iterations:
+                raise ValueError("Delay cannot account for Repeat iterations")
+        elif self.remaining_iterations < 2 or self.trial_iterations != 1:
+            raise ValueError("Repeat wait must retain its full uncommitted bound")
+        return self
+
+
+class NplProgramInstanceRecord(BaseModel):
+    """N09 durable process identity linked to one canonical F7 StoryThreadRecord."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: str = Field(min_length=1, max_length=96)
+    program_id: str = Field(min_length=1, max_length=48)
+    program_fingerprint: str = Field(pattern=r"^[a-f0-9]{64}$")
+    thread_id: str = Field(min_length=1, max_length=96)
+    thread_goal: StoryThreadGoalRef
+    status: Literal["active", "paused", "terminal"]
+    # NPL execution completion is independent of the linked F7 thread lifecycle.
+    # A completed NPL program may leave its F7 story thread active for later development.
+    execution_status: Literal["active", "completed"] = "active"
+    pause_reason: Literal["thread_stalled", "thread_dormant",
+                          "definition_changed", "definition_missing"] | None = None
+    terminal_outcome: Literal["resolved", "failed", "abandoned", "superseded"] | None = None
+    start_event_id: str = Field(min_length=1, max_length=96)
+    parent_event_ids: list[str] = Field(min_length=1, max_length=16)
+    # N08 waiting discards every speculative prefix, so the initial accepted
+    # stage ledger is empty and the full statically bounded effect budget remains.
+    completed_stage_keys: list[str] = Field(default_factory=list, max_length=64)
+    execution_receipt_ids: list[str] = Field(default_factory=list, max_length=128)
+    remaining_effect_budget: int = Field(ge=0, le=128)
+    last_transition_event_ids: list[str] = Field(default_factory=list, max_length=16)
+    aftermath_event_ids: list[str] = Field(default_factory=list, max_length=16)
+    wait_boundary: NplProgramWaitBoundaryRecord | None = None
     created_turn: int = Field(ge=0)
     updated_turn: int = Field(ge=0)
 
@@ -786,7 +905,7 @@ class SimulationDecisionRecord(BaseModel):
 
 
 class WorldState(BaseModel):
-    schema_version: int = 14
+    schema_version: int = 20
     turn_index: int = Field(default=0, ge=0)
     world_time: str = Field(default="第 1 天 08:00", max_length=120)
     day_index: int = Field(default=1, ge=1)
@@ -799,6 +918,10 @@ class WorldState(BaseModel):
     npc_goals: list[NPCGoalRecord] = Field(default_factory=list, max_length=100)
     # Canonical durable thread identity/lineage; the detailed graph remains derived.
     story_threads: list[StoryThreadRecord] = Field(default_factory=list, max_length=128)
+    # N09 process identity/cursor projection; F7 threads remain canonical story identity.
+    npl_program_instances: list[NplProgramInstanceRecord] = Field(default_factory=list, max_length=128)
+    # N11 bounded event-to-event effects; references are pruned with their source events.
+    npl_event_relations: list[NplEventRelationRecord] = Field(default_factory=list, max_length=256)
     npc_plans: list[NPCPlanRecord] = Field(default_factory=list, max_length=50)
     npc_travel: list[NPCTravelRecord] = Field(default_factory=list, max_length=100)
     faction_states: list[FactionStateRecord] = Field(default_factory=list, max_length=50)
@@ -806,6 +929,9 @@ class WorldState(BaseModel):
     simulation_decisions: list[SimulationDecisionRecord] = Field(default_factory=list, max_length=300)
     last_jev_evaluation_day: int = Field(default=0, ge=0)
     last_jev_evaluation_turn: int = Field(default=0, ge=0)
+    director_last_intervention_minute: int = Field(default=0, ge=0)
+    director_last_intervention_turn: int = Field(default=0, ge=0)
+    director_cooldown_until_minute: int = Field(default=0, ge=0)
     tasks: list[WorldTaskRecord] = Field(default_factory=list, max_length=100)
     relationships: list[RelationshipRecord] = Field(default_factory=list, max_length=100)
     npc_relationships: list[NPCRelationshipRecord] = Field(default_factory=list, max_length=500)
@@ -826,16 +952,128 @@ class WorldState(BaseModel):
     )
     # Dynamic state for WorldBible.entities only; legacy entity state remains in its existing fields.
     entity_states: list[EntityState] = Field(default_factory=list, max_length=2_000)
+    # Canonical U06 checkpoints travel inside the existing atomic WorldState/session snapshot.
+    ure_progress_checkpoints_json: str | None = Field(default=None, max_length=263_168)
+    # ADR-URE2-015: U09 evolution checkpoints are a separate field with their own
+    # encoding, validation, capacity and lifecycle. Sharing the U06 array would
+    # conflict at the JSON root type, not merely at a key name.
+    ure_evolution_checkpoints_json: str | None = Field(default=None, max_length=65_536)
+    # ADR-CODEX-05: U10 resumable composition activity cursor. This is the ONE
+    # protected field a reviewed recipe may write; it is scheduling state, never
+    # a balance/carry authority and never model-writable. Bounded to 128 KiB.
+    ure_composition_checkpoints_json: str | None = Field(default=None, max_length=131_072)
+
 
     @model_validator(mode="before")
     @classmethod
-    def discard_legacy_story_thread_extensions(cls, value: Any) -> Any:
-        # Legacy wire input did not authorize this v14 field. Strip before
-        # Pydantic parses its records, including ephemeral GameTurnRequest.
-        if isinstance(value, dict) and type(value.get("schema_version")) is int \
-                and value["schema_version"] < 14 and "story_threads" in value:
-            return {key: item for key, item in value.items() if key != "story_threads"}
-        return value
+    def discard_legacy_world_state_extensions(cls, value: Any) -> Any:
+        # A pre-v14 snapshot could contain an ignored story_threads extra;
+        # a pre-v15 snapshot could contain an ignored progress-checkpoint extra;
+        # a pre-v16 snapshot could contain an ignored evolution-checkpoint extra;
+        # a pre-v17 snapshot could contain an ignored composition-checkpoint extra;
+        # a pre-v19 snapshot could contain an ignored N11 event-relation extra.
+        # Never promote any old unknown key into authoritative saved state.
+        if not isinstance(value, dict) or type(value.get("schema_version", 1)) is not int:
+            return value
+        version = value.get("schema_version", 1)
+        rejected = set()
+        if version < 14:
+            rejected.add("story_threads")
+        if version < 15:
+            rejected.add("ure_progress_checkpoints_json")
+        if version < 16:
+            rejected.add("ure_evolution_checkpoints_json")
+        if version < 17:
+            rejected.add("ure_composition_checkpoints_json")
+        if version < 18:
+            rejected.add("npl_program_instances")
+        if version < 19:
+            rejected.add("npl_event_relations")
+        if version < 20:
+            rejected.update({"director_last_intervention_minute", "director_last_intervention_turn", "director_cooldown_until_minute"})
+
+        if not rejected.intersection(value):
+            return value
+        return {key: item for key, item in value.items() if key not in rejected}
+
+    @model_validator(mode="after")
+    def validate_npl_program_instance_links(self) -> WorldState:
+        threads = {item.id: item for item in self.story_threads}
+        ids = [item.id for item in self.npl_program_instances]
+        pairs = [(item.program_id, item.thread_id) for item in self.npl_program_instances]
+        if len(ids) != len(set(ids)) or len(pairs) != len(set(pairs)):
+            raise ValueError("WorldState contains duplicate NPL program-instance identity")
+        terminal_thread_states = {"resolved", "failed", "abandoned", "merged", "split"}
+        for item in self.npl_program_instances:
+            thread = threads.get(item.thread_id)
+            if thread is None:
+                raise ValueError("NPL program instance must reference an existing F7 thread")
+            goal = (item.thread_goal.character_id, item.thread_goal.goal_id)
+            thread_goals = {(ref.character_id, ref.goal_id) for ref in thread.goal_keys}
+            if goal not in thread_goals:
+                raise ValueError("NPL program instance thread-goal binding mismatch")
+            if (len(item.parent_event_ids) != len(set(item.parent_event_ids))
+                    or len(item.completed_stage_keys) != len(set(item.completed_stage_keys))
+                    or len(item.execution_receipt_ids) != len(set(item.execution_receipt_ids))
+                    or len(item.last_transition_event_ids) != len(set(item.last_transition_event_ids))
+                    or len(item.aftermath_event_ids) != len(set(item.aftermath_event_ids))):
+                raise ValueError("NPL program instance contains duplicate stage/event references")
+            thread_event_refs = set(thread.evidence_event_ids)
+            if thread.last_progress_event_id:
+                thread_event_refs.add(thread.last_progress_event_id)
+            if (item.start_event_id not in item.parent_event_ids
+                    or not set(item.parent_event_ids).issubset(set(thread.evidence_event_ids))
+                    or not item.last_transition_event_ids
+                    or not set(item.last_transition_event_ids).issubset(thread_event_refs)
+                    or not set(item.aftermath_event_ids).issubset(thread_event_refs)):
+                raise ValueError("NPL program instance event references are not F7 accepted thread evidence")
+            if not item.created_turn <= item.updated_turn <= self.turn_index:
+                raise ValueError("NPL program instance revision outside accepted timeline")
+            if item.wait_boundary is not None and item.wait_boundary.root_program_id != item.program_id:
+                raise ValueError("NPL program instance wait boundary root mismatch")
+            if (item.status != "terminal" and item.execution_status == "active"
+                    and item.wait_boundary is None):
+                raise ValueError("active NPL execution must retain its reviewed wait cursor")
+            if item.execution_status == "completed" and item.wait_boundary is not None:
+                raise ValueError("completed NPL execution cannot retain a wait cursor")
+            if item.status == "active":
+                if (item.pause_reason is not None or item.terminal_outcome is not None
+                        or thread.state not in {"developing", "resolving"}):
+                    raise ValueError("active NPL process must map to an active F7 thread")
+            elif item.status == "paused":
+                if item.terminal_outcome is not None or thread.state in terminal_thread_states:
+                    raise ValueError("paused NPL process cannot map to a terminal F7 thread")
+                if item.pause_reason not in {"thread_stalled", "thread_dormant",
+                                             "definition_changed", "definition_missing"}:
+                    raise ValueError("paused NPL process requires an explicit pause reason")
+                if (item.pause_reason == "thread_stalled" and thread.state != "stalled"
+                        or item.pause_reason == "thread_dormant" and thread.state != "dormant"):
+                    raise ValueError("NPL pause reason disagrees with F7 thread state")
+            else:
+                if (item.terminal_outcome is None or item.pause_reason is not None
+                        or thread.state not in terminal_thread_states
+                        or item.wait_boundary is not None
+                        or not item.aftermath_event_ids):
+                    raise ValueError("terminal NPL process requires terminal F7 outcome and aftermath")
+                expected_outcome = {
+                    "resolved": "resolved",
+                    "failed": "failed",
+                    "abandoned": "abandoned",
+                    "merged": "superseded",
+                    "split": "superseded",
+                }[thread.state]
+                if item.terminal_outcome != expected_outcome:
+                    raise ValueError("NPL terminal outcome must match canonical F7 thread state")
+                expected_aftermath = (
+                    [thread.last_progress_event_id]
+                    if thread.last_progress_event_id else list(thread.evidence_event_ids)
+                )
+                if item.aftermath_event_ids != expected_aftermath:
+                    raise ValueError("NPL terminal aftermath must match exact F7 progress evidence")
+            if item.status != "terminal" and item.aftermath_event_ids:
+                raise ValueError("nonterminal NPL process cannot claim aftermath")
+        return self
+
 
     @model_validator(mode="after")
     def validate_extension_state_ownership(self) -> WorldState:
@@ -846,6 +1084,38 @@ class WorldState(BaseModel):
             raise ValueError(
                 "WorldState.entity_states is reserved for non-legacy extension entities"
             )
+        return self
+
+    @model_validator(mode="after")
+    def validate_npl_event_relations(self) -> WorldState:
+        relations = self.npl_event_relations
+        ids = [item.id for item in relations]
+        identities = [(item.thread_id, item.kind, item.source_event_id, item.target_event_id,
+                       item.goal.character_id, item.goal.goal_id) for item in relations]
+        if len(ids) != len(set(ids)) or len(identities) != len(set(identities)):
+            raise ValueError("N11 event relation identities must be unique")
+        events = {event.id: event for event in self.events}
+        threads = {thread.id: thread for thread in self.story_threads}
+        for item in relations:
+            source, target = events.get(item.source_event_id), events.get(item.target_event_id)
+            thread = threads.get(item.thread_id)
+            key = (item.goal.character_id, item.goal.goal_id)
+            if (source is None or target is None or thread is None
+                    or key not in {(goal.character_id, goal.goal_id) for goal in thread.goal_keys}):
+                raise ValueError("N11 event relation must reference retained events and a canonical F7 thread")
+            if (item.created_turn > self.turn_index or target.turn_index != item.created_turn
+                    or (source.day_index, source.minute_of_day, source.turn_index)
+                       >= (target.day_index, target.minute_of_day, target.turn_index)
+                    or item.source_event_id not in target.caused_by_event_ids):
+                raise ValueError("N11 event relation requires a direct earlier accepted cause")
+            if (key[0] not in source.known_by_character_ids
+                    or key[0] not in target.known_by_character_ids):
+                raise ValueError("N11 event relation evidence must be known by its goal owner")
+        per_thread = {}
+        for item in relations:
+            per_thread[item.thread_id] = per_thread.get(item.thread_id, 0) + 1
+        if any(count > 16 for count in per_thread.values()):
+            raise ValueError("N11 event relation per-thread capacity exceeded")
         return self
 
     @model_validator(mode="after")
@@ -997,6 +1267,7 @@ class SourceIndexSummary(BaseModel):
 
 
 DirectorPreference = Literal["no_intervention"]
+DirectorStyle = Literal["natural_simulation", "daily_life", "balanced", "epic", "high_pressure"]
 
 
 class StructuredActionSelection(BaseModel):
@@ -1013,11 +1284,18 @@ class StructuredActionTarget(BaseModel):
     name: str
 
 
+class StructuredFactionActionTarget(BaseModel):
+    """Additive fixed faction target; legacy character shape is unchanged."""
+    kind: Literal["faction"] = "faction"
+    faction_id: str
+    name: str
+
+
 class StructuredActionOption(BaseModel):
     selection: StructuredActionSelection
     label: str
     minutes: int
-    target: StructuredActionTarget | None = None
+    target: StructuredActionTarget | StructuredFactionActionTarget | None = None
     minutes_are_limit: Literal[True] | None = None
 
 
@@ -1029,12 +1307,14 @@ class ActionOptionsRequest(BaseModel):
 class ActionOptionsResponse(BaseModel):
     revision: int
     options: list[StructuredActionOption] = Field(max_length=18)
+    cohort_promotions: list[StructuredActionOption] = Field(default_factory=list, max_length=1)
 
 
 class PlayerIntentInput(BaseModel):
     # Exactly one input mode. The empty default is only for an ID-only choice.
     player_action: str = Field(default="", max_length=180)
     structured_action: StructuredActionSelection | None = None
+    director_style: DirectorStyle = "balanced"
 
     @model_validator(mode="after")
     def validate_intent_input(self):
@@ -1055,12 +1335,40 @@ class GameTurnRequest(PlayerIntentInput):
     director_preference: DirectorPreference | None = None
 
 
+class NplWaitObservation(NplProgramWaitBoundaryRecord):
+    """Response-only view of a detached wait; not an accepted effect or resume token."""
+
+    resumable: Literal[False] = False
+
+
+class NplCompositionObservation(BaseModel):
+    """One attempted active root in the actual turn; not world state."""
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    program_id: StrictStr
+    status: Literal["accepted", "waiting", "blocked", "no_op"]
+    boundary: NplWaitObservation | None = None
+
+    @model_validator(mode="after")
+    def waiting_has_boundary(self):
+        if (self.status == "waiting") != (self.boundary is not None):
+            raise ValueError("Only a waiting composition has a wait boundary")
+        if self.boundary is not None and self.boundary.root_program_id != self.program_id:
+            raise ValueError("Wait boundary root identity must match the active composition")
+        return self
+
+
 class GameTurnResponse(BaseModel):
     turn: StoryTurn
     world_state: WorldState = Field(default_factory=WorldState)
     state_warnings: list[str] = Field(default_factory=list)
     model: str
     cache: CacheMetrics
+    # Read-only URE2-U11 proposal; it does not authorize or execute a world action.
+    recipe_proposal: dict[str, Any] | None = None
+    # Separate F4 accounting for a read-only preview; not world state authority.
+    recipe_usage: dict[str, Any] | None = None
+    # Observations of reviewed N08 attempts, never input authority or saved cursors.
+    npl_composition_observations: list[NplCompositionObservation] = Field(default_factory=list, max_length=8)
 
 
 class SessionCreateRequest(BaseModel):

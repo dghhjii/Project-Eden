@@ -17,7 +17,7 @@ from app.domain.world_review import WorldReviewReceipt, validate_review_snapshot
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 DEFAULT_DATABASE_PATH = PROJECT_ROOT / ".eden" / "data" / "eden.db"
-CURRENT_SCHEMA_VERSION = 6
+CURRENT_SCHEMA_VERSION = 11
 MAX_DATABASE_BACKUP_BYTES = 100 * 1024 * 1024
 DATABASE_LOCK = threading.RLock()
 # Process-local epoch for the supported single-process local API. It is not
@@ -189,7 +189,7 @@ def _ensure_schema(connection: sqlite3.Connection) -> None:
                     "ALTER TABLE game_sessions ADD COLUMN runtime_metadata_json TEXT"
                 )
                 connection.execute("PRAGMA user_version = 5")
-            elif locked_version not in (5, 6):
+            elif locked_version not in range(5, CURRENT_SCHEMA_VERSION + 1):
                 raise sqlite3.DatabaseError("Unexpected schema version during v5 migration.")
             connection.commit()
         except Exception:
@@ -210,12 +210,162 @@ def _ensure_schema(connection: sqlite3.Connection) -> None:
                     "receipt_json TEXT NOT NULL)"
                 )
                 connection.execute("PRAGMA user_version = 6")
-            elif locked_version != 6:
+            elif locked_version not in range(6, CURRENT_SCHEMA_VERSION + 1):
                 raise sqlite3.DatabaseError("Unexpected schema version during v6 migration.")
             connection.commit()
         except Exception:
             connection.rollback()
             raise
+
+
+    if current_version < 7:
+        # Private evidence belongs to the existing committed turn row. No
+        # historic records are invented, no WorldState or ledger migration.
+        connection.execute("BEGIN IMMEDIATE")
+        try:
+            locked_version = int(connection.execute("PRAGMA user_version").fetchone()[0])
+            if locked_version == 6:
+                columns = {row[1] for row in connection.execute("PRAGMA table_info(session_turns)")}
+                if {"graded_audit_json", "graded_audit_action_id", "graded_audit_commitment"} & columns:
+                    raise sqlite3.DatabaseError("SQLite v6 has an incomplete graded audit migration.")
+                for name in ("graded_audit_json", "graded_audit_action_id", "graded_audit_commitment"):
+                    connection.execute(f"ALTER TABLE session_turns ADD COLUMN {name} TEXT")
+                connection.execute("PRAGMA user_version = 7")
+            elif locked_version not in range(7, CURRENT_SCHEMA_VERSION + 1):
+                raise sqlite3.DatabaseError("Unexpected schema version during v7 migration.")
+            connection.commit()
+        except Exception:
+            connection.rollback()
+            raise
+    columns = {row[1] for row in connection.execute("PRAGMA table_info(session_turns)")}
+    if not {"graded_audit_json", "graded_audit_action_id", "graded_audit_commitment"} <= columns:
+        raise sqlite3.DatabaseError("SQLite v7 is missing private audit columns.")
+
+    # Separate private U05 evidence. All pre-v8 turns retain exact original
+    # bytes and NULL new columns; no historical occurrence is invented.
+    contest_columns = {"contest_audit_json", "contest_audit_action_id", "contest_audit_commitment"}
+    if current_version < 8:
+        connection.execute("BEGIN IMMEDIATE")
+        try:
+            locked_version = int(connection.execute("PRAGMA user_version").fetchone()[0])
+            if locked_version == 7:
+                columns = {row[1] for row in connection.execute("PRAGMA table_info(session_turns)")}
+                if contest_columns & columns:
+                    raise sqlite3.DatabaseError("SQLite v7 has an incomplete contest audit migration.")
+                for name in ("contest_audit_json", "contest_audit_action_id", "contest_audit_commitment"):
+                    connection.execute(f"ALTER TABLE session_turns ADD COLUMN {name} TEXT")
+                connection.execute("PRAGMA user_version = 8")
+            elif locked_version not in range(8, CURRENT_SCHEMA_VERSION + 1):
+                raise sqlite3.DatabaseError("Unexpected schema version during v8 migration.")
+            connection.commit()
+        except Exception:
+            connection.rollback()
+            raise
+    columns = {row[1]: row for row in connection.execute("PRAGMA table_info(session_turns)")}
+    for name in contest_columns:
+        row = columns.get(name)
+        if row is None or row[2].upper() != "TEXT" or row[3] or row[4] is not None or row[5]:
+            raise sqlite3.DatabaseError("SQLite v8 has invalid private contest audit columns.")
+
+    # Private U10 composition evidence. One bundle per accepted composed turn;
+    # old rows keep exact original bytes and NULL new columns.
+    composition_columns = {
+        "composition_audit_json", "composition_audit_action_id",
+        "composition_audit_commitment"}
+    if current_version < 9:
+        connection.execute("BEGIN IMMEDIATE")
+        try:
+            locked_version = int(connection.execute("PRAGMA user_version").fetchone()[0])
+            if locked_version == 8:
+                columns = {row[1] for row in connection.execute(
+                    "PRAGMA table_info(session_turns)")}
+                if composition_columns & columns:
+                    raise sqlite3.DatabaseError(
+                        "SQLite v8 has an incomplete composition audit migration.")
+                for name in ("composition_audit_json", "composition_audit_action_id",
+                             "composition_audit_commitment"):
+                    # TEXT, nullable, no default: identical shape to v7/v8.
+                    connection.execute(f"ALTER TABLE session_turns ADD COLUMN {name} TEXT")
+                connection.execute("PRAGMA user_version = 9")
+            elif locked_version not in range(9, CURRENT_SCHEMA_VERSION + 1):
+                raise sqlite3.DatabaseError(
+                    "Unexpected schema version during v9 migration.")
+            connection.commit()
+        except Exception:
+            connection.rollback()
+            raise
+    columns = {row[1]: row for row in connection.execute("PRAGMA table_info(session_turns)")}
+    for name in composition_columns:
+        row = columns.get(name)
+        if row is None or row[2].upper() != "TEXT" or row[3] or row[4] is not None or row[5]:
+            raise sqlite3.DatabaseError(
+                "SQLite v9 has invalid private composition audit columns.")
+
+    # Private U10 per-turn accepted post-state commitment. Every newly appended
+    # turn writes one; pre-v10 rows keep NULL because no historical digest may be
+    # invented for them.
+    state_commitment_column = "accepted_state_commitment"
+    if current_version < 10:
+        connection.execute("BEGIN IMMEDIATE")
+        try:
+            locked_version = int(connection.execute("PRAGMA user_version").fetchone()[0])
+            if locked_version == 9:
+                columns = {row[1] for row in connection.execute(
+                    "PRAGMA table_info(session_turns)")}
+                if state_commitment_column in columns:
+                    raise sqlite3.DatabaseError(
+                        "SQLite v9 has an incomplete state commitment migration.")
+                # TEXT, nullable, no default: same atomic discipline as v7/v8/v9.
+                connection.execute(
+                    f"ALTER TABLE session_turns ADD COLUMN {state_commitment_column} TEXT")
+                connection.execute("PRAGMA user_version = 10")
+            elif locked_version not in range(10, CURRENT_SCHEMA_VERSION + 1):
+                raise sqlite3.DatabaseError(
+                    "Unexpected schema version during v10 migration.")
+            connection.commit()
+        except Exception:
+            connection.rollback()
+            raise
+    columns = {row[1]: row for row in connection.execute("PRAGMA table_info(session_turns)")}
+    row = columns.get(state_commitment_column)
+    if row is None or row[2].upper() != "TEXT" or row[3] or row[4] is not None or row[5]:
+        raise sqlite3.DatabaseError(
+            "SQLite v10 has invalid state commitment column.")
+
+    # F11 private presentation metadata, independent of accepted story snapshots.
+    if current_version < 11:
+        connection.execute("BEGIN IMMEDIATE")
+        try:
+            locked_version = int(connection.execute("PRAGMA user_version").fetchone()[0])
+            if locked_version == 10:
+                connection.execute(
+                    "CREATE TABLE IF NOT EXISTS session_appearances ("
+                    "session_id TEXT NOT NULL REFERENCES game_sessions(id) ON DELETE CASCADE,"
+                    "character_id TEXT NOT NULL,"
+                    "profile_json TEXT NOT NULL,"
+                    "PRIMARY KEY (session_id, character_id))"
+                )
+                _validate_appearance_table(connection)
+                connection.execute("PRAGMA user_version = 11")
+            elif locked_version != 11:
+                raise sqlite3.DatabaseError("Unexpected schema version during v11 migration.")
+            connection.commit()
+        except Exception:
+            connection.rollback()
+            raise
+    _validate_appearance_table(connection)
+
+
+def _validate_appearance_table(connection: sqlite3.Connection) -> None:
+    columns = {row[1]: row for row in connection.execute("PRAGMA table_info(session_appearances)")}
+    if (set(columns) != {"session_id", "character_id", "profile_json"}
+            or any(row[2].upper() != "TEXT" or not row[3] for row in columns.values())
+            or [columns[k][5] for k in ("session_id", "character_id", "profile_json")] != [1, 2, 0]):
+        raise sqlite3.DatabaseError("SQLite v11 has invalid appearance storage.")
+    foreign_keys = connection.execute("PRAGMA foreign_key_list(session_appearances)").fetchall()
+    if len(foreign_keys) != 1 or tuple(foreign_keys[0][2:7]) != (
+            "game_sessions", "session_id", "id", "NO ACTION", "CASCADE"):
+        raise sqlite3.DatabaseError("SQLite v11 has invalid appearance ownership.")
 
 
 def validate_saved_reviews(connection: sqlite3.Connection) -> None:
@@ -240,22 +390,66 @@ def validate_saved_reviews(connection: sqlite3.Connection) -> None:
         )
 
 
+class AuditStorageCapacityError(ValueError):
+    """The existing private database must remain within its restore envelope."""
+
+
+class ContestAuditBackupIntegrityError(ValueError):
+    """The consistent backup copy failed private U05 history verification."""
+
+
+def _check_audit_backup_capacity(connection: sqlite3.Connection) -> None:
+    # SQLite page count includes all sessions, worlds, sources, indices and
+    # freelist pages, not just payload bytes. It is the consistent backup size.
+    pages = connection.execute("PRAGMA page_count").fetchone()[0]
+    page_size = connection.execute("PRAGMA page_size").fetchone()[0]
+    if pages * page_size <= MAX_DATABASE_BACKUP_BYTES:
+        return
+    # A backup can be made directly from an untouched v7 database.
+    contest = (" OR contest_audit_json IS NOT NULL OR contest_audit_action_id IS NOT NULL "
+               "OR contest_audit_commitment IS NOT NULL"
+               if connection.execute("PRAGMA user_version").fetchone()[0] >= 8 else "")
+    composition = (" OR composition_audit_json IS NOT NULL "
+                   "OR composition_audit_action_id IS NOT NULL "
+                   "OR composition_audit_commitment IS NOT NULL"
+                   if connection.execute("PRAGMA user_version").fetchone()[0] >= 9 else "")
+    accepted_state = (" OR accepted_state_commitment IS NOT NULL"
+                      if connection.execute("PRAGMA user_version").fetchone()[0] >= 10 else "")
+    if connection.execute(
+        "SELECT 1 FROM session_turns WHERE graded_audit_json IS NOT NULL "
+        "OR graded_audit_action_id IS NOT NULL OR graded_audit_commitment IS NOT NULL"
+        + contest + composition + accepted_state + " LIMIT 1"
+    ).fetchone() is not None:
+        raise AuditStorageCapacityError("Private audit save exceeds supported backup capacity")
+
+
 @contextmanager
-def get_connection() -> Iterator[sqlite3.Connection]:
+def get_connection(*, read_only: bool = False) -> Iterator[sqlite3.Connection]:
     # Eden is a single-user local application. Serialize database lifecycle operations
     # so an atomic restore cannot replace the file while another request has it open.
     with DATABASE_LOCK:
         database_path = get_database_path()
-        database_path.parent.mkdir(parents=True, exist_ok=True)
-
-        connection = sqlite3.connect(str(database_path), timeout=15)
+        if read_only:
+            if not database_path.is_file():
+                raise ValueError("read-only database does not exist")
+            connection = sqlite3.connect(database_path.as_uri() + "?mode=ro", uri=True, timeout=15)
+        else:
+            database_path.parent.mkdir(parents=True, exist_ok=True)
+            connection = sqlite3.connect(str(database_path), timeout=15)
         connection.row_factory = sqlite3.Row
         try:
             connection.execute("PRAGMA foreign_keys = ON")
             connection.execute("PRAGMA busy_timeout = 15000")
-            connection.execute("PRAGMA journal_mode = WAL")
-            _ensure_schema(connection)
+            if read_only:
+                connection.execute("PRAGMA query_only = ON")
+                if int(connection.execute("PRAGMA user_version").fetchone()[0]) != CURRENT_SCHEMA_VERSION:
+                    raise ValueError("read-only preview requires an initialized current database")
+            else:
+                connection.execute("PRAGMA journal_mode = WAL")
+                _ensure_schema(connection)
             yield connection
+            if connection.total_changes and connection.in_transaction:
+                _check_audit_backup_capacity(connection)
             connection.commit()
         except Exception:
             connection.rollback()
@@ -282,6 +476,30 @@ def create_database_backup() -> bytes:
             try:
                 source.backup(destination)
                 destination.commit()
+                # Validate the actual consistent copy, never migrate or modify
+                # the live database during export. Preserve untouched old
+                # databases (including v7, which has no contest audit columns).
+                version = destination.execute("PRAGMA user_version").fetchone()[0]
+                if version >= 7:
+                    _check_audit_backup_capacity(destination)
+                if version >= 8:
+                    from app.repositories.contest_audits import validate_saved_contest_audits
+                    try:
+                        validate_saved_contest_audits(destination)
+                    except (sqlite3.DatabaseError, ValueError, TypeError, KeyError,
+                            OverflowError, RecursionError):
+                        raise ContestAuditBackupIntegrityError(
+                            "Private contest backup history is invalid") from None
+                if version >= 9:
+                    from app.repositories.composition_audits import (
+                        validate_saved_composition_audits,
+                    )
+                    try:
+                        validate_saved_composition_audits(destination)
+                    except (sqlite3.DatabaseError, ValueError, TypeError, KeyError,
+                            OverflowError, RecursionError):
+                        raise ContestAuditBackupIntegrityError(
+                            "Private composition backup history is invalid") from None
             finally:
                 destination.close()
                 source.close()
@@ -353,6 +571,43 @@ def restore_database_backup(data: bytes) -> int:
                         runtime_metadata_from_legacy_payload(state_payload)
 
                 validate_saved_reviews(connection)
+                from app.repositories.appearances import validate_saved_appearances
+                validate_saved_appearances(connection)
+                from app.repositories.graded_audits import validate_saved_graded_audits
+                try:
+                    validate_saved_graded_audits(connection)
+                    from app.repositories.contest_audits import validate_saved_contest_audits
+                    validate_saved_contest_audits(connection)
+                    from app.repositories.composition_audits import (
+                        validate_saved_composition_audits,
+                    )
+                    validate_saved_composition_audits(connection)
+                    _check_audit_backup_capacity(connection)
+                except (ValueError, TypeError, KeyError, OverflowError, RecursionError):
+                    # Private codec/parser failures may include original inputs.
+                    raise ValueError("备份私有检定证据无效或超出容量限制，已拒绝恢复。") from None
+                # Opt-in cohort records are not generic JSON: reject corrupted
+                # allocations before replacing the live database. Legacy rows
+                # are untouched. Imports stay local to avoid a dependency cycle.
+                from app.schemas import WorldDefinition
+                from app.services.ure_cohort_initialization import validate_cohort_review_binding, validate_cohort_snapshot
+                from app.services.ure_initialization import validate_initialization_review_binding
+                for raw_world, raw_state, raw_metadata, review_json in connection.execute(
+                    "SELECT w.world_json, s.world_state_json, s.runtime_metadata_json, r.receipt_json "
+                    "FROM game_sessions s JOIN worlds w ON w.id=s.world_id "
+                    "LEFT JOIN world_reviews r ON r.world_id=w.id "
+                    "WHERE instr(w.world_json, 'eden_ure_initialization') > 0 "
+                    "OR instr(w.world_json, 'ure-cohort-initialization') > 0 "
+                    "OR instr(w.world_json, 'eden_ure_cohort_definition') > 0 "
+                    "OR instr(s.world_state_json, 'eden_ure_cohort_ledger') > 0 "
+                    "OR instr(s.world_state_json, 'ure_cohort_member_fact') > 0"
+                ):
+                    world = WorldDefinition.model_validate_json(raw_world)
+                    receipt = WorldReviewReceipt.model_validate_json(review_json) if review_json else None
+                    validate_initialization_review_binding(world, receipt)
+                    validate_cohort_review_binding(world, receipt)
+                    state_payload, _, _ = decode_runtime_snapshot(raw_state, raw_metadata)
+                    validate_cohort_snapshot(world, WorldState.model_validate(state_payload))
 
                 session_count = int(
                     connection.execute("SELECT COUNT(*) FROM game_sessions").fetchone()[0]

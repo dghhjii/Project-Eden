@@ -16,6 +16,10 @@ from app.domain.actions import (
     OpportunityNpcClaimPayload,
     ResourceGrantPayload,
     ExternalPairPayload,
+    EntityLifecyclePayload,
+    SocialInformationPayload,
+    EnvironmentTaskPayload,
+    ConstraintSchedulePayload,
     PlanStepActionPayload,
     RuleActionPayload,
 )
@@ -90,15 +94,6 @@ def build_action_validation_context(
 
     entity_catalog = build_legacy_entity_catalog(world_snapshot)
     validated_entity_states = entity_catalog.validate_states(state_snapshot.entity_states)
-
-    entities_by_key = {
-        definition.ref.storage_key: definition
-        for definition in entity_catalog.definitions
-    }
-    entity_states_by_key = {
-        entity_state.ref.storage_key: entity_state
-        for entity_state in validated_entity_states
-    }
     events_by_id = _index_unique(
         state_snapshot.events,
         lambda event: event.id,
@@ -129,6 +124,19 @@ def build_action_validation_context(
             raise ValueError("accepted same-turn evidence must reference existing events from the application turn")
     else:
         application_turn_index = None
+    # Only the verified trusted facade scope permits reading a just-accepted
+    # promotion in the current invocation. Public/current snapshots cannot
+    # supply a future allocation, even if its ordinal/value is mathematically valid.
+    from app.services.ure_cohort_initialization import cohort_member_projections
+    projections = cohort_member_projections(world_snapshot, state_snapshot,
+        accepted_same_turn_event_ids=trusted_same_turn_ids,
+        application_turn_index=application_turn_index)
+    if projections:
+        entity_catalog = EntityCatalog(definitions=[*entity_catalog.definitions,
+            *(definition for definition, _ in projections)])
+        validated_entity_states.extend(entity_state for _, entity_state in projections)
+    entities_by_key = {definition.ref.storage_key: definition for definition in entity_catalog.definitions}
+    entity_states_by_key = {entity_state.ref.storage_key: entity_state for entity_state in validated_entity_states}
     characters_by_id = _index_unique(
         world_snapshot.world_bible.characters,
         lambda character: character.id,
@@ -319,6 +327,7 @@ def validate_action_preconditions(
     context: ActionValidationContext,
     request: ActionRequest,
     proposal: ActionProposal,
+    *, dynamic_recipe=None,
 ) -> ActionPreconditionResult:
     """Run shared and payload-specific preconditions against detached snapshots.
 
@@ -329,17 +338,23 @@ def validate_action_preconditions(
     issues: list[ActionPreconditionIssue] = []
 
     if context.state.schema_version != CURRENT_WORLD_STATE_SCHEMA_VERSION:
-        _add_issue(
-            issues,
-            code="unsupported_state_schema",
-            field="state.schema_version",
-            message="The WorldState snapshot has not been migrated to the current schema.",
-        )
-        return ActionPreconditionResult(
-            action_id=request.action_id,
-            proposal_id=proposal.proposal_id,
-            issues=issues,
-        )
+        # A live turn must always present the migrated schema. The only caller
+        # that may present an older version is the private archival verifier,
+        # which has already proved the snapshot canonical for that version; it
+        # replays the archived commitment and never applies any effect.
+        from app.services.archival_replay import is_archival_replay
+        if not is_archival_replay():
+            _add_issue(
+                issues,
+                code="unsupported_state_schema",
+                field="state.schema_version",
+                message="The WorldState snapshot has not been migrated to the current schema.",
+            )
+            return ActionPreconditionResult(
+                action_id=request.action_id,
+                proposal_id=proposal.proposal_id,
+                issues=issues,
+            )
 
     if request.expected_turn_index != context.state.turn_index:
         _add_issue(
@@ -359,6 +374,15 @@ def validate_action_preconditions(
         if isinstance(proposal.payload, RuleActionPayload)
         else None
     )
+    if dynamic_recipe is not None:
+        from app.services.ure_dynamic_recipe import extend_package, rebind_dynamic_recipe
+        live = rebind_dynamic_recipe(context.world, context.state, dynamic_recipe)
+        if (not isinstance(proposal.payload, RuleActionPayload)
+                or proposal.payload.rule_id != live.rule_id
+                or request.actor_ref.storage_key != live.actor_key
+                or request.requested_by != "player"):
+            raise ValueError("dynamic recipe action mismatch")
+        rule_package = extend_package(rule_package, live)
     policy = _build_action_validation_policy(
         request, proposal, rule_package
     )
@@ -377,6 +401,23 @@ def validate_action_preconditions(
             context, issues, request.actor_ref,
             code="actor_unresolved", field="request.actor_ref",
         )
+    # An authored item definition is not evidence of physical availability.
+    # Lifecycle itself is the sole exception: it brings an absent item into
+    # the accepted scene, or advances a visible item's reviewed phase.
+    if not isinstance(proposal.payload, EntityLifecyclePayload):
+        from app.services.npl_entity_capabilities import CONFIG as ITEM_CONFIG, available
+        for ref in (*request.target_refs, *proposal.target_refs, *request.participant_refs,
+                    *proposal.participant_refs):
+            entity = context.entities_by_key.get(ref.storage_key)
+            if entity is not None and ITEM_CONFIG in entity.components:
+                try:
+                    usable = available(context.world, context.state, ref.id)
+                except (ValueError, TypeError, KeyError):
+                    usable = False
+                if not usable:
+                    _add_issue(issues, code="item_not_available", field="proposal.target_refs",
+                               subject_ref=ref,
+                               message="The item has not entered the world or has departed.")
     for index, ref in enumerate(request.target_refs):
         _check_entity_reference(
             context, issues, ref,
@@ -434,6 +475,31 @@ def validate_action_preconditions(
         if not validate_open_binding(context.world, context.state, request, proposal):
             _add_issue(issues, code="opportunity_not_eligible", field="proposal.payload",
                        message="The configured opportunity or exact snapshot is not eligible.")
+
+    elif isinstance(proposal.payload, ConstraintSchedulePayload):
+        from app.services.npl_constraints_scheduling import validate_binding
+        if not validate_binding(context.world, context.state, request, proposal):
+            _add_issue(issues, code="n05_constraint_schedule_unavailable",
+                       field="proposal.payload", message="Reviewed constraint/schedule binding unavailable.")
+
+    elif isinstance(proposal.payload, EnvironmentTaskPayload):
+        from app.services.npl_environment_task import validate_binding
+        if not validate_binding(context.world, context.state, request, proposal):
+            _add_issue(issues, code="n04_reviewed_effect_unavailable", field="proposal.payload",
+                       message="The reviewed environment or task consequence is not eligible.")
+
+    elif isinstance(proposal.payload, SocialInformationPayload):
+        from app.services.npl_social_information import validate_binding
+        if not validate_binding(context.world, context.state, request, proposal):
+            _add_issue(issues, code="n03_actor_evidence_unavailable",
+                       field="proposal.payload",
+                       message="N03 effect lacks reviewed independent actor evidence.")
+
+    elif isinstance(proposal.payload, EntityLifecyclePayload):
+        from app.services.npl_entity_capabilities import validate_binding
+        if not validate_binding(context.world, context.state, request, proposal):
+            _add_issue(issues, code="entity_lifecycle_not_eligible", field="proposal.payload",
+                       message="The reviewed lifecycle or exact causal snapshot is not eligible.")
 
     elif isinstance(proposal.payload, ExternalPairPayload):
         from app.services.external_pair import validate_binding
@@ -799,6 +865,10 @@ def _check_payload_action_binding(
         "opportunity_npc_claim": ("npc.opportunity_claim", "npc"),
         "resource_grant": ("system.resource_grant", "system"),
         "external_pair": ("system.external_pair", "system"),
+        "entity_lifecycle": ("system.entity_lifecycle", "system"),
+        "social_information": ("system.social_information", "system"),
+        "environment_task": ("system.environment_task", "system"),
+        "constraint_schedule": ("system.constraint_schedule", "system"),
     }[proposal.payload.kind]
     expected_action_kind, expected_source = expected
     if proposal.action_kind != expected_action_kind:
@@ -887,6 +957,17 @@ def validate_rule_action(
                 or request.intent != rule.label):
             _add_issue(output, code="opportunity_decline_authority", field="request.actor_ref",
                        message="Decline requires the exact player action.")
+
+    from app.services.npl_constraints_scheduling import rule_available as n05_rule_available
+    if not n05_rule_available(context.world, context.state, proposal.payload.rule_id,
+                              _current_location_for_ref(context, request.actor_ref)):
+        _add_issue(output, code="n05_action_restricted", field="proposal.payload.rule_id",
+                   message="An accepted scoped constraint restricts this action.")
+    from app.services.npl_environment_task import rule_available
+    if not rule_available(context.world, context.state, proposal.payload.rule_id,
+                          _current_location_for_ref(context, request.actor_ref)):
+        _add_issue(output, code="n04_environment_modifier", field="proposal.payload.rule_id",
+                   message="A current reviewed environmental modifier prevents this action.")
 
     if rule.requires_target:
         if len(request.target_refs) != 1 or len(proposal.target_refs) != 1:
@@ -983,6 +1064,10 @@ def validate_npc_plan_step(
         )
         return output
     plan = plan_matches[0]
+    from app.services.npl_environment_task import objective_available
+    if not objective_available(context.world, context.state, plan.character_id, plan.goal_id):
+        _add_issue(output, code="n04_objective_suspended", field="proposal.payload.plan_id",
+                   message="The goal owner has suspended this reviewed objective.")
     if plan.character_id != actor_id:
         _add_issue(
             output,
@@ -1101,6 +1186,10 @@ def validate_npc_plan_step(
                 message="A travel step may only begin as in_progress with zero progress.",
             )
         destination_id = step.location_id
+        from app.services.npl_environment_task import location_available
+        if destination_id and not location_available(context.world, context.state, destination_id):
+            _add_issue(output, code="n04_location_closed", field="proposal.payload.plan_id",
+                       message="The reviewed destination is temporarily closed to entry.")
         if not destination_id or destination_id not in context.locations_by_id:
             _add_issue(
                 output,
@@ -1366,6 +1455,13 @@ def validate_group_operation(
             continue
         member = context.characters_by_id.get(member_ref.id)
         if member is not None and actor_ref.id not in member.faction_ids:
+            from app.services.npl_social_information import dynamic_member
+            try:
+                allowed = dynamic_member(context.world, context.state, actor_ref.id, member_ref.id)
+            except (ValueError, TypeError, KeyError):
+                allowed = False
+            if allowed:
+                continue
             _add_issue(
                 output,
                 code="group_representative_not_member",

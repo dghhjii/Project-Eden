@@ -78,7 +78,7 @@ def normalize_scene_plan(
             current = characters[existing_index]
             characters[existing_index] = current.model_copy(update={"emphasis": True})
         else:
-            if len(characters) >= 3:
+            if len(characters) >= 5:
                 replace_index = next(
                     (
                         index for index in range(len(characters) - 1, -1, -1)
@@ -89,7 +89,7 @@ def normalize_scene_plan(
                 used_slots.discard(characters[replace_index].slot)
                 characters.pop(replace_index)
             slot = next(
-                (candidate for candidate in ("center", "right", "left") if candidate not in used_slots),
+                (candidate for candidate in ("center", "right", "left", "far_right", "far_left") if candidate not in used_slots),
                 "center",
             )
             characters.append(
@@ -105,6 +105,6 @@ def normalize_scene_plan(
         background_location_id=background_id,
         mood=proposed.mood,
         transition=proposed.transition,
-        characters=characters[:3],
+        characters=characters[:5],
     )
     return turn.model_copy(update={"scene": normalized})

@@ -22,10 +22,38 @@ from test_director_obstruction import fake_api
 from test_director_decline import response, choices, component
 from test_director_opportunities import both, configure, LABEL, RULE
 from test_local_npc_behavior import fixture, at_boundary, offline
-from test_f6_exit_matrix import seed
+from test_f6_exit_matrix import seed, ok
 
 OPEN = "turn-5-opportunity-slot"
 NPC = "turn-6-npc-opportunity-slot"
+
+# EDEN-ADR-URE2-001: the only permitted dual-entry state difference is the
+# U06 saved-only progress checkpoint. Every other gameplay field must stay
+# strictly equal, so this projection is deliberately exact and singular.
+SAVED_ONLY_PROGRESS_FIELD = "ure_progress_checkpoints_json"
+
+
+def gameplay_state_projection(state):
+    return {key: value for key, value in state.items() if key != SAVED_ONLY_PROGRESS_FIELD}
+
+
+def both_gameplay(offline, world, snapshot, sid, action, request_id):
+    """Dual-entry check where only the U06 saved-only checkpoint may differ.
+
+    The shared ``both`` helper keeps requiring complete WorldState equality;
+    this variant exists only for the reviewed U06 joint-consumer case.
+    """
+    ep = ok(offline.post("/api/game/turn", json={"world": world.model_dump(mode="json"),
+                    "world_state": snapshot, "player_action": action}))
+    saved = ok(offline.post(f"/api/sessions/{sid}/turns", json={
+        "player_action": action, "request_id": request_id,
+    }))
+    assert gameplay_state_projection(ep["world_state"]) == gameplay_state_projection(saved["world_state"])
+    assert ep["turn"] == saved["turn"]
+    # The persisted snapshot is always the authoritative saved result.
+    assert get_session(sid)["world_state"].model_dump(mode="json") == saved["world_state"]
+    return saved
+
 
 
 def setup(*, preference=90, version=3, credit=0, keep_plans=False):
@@ -55,6 +83,11 @@ def open_slot(offline, monkeypatch, **kwargs):
     state = result["world_state"]
     assert component(state)["schema_version"] == 1
     assert choices(result) == {"director-opportunity-slot": LABEL}
+    # The reconciled expected snapshot must retain the exact F3 director receipt.
+    now = (state["day_index"] - 1) * 1440 + state["minute_of_day"]
+    assert state["director_last_intervention_turn"] == state["turn_index"]
+    assert state["director_last_intervention_minute"] == now
+    assert state["director_cooldown_until_minute"] == now + 60
     event, = [e for e in state["events"] if e["id"] == OPEN]
     assert event["known_by_character_ids"] == (["hero", "mira"] if kwargs.get("version", 3) == 3 else ["hero"])
     assert event["participant_character_ids"] == []
@@ -349,7 +382,7 @@ def test_ure04_work_transition_allocation_joint_consumers(offline, monkeypatch, 
     response(fake, monkeypatch, {"time_advance_minutes": 99, "rule_actions": [
         {"action_id": "practice", "summary": "资格练习"}]})
     sid = seed(world, initial)
-    worked = both(offline, world, initial.model_dump(mode="json"), sid, "资格练习", "joint-work")
+    worked = both_gameplay(offline, world, initial.model_dump(mode="json"), sid, "资格练习", "joint-work")
     opened = worked["world_state"]
     assert opened["minute_of_day"] == initial.minute_of_day + 1
     assert opened["entity_attributes"]["character:hero"]["energy"] == 0
@@ -360,7 +393,7 @@ def test_ure04_work_transition_allocation_joint_consumers(offline, monkeypatch, 
     assert component(opened)["data"]["claimed_turn"] is None
     response(fake, monkeypatch, {"time_advance_minutes": 15, "rule_actions": [
         {"action_id": "withdraw", "summary": "撤销资格"}]})
-    withdrawn = both(offline, world, opened, sid, "撤销资格", "joint-withdraw")
+    withdrawn = both_gameplay(offline, world, opened, sid, "撤销资格", "joint-withdraw")
     state = withdrawn["world_state"]
     assert (state["day_index"], state["minute_of_day"]) == (3, 6)
     assert state["entity_attributes"]["character:hero"]["qualification"] == 0

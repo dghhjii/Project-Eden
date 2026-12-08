@@ -1,4 +1,5 @@
 export type DirectorPreference = "no_intervention";
+export type DirectorStyle = "natural_simulation" | "daily_life" | "balanced" | "epic" | "high_pressure";
 
 export interface StructuredActionSelection {
   action_id: string;
@@ -10,13 +11,14 @@ export interface StructuredActionOption {
   selection: StructuredActionSelection;
   label: string;
   minutes: number;
-  target?: { character_id: string; name: string };
+  target?: { character_id: string; name: string } | { kind: "faction"; faction_id: string; name: string };
   minutes_are_limit?: true;
 }
 
 export interface ActionOptionsResponse {
   revision: number;
   options: StructuredActionOption[];
+  cohort_promotions: StructuredActionOption[];
 }
 
 // Validate the wire envelope before displaying a trusted option. An invalid
@@ -24,11 +26,17 @@ export interface ActionOptionsResponse {
 export function parseActionOptions(payload: unknown): ActionOptionsResponse {
   const fail = (): never => { throw new Error("本机 API 返回的可信行动列表无效。"); };
   if (typeof payload !== "object" || payload === null) return fail();
-  const value = payload as ActionOptionsResponse;
+  const value = payload as {
+    revision: number;
+    options: StructuredActionOption[];
+    cohort_promotions?: StructuredActionOption[];
+  };
+  const cohortPromotions = value.cohort_promotions === undefined ? [] : value.cohort_promotions;
   if (!Number.isSafeInteger(value.revision) || value.revision < 0 ||
-      !Array.isArray(value.options) || value.options.length > 18) return fail();
+      !Array.isArray(value.options) || !Array.isArray(cohortPromotions) ||
+      value.options.length + cohortPromotions.length > 18 || cohortPromotions.length > 1) return fail();
   const actions = new Set<string>(), ids = new Set<string>();
-  for (const option of value.options) {
+  for (const option of [...value.options, ...cohortPromotions]) {
     if (!option || typeof option !== "object" || typeof option.label !== "string" ||
         !option.label.trim() || option.label.length > 100 ||
         !Number.isInteger(option.minutes) || option.minutes < 0 || option.minutes > 720) return fail();
@@ -38,14 +46,19 @@ export function parseActionOptions(payload: unknown): ActionOptionsResponse {
         selection.revision !== value.revision || typeof selection.option_id !== "string" ||
         !/^[a-f0-9]{64}$/.test(selection.option_id) ||
         actions.has(selection.action_id) || ids.has(selection.option_id)) return fail();
-    if (option.target !== undefined && (!option.target ||
-        typeof option.target.character_id !== "string" || !option.target.character_id ||
-        typeof option.target.name !== "string")) return fail();
+    if (option.target !== undefined) {
+      const target = option.target;
+      if (!target || typeof target !== "object" || typeof target.name !== "string") return fail();
+      if ("character_id" in target) {
+        if (typeof target.character_id !== "string" || !target.character_id || "faction_id" in target || "kind" in target) return fail();
+      } else if (!("kind" in target) || target.kind !== "faction" ||
+          typeof target.faction_id !== "string" || !target.faction_id) return fail();
+    }
     if (option.minutes_are_limit !== undefined && option.minutes_are_limit !== true) return fail();
     actions.add(selection.action_id);
     ids.add(selection.option_id);
   }
-  return value;
+  return { revision: value.revision, options: value.options, cohort_promotions: cohortPromotions };
 }
 
 // A successful HTTP response is not sufficient evidence that the submitted
@@ -69,6 +82,7 @@ export interface PendingSavedTurn {
   requestId: string;
   selection?: StructuredActionSelection;
   directorPreference?: DirectorPreference;
+  directorStyle: DirectorStyle;
 }
 
 function createRequestId(): string {
@@ -85,16 +99,19 @@ export function selectPendingSavedTurn(
   action: string,
   createId: () => string = createRequestId,
   directorPreference?: DirectorPreference,
-  selection?: StructuredActionSelection
+  selection?: StructuredActionSelection,
+  directorStyle: DirectorStyle = "balanced"
 ): PendingSavedTurn {
   if (pending?.sessionId === sessionId && pending.action === action &&
       pending.directorPreference === directorPreference &&
+      pending.directorStyle === directorStyle &&
       pending.selection?.action_id === selection?.action_id &&
       pending.selection?.revision === selection?.revision &&
       pending.selection?.option_id === selection?.option_id) {
     return pending;
   }
-  return { sessionId, action, requestId: createId(), directorPreference, selection: selection ? { ...selection } : undefined };
+  return { sessionId, action, requestId: createId(), directorPreference, directorStyle,
+    selection: selection ? { ...selection } : undefined };
 }
 
 export class SavedTurnRequestError extends Error {
@@ -123,4 +140,71 @@ export function savedTurnHttpError(status: number, detail: unknown): SavedTurnRe
     );
   }
   return new SavedTurnRequestError(fallback, "", false, status);
+}
+
+
+// U11 proposals are separate from ordinary F8 options and carry no authority.
+// The exact server token is returned unchanged on explicit confirmation.
+export interface RecipeOffer {
+  recipe_id: string;
+  nodes: { node_id: string; label: string; operation: string; minutes: number; repeat: number; time_mode: string }[];
+  edges: [string, string][];
+  option: StructuredActionOption;
+}
+
+export interface RecipeTurnMetadata {
+  recipeOffer: RecipeOffer | null;
+  recipePreview: boolean;
+  recipePendingCalls: number;
+}
+
+export function parseRecipeTurnMetadata(payload: unknown, revision: number): RecipeTurnMetadata {
+  const fail = (): never => { throw new Error("本机 API 返回的组合提议无效。"); };
+  if (!payload || typeof payload !== "object" || !Number.isSafeInteger(revision) || revision < 0) return fail();
+  const value = payload as Record<string, unknown>;
+  const raw = value.recipe_proposal;
+  const usage = value.recipe_usage;
+  let pending = 0;
+  if (usage != null) {
+    if (typeof usage !== "object") return fail();
+    const calls = (usage as { pending_calls?: number }).pending_calls;
+    if (typeof calls !== "number" || !Number.isSafeInteger(calls) || calls < 0) return fail();
+    pending = calls;
+  }
+  if (raw == null) return { recipeOffer: null, recipePreview: usage != null, recipePendingCalls: pending };
+  if (typeof raw !== "object") return fail();
+  const offer = raw as {
+    version: number; recipe_id: string; revision: number; structure_digest: string; dependency_commitment: string;
+    nodes: RecipeOffer["nodes"]; edges: RecipeOffer["edges"];
+    max_total_minutes: number; selection: StructuredActionSelection;
+  };
+  const id = (x: unknown): x is string => typeof x === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(x);
+  const digest = (x: unknown): x is string => typeof x === "string" && /^[a-f0-9]{64}$/.test(x);
+  if (offer.version !== 2 || !id(offer.recipe_id) || offer.revision !== revision ||
+      !digest(offer.structure_digest) || !digest(offer.dependency_commitment) ||
+      !offer.selection || !id(offer.selection.action_id) || !offer.selection.action_id.startsWith("u11-") ||
+      offer.selection.revision !== revision || !digest(offer.selection.option_id) ||
+      !Number.isInteger(offer.max_total_minutes) || offer.max_total_minutes < 1 || offer.max_total_minutes > 720 ||
+      !Array.isArray(offer.nodes) || offer.nodes.length < 2 || offer.nodes.length > 12 ||
+      !Array.isArray(offer.edges) || offer.edges.length > 24) return fail();
+  const ids = new Set<string>();
+  for (const node of offer.nodes) {
+    if (!node || !id(node.node_id) || ids.has(node.node_id) ||
+        typeof node.label !== "string" || !node.label.trim() || node.label.length > 100 ||
+        !["production", "allocation", "evolution"].includes(node.operation) ||
+        !Number.isInteger(node.minutes) || node.minutes < 1 || node.minutes > 720 ||
+        !Number.isInteger(node.repeat) || node.repeat < 1 || node.repeat > 16 ||
+        !["elapsed", "instant"].includes(node.time_mode)) return fail();
+    ids.add(node.node_id);
+  }
+  for (const edge of offer.edges) {
+    if (!Array.isArray(edge) || edge.length !== 2 || !ids.has(edge[0]) || !ids.has(edge[1]) || edge[0] === edge[1]) return fail();
+  }
+  return {
+    recipeOffer: { recipe_id: offer.recipe_id, nodes: offer.nodes, edges: offer.edges,
+      option: { label: "确认组合提议", minutes: offer.max_total_minutes, minutes_are_limit: true,
+        selection: { ...offer.selection } } },
+    recipePreview: usage != null,
+    recipePendingCalls: pending,
+  };
 }

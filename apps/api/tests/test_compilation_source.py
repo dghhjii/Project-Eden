@@ -62,6 +62,10 @@ def assert_exact(source, manifest):
     "甲" * 24001, "前缀" + "乙" * 200000 + "尾部",
     "# " + "甲" * 4200 + "\n正文",
     "".join(f"# 重复\n段{i}\n" for i in range(300)),
+], ids=[
+    "empty", "whitespace", "unicode", "front-matter",
+    "heading-only", "4000", "4001", "24000",
+    "24001", "sampled-oversize", "long-heading", "many-sections",
 ])
 def test_exact_coordinates_coverage_and_determinism(source):
     manifest = build_compilation_source_input(source)

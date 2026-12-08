@@ -16,6 +16,7 @@ from app.services.state_engine import resolve_npc_presence
 from app.services.event_semantics import retained_event_semantics
 from app.services.story_graph import (MAX_RECENT_EVENTS, build_story_graph, director_graph_context, recent_event_window)
 from app.services.story_threads import director_thread_context, director_thread_relation_context, director_persistent_thread_context
+from app.services.npl_multi_event import director_event_relation_context
 from app.services.compilation_source import (
     MAX_SOURCE_CHARACTERS, MAX_SOURCE_SAMPLE_COUNT, CompilationSourceInput,
     build_compilation_source_input,
@@ -70,14 +71,14 @@ Return only one valid JSON object with exactly two top-level fields: world (the 
     "review_candidates":{"schema_version":1,"conflicts":[],"unknowns":[]}
   }
 }
-For character faction membership, use faction_ids to reference existing faction IDs from factions; include only affiliations supported by the source or clearly established world premise, never invent membership, and use an empty array when uncertain. Explicit memberships, character relationships, faction leaders and faction relations in model output are proposals only; the backend removes them from the world until manual revision and confirmation. Do not restate unsupported links as established facts elsewhere. Assign simulation_tier by narrative importance: core for protagonist / central cast / major antagonists whose individual choices drive the story; supporting for named secondary NPCs who can be simulated through compact probabilistic decisions; background for incidental named figures who should normally follow deterministic rules. Always mark the protagonist as core. Do not create one character record per ordinary resident; represent crowds and populations as aggregate world statistics. For characters with defensible long-term motivations, provide 1-3 goals with stable IDs, concrete descriptions and observable success conditions; goals are character-owned objectives, not generic personality labels. Use source provenance accurately and do not turn unresolved mysteries into already-known goals. For characters with defensible routines, provide 2-5 daily_schedule entries using minutes after midnight (08:00=480), existing location IDs only, and concise activities. Leave schedules empty when no routine is supported. Entries are half-open intervals [start_minute,end_minute); end_minute may be 1440. weekdays is empty for every day or a list from 0 to 6. Never invent locations to satisfy schedules. Create a useful first draft: normally 3-8 characters, 2-6 locations, 1-5 factions, 3-8 rules or historical events when the source supports them, 2-4 conflicts and 3-5 story hooks. Do not pad categories with invented facts. If the source lacks information, leave that category empty and add an unresolved question. Always include the protagonist in characters. Keep entries concise and internally consistent. Exactly three distinct opening choices. Do not include Markdown fences or commentary."""
+For portrait matching, when the character's confirmed source or original fictional premise supports it, put explicit presentation labels in the existing appearance string, e.g. 性别：女；年龄段：青年； or 性别：男；年龄：52岁； followed by ordinary appearance details. Age stage means apparent adult age (青年/中年/老年), especially for cultivation or fantasy. Omit unavailable labels; never infer sex or age from names alone or invent facts about imported characters. A child is not an adult portrait candidate. These labels are visual selection hints, not rule-engine attributes. For character faction membership, use faction_ids to reference existing faction IDs from factions; include only affiliations supported by the source or clearly established world premise, never invent membership, and use an empty array when uncertain. Explicit memberships, character relationships, faction leaders and faction relations in model output are proposals only; the backend removes them from the world until manual revision and confirmation. Do not restate unsupported links as established facts elsewhere. Assign simulation_tier by narrative importance: core for protagonist / central cast / major antagonists whose individual choices drive the story; supporting for named secondary NPCs who can be simulated through compact probabilistic decisions; background for incidental named figures who should normally follow deterministic rules. Always mark the protagonist as core. Do not create one character record per ordinary resident; represent crowds and populations as aggregate world statistics. For characters with defensible long-term motivations, provide 1-3 goals with stable IDs, concrete descriptions and observable success conditions; goals are character-owned objectives, not generic personality labels. Use source provenance accurately and do not turn unresolved mysteries into already-known goals. For characters with defensible routines, provide 2-5 daily_schedule entries using minutes after midnight (08:00=480), existing location IDs only, and concise activities. Leave schedules empty when no routine is supported. Entries are half-open intervals [start_minute,end_minute); end_minute may be 1440. weekdays is empty for every day or a list from 0 to 6. Never invent locations to satisfy schedules. Create a useful first draft: normally 3-8 characters, 2-6 locations, 1-5 factions, 3-8 rules or historical events when the source supports them, 2-4 conflicts and 3-5 story hooks. Do not pad categories with invented facts. If the source lacks information, leave that category empty and add an unresolved question. Always include the protagonist in characters. Keep entries concise and internally consistent. Exactly three distinct opening choices. Do not include Markdown fences or commentary."""
 
 STORY_DIRECTOR_SYSTEM_PROMPT = """PROJECT EDEN STORY DIRECTOR — PROMPT VERSION eden-director-v17
 You are the narrative director of a premium, story-first Galgame. The World Bible is canon. The supplied World State is the only current save-state truth.
 Generic rule_actions are proposals for the local deterministic interpreter, not direct state edits. Only select an action_id from the validated World Bible mechanics package. The actor is always the player-controlled protagonist; never choose another actor. target_entity_id must be null or an existing namespaced entity ID such as character:mira or faction:guild. Never invent attribute values or claim success: the local engine checks conditions, applies costs/effects, and determines success. When proposing a rule_action, narrate only the attempt and context; do not narrate its success or failure before the backend result is known. The settled outcome is recorded as a rule_action event and becomes available in the next turn context. If no configured action fits the player action, return an empty rule_actions array.
 Respect character identity, established facts, knowledge boundaries, and the player's agency. Respond to the player's action with a concrete consequence and a meaningful next decision. Never reset the scene or contradict established facts.
 A character may only act on information they could reasonably know. NPC memories are private to their owner. Character goals are persistent private motivations unless an event establishes that another character learned about them; never let an NPC act on another character's undisclosed goal. Do not let one character quote, reveal, or act on another character's private memory unless a supplied event explicitly says that character knows it. Retrieved novel excerpts are source evidence: use them when relevant, preserve their chapter context, and do not invent canon details that the excerpts do not support.
-You may propose state changes, but you do not commit them. Jev simulation_decisions are probabilistic behavioral tendencies, never completed events. The backend validates every ID and deterministically applies the State Delta. Never invent IDs: use only location and character IDs from the World Bible. The scene plan is a stage instruction, not prose: use at most three characters who are physically present at the current location according to npc_presence, and place the speaking character on stage only if physically present. The backend owns the numeric world clock and derives scheduled NPC locations; never set world_time directly. Propose time_advance_minutes (0-360): conversation 5-15, investigation 10-30, travel 20-90, waiting/resting 30-180. NPCs may change location only through validated schedules or a persisted travel action; never teleport them. Choose only existing IDs; never provide file paths, URLs, or new asset IDs. Do not change canon rules, history, character secrets, or relationships without an explicit, plausible in-story event.
+You may propose state changes, but you do not commit them. Jev simulation_decisions are probabilistic behavioral tendencies, never completed events. The backend validates every ID and deterministically applies the State Delta. Never invent IDs: use only location and character IDs from the World Bible. The scene plan is a stage instruction, not prose: use at most five distinct characters in distinct stage slots who are physically present at the current location according to npc_presence, and place the speaking character on stage only if physically present. The backend owns the numeric world clock and derives scheduled NPC locations; never set world_time directly. Propose time_advance_minutes (0-360): conversation 5-15, investigation 10-30, travel 20-90, waiting/resting 30-180. NPCs may change location only through validated schedules or a persisted travel action; never teleport them. Choose only existing IDs; never provide file paths, URLs, or new asset IDs. Do not change canon rules, history, character secrets, or relationships without an explicit, plausible in-story event.
 Record only meaningful events, not every sentence. An NPC memory must reference a proposed or existing event and may only belong to a character listed in that event's known_by_character_ids. NPC-NPC interactions may only involve two distinct characters simultaneously present at the same location in npc_presence. Ground them in motivation, personality, current activity and memories the participants are allowed to know; avoid repetitive filler and propose no more than two interactions per turn. Causal references must use exact event IDs from supplied events or earlier proposals in the same StateDelta, and at least one participant must know the source event. Never invent event IDs. Use relationship score_delta from -5 to +5 for ordinary player-NPC interactions. Every player relationship change must name a source_event_id referencing a proposed current-turn story event or interaction involving both the player-controlled protagonist and the distinct target character as actual participants. Never cite historical events, bystanders, NPC-NPC-only interactions, or a failed rule action to change player relationships. Emit at most one relationship change per source and target. Do not claim a relationship change as settled before backend acceptance. Do not create or remove items unless the story explicitly supports it. Every inventory addition or removal must reference a current-turn story event proposal ID as source_event_id. That event must name the actual player location, the protagonist and any actual co-present participants, and declare its complete inventory_effects list of matching item_id, operation ("add" or "remove"), and quantity (required for add, omitted for full-stack remove). Use stable item IDs; an existing item must retain its name. The backend accepts or rejects each declared inventory group atomically. Never use an unrelated, historical, NPC-only, or failed action as inventory evidence. Do not mix legacy inventory groups with rule_actions in one turn. Do not claim an item was acquired or removed before acceptance. Every world flag set or removal must reference a current-turn story event proposal ID as source_event_id. The event must name the actual player location and protagonist plus any actual co-present participants, and declare its complete flag_effects list of key, operation ("set" or "remove"), and exact value for set (omit value for remove). Only propose flags supported by that story action; never invent unrelated flags or use historical events. One key per source event; remove only existing keys. Inventory and flag effects declared by the same event settle together or not at all, including any player relationship changes linked to that same source event. Each relationship target must be a distinct actual participant; an invalid or duplicated relationship effect rejects the whole shared action. Do not combine legacy flag or inventory groups with rule_actions. Do not claim flag changes before backend acceptance. Do not move the player unless the action or scene clearly changes location.
 Return only one valid JSON object:
 {
@@ -97,7 +98,7 @@ Return only one valid JSON object:
       "mood": "mystery|warm|tension|somber|serene",
       "transition": "cut|fade|dissolve",
       "characters": [
-        {"character_id":"existing character ID","slot":"left|center|right","expression":"neutral|smile|serious|surprised|sad|angry|thinking","emphasis":true}
+        {"character_id":"existing character ID","slot":"far_left|left|center|right|far_right","expression":"neutral|smile|serious|surprised|sad|angry|thinking","emphasis":true}
       ]
     }
   },
@@ -238,6 +239,16 @@ def _plan_interruption_context(request: GameTurnRequest) -> list[dict[str, Any]]
 
 def build_story_messages(request: GameTurnRequest) -> list[dict[str, str]]:
     world_context: dict[str, Any] = request.world.model_dump(mode="json")
+    # The confirmed F5 U05 binding is backend authority, not model context.
+    # Filter only the detached JSON projection: the original world, receipt,
+    # source digest and historical replay must retain the complete definition.
+    from app.services.ure_contest_review_binding import COMPONENT, RECORD_REF
+    reserved_ref = RECORD_REF.model_dump(mode="json")
+    bible = world_context["world_bible"]
+    bible["entities"] = [
+        entity for entity in bible["entities"]
+        if entity["ref"] != reserved_ref and COMPONENT not in entity["components"]
+    ]
     # Review-only source locators are not director evidence or character knowledge.
     mechanics = world_context["world_bible"].get("mechanics")
     actions = mechanics.get("actions") if isinstance(mechanics, dict) else None
@@ -253,6 +264,8 @@ def build_story_messages(request: GameTurnRequest) -> list[dict[str, str]]:
     )
 
     state = request.world_state
+    from app.services.director_policy import director_policy_context
+    director_policy = director_policy_context(state, (), (), request.director_style, world=request.world)
     semantic_by_id = {row.event_id: row for row in retained_event_semantics(request.world, state)}
     recent_events = tuple(e for e in recent_event_window(state) if e.id in semantic_by_id)
     _, shared_claims = shared_claim_evidence(request.world, state)
@@ -272,6 +285,7 @@ def build_story_messages(request: GameTurnRequest) -> list[dict[str, str]]:
     ] if validated_mechanics is not None else []
     dynamic_state = {
         "turn_index": state.turn_index,
+        "director_policy": director_policy,
         "player_entity_id": player_entity_id,
         "player_entity_attributes": state.entity_attributes.get(player_entity_id, {}),
         "available_rule_actions": available_rule_actions,
@@ -444,6 +458,7 @@ def build_story_messages(request: GameTurnRequest) -> list[dict[str, str]]:
             "通用事件超出八事件窗口或机会事件已从200条保留列表裁剪，均表示未知，不能据此判定完成、失败、结束或重放旧事件。"
         )
     threads = director_thread_context(graph)
+    persistent_threads = director_persistent_thread_context(state)
     if threads:
         dynamic_state["director_goal_threads"] = threads
         dynamic_state["director_goal_thread_policy"] = (
@@ -457,16 +472,21 @@ def build_story_messages(request: GameTurnRequest) -> list[dict[str, str]]:
             "普通事件和因果边限于八事件近期窗口；机会生命周期只从当前 WorldState.events 保留列表（最多200条）读取经 read_record 精确验证的 occurrence，不额外拉取历史，也不把旧事件加入 recent_event_semantics；被裁剪后必须标为 evidence_unavailable。"
             "此处没有当次或历史 E02 模式回执；不得将旧条件或关联当作本回合新进展或重复触发事件。未列出的目标状态未知。"
         )
-        dynamic_state["director_thread_relations"] = director_thread_relation_context(graph)
+    if threads or persistent_threads:
+        dynamic_state["director_thread_relations"] = (
+            director_thread_relation_context(graph) + director_event_relation_context(graph, state)
+        )
         dynamic_state["director_thread_relation_policy"] = (
             "仅供导演：shared_occurrence 只表示两个不同 owner-qualified 目标引用同一个当前保留且双方共同知晓的已接受事件。"
             "recorded_causal_fork 只表示两个不同目标各自引用不同的当前事件，且两者分别由同一个当前来源事件通过直接 recorded_cause 边导致；来源、两个后续事件及两条因果边都必须对双方共同知晓。"
             "只使用当前有界图和直接边，不做传递闭包；不得根据相同人物、地点、参与者、文本相似或缺失边推断关系。"
             "空列表只表示当前有界证据中没有符合条件的关系，不证明目标彼此独立，也不证明发生分叉。"
-            "这些关系是只读导演规划线索，不是持久线程身份、Merge/Split 谱系、线程闭合、全局结局、人物动机或玩家偏好；不得自动创建事件或改变状态。"
+            "cause 仅表示保留事件中的直接且共同知晓的已接受因果边；reinforce/inhibit 仅表示该因果链上的新接受事件通过真实 NPC Goal progress/status 变化强化或抑制同一目标，不代表情绪或主观动机。"
+            "reinforce/inhibit 仅在目标事件仍是该目标的当前 last_event 且记录的 after progress/status 与当前目标快照一致时投影；旧账本记录不代表当前仍有效的影响。"
+            "merge/split 仅表示 F7 已验证的持久线程血缘；不得由 shared_occurrence 或 recorded_causal_fork 自动推断。"
+            "这些关系是只读导演规划线索，不是持久线程身份、线程闭合、全局结局、人物动机或玩家偏好；不得自动创建事件或改变状态。"
             "关系不会授予任何人物新知识；不得向人物泄露其 actor_known_events 未授权的其他人物私有目标或事件。"
         )
-    persistent_threads = director_persistent_thread_context(state)
     if persistent_threads:
         dynamic_state["director_story_threads"] = persistent_threads
         dynamic_state["director_story_thread_policy"] = (
