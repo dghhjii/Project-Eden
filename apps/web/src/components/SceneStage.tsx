@@ -119,6 +119,7 @@ export function SceneStage({
               }
               style={{left: ((index + 0.5) * 100 / plannedCharacters.length) + "%", right: "auto",
                 transform: "translateX(-50%)", width: Math.min(46, 100 / plannedCharacters.length) + "%"}}
+              data-character-id={plan.character_id}
               data-portrait-id={fullProfile?.portraitId}
               key={plan.character_id}
               aria-label={name + (isSpeaker ? "，当前发言人物" : "")}

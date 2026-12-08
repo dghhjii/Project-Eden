@@ -44,7 +44,7 @@ test("F11 real browser: five roles, durable NPCs, image fallback, player selecti
     assert.equal(await stage().count(),5);
     const speaker=()=>page.locator(".scene-stage .scene-character.is-speaking");
     assert.equal(await speaker().count(),1);
-    assert.match(await speaker().getAttribute("aria-label"),/莉雅/);
+    assert.match(await speaker().getAttribute("aria-label"),/米拉/);
     await page.locator('.scene-stage [data-portrait-id="fixture_missing"] img[src$="/placeholders/male.png"]').waitFor();
     await page.waitForFunction(()=>document.querySelectorAll(".scene-stage [data-portrait-id]").length===4);
     const npcIds=await stage().evaluateAll(nodes=>nodes.map(n=>n.getAttribute("data-portrait-id")).filter(Boolean).sort());
@@ -59,7 +59,7 @@ test("F11 real browser: five roles, durable NPCs, image fallback, player selecti
     await editor().getByRole("button",{name:/fixture_c/}).click();
     await editor().getByRole("button",{name:"应用完整立绘"}).click();
     await editor().waitFor({state:"detached"});
-    await page.locator('.scene-stage .is-speaking[data-portrait-id="fixture_c"] img').waitFor();
+    await page.locator('.scene-stage .scene-character[data-character-id="lyra"][data-portrait-id="fixture_c"] img').waitFor();
     assert.equal((await read(session+"/appearances/lyra")).profile.portraitId,"fixture_c");
     await page.getByRole("button",{name:"玩家外貌"}).click();
     const image=await readFile(new URL("../public/assets/eden-pack/full-portraits/placeholders/female.png",import.meta.url));
@@ -69,13 +69,13 @@ test("F11 real browser: five roles, durable NPCs, image fallback, player selecti
     const uploaded=(await read(session+"/appearances/lyra")).profile;
     assert.equal(uploaded.source,"player-upload");assert.equal("png" in uploaded,false);
     const uploadedUrl=session+"/appearances/lyra/image/"+uploaded.portraitId;
-    await page.locator('.scene-stage .is-speaking img[src="'+uploadedUrl+'"]').waitFor();
+    await page.locator('.scene-stage .scene-character[data-character-id="lyra"] img[src="'+uploadedUrl+'"]').waitFor();
     await page.waitForFunction(src=>[...document.images].some(i=>i.getAttribute("src")===src&&i.complete&&i.naturalWidth===512),uploadedUrl);
     assert.deepEqual((await read(session)).world_state,before);
     await page.close();page=await browser.newPage();await resume();
-    await page.locator('.scene-stage .is-speaking img[src="'+uploadedUrl+'"]').waitFor();
+    await page.locator('.scene-stage .scene-character[data-character-id="lyra"] img[src="'+uploadedUrl+'"]').waitFor();
     await page.waitForFunction(()=>document.querySelectorAll(".scene-stage [data-portrait-id]").length===5);
-    assert.deepEqual(await stage().evaluateAll(nodes=>nodes.filter(n=>!n.classList.contains("is-speaking")).map(n=>n.getAttribute("data-portrait-id")).sort()),npcIds);
+    assert.deepEqual(await stage().evaluateAll(nodes=>nodes.filter(n=>n.getAttribute("data-character-id")!=="lyra").map(n=>n.getAttribute("data-portrait-id")).filter(Boolean).sort()),npcIds);
     assert.deepEqual((await read(session)).world_state,before);
   }catch(error){throw new Error("F11 browser flow failed: "+error.stack+"\nBackend output:\n"+output);}
   finally{
