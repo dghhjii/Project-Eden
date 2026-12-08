@@ -51,3 +51,24 @@ def test_legacy_and_invalid_policy():
     with pytest.raises(ValueError):
         policies(world)
     assert not permitted(world, state, "guild", "mira", "internal_reform")
+
+
+def test_scene_power_does_not_grant_office_or_leak_hidden_support():
+    from app.services.oae_organization import power_profile, perceived_power
+    from app.schemas import NPCRelationshipRecord
+    world, state = configured()
+    org = world.world_bible.mechanics[CONFIG]["organizations"]["guild"]
+    org["offices"]["manager"]["rank"] = 80
+    org["strength_attributes"] = {"internal_reform": "cultivation"}
+    org["controlled_resources"] = {"internal_reform": "资金"}
+    state.entity_attributes = {"character:worker": {"cultivation": 1000000}}
+    state.npc_relationships = [NPCRelationshipRecord(
+        source_character_id="mira", target_character_id="worker", trust=70, respect=90,
+    )]
+    p = power_profile(world, state, "guild", "worker", "internal_reform")
+    assert p["strength"] == 1000000 and p["support"] == 160
+    assert not p["authorized"] and p["controlled_resource"] is None
+    manager = power_profile(world, state, "guild", "mira", "internal_reform")
+    assert manager["office_rank"] == 80 and manager["controlled_resource"] == 48
+    observed = perceived_power(world, state, "guild", "hero", "worker", "internal_reform")
+    assert all(value is None for value in observed.values())

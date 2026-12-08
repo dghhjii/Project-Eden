@@ -1942,7 +1942,12 @@ class StateTransitionService:
         # Preserve it during legacy F3 normalization rather than overwriting
         # the authoritative member roster with static WorldBible affiliation.
         from app.services.npl_social_information import reviewed_member, dynamic_member
+        from app.services.oae_organization import policies as oae_policies, organization_roster
+        configured_organizations = oae_policies(world)
         for faction_id, members in faction_members_by_id.items():
+            if faction_id in configured_organizations:
+                faction_members_by_id[faction_id], _ = organization_roster(world, state, faction_id)
+                continue
             for character_id in sorted(character_ids - members):
                 if reviewed_member(world, state, faction_id, character_id):
                     members.add(character_id)
@@ -2396,7 +2401,8 @@ class StateTransitionService:
                 or any(character_id not in character_ids for character_id in actor_ids)
                 or any(
                     character_id not in faction_members_by_id[faction_id]
-                    or (character_id not in static_faction_members_by_id[faction_id]
+                    or (faction_id not in configured_organizations
+                        and character_id not in static_faction_members_by_id[faction_id]
                         and not dynamic_member(world, state, faction_id, character_id))
                     for character_id in actor_ids
                 )
@@ -2425,8 +2431,12 @@ class StateTransitionService:
                 if character_id.strip()
             ))
             if target_ids and not target_faction_id:
-                warnings.append("指定目标人物时必须同时指定目标势力。")
-                continue
+                from app.services.oae_organization import internal_target_allowed
+                if not internal_target_allowed(world, faction_id, proposal.action_type,
+                        f"turn-{turn_index}-faction-action-{_safe_id(proposal.id)}"[:96],
+                        actor_ids, target_ids):
+                    warnings.append("指定目标人物时必须同时指定目标势力，或绑定已审核的组织内部改革。")
+                    continue
             if target_faction_id and any(
                 character_id not in character_ids
                 or character_id not in faction_members_by_id[target_faction_id]

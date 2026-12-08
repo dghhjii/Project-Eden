@@ -7,7 +7,7 @@ explicit reviewed roles and actual membership for each group action.
 from collections import Counter
 from typing import Literal
 
-from pydantic import Field, StrictStr
+from pydantic import Field, StrictInt, StrictStr
 
 from app.domain.entities import DomainModel
 
@@ -19,6 +19,7 @@ Action = Literal["diplomacy", "trade", "intelligence", "sabotage",
 class Office(DomainModel):
     title: StrictStr = Field(min_length=1, max_length=80)
     actions: list[Action] = Field(default_factory=list, max_length=8)
+    rank: StrictInt = Field(default=0, ge=0, le=100)
 
 
 class OrganizationPolicy(DomainModel):
@@ -26,6 +27,8 @@ class OrganizationPolicy(DomainModel):
     parent_id: StrictStr | None = Field(default=None, min_length=1, max_length=64)
     offices: dict[StrictStr, Office] = Field(default_factory=dict, max_length=16)
     assignments: dict[StrictStr, StrictStr] = Field(default_factory=dict, max_length=100)
+    strength_attributes: dict[Action, StrictStr] = Field(default_factory=dict, max_length=8)
+    controlled_resources: dict[Action, StrictStr] = Field(default_factory=dict, max_length=8)
 
 
 class OrganizationPolicies(DomainModel):
@@ -46,6 +49,11 @@ def policies(world):
             raise ValueError("OAE organization must reference a unique faction")
         if policy.parent_id is not None and policy.parent_id not in configured:
             raise ValueError("OAE parent must be a configured organization")
+        faction = next(f for f in world.world_bible.factions if f.id == faction_id)
+        if any(not 1 <= len(key) <= 64 for key in policy.strength_attributes.values()):
+            raise ValueError("OAE invalid strength attribute")
+        if any(key not in faction.resources for key in policy.controlled_resources.values()):
+            raise ValueError("OAE resource must belong to the organization")
         for office_id, office in policy.offices.items():
             if not 1 <= len(office_id) <= 64 or len(set(office.actions)) != len(office.actions):
                 raise ValueError("OAE invalid office identity or duplicate permission")
@@ -64,6 +72,58 @@ def policies(world):
     return configured
 
 
+def organization_roster(world, state, faction_id):
+    """Derive membership and offices from reviewed initial facts and durable N03 receipts.
+
+    FactionState remains the roster authority at action time. Replaying the
+    bounded accepted N03 records also prevents legacy normalization resurrecting
+    a departed member or an old office. No second writable roster is created.
+    """
+    policy = policies(world)[faction_id]
+    members = {c.id for c in world.world_bible.characters if faction_id in c.faction_ids}
+    offices = dict(policy.assignments)
+    from app.services import npl_social_information as n03
+    changes = []
+    for entity in n03.definitions(world):
+        _, spec, digest = n03.config_for(world, entity.ref.storage_key)
+        if spec.faction_id != faction_id or spec.operation not in {
+            "membership_change", "authority_change"
+        }:
+            continue
+        row = n03._row(world, state, entity, digest)
+        if row is None:
+            continue
+        facts = row.components[n03.STATE].data
+        if (facts["source_id"] != spec.source_event_id
+                or facts["receipt_id"] != n03._receipt(entity.ref.storage_key, spec.source_event_id)):
+            raise ValueError("OAE invalid durable change identity")
+        changes.append((facts["accepted_turn"], facts["receipt_id"], spec))
+    seen = set()
+    for turn, _, spec in sorted(changes, key=lambda item: item[:2]):
+        key = (turn, spec.target_id)
+        if key in seen:
+            raise ValueError("OAE ambiguous same-turn organization change")
+        seen.add(key)
+        target = spec.target_id
+        if spec.operation == "membership_change":
+            if spec.membership_mode == "leave":
+                if target not in members:
+                    raise ValueError("OAE departure requires membership")
+                members.remove(target)
+            else:
+                if target in members or len(members) >= 100:
+                    raise ValueError("OAE duplicate or excessive membership")
+                members.add(target)
+            offices.pop(target, None)
+        elif target not in members:
+            raise ValueError("OAE office requires membership")
+        elif spec.office_id is not None:
+            offices[target] = spec.office_id
+        else:
+            offices.pop(target, None)
+    return members, offices
+
+
 def permitted(world, state, faction_id, actor_id, action):
     """Explicit office authority; neither parent membership nor strength grants it."""
     try:
@@ -74,7 +134,69 @@ def permitted(world, state, faction_id, actor_id, action):
         rows = [r for r in state.faction_states if r.faction_id == faction_id]
         if len(rows) != 1 or rows[0].member_character_ids.count(actor_id) != 1:
             return False
-        office = policy.offices.get(policy.assignments.get(actor_id, ""))
+        members, offices = organization_roster(world, state, faction_id)
+        if actor_id not in members:
+            return False
+        office = policy.offices.get(offices.get(actor_id, ""))
         return office is not None and action in office.actions
     except (ValueError, TypeError, KeyError):
         return False
+
+
+def internal_target_allowed(world, faction_id, action, action_id, actor_ids, target_ids):
+    """Only an exact reviewed N03 reform can target a person without another faction."""
+    try:
+        if action != "internal_reform" or faction_id not in policies(world) or len(target_ids) != 1:
+            return False
+        from app.services import npl_social_information as n03
+        return any(
+            spec.operation in {"membership_change", "authority_change"}
+            and spec.faction_id == faction_id and spec.source_event_id == action_id
+            and spec.actor_id in actor_ids and spec.target_id == target_ids[0]
+            for _, spec, _ in (n03.config_for(world, e.ref.storage_key)
+                               for e in n03.definitions(world))
+        )
+    except (ValueError, TypeError, KeyError):
+        return False
+
+
+def power_profile(world, state, faction_id, actor_id, action):
+    """Internal scene/action-specific dimensions; never a grant of authority.
+
+    Strength uses the configured live attribute without clipping supernatural
+    differences. Controlled resources only count when this office can act.
+    Influence is actual incoming positive trust/respect, not an invented rank.
+    This is an internal projection, not a player/NPC knowledge payload.
+    """
+    policy = policies(world)[faction_id]
+    members, assignments = organization_roster(world, state, faction_id)
+    rows = [r for r in state.faction_states if r.faction_id == faction_id]
+    if len(rows) != 1:
+        raise ValueError("OAE unique faction state required")
+    row = rows[0]
+    office = policy.offices.get(assignments.get(actor_id, ""))
+    authority = permitted(world, state, faction_id, actor_id, action)
+    attributes = state.entity_attributes.get("character:" + actor_id, {})
+    raw = attributes.get(policy.strength_attributes.get(action, ""))
+    strength = raw if type(raw) is int else None
+    resource = policy.controlled_resources.get(action)
+    support = sum(max(0, r.trust) + max(0, r.respect)
+                  for r in state.npc_relationships
+                  if r.target_character_id == actor_id and r.source_character_id in members
+                  and r.source_character_id != actor_id)
+    return {"member": actor_id in members and actor_id in row.member_character_ids,
+            "authorized": authority, "office_rank": office.rank if office else None,
+            "strength": strength,
+            "controlled_resource": row.resource_levels.get(resource) if authority and resource else None,
+            "support": support}
+
+
+def perceived_power(world, state, faction_id, viewer_id, actor_id, action):
+    """Only directly known relationship evidence; never expose hidden aggregate power."""
+    actual = power_profile(world, state, faction_id, actor_id, action) if viewer_id == actor_id else None
+    relations = [r for r in state.npc_relationships
+                 if r.source_character_id == viewer_id and r.target_character_id == actor_id]
+    return {"own_authority": actual["authorized"] if actual is not None else None,
+            "own_rank": actual["office_rank"] if actual is not None else None,
+            "direct_respect": relations[0].respect if len(relations) == 1 else None,
+            "direct_trust": relations[0].trust if len(relations) == 1 else None}
