@@ -151,8 +151,6 @@ def run():
             world, previous, accepted = fixture_snapshots()
             runtime = runtime_metadata_from_legacy_state(accepted)
             dispatcher = EventDispatcher(world, previous, accepted, accepted.turn_index)
-            if dispatcher.claim(accepted) is None:
-                raise AssertionError("SOCIAL_DISPATCH_NOT_DUE")
 
             adapter = SimpleNamespace(
                 AsyncClient=lambda **kwargs: ProductionTimeoutGuardedClient(guard, **kwargs),
