@@ -31,3 +31,5 @@
 - 事件驱动出生首轮 CI 48097921432：219 passed / 1 failed。真实 F3 事件的 source_action_id 绑定的是后端 ActionRequest.action_id，而不是事件 ID 或 rule_id；已改为保存并校验独立 source_action_id，同时保留 source_rule_id 与 mechanism id。修复版当前 SHA 3576fe0155d601c59872b7293998094d76a13425，待专项复验。
 
 - 事件驱动出生首轮复验发现手动 spawn 路径的 source_action_id 未初始化，导致既有手动激活回归失败；事件出生本身的测试通过。已为手动路径显式设空值，保留事件路径的真实 ActionRequest 身份。新 SHA 待测。
+
+- 最新事件出生复验 CI 48101200743：219 passed / 1 failed，根因是验证父母引用时将不可哈希 EntityRef 放入 set；已改为按列表逐项比较。此前直接候选/F3扩展目录/历史因果诊断均已执行，修复版待专项复验。
