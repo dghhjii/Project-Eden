@@ -10,7 +10,7 @@ REPO_ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(REPO_ROOT))
 
 from scripts.f11.prepare_full_portraits import (
-    process_sheet, regular_boxes, validate_pack
+    apply_review_decisions, process_sheet, regular_boxes, validate_pack
 )
 
 
@@ -113,3 +113,59 @@ def test_target_report_calculates_sex_age_gaps_and_reserves():
         "male_young": 0, "male_middle": 0, "male_old": 0,
         "female_young": 0, "female_middle": 16, "female_old": 12,
     }
+
+
+
+def test_manual_review_updates_provenance_without_changing_assets(tmp_path):
+    pack = tmp_path / "pack"
+    empty_pack(pack)
+    source = tmp_path / "review.png"
+    make_sheet(source, 3, 3, 90, 135, 80)
+    process_sheet(source, pack, "female", ["young"] * 9, "3x3")
+
+    manifest_before = (pack / "manifest.json").read_bytes()
+    image_before = (pack / "female" / "f11_f_0001.png").read_bytes()
+    decisions = tmp_path / "decisions.json"
+    decisions.write_text(json.dumps({"decisions": [
+        {"id": "f11_f_0001", "status": "approved", "note": "人工视觉审核通过"},
+        {"id": "f11_f_0002", "status": "reserve", "note": "保留为备用素材"},
+    ]}, ensure_ascii=False), encoding="utf-8")
+
+    result = apply_review_decisions(pack, decisions)
+
+    assert result["updated"] == 2
+    assert result["review_status"] == {"candidate": 7, "approved": 1, "reserve": 1}
+    assert (pack / "manifest.json").read_bytes() == manifest_before
+    assert (pack / "female" / "f11_f_0001.png").read_bytes() == image_before
+    provenance = json.loads((pack / "provenance.json").read_text(encoding="utf-8"))
+    assert provenance["f11_f_0001"]["review_status"] == "approved"
+    assert provenance["f11_f_0001"]["review_note"] == "人工视觉审核通过"
+    assert provenance["f11_f_0001"]["review_history"][-1]["status"] == "approved"
+    assert provenance["f11_f_0002"]["review_status"] == "reserve"
+    assert validate_pack(pack)["review_status"] == result["review_status"]
+
+
+def test_review_batch_rejects_invalid_entries_before_any_metadata_write(tmp_path):
+    pack = tmp_path / "pack"
+    empty_pack(pack)
+    source = tmp_path / "review.png"
+    make_sheet(source, 3, 3, 90, 135, 80)
+    process_sheet(source, pack, "female", ["young"] * 9, "3x3")
+    provenance_path = pack / "provenance.json"
+    before = provenance_path.read_bytes()
+    decisions = tmp_path / "decisions.json"
+
+    decisions.write_text(json.dumps({"decisions": [
+        {"id": "f11_f_0001", "status": "approved", "note": "人工审核通过"},
+        {"id": "f11_f_9999", "status": "approved", "note": "不存在的素材"},
+    ]}, ensure_ascii=False), encoding="utf-8")
+    with pytest.raises(ValueError, match="Unknown portrait ID"):
+        apply_review_decisions(pack, decisions)
+    assert provenance_path.read_bytes() == before
+
+    decisions.write_text(json.dumps({"decisions": [
+        {"id": "f11_f_0001", "status": "approved"},
+    ]}, ensure_ascii=False), encoding="utf-8")
+    with pytest.raises(ValueError, match="require a review note"):
+        apply_review_decisions(pack, decisions)
+    assert provenance_path.read_bytes() == before
