@@ -10,7 +10,7 @@ REPO_ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(REPO_ROOT))
 
 from scripts.f11.prepare_full_portraits import (
-    apply_review_decisions, process_sheet, regular_boxes, validate_pack
+    apply_review_decisions, create_contact_sheets, process_sheet, regular_boxes, validate_pack
 )
 
 
@@ -86,6 +86,33 @@ def test_duplicate_cell_content_is_rejected_before_metadata_changes(tmp_path):
     manifest = json.loads((pack / "manifest.json").read_text(encoding="utf-8"))
     assert manifest["portraits"] == []
 
+
+
+def test_contact_sheet_creates_read_only_preview_pages(tmp_path):
+    pack = tmp_path / "pack"
+    empty_pack(pack)
+    source = tmp_path / "contact-sheet.png"
+    make_sheet(source, 3, 3, 90, 135, 80)
+    process_sheet(source, pack, "female", ["young"] * 9, "3x3")
+    manifest_before = (pack / "manifest.json").read_bytes()
+    provenance_before = (pack / "provenance.json").read_bytes()
+    image_before = (pack / "female" / "f11_f_0001.png").read_bytes()
+
+    result = create_contact_sheets(pack, tmp_path / "preview", columns=3, per_page=4)
+
+    assert result["portraits"] == 9
+    assert result["pages"] == 3
+    assert len(result["files"]) == 3
+    for file in result["files"]:
+        with Image.open(file) as sheet:
+            assert sheet.format == "JPEG" and sheet.mode == "RGB"
+            assert sheet.width == 3 * 144
+    assert (pack / "manifest.json").read_bytes() == manifest_before
+    assert (pack / "provenance.json").read_bytes() == provenance_before
+    assert (pack / "female" / "f11_f_0001.png").read_bytes() == image_before
+
+    with pytest.raises(ValueError, match="outside the portrait asset pack"):
+        create_contact_sheets(pack, pack / "preview", columns=3, per_page=4)
 
 def test_report_outputs_actual_inventory_without_fixed_quotas(tmp_path, monkeypatch, capsys):
     from scripts.f11 import prepare_full_portraits
