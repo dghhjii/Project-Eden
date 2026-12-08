@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import { SceneStage } from "./components/SceneStage";
 import { AppearanceEditor } from "./components/AppearanceEditor";
-import type { AppearanceProfile } from "./lib/portraitAssembly";
+import type { FullPortraitProfile } from "./lib/fullPortraitLibrary";
 import { InventoryPanel } from "./components/InventoryPanel";
 import { FactionStatusPanel } from "./components/FactionStatusPanel";
 import { WorldEventTimeline } from "./components/WorldEventTimeline";
@@ -1527,7 +1527,7 @@ interface GameViewProps {
 
 function GameView(props: GameViewProps) {
   const [editingAppearance,setEditingAppearance] = useState(false);
-  const [appliedAppearance,setAppliedAppearance] = useState<{scope:string;characterId:string;profile:AppearanceProfile} | null>(null);
+  const [appliedAppearance,setAppliedAppearance] = useState<{scope:string;characterId:string;profile:FullPortraitProfile} | null>(null);
   const players=props.world.world_bible.characters.filter(c=>c.name===props.world.protagonist_name);
   const player=players.length===1 ? players[0] : null;
   const appearanceScope=JSON.stringify([props.sessionId,props.world.id]);

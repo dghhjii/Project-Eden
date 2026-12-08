@@ -1,8 +1,10 @@
 import { useEffect, useState } from "react";
-import { LayeredPortrait } from "./LayeredPortrait";
 import { loadPortraitPack } from "../data/portraitPack";
-import { loadOrInitializeAppearance } from "../lib/worldClient";
-import { assembleAppearance, resolvePortrait, resolveBackground, visualTheme, previewSeed, type PortraitManifest, type AppearanceProfile } from "../lib/portraitAssembly";
+import { loadOrInitializeFullAppearance, playerPortraitImageUrl, type FullAppearanceRecord } from "../lib/worldClient";
+import { FullPortrait } from "./FullPortrait";
+import { loadFullPortraitPack } from "../data/fullPortraitPack";
+import { isFullPortraitProfile, resolveFullPortrait, visiblePortraitPlans, type FullPortraitManifest, type FullPortraitProfile } from "../lib/fullPortraitLibrary";
+import { resolveBackground, visualTheme, type PortraitManifest } from "../lib/portraitAssembly";
 import { PixiBackdrop } from "./PixiBackdrop";
 import { resolveCharacterAsset } from "../data/assetManifest";
 import type { ScenePlan, WorldDefinition } from "../types";
@@ -14,7 +16,7 @@ interface SceneStageProps {
   currentLocationId: string | null;
   previewPortraits?: boolean;
   sessionId?: string | null;
-  playerAppearance?: {characterId: string; profile: AppearanceProfile};
+  playerAppearance?: {characterId: string; profile: FullPortraitProfile};
 }
 
 export function SceneStage({
@@ -22,23 +24,24 @@ export function SceneStage({
   scene,
   speakerName,
   currentLocationId,
-  previewPortraits = false,
   sessionId = null,
   playerAppearance
 }: SceneStageProps) {
   const [pack, setPack] = useState<PortraitManifest | null>(null);
-  const [savedAppearances, setSavedAppearances] = useState<{session: string; profiles: Map<string, unknown>} | null>(null);
+  const [fullPack, setFullPack] = useState<FullPortraitManifest | null>(null);
+  const [savedAppearances, setSavedAppearances] = useState<{session: string; worldId: string; profiles: Map<string, FullAppearanceRecord | null>} | null>(null);
   const [brokenBackground, setBrokenBackground] = useState<string | null>(null);
   useEffect(() => {
     let active = true;
     void loadPortraitPack().then(value => { if (active) setPack(value); });
+    void loadFullPortraitPack().then(value => { if (active) setFullPack(value); });
     return () => { active = false; };
   }, []);
   const theme = visualTheme(world.world_bible.genre, world.world_bible.era);
   const locationId = scene?.background_location_id || currentLocationId;
   const background = pack ? resolveBackground(pack, theme, locationId || "") : null;
   const location = world.world_bible.locations.find((item) => item.id === locationId);
-  const plannedCharacters = scene?.characters?.length
+  const allPlannedCharacters = scene?.characters?.length
     ? scene.characters
     : (() => {
         const speaker = world.world_bible.characters.find(
@@ -54,25 +57,26 @@ export function SceneStage({
           : [];
       })();
 
+  const speaker = world.world_bible.characters.find(c => c.name === speakerName);
+  const plannedCharacters = visiblePortraitPlans(allPlannedCharacters, speaker?.id);
+
   // Only actors actually displayed receive a durable presentation profile.
   const visibleIds = JSON.stringify(plannedCharacters.map(p => p.character_id));
   useEffect(() => {
-    if (!pack || !sessionId) return;
+    if (!sessionId) return;
     let active = true;
     const visible: string[] = JSON.parse(visibleIds);
     void Promise.all(visible.map(async id => {
       const character = world.world_bible.characters.find(c => c.id === id);
       if (!character) return [id, null] as const;
-      const candidate = resolveCharacterAsset(character) ? null : assembleAppearance(pack, {theme, role: character.role},
-        previewSeed(sessionId, character.id));
       try {
-        return [id, await loadOrInitializeAppearance(sessionId, id, candidate)] as const;
+        return [id, await loadOrInitializeFullAppearance(sessionId, id)] as const;
       } catch { return [id, null] as const; }
     })).then(rows => {
-      if (active) setSavedAppearances({session: sessionId, profiles: new Map(rows)});
+      if (active) setSavedAppearances({session: sessionId, worldId: world.id, profiles: new Map(rows)});
     });
     return () => { active = false; };
-  }, [pack, sessionId, visibleIds, world, theme]);
+  }, [sessionId, visibleIds, world, playerAppearance]);
 
   const mood = scene?.mood || "mystery";
   const transition = scene?.transition || "fade";
@@ -92,39 +96,35 @@ export function SceneStage({
         <strong>{location?.name || world.title}</strong>
       </div>
       <div className="scene-character-layer">
-        {plannedCharacters.map((plan) => {
+        {plannedCharacters.map((plan, index) => {
           const character = world.world_bible.characters.find(
             (item) => item.id === plan.character_id
           );
           const name = character?.name || (plan.character_id === "speaker" ? speakerName : plan.character_id);
           const asset = character ? resolveCharacterAsset(character) : null;
-          const appearance = pack && character
-            ? playerAppearance?.characterId === character.id ? playerAppearance.profile : sessionId
-              ? savedAppearances?.session === sessionId ? savedAppearances.profiles.get(character.id) : null
-              : previewPortraits && !asset ? assembleAppearance(pack,
-                { theme, role: character.role }, previewSeed(world.id, character.id)) : null
-            : null;
-          const layers = pack && appearance ? resolvePortrait(pack, appearance, plan.expression) : null;
+          const record = character && savedAppearances?.session === sessionId && savedAppearances.worldId === world.id
+            ? savedAppearances.profiles.get(character.id) : null;
+          const appearance = character && playerAppearance?.characterId === character.id ? playerAppearance.profile : record?.profile;
+          const fullProfile = isFullPortraitProfile(appearance) ? appearance : null;
+          const portrait = fullPack && fullProfile ? resolveFullPortrait(fullPack, fullProfile) : null;
+          const uploadSrc = fullProfile?.source === "player-upload" && sessionId && character
+            ? playerPortraitImageUrl(sessionId, character.id, fullProfile.portraitId) : null;
           const isSpeaker = name === speakerName;
           return (
             <div
               className={
                 "scene-character scene-slot-" + plan.slot +
-                (plan.emphasis || isSpeaker ? " is-emphasized" : "") +
+                (isSpeaker ? " is-emphasized" : "") +
                 (isSpeaker ? " is-speaking" : "")
               }
-              data-expression={plan.expression}
+              style={{left: ((index + 0.5) * 100 / plannedCharacters.length) + "%", right: "auto",
+                transform: "translateX(-50%)", width: Math.min(46, 100 / plannedCharacters.length) + "%"}}
+              data-portrait-id={fullProfile?.portraitId}
               key={plan.character_id}
               aria-label={name + (isSpeaker ? "，当前发言人物" : "")}
             >
-              {layers ? <LayeredPortrait layers={layers} name={name} /> : asset ? (
-                <img src={asset.src} alt={asset.alt} />
-              ) : (
-                <div className="scene-character-placeholder" aria-hidden="true">
-                  <span>{name.slice(0, 1)}</span>
-                  <b>{name}</b>
-                </div>
-              )}
+              {!fullProfile && !record?.sex && asset && !sessionId ? <img src={asset.src} alt={asset.alt} style={{opacity:isSpeaker ? 1 : 0.55}} />
+                : <FullPortrait portrait={portrait} uploadSrc={uploadSrc} name={name} sex={fullProfile?.sex ?? record?.sex ?? null} active={isSpeaker} />}
               <span className="scene-character-name">{name}</span>
             </div>
           );

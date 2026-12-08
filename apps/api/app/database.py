@@ -339,12 +339,13 @@ def _ensure_schema(connection: sqlite3.Connection) -> None:
             locked_version = int(connection.execute("PRAGMA user_version").fetchone()[0])
             if locked_version == 10:
                 connection.execute(
-                    "CREATE TABLE session_appearances ("
+                    "CREATE TABLE IF NOT EXISTS session_appearances ("
                     "session_id TEXT NOT NULL REFERENCES game_sessions(id) ON DELETE CASCADE,"
                     "character_id TEXT NOT NULL,"
                     "profile_json TEXT NOT NULL,"
                     "PRIMARY KEY (session_id, character_id))"
                 )
+                _validate_appearance_table(connection)
                 connection.execute("PRAGMA user_version = 11")
             elif locked_version != 11:
                 raise sqlite3.DatabaseError("Unexpected schema version during v11 migration.")
@@ -352,6 +353,10 @@ def _ensure_schema(connection: sqlite3.Connection) -> None:
         except Exception:
             connection.rollback()
             raise
+    _validate_appearance_table(connection)
+
+
+def _validate_appearance_table(connection: sqlite3.Connection) -> None:
     columns = {row[1]: row for row in connection.execute("PRAGMA table_info(session_appearances)")}
     if (set(columns) != {"session_id", "character_id", "profile_json"}
             or any(row[2].upper() != "TEXT" or not row[3] for row in columns.values())

@@ -440,43 +440,39 @@ export async function restoreDatabaseBackup(file: File): Promise<number> {
   return payload.session_count as number;
 }
 
-/** F11 first display: actual IDs are persisted independently of story state. */
-export async function loadOrInitializeAppearance(sessionId: string, characterId: string,
-    candidate: import("./portraitAssembly").AppearanceProfile | null): Promise<unknown> {
-  const url = apiUrl("/api/sessions/" + encodeURIComponent(sessionId) + "/appearances/" +
-    encodeURIComponent(characterId));
-  const read = await fetch(url, { cache: "no-store" });
-  if (!read.ok) return null;
-  const current = await read.json();
-  if (current.profile !== null || !candidate) return current.profile;
-  const created = await fetch(url, { method: "PUT", headers: {"Content-Type": "application/json"},
-    body: JSON.stringify({generation: current.generation, profile: candidate}) });
-  return created.ok ? (await created.json()).profile : null;
-}
-
-
+/** V2 appearance is presentation-only and scoped to the selected session. */
 export interface SavedAppearanceRecord {
   generation: number;
-  profile: import("./portraitAssembly").AppearanceProfile | null;
+  profile: import("./fullPortraitLibrary").FullPortraitProfile | null;
+  sex: import("./fullPortraitLibrary").PortraitSex | null;
 }
+export type FullAppearanceRecord = SavedAppearanceRecord;
 function appearanceUrl(sessionId: string, characterId: string): string {
   return apiUrl("/api/sessions/" + encodeURIComponent(sessionId) + "/appearances/" + encodeURIComponent(characterId));
 }
+export function playerPortraitImageUrl(sessionId: string, characterId: string, portraitId: string): string {
+  return appearanceUrl(sessionId, characterId) + "/image/" + encodeURIComponent(portraitId);
+}
 async function readAppearanceResponse(response: Response): Promise<SavedAppearanceRecord> {
-  if (!response.ok) throw new Error(response.status === 409 ? "外貌已变化，请关闭并重新打开编辑器。" : "无法读取或保存外貌。");
+  if (!response.ok) throw new Error(response.status === 409 ? "外貌冲突、图片无效或图库不可用，请重新读取。" : "无法读取或保存外貌。");
   const value = await response.json();
-  if (!Number.isSafeInteger(value.generation) || value.generation < 0 || !("profile" in value)) {
-    throw new Error("外貌记录格式无效。");
-  }
+  if (!Number.isSafeInteger(value.generation) || value.generation < 0 || !("profile" in value)) throw new Error("外貌记录无效。");
   return value;
 }
 export async function readSavedAppearance(sessionId: string, characterId: string): Promise<SavedAppearanceRecord> {
-  return readAppearanceResponse(await fetch(appearanceUrl(sessionId, characterId), {cache: "no-store"}));
+  return readAppearanceResponse(await fetch(appearanceUrl(sessionId, characterId), {cache:"no-store"}));
 }
-export async function savePlayerAppearance(sessionId: string, characterId: string,
-    previous: SavedAppearanceRecord, profile: import("./portraitAssembly").AppearanceProfile): Promise<SavedAppearanceRecord> {
+export async function savePlayerAppearance(sessionId: string, characterId: string, previous: SavedAppearanceRecord,
+    selection: {portrait_id:string} | {image_base64:string;sex:import("./fullPortraitLibrary").PortraitSex}): Promise<SavedAppearanceRecord> {
   return readAppearanceResponse(await fetch(appearanceUrl(sessionId, characterId), {
-    method: "PATCH", headers: {"Content-Type": "application/json"},
-    body: JSON.stringify({generation: previous.generation, expected_profile: previous.profile, profile}),
+    method:"PATCH", headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({generation:previous.generation,expected_profile:previous.profile,...selection}),
+  }));
+}
+export async function loadOrInitializeFullAppearance(sessionId: string, characterId: string): Promise<FullAppearanceRecord | null> {
+  const current = await readSavedAppearance(sessionId, characterId);
+  if (current.profile) return current;
+  return readAppearanceResponse(await fetch(appearanceUrl(sessionId, characterId)+"/full",{
+    method:"PUT", headers:{"Content-Type":"application/json"},body:JSON.stringify({generation:current.generation}),
   }));
 }
