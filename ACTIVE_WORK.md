@@ -1,5 +1,18 @@
 # Project Eden — ACTIVE_WORK
 
+## OAE-01 — DEVELOPING（2026-12-08）
+- 基线 `04cd351c243b86594fdead3c4643f70587018717`（F11 已合并，路线 PR #318 已合并）。
+- 唯一开发分支 `oae/organization-autonomy-20261208`；当前 HEAD 以远端为准。
+- 用户明确：OAE 开发期间禁止全量验收，只做必要定向检查；OAE-03 整体收尾后统一全量验收一次。
+- 第一切片：复用 WorldBible.mechanics 的显式 OAE 配置、FactionState 成员与既有 F3 势力行动接受点；严格办公室权限、层级有界无环、无父组织自动授权、旧世界未配置保持旧行为。接入世界审核编辑校验。定向测试已编写，未执行。
+- 尚未完成动态职位/成员变更、权力计算、所有其他规则路径的权限接入和运行验证；不把策略基础当作 OAE-01 完成。
+- 后续 OAE-02 自主决策，OAE-03 演化与游戏集成；NPL3/WCS/UI2 等待 OAE 正式退出。
+- 不使用真实 provider、真实玩家存档、Work/Codex。分支不采用 feature/**，避免旧 CI 普通 push 触发全量；不规避必要检查。
+
+---
+
+# Project Eden — ACTIVE_WORK
+
 ## 当前任务：OAE 组织自治（READY_FOR_DEVELOPMENT）
 
 2026-12-08 最新用户决定：F11 → OAE → NPL 3.0 → 世界构筑升级（WCS）→ UI 2.0 → F10。四项功能依次开发并正式退出；F10仍为全部功能完成后的最终真实模型验收，不是新增功能开发。此前冲突排期均为历史。

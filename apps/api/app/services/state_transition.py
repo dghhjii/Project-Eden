@@ -2404,6 +2404,12 @@ class StateTransitionService:
                 warnings.append("势力行动者必须是该势力中已定义的人物成员。")
                 continue
 
+            from app.services.oae_organization import permitted as oae_permitted
+            if not all(oae_permitted(world, state, faction_id, actor_id, proposal.action_type)
+                       for actor_id in actor_ids):
+                warnings.append("组织行动缺少明确职位权限。")
+                continue
+
             target_faction_id = (proposal.target_faction_id or "").strip() or None
             if target_faction_id and (
                 target_faction_id not in faction_definitions or target_faction_id == faction_id
