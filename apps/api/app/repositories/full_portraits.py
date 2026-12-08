@@ -83,8 +83,10 @@ def portrait_identity(character: dict) -> tuple[Sex | None, Age | None]:
     if years is not None and 18 <= years <= 150:
         age = "young" if years < 40 else "middle" if years < 65 else "old"
     # A known minor is not assigned an adult portrait by this initial slice.
-    if (years is not None and years < 18) or stages & {"儿童", "少年"}:
+    if any(value < 18 for value in ages) or stages & {"儿童", "少年"}:
         return None, None
+    if len(ages) > 1:
+        return sex, None
     if len(stages) == 1:
         age = {"青年": "young", "中年": "middle", "老年": "old"}.get(next(iter(stages)))
     elif len(stages) > 1:
