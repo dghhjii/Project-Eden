@@ -142,3 +142,44 @@ This focused check made 3 JEV calls (2,460 input tokens, 215 output tokens), est
 - [Focused JEV NPC/faction diagnostic](https://github.com/dghhjii/Project-Eden/actions/workflows/real-model-social-consumer.yml)
 
 Both workflows are restricted to **experiment/real-model-capability-cost-20261208** and do not run on normal project branches or main. Do not merge this diagnostic branch into the product line. Keep the API key only as repository Actions Secret **EDEN_TEST_API_KEY**; after all required diagnostics, revoke the temporary key and delete the repository secret. The key previously pasted into chat should be considered exposed and must not be reused.
+
+## Follow-up — 20 saved turns and real NPC social consumer (2026-12-08)
+
+### 20-turn run
+
+GitHub Actions run [48001782978](https://github.com/dghhjii/Project-Eden/actions/runs/48001782978) completed all **20/20** saved turns with real provider responses and zero fallback turns. Its job exit was nonzero only because the harness also required social-simulation coverage inside this particular turn mix; the fixed fixture did not schedule that background task. This was a coverage assertion, not a failure of the 20 turns.
+
+- DeepSeek: 11 successful calls including world compilation; JEV: 5 successful calls.
+- All 20 turns were reloaded from the temporary SQLite session and matched the returned snapshot/story.
+- Total measured provider usage estimate: **$0.05712220** (peak published rates), 84,003 input tokens, 28,071 output tokens, 1,280 cached input tokens.
+- World compilation: 121.79 seconds; 3 characters, 2 factions, 3 locations.
+- No fallback turns and no failed provider requests.
+- Narrative state warnings occurred on several DeepSeek turns; the harness counted them but did not classify each warning's semantic cause. They remain a separate quality-review item.
+- The 20-turn harness did **not** consume an NPC social batch; that gap was then tested independently below.
+
+### Real JEV NPC/faction social consumer
+
+GitHub Actions run [48004704029](https://github.com/dghhjii/Project-Eden/actions/runs/48004704029) passed its offline preflight and one real-provider social-consumer invocation.
+
+- Exact model: `typesafe/jev-1.14.0`; exact endpoint: `/provider/v1/systemone`.
+- Production JEV timeout retained: **45 seconds**.
+- One real JEV call returned HTTP 200 in **1.10 seconds**.
+- Usage: 1,404 input tokens and 159 output tokens.
+- Peak-rate usage estimate: **$0.00005897**.
+- JEV evaluated one NPC intent and one faction strategy; both decisions were accepted by `StateTransitionService`, and the social-simulation usage entry was projected into the accepted state.
+- NPC `worker` selected `continue_routine` at confidence 0.76.
+- Faction `guild` selected `diplomacy` at confidence 0.39. This was recorded as a strategic tendency only; it did **not** cross the existing 0.80 faction-action confidence threshold and therefore did not execute diplomacy.
+- Separately, the existing local-first planner proposed and the state transition accepted one NPC plan-step action. This is deterministic local execution, not a JEV-issued physical action.
+- Zero warnings; temporary fixture only; no user save was accessed.
+
+### Acceptance interpretation
+
+The combined evidence now proves:
+1. Real DeepSeek world compilation and narrative generation.
+2. Real JEV player-action routing.
+3. Real JEV NPC-intent and faction-strategy batch execution, decision recording, and authoritative state acceptance.
+4. Local-first NPC plan execution under existing deterministic rules.
+
+It does **not** prove that JEV will routinely select high-confidence autonomous physical NPC/faction actions, nor that every model-generated state proposal is semantically correct. The faction example above explicitly abstained from execution because confidence was below policy threshold. Multi-turn autonomous NPC/faction interaction and broad genre coverage remain untested.
+
+All results remain on the isolated experiment branch. Nothing in this diagnostic has been merged to `main` or accepted as formal F10 completion.
