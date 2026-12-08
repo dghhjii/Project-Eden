@@ -22,7 +22,6 @@ jobs:
       run:
         working-directory: apps/api
     env:
-      EDEN_DATABASE_PATH: ${{ runner.temp }}/eden-oae-targeted.sqlite3
       EDEN_BUDGET_ENABLED: "false"
       JEV_ENABLED: "false"
     steps:
@@ -37,4 +36,6 @@ jobs:
       - name: Record tested SHA
         run: git rev-parse HEAD
       - name: Run only OAE-01 and direct consumers
-        run: python -m pytest tests/test_oae_organization.py tests/test_npl2_n03_social_information.py tests/test_group_operation_handler.py -q -ra --durations=10
+        run: |
+          export EDEN_DATABASE_PATH="$RUNNER_TEMP/eden-oae-targeted.sqlite3"
+          python -m pytest tests/test_oae_organization.py tests/test_npl2_n03_social_information.py tests/test_group_operation_handler.py -q -ra --durations=10
