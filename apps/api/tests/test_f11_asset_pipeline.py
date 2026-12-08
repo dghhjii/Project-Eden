@@ -169,3 +169,10 @@ def test_review_batch_rejects_invalid_entries_before_any_metadata_write(tmp_path
     with pytest.raises(ValueError, match="require a review note"):
         apply_review_decisions(pack, decisions)
     assert provenance_path.read_bytes() == before
+
+    decisions.write_text(json.dumps({"decisions": [
+        {"id": "f11_f_0001", "status": [], "note": "无效状态类型"},
+    ]}, ensure_ascii=False), encoding="utf-8")
+    with pytest.raises(ValueError, match="Review status must be"):
+        apply_review_decisions(pack, decisions)
+    assert provenance_path.read_bytes() == before
