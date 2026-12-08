@@ -99,15 +99,19 @@ def validate_definitions(world):
     configured = policies(world)
     sources = set()
     consents = set()
+    reviewed_intents = {(fid, key) for fid, policy in configured.items() for key in policy.governance_intents}
     for item in entries:
         _, spec, _ = config_for(world, item.ref.storage_key)
         if spec.source_event_id in sources:
             raise ValueError("N03 accepted actor event cannot grant two independent effects")
         sources.add(spec.source_event_id)
         if spec.faction_id in configured:
+            reviewed_intents.discard((spec.faction_id, item.ref.id))
             if spec.consent_event_id in consents:
                 raise ValueError("OAE each organization change requires distinct consent")
             consents.add(spec.consent_event_id)
+    if reviewed_intents:
+        raise ValueError("OAE governance intent requires a matching reviewed N03 definition")
 
 
 def _row(world, state, entity, digest):

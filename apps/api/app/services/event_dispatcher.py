@@ -149,7 +149,7 @@ class EventDispatcher:
         governance = local_governance_due(world, accepted)
         if daily or major or governance:
             reason = ("both" if daily and major else "daily_boundary" if daily else
-                      "major_event" if major else "reviewed_governance")
+                      "reviewed_governance" if governance else "major_event")
             self._task = SocialDispatchTask(
                 "social_simulation", turn_index, reason,
                 tuple(sources) if major else (), social_proposal_base_digest(accepted),

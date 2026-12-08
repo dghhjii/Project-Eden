@@ -89,3 +89,105 @@ def test_oae_reviewed_recipe_requires_current_office_and_exact_template():
     assert _oae_template_payload(world, state, plan) == payload
     org["offices"]["manager"]["actions"] = []
     assert _oae_template_payload(world, state, plan) is None
+
+
+def governance_case(benefit=60):
+    from test_local_npc_behavior import fixture
+    from test_npl2_n03_social_information import contract
+    from app.schemas import NPCScheduleEntry
+    world, state = fixture()
+    state.npc_plans = []
+    state.current_location_id = "port"
+    worker = world.world_bible.characters[2]
+    worker.simulation_tier = "supporting"
+    worker.daily_schedule = [NPCScheduleEntry(
+        id="duty", start_minute=0, end_minute=1440, location_id="port", activity="工作")]
+    state.events[0].known_by_character_ids = ["mira", "worker"]
+    world.world_bible.mechanics[CONFIG] = {"organizations": {"guild": {
+        "offices": {"manager": {"title": "主管", "actions": ["internal_reform"]}},
+        "assignments": {"mira": "manager"},
+        "governance_intents": {"join": {"evidence_event_id": "market-dispute",
+                                         "target_benefit": benefit, "leader_benefit": 60}}
+    }}}
+    contract(world, "join", "membership_change", "turn-5-faction-action-join",
+             faction="guild", consent="turn-4-npc-interaction-consent-join")
+    return world, state
+
+
+def test_independent_consent_and_review_reach_real_n03_without_model():
+    from app.services.state_transition import StateTransitionService
+    from app.services import npl_social_information as n03
+    from app.services.oae_local_decision import select_local_governance_consents
+    from app.services.oae_organization import organization_roster
+    world, state = governance_case()
+    consent, = select_local_governance_consents(world, state)
+    assert consent.actor_character_id == "worker"
+    previous = state.model_copy(deep=True, update={"turn_index": 3})
+    class Forbidden:
+        configured = True
+        async def evaluate(self, *args):
+            raise AssertionError("reviewed governance must not invoke JEV")
+    after, warnings = asyncio.run(run_jev_social_simulation(
+        world, previous, state, 4, jev_client=Forbidden()))
+    assert any(e.id == "turn-4-npc-interaction-consent-join" for e in after.events), warnings
+    assert "worker" not in organization_roster(world, after, "guild")[0]
+    later = after.model_copy(deep=True, update={"turn_index": 5})
+    approved, warnings = asyncio.run(run_jev_social_simulation(
+        world, after, later, 5, jev_client=Forbidden()))
+    assert any(e.id == "turn-5-faction-action-join" for e in approved.events), warnings
+    proposal, = n03.proposals_for(world, approved)
+    settled, event = StateTransitionService.apply_reviewed_social_information(world, approved, proposal)
+    assert event is not None
+    assert "worker" in organization_roster(world, settled, "guild")[0]
+    assert n03.proposals_for(world, settled) == ()
+
+
+def test_unprofitable_consent_is_refused_and_model_cannot_copy_id():
+    from app.services.oae_local_decision import select_local_governance_consents
+    from app.services.state_transition import StateTransitionService
+    from app.schemas import StateDelta, NPCInteractionProposal
+    world, state = governance_case(-80)
+    assert select_local_governance_consents(world, state) == ()
+    before = state.model_copy(deep=True, update={"turn_index": 3})
+    attempted = StateDelta(time_advance_minutes=0, npc_interactions=[NPCInteractionProposal(
+        id="consent-join", actor_character_id="worker", target_character_id="mira",
+        location_id="port", interaction_type="cooperation", summary="冒充同意",
+        caused_by_event_ids=["market-dispute"])])
+    result = StateTransitionService.apply_with_outcome(world, before, attempted, 4)
+    assert not any(e.id == "turn-4-npc-interaction-consent-join" for e in result.state.events)
+    world, state = governance_case()
+    state.events[0].known_by_character_ids = ["mira"]
+    assert select_local_governance_consents(world, state) == ()
+
+
+def test_reviewed_oae_template_reaches_actual_ure_math_and_rebinds_office():
+    from app.services.ure_npc_recipe import accepted_recipe_plan
+    from app.services.state_transition import StateTransitionService
+    from test_local_npc_planner import due, propose
+    from test_ure2_u11_recipe_consumers import configure_npc_recipe
+    world, previous, state = due()
+    configure_npc_recipe(world, previous, state)
+    # Explicit reviewed goal mapping replaces keyword-driven recipe discovery.
+    previous.tasks[0].title = state.tasks[0].title = "开展生产"
+    org = {"offices": {"manager": {"title": "经理", "actions": ["internal_reform"]}},
+           "assignments": {"mira": "manager"}, "recipe_templates": {"g1": ["smelt", "train"]}}
+    world.world_bible.mechanics[CONFIG] = {"organizations": {"guild": org}}
+    batch, runtime = propose(world, previous, state, Disabled())
+    assert runtime.total_calls == 0
+    plan, = batch.npc_plan_creations
+    assert plan.rationale.startswith("u11-recipe:oae-")
+    accepted, warnings = StateTransitionService.apply_social_proposal(world, state, batch)
+    assert accepted.npc_plans[0].id == plan.id, warnings
+    old = accepted.entity_attributes["character:mira"]
+    assert old == state.entity_attributes["character:mira"]
+    outcome = StateTransitionService.apply_npc_recipe_turn(
+        world, accepted, plan.id, scope=("ephemeral", world.id))
+    assert outcome.status == "accepted", outcome.warnings
+    assert outcome.state.entity_attributes["character:mira"] == {
+        **old, "ore": old["ore"] - 2, "iron": old["iron"] + 10, "skill": old["skill"] + 50}
+    assert outcome.state.entity_attributes["character:hero"] == accepted.entity_attributes["character:hero"]
+    assert outcome.state.npc_plans[0].status == "completed"
+    org["offices"]["manager"]["actions"] = []
+    import pytest
+    with pytest.raises(ValueError):
+        accepted_recipe_plan(world, accepted, plan.id)

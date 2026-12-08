@@ -160,8 +160,7 @@ def select_local_oae_recipe(world, state, local_plans):
     from app.services.ure_dynamic_recipe import _catalog
     from app.services.ure_recipe_admission import admit_recipe_proposal
     for plan in local_plans:
-        if (not _explicit_recipe_request(plan.title)
-                or any(s.action_type == "travel" for s in plan.steps)
+        if (any(s.action_type == "travel" for s in plan.steps)
                 or not plan.steps or not plan.steps[0].location_id):
             continue
         payload = _oae_template_payload(world, state, plan)
@@ -250,7 +249,8 @@ def validate_recipe_creation(world, state, proposal):
     if len(originals) != 1:
         return False
     original = originals[0]
-    if (not _explicit_recipe_request(original.title)
+    reviewed_oae = proposal.rationale.startswith(PLAN_MARKER + "oae-") and _oae_template_payload(world, state, original) is not None
+    if ((not _explicit_recipe_request(original.title) and not reviewed_oae)
             or any(s.action_type == "travel" for s in original.steps)
             or not original.steps or not original.steps[0].location_id
             or (proposal.character_id, proposal.goal_id, proposal.title, proposal.source_event_id)

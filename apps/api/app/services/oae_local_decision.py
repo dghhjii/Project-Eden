@@ -28,6 +28,8 @@ def _utility(actor, state, policy, action, benefit, allied=0, risk=0):
 def _reviewed_governance(world):
     from app.services import npl_social_information as n03
     configured = policies(world)
+    if not any(p.governance_intents for p in configured.values()):
+        return
     for definition in n03.definitions(world):
         _, spec, digest = n03.config_for(world, definition.ref.storage_key)
         policy = configured.get(spec.faction_id)
@@ -133,6 +135,8 @@ def select_local_organization_actions(world, state, *, local_actions=(),
         if row is None:
             continue
         members, assignments = organization_roster(world, state, faction_id)
+        if sorted(row.member_character_ids) != sorted(members):
+            continue
         eligible = []
         for actor_id in sorted(members):
             actor = characters.get(actor_id)
@@ -172,15 +176,20 @@ def select_local_organization_actions(world, state, *, local_actions=(),
                 ("internal_reform", policy.cohesion_target - row.cohesion, 0, 2),
                 ("mobilization", policy.influence_target - row.influence, 1, 1),
             ):
-                if benefit <= 0 or action not in office.actions or not permitted(world, state, faction_id, actor.id, action):
+                if benefit <= 0 or action not in office.actions:
                     continue
                 label = "调整内部分工" if action == "internal_reform" else "动员并加强准备"
                 add(_utility(actor, state, policy, action, benefit), faction_id,
                     actor, sources[0], action, f"{names[faction_id]}由{actor.name}发起{label}。",
                     influence_delta=influence, cohesion_delta=cohesion)
-            if "trade" not in office.actions or not permitted(world, state, faction_id, actor.id, "trade"):
+            if "trade" not in office.actions:
                 continue
-            for target_id, target_reps in reps.items():
+            # At most eight counterpart organizations per representative per evaluation.
+            # Rotate by day to avoid starving larger worlds; F3 still validates.
+            targets = [key for key in reps if key > faction_id and reps[key]]
+            offset = (state.day_index - 1) % max(1, len(targets))
+            for target_id in (targets[offset:] + targets[:offset])[:8]:
+                target_reps = reps[target_id]
                 if target_id <= faction_id:
                     continue
                 target = rows[target_id]
@@ -189,7 +198,7 @@ def select_local_organization_actions(world, state, *, local_actions=(),
                 relation = next((rel.score for rel in state.faction_relations
                                  if {rel.faction_a_id, rel.faction_b_id} == {faction_id, target_id}), 0)
                 for other, other_office, other_sources in target_reps:
-                    if other.id == actor.id or "trade" not in other_office.actions or not permitted(world, state, target_id, other.id, "trade"):
+                    if other.id == actor.id or "trade" not in other_office.actions:
                         continue
                     ids = {e.id for e in other_sources}
                     shared = next((e for e in sources if e.id in ids), None)
