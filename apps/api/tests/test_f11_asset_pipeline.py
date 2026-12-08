@@ -87,33 +87,27 @@ def test_duplicate_cell_content_is_rejected_before_metadata_changes(tmp_path):
     assert manifest["portraits"] == []
 
 
-def test_target_report_calculates_sex_age_gaps_and_reserves():
-    from scripts.f11.prepare_full_portraits import portrait_target_report
+def test_report_outputs_actual_inventory_without_fixed_quotas(tmp_path, monkeypatch, capsys):
+    from scripts.f11 import prepare_full_portraits
 
-    counts = {
-        ("female", "young"): 140, ("female", "middle"): 121, ("female", "old"): 57,
-        ("male", "young"): 81, ("male", "middle"): 44, ("male", "old"): 18,
-    }
-    portraits = [
-        {"sex": sex, "age": age}
-        for (sex, age), count in counts.items()
-        for _ in range(count)
-    ]
-    result = portrait_target_report({"portraits": portraits})
-    assert result["current_total"] == 461
-    assert result["target_total"] == 500
-    assert result["new_portraits_required"] == 67
-    assert result["reserve_portraits_required"] == 28
-    assert result["net_additional_to_target"] == 39
-    assert result["add_by_sex_age"] == {
-        "male_young": 19, "male_middle": 26, "male_old": 12,
-        "female_young": 10, "female_middle": 0, "female_old": 0,
-    }
-    assert result["reserve_by_sex_age"] == {
-        "male_young": 0, "male_middle": 0, "male_old": 0,
-        "female_young": 0, "female_middle": 16, "female_old": 12,
-    }
+    pack = tmp_path / "pack"
+    empty_pack(pack)
+    source = tmp_path / "inventory.png"
+    make_sheet(source, 3, 3, 90, 135, 80)
+    process_sheet(source, pack, "female", ["young"] * 9, "3x3")
 
+    monkeypatch.setattr(
+        sys, "argv",
+        ["prepare_full_portraits.py", "report", str(pack)]
+    )
+    prepare_full_portraits.main()
+    result = json.loads(capsys.readouterr().out)
+
+    assert result["portraits"] == 9
+    assert result["sex"] == {"male": 0, "female": 9}
+    assert result["age"] == {"young": 9, "middle": 0, "old": 0}
+    assert result["review_status"] == {"candidate": 9, "approved": 0, "reserve": 0}
+    assert not any("target" in key or "required" in key for key in result)
 
 
 def test_manual_review_updates_provenance_without_changing_assets(tmp_path):
