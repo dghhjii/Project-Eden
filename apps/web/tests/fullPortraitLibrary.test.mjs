@@ -5,7 +5,7 @@ import test from "node:test";
 import ts from "typescript";
 const source = await readFile(new URL("../src/lib/fullPortraitLibrary.ts", import.meta.url), "utf8");
 const {outputText} = ts.transpileModule(source,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.ESNext}});
-const {parseFullPortraitManifest, chooseFullPortrait, resolveFullPortrait, isFullPortraitProfile, visiblePortraitPlans} =
+const {parseFullPortraitManifest, chooseFullPortrait, resolveFullPortrait, isFullPortraitProfile, visiblePortraitPlans, previewPortrait} =
   await import("data:text/javascript;base64,"+Buffer.from(outputText).toString("base64"));
 
 const entry = (id,sex="female",age="young") => ({id,sex,age,src:"/assets/eden-pack/full-portraits/"+sex+"/"+id+".png",width:512,height:768,sha256:"a".repeat(64)});
@@ -51,4 +51,14 @@ test("placeholder PNGs are stable, distinct, transparent and excluded from the o
   const manifest=JSON.parse(await readFile(new URL("manifest.json",root),"utf8"));
   assert.ok(parseFullPortraitManifest(manifest));
   assert.ok(manifest.portraits.every(p=>!p.src.includes("/placeholders/")));
+});
+
+
+test("temporary preview uses explicit age and sex, no random face change on the same pack",()=>{
+  const m=parseFullPortraitManifest(fixture());
+  const a=previewPortrait(m,"world","npc","性别：女；年龄段：老年；");
+  assert.equal(a.id,"d");
+  assert.equal(previewPortrait(m,"world","npc","性别：女；年龄段：老年；").id,a.id);
+  assert.equal(previewPortrait(m,"world","npc","性别：女；年龄：12岁"),null);
+  assert.equal(previewPortrait(m,"world","npc","无明确资料"),null);
 });

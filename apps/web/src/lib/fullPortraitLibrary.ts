@@ -18,7 +18,7 @@ export interface FullPortraitManifest {
 export interface FullPortraitProfile {
   version: 2;
   portraitId: string;
-  source: "catalog";
+  source: "catalog" | "player-upload";
   packVersion: string;
   sex: PortraitSex;
 }
@@ -90,9 +90,10 @@ export function resolveFullPortrait(
 
 /** Runtime validation for API records; an absent image is not an invalid binding. */
 export function isFullPortraitProfile(value: unknown): value is FullPortraitProfile {
-  return isObject(value) && value.version === 2 && value.source === "catalog" &&
+  return isObject(value) && value.version === 2 && (value.source === "catalog" || value.source === "player-upload") &&
     typeof value.portraitId === "string" && IDENTIFIER.test(value.portraitId) &&
-    typeof value.packVersion === "string" && IDENTIFIER.test(value.packVersion) && sexOK(value.sex);
+    typeof value.packVersion === "string" && IDENTIFIER.test(value.packVersion) && sexOK(value.sex) &&
+    (value.source !== "player-upload" || (HASH.test(value.portraitId) && value.packVersion === "player-upload"));
 }
 
 /** Keep speaker visible, deduplicate, preserve plan order and never mutate the scene. */
@@ -102,4 +103,19 @@ export function visiblePortraitPlans<T extends {character_id: string}>(plans: T[
   const speaker = distinct.find(p => p.character_id === speakerId);
   if (speaker && !result.includes(speaker)) result[result.length - 1] = speaker;
   return result;
+}
+
+/** Non-saved preview never writes state and uses only explicit world appearance labels. */
+export function previewPortrait(manifest: FullPortraitManifest, worldId: string, characterId: string, description: string): FullPortrait | null {
+  const sexValues = [...description.matchAll(/(?:^|[；;，,。\s])性别\s*[:：]\s*(男(?:性)?|女(?:性)?)(?=$|[；;，,。\s])/g)].map(m=>m[1].startsWith("男")?"male":"female");
+  const sexes = [...new Set(sexValues)];
+  const stages = [...new Set([...description.matchAll(/(?:^|[；;，,。\s])(?:外观)?年龄段\s*[:：]\s*(青年|中年|老年|儿童|少年)(?=$|[；;，,。\s])/g)].map(m=>m[1]))];
+  const years = [...new Set([...description.matchAll(/(?:^|[；;，,。\s])年龄\s*[:：]\s*(\d{1,3})\s*岁?(?=$|[；;，,。\s])/g)].map(m=>Number(m[1])))];
+  if(sexes.length!==1 || stages.some(s=>s==="儿童"||s==="少年") || (years.length===1&&years[0]<18))return null;
+  const stageMap:Record<string,PortraitAge>={青年:"young",中年:"middle",老年:"old"};
+  const age=stages.length===1?stageMap[stages[0]]:stages.length>1?undefined:years.length===1&&years[0]<=150?(years[0]<40?"young":years[0]<65?"middle":"old"):undefined;
+  const candidates=manifest.portraits.filter(p=>p.sex===sexes[0]&&(!age||p.age===age)).sort((a,b)=>a.id.localeCompare(b.id));
+  let hash=2166136261;
+  for(const ch of JSON.stringify([worldId,characterId]))hash=Math.imul(hash^ch.charCodeAt(0),16777619);
+  return candidates[(hash>>>0)%candidates.length]??null;
 }

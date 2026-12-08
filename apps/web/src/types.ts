@@ -164,7 +164,7 @@ export interface WorldDefinition {
 
 export type SceneMood = "mystery" | "warm" | "tension" | "somber" | "serene";
 export type SceneTransition = "cut" | "fade" | "dissolve";
-export type SceneSlot = "left" | "center" | "right";
+export type SceneSlot = "far_left" | "left" | "center" | "right" | "far_right";
 export type CharacterExpression = "neutral" | "smile" | "serious" | "surprised" | "sad" | "angry" | "thinking";
 
 export interface SceneCharacterPlan {

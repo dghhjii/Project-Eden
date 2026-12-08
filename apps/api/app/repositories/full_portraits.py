@@ -61,6 +61,7 @@ def load_catalogue() -> PortraitCatalogue | None:
 # does not permit assigning a catalogue image.
 _SEX = re.compile(r"(?:^|[；;，,。\s])性别\s*[:：]\s*(男(?:性)?|女(?:性)?)(?=$|[；;，,。\s])")
 _AGE = re.compile(r"(?:^|[；;，,。\s])年龄\s*[:：]\s*(\d{1,3})\s*岁?(?=$|[；;，,。\s])")
+_STAGE = re.compile(r"(?:^|[；;，,。\s])(?:外观)?年龄段\s*[:：]\s*(青年|中年|老年|儿童|少年)(?=$|[；;，,。\s])")
 
 
 def portrait_identity(character: dict) -> tuple[Sex | None, Age | None]:
@@ -69,12 +70,17 @@ def portrait_identity(character: dict) -> tuple[Sex | None, Age | None]:
         return None, None
     sexes = {"male" if v.startswith("男") else "female" for v in _SEX.findall(description)}
     ages = {int(v) for v in _AGE.findall(description)}
+    stages = set(_STAGE.findall(description))
     sex = next(iter(sexes)) if len(sexes) == 1 else None
     years = next(iter(ages)) if len(ages) == 1 else None
     age = None
     if years is not None and 18 <= years <= 150:
         age = "young" if years < 40 else "middle" if years < 65 else "old"
     # A known minor is not assigned an adult portrait by this initial slice.
-    if years is not None and years < 18:
+    if (years is not None and years < 18) or stages & {"儿童", "少年"}:
         return None, None
+    if len(stages) == 1:
+        age = {"青年": "young", "中年": "middle", "老年": "old"}.get(next(iter(stages)))
+    elif len(stages) > 1:
+        age = None
     return sex, age

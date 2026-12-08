@@ -129,3 +129,22 @@ def test_scene_director_excludes_scheduled_npc_at_another_location() -> None:
     ))
     normalized = normalize_scene_plan(world, state, turn)
     assert all(item.character_id != "lyra" for item in normalized.scene.characters)
+
+
+def test_scene_director_supports_five_distinct_visible_roles_and_prioritizes_speaker():
+    world = make_world()
+    world.world_bible.characters.extend([
+        CharacterProfile(id=f"npc_{i}", name=f"角色{i}") for i in range(4)
+    ])
+    slots = ("far_left", "left", "center", "right", "far_right")
+    proposed = ScenePlan(characters=[
+        SceneCharacterPlan(character_id=key, slot=slot)
+        for key, slot in zip(("mira", "npc_0", "npc_1", "npc_2", "npc_3"), slots)
+    ])
+    normalized = normalize_scene_plan(world, WorldState(), make_turn(proposed))
+    assert len(normalized.scene.characters) == 5
+    assert len({p.slot for p in normalized.scene.characters}) == 5
+    assert len({p.character_id for p in normalized.scene.characters}) == 5
+    assert next(p for p in normalized.scene.characters if p.character_id == "lyra").emphasis
+    assert len(proposed.characters) == 5
+    assert all(p.character_id != "lyra" for p in proposed.characters)

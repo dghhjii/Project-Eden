@@ -7,7 +7,6 @@ from app.repositories import full_portraits
 from app.repositories.sessions import create_session, get_session
 from test_local_npc_behavior import offline, fixture
 from test_f6_exit_matrix import NEUTRAL
-from test_f11_appearances import PROFILE
 
 
 def install_catalogue(tmp_path, monkeypatch):
@@ -62,7 +61,7 @@ def test_assignment_is_balanced_fixed_and_restorable(offline, tmp_path, monkeypa
     assert assign(offline, session, "fixture_other") == second
 
 
-def test_unknown_identity_legacy_and_bad_catalogue(offline, tmp_path, monkeypatch):
+def test_unknown_identity_and_bad_catalogue(offline, tmp_path, monkeypatch):
     manifest, data = install_catalogue(tmp_path, monkeypatch)
     world = world_fixture()
     world.world_bible.characters[1].appearance = "未知"
@@ -70,8 +69,8 @@ def test_unknown_identity_legacy_and_bad_catalogue(offline, tmp_path, monkeypatc
     assert assign(offline, session, "mira") is None
     url = f"/api/sessions/{session}/appearances/mira"
     generation = offline.get(url).json()["generation"]
-    assert offline.put(url, json={"generation": generation, "profile": PROFILE}).status_code == 200
-    assert assign(offline, session, "mira") == PROFILE
+    assert offline.put(url, json={"generation": generation, "profile": {"version": 1}}).status_code == 405
+    assert assign(offline, session, "mira") is None
     data["portraits"][0]["src"] = "/../private.png"
     manifest.write_text(json.dumps(data), encoding="utf-8")
     assert assign(offline, session, "fixture_other") is None

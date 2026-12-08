@@ -258,7 +258,7 @@ class WorldDefinition(BaseModel):
 
 SceneMood = Literal["mystery", "warm", "tension", "somber", "serene"]
 SceneTransition = Literal["cut", "fade", "dissolve"]
-SceneSlot = Literal["left", "center", "right"]
+SceneSlot = Literal["far_left", "left", "center", "right", "far_right"]
 CharacterExpression = Literal["neutral", "smile", "serious", "surprised", "sad", "angry", "thinking"]
 
 
@@ -273,7 +273,7 @@ class ScenePlan(BaseModel):
     background_location_id: str | None = Field(default=None, max_length=64)
     mood: SceneMood = "mystery"
     transition: SceneTransition = "fade"
-    characters: list[SceneCharacterPlan] = Field(default_factory=list, max_length=3)
+    characters: list[SceneCharacterPlan] = Field(default_factory=list, max_length=5)
 
 
 class StoryTurn(BaseModel):
