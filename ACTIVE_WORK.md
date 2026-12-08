@@ -6,7 +6,8 @@
 
 ### 远端位置
 - 唯一实施分支：`assets/f11-v2-placeholder-fallback-20261208`
-- 当前 HEAD：`d7c3f4a166b3c7e643100997ff448da26dba1793`
+- 最新功能代码/范围提交：`d7c3f4a166b3c7e643100997ff448da26dba1793`（背景主题回退、校园背景映射、库存报告去配额及对应测试/文档）。
+- 当前分支精确 HEAD：以 [PR #313](https://github.com/dghhjii/Project-Eden/pull/313) 页面实时显示为准；后续仅状态文档同步提交不改变上述功能代码。
 - PR #313：[F11 V2.0 Lightweight Complete Portrait and Scene Integration](https://github.com/dghhjii/Project-Eden/pull/313)，开放 Draft，base `feature/f11-v2-full-portrait-foundation-20261208`，尚未合并。
 - PR #312 是 V2 基础代码依赖，仍开放且未合并；保留 stacked PR 关系，不擅自改 base。
 - PR #315 背景独立化及旧组合器清理已并入本分支，PR #315 已关闭并合并到本分支。
