@@ -28,8 +28,8 @@ jobs:
           cache-dependency-path: apps/api/requirements.txt
       - name: Install dependencies
         run: python -m pip install -r requirements.txt
-      - name: Record exact SHA and run NPL3-02 final bounded effects, batch entities, opportunities and URE consumer matrix
+      - name: Record exact SHA and run NPL3-03 advanced consumer slice and existing NPL3 matrix
         run: |
           git rev-parse HEAD
           export EDEN_DATABASE_PATH="$RUNNER_TEMP/eden-npl3-targeted.sqlite3"
-          python -m pytest tests/test_npl3_mechanism.py tests/test_npl3_effects.py tests/test_npl2_n03_social_information.py tests/test_objective_work.py tests/test_oae_operations.py tests/test_ure2_u11_recipe_consumers.py -q -ra --durations=10
+          python -m pytest tests/test_npl3_mechanism.py tests/test_npl3_effects.py tests/test_npl3_advanced.py tests/test_npl2_n03_social_information.py tests/test_objective_work.py tests/test_oae_operations.py tests/test_ure2_u11_recipe_consumers.py -q -ra --durations=10
