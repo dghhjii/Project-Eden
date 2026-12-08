@@ -27,4 +27,4 @@
 
 - 局部属性快照/一次性恢复已实现于 `test_npl3_local_restore.py`，复用 F3 `WorldState.entity_states`，无新表/数据库；只允许不承担成本、转账、生产、对抗计数或生命账户的有界个人属性。待 CI 验证；不回滚物品、资金、交易或其他角色。
 
-- 局部属性快照首轮 CI 48091313878：215 passed / 2 failed。已定位目录投影缺口；通过既有 `build_legacy_entity_catalog` 接入 `runtime_attribute_checkpoints`，不放宽 F3 实体目录校验。修复版专项待测。
+- 局部属性快照首轮 CI 48091313878：215 passed / 2 failed。CI 48092700919 的直接候选测试进一步定位为 `EntityRef` 不可哈希，已改用稳定 `storage_key` 做唯一性检查；共享目录投影已接入，消费回执同时核对实际恢复机制授权。修复版待测。

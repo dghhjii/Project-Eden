@@ -285,7 +285,7 @@ def _has_checkpoint_step(spec, kind, checkpoint_id, attribute_id, source_id=None
 
 def validate_attribute_checkpoints(world,state,configs):
     rows=[row for row in state.entity_states if CHECKPOINT in row.components or row.ref.id.startswith(CHECKPOINT_PREFIX)]
-    if len(rows)>MAX_CHECKPOINTS or len({row.ref for row in rows})!=len(rows):
+    if len(rows)>MAX_CHECKPOINTS or len({row.ref.storage_key for row in rows})!=len(rows):
         raise ValueError("attribute checkpoint capacity or identity")
     package=resolve_world_profile(world.world_bible).rule_package
     if rows and package is None:
@@ -310,8 +310,14 @@ def validate_attribute_checkpoints(world,state,configs):
         if (record.consumed_turn is None)!=(record.consume_receipt is None) or (
                 record.consumed_turn is None)!=(record.consumer_mechanism_id is None):
             raise ValueError("incomplete checkpoint consumption")
-        if record.consumed_turn is not None and not record.captured_turn<record.consumed_turn<=state.turn_index:
-            raise ValueError("invalid checkpoint consumption chronology")
+        if record.consumed_turn is not None:
+            if not record.captured_turn<record.consumed_turn<=state.turn_index:
+                raise ValueError("invalid checkpoint consumption chronology")
+            consumer=configs.get(record.consumer_mechanism_id)
+            if (consumer is None or consumer[1].owner_id!=record.owner_id
+                    or not _has_checkpoint_step(consumer[1],"restore_attribute",record.checkpoint_id,
+                        record.attribute_id,source_id=record.source_mechanism_id)):
+                raise ValueError("attribute checkpoint consumer is no longer authorized")
         for receipt_id,turn,mechanism_id in (
             (record.capture_receipt,record.captured_turn,record.source_mechanism_id),
             (record.consume_receipt,record.consumed_turn,record.consumer_mechanism_id)):
