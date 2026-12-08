@@ -42,12 +42,20 @@ def _social_audience(world: WorldDefinition, state: WorldState) -> set[str]:
         if character.simulation_tier == "supporting"
         and character.name != world.protagonist_name
     }
+    from app.services.oae_organization import policies, organization_roster
+    configured = policies(world)
     factions = {faction.id: faction for faction in world.world_bible.factions}
     for faction_state in state.faction_states:
         faction = factions.get(faction_state.faction_id)
         if faction is None:
             continue
         members = [key for key in faction_state.member_character_ids if key in characters]
+        if faction.id in configured:
+            _, offices = organization_roster(world, state, faction.id)
+            audience.update(key for key in members if key in offices
+                            and characters[key].name != world.protagonist_name
+                            and characters[key].simulation_tier != 'background')
+            continue
         leader = next((key for key in members
                        if faction.leader.strip() in {key, characters[key].name}), None)
         if leader:

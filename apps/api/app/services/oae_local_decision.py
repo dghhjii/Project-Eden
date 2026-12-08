@@ -1,0 +1,144 @@
+"""OAE-02 local organization candidates; existing F4/F2/F3 owns acceptance."""
+from hashlib import sha256
+
+from app.schemas import FactionActionProposal
+from app.services.actor_evidence import actor_known_events
+from app.services.oae_organization import policies, organization_roster, permitted
+from app.services.runtime_scheduler import schedule_candidates, SOCIAL_LIMITS
+
+
+def _personal(actor, state, action):
+    active = {g.goal_id for g in state.npc_goals
+              if g.character_id == actor.id and g.status == "active"}
+    priority = max((g.priority for g in actor.goals if g.id in active), default=0)
+    if actor.psychology is None:
+        return priority
+    facet, value = (("organization", "achievement") if action != "trade"
+                    else ("compassion", "benevolence"))
+    return priority + (actor.psychology.facet(facet) + actor.psychology.value(value) - 100) // 10
+
+
+def _utility(actor, state, policy, action, benefit, allied=0, risk=0):
+    return (policy.organization_weight * benefit
+            + policy.personal_weight * _personal(actor, state, action)
+            + policy.allied_weight * allied - policy.action_cost
+            - policy.risk_weight * risk)
+
+
+def select_local_organization_actions(world, state, *, local_actions=(),
+                                      trigger_event_ids=None, accepted_state=None):
+    """Deterministic positive utility or wait. No state mutation or provider.
+    Trade needs two authorized representatives, common known evidence and
+    positive marginal utility for both sides. Inventory is checked locally;
+    hidden facts are not inserted into a character's knowledge or model input.
+    """
+    configured = policies(world)
+    if not configured:
+        return ()
+    characters = {c.id: c for c in world.world_bible.characters}
+    rows = {row.faction_id: row for row in state.faction_states}
+    names = {f.id: f.name for f in world.world_bible.factions}
+    reserved = {a.character_id for a in local_actions}
+    reps = {}
+    for faction_id, policy in sorted(configured.items()):
+        row = rows.get(faction_id)
+        if row is None:
+            continue
+        members, assignments = organization_roster(world, state, faction_id)
+        eligible = []
+        for actor_id in sorted(members):
+            actor = characters.get(actor_id)
+            office = policy.offices.get(assignments.get(actor_id, ""))
+            if (actor is None or office is None or actor.name == world.protagonist_name
+                    or actor_id in reserved or actor.simulation_tier == "background"):
+                continue
+            sources = sorted(
+                (e for e in actor_known_events(state, actor_id)
+                 if e.turn_index > row.last_updated_turn
+                 and (trigger_event_ids is None or e.id in trigger_event_ids)
+                 and e.event_type != "faction_action"),
+                key=lambda e: (-e.turn_index, -e.importance, e.id),
+            )
+            if sources:
+                eligible.append((actor, office, sources))
+        reps[faction_id] = sorted(eligible, key=lambda item: (-item[1].rank, item[0].id))[:4]
+    ranked = []
+
+    def add(score, faction_id, actor, source, action, summary, **kwargs):
+        if score <= 0:
+            return
+        key = sha256(repr((state.turn_index, faction_id, actor.id, source.id,
+                           action, kwargs)).encode()).hexdigest()[:32]
+        proposal = FactionActionProposal(
+            id="oae-" + key, faction_id=faction_id, action_type=action,
+            actor_character_ids=[actor.id], source_event_id=source.id,
+            summary=summary[:500], **kwargs,
+        )
+        ranked.append((-score, faction_id, actor.id, proposal.id, proposal))
+
+    for faction_id, eligible in reps.items():
+        row = rows[faction_id]
+        policy = configured[faction_id].decision
+        for actor, office, sources in eligible:
+            for action, benefit, influence, cohesion in (
+                ("internal_reform", policy.cohesion_target - row.cohesion, 0, 2),
+                ("mobilization", policy.influence_target - row.influence, 1, 1),
+            ):
+                if benefit <= 0 or action not in office.actions or not permitted(world, state, faction_id, actor.id, action):
+                    continue
+                label = "调整内部分工" if action == "internal_reform" else "动员并加强准备"
+                add(_utility(actor, state, policy, action, benefit), faction_id,
+                    actor, sources[0], action, f"{names[faction_id]}由{actor.name}发起{label}。",
+                    influence_delta=influence, cohesion_delta=cohesion)
+            if "trade" not in office.actions or not permitted(world, state, faction_id, actor.id, "trade"):
+                continue
+            for target_id, target_reps in reps.items():
+                if target_id <= faction_id:
+                    continue
+                target = rows[target_id]
+                target_policy = configured[target_id].decision
+                common = sorted(set(row.resource_levels) & set(target.resource_levels))[:8]
+                relation = next((rel.score for rel in state.faction_relations
+                                 if {rel.faction_a_id, rel.faction_b_id} == {faction_id, target_id}), 0)
+                for other, other_office, other_sources in target_reps:
+                    if other.id == actor.id or "trade" not in other_office.actions or not permitted(world, state, target_id, other.id, "trade"):
+                        continue
+                    ids = {e.id for e in other_sources}
+                    shared = next((e for e in sources if e.id in ids), None)
+                    if shared is None:
+                        continue
+                    for give in common:
+                        for receive in common:
+                            if give == receive:
+                                continue
+                            a, b = row.resource_levels[give], row.resource_levels[receive]
+                            c, d = target.resource_levels[give], target.resource_levels[receive]
+                            if not (a > 0 and b < 100 and c < 100 and d > 0):
+                                continue
+                            gain, other_gain = a - b - 1, d - c - 1
+                            if min(gain, other_gain) <= 0:
+                                continue
+                            scores = [_utility(person, state, decision, "trade", benefit,
+                                               max(0, relation) // 10, max(0, -relation))
+                                      for person, decision, benefit in
+                                      ((actor, policy, gain), (other, target_policy, other_gain))]
+                            add(min(scores), faction_id, actor, shared, "trade",
+                                f"{names[faction_id]}与{names[target_id]}交换一单位{give}与一单位{receive}。",
+                                target_faction_id=target_id, target_character_ids=[other.id],
+                                resource_deltas={give: -1, receive: 1},
+                                target_resource_deltas={give: 1, receive: -1})
+    selected, groups, people = [], set(), set(reserved)
+    for *_, proposal in sorted(ranked, key=lambda item: item[:-1]):
+        participants = set(proposal.actor_character_ids + proposal.target_character_ids)
+        factions = {proposal.faction_id}
+        if proposal.target_faction_id:
+            factions.add(proposal.target_faction_id)
+        if groups & factions or people & participants:
+            continue
+        selected.append(proposal)
+        groups.update(factions)
+        people.update(participants)
+        if len(selected) >= SOCIAL_LIMITS.faction_actions:
+            break
+    return schedule_candidates(local_actions, selected, (), (),
+                               accepted_state=accepted_state if accepted_state is not None else state).faction_actions

@@ -22,9 +22,20 @@ class Office(DomainModel):
     rank: StrictInt = Field(default=0, ge=0, le=100)
 
 
+class LocalDecisionPolicy(DomainModel):
+    personal_weight: StrictInt = Field(default=1, ge=0, le=10)
+    organization_weight: StrictInt = Field(default=2, ge=0, le=10)
+    allied_weight: StrictInt = Field(default=1, ge=0, le=10)
+    action_cost: StrictInt = Field(default=15, ge=1, le=1000)
+    risk_weight: StrictInt = Field(default=1, ge=0, le=10)
+    cohesion_target: StrictInt = Field(default=80, ge=0, le=100)
+    influence_target: StrictInt = Field(default=70, ge=0, le=100)
+
+
 class OrganizationPolicy(DomainModel):
     kind: Literal["organization", "department", "faction", "alliance"] = "organization"
     parent_id: StrictStr | None = Field(default=None, min_length=1, max_length=64)
+    decision: LocalDecisionPolicy = Field(default_factory=LocalDecisionPolicy)
     offices: dict[StrictStr, Office] = Field(default_factory=dict, max_length=16)
     assignments: dict[StrictStr, StrictStr] = Field(default_factory=dict, max_length=100)
     strength_attributes: dict[Action, StrictStr] = Field(default_factory=dict, max_length=8)
