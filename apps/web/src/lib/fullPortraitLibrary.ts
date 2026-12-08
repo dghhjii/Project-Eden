@@ -89,7 +89,7 @@ export function resolveFullPortrait(
 ): FullPortrait | null {
   if (profile.version !== 2 || profile.source !== "catalog") return null;
   // Once assigned, reference the stable id; never reroll based on changed order.
-  return manifest.portraits.find(p => p.id === profile.portraitId) ?? null;
+  return manifest.portraits.find(p => p.id === profile.portraitId && p.sex === profile.sex) ?? null;
 }
 
 /** Runtime validation for API records; an absent image is not an invalid binding. */
@@ -115,7 +115,8 @@ export function previewPortrait(manifest: FullPortraitManifest, worldId: string,
   const sexes = [...new Set(sexValues)];
   const stages = [...new Set([...description.matchAll(/(?:^|[；;，,。\s])(?:外观)?年龄段\s*[:：]\s*(青年|中年|老年|儿童|少年)(?=$|[；;，,。\s])/g)].map(m=>m[1]))];
   const years = [...new Set([...description.matchAll(/(?:^|[；;，,。\s])年龄\s*[:：]\s*(\d{1,3})\s*岁?(?=$|[；;，,。\s])/g)].map(m=>Number(m[1])))];
-  if(sexes.length!==1 || stages.some(s=>s==="儿童"||s==="少年") || (years.length===1&&years[0]<18))return null;
+  if(sexes.length!==1 || stages.some(s=>s==="儿童"||s==="少年") || years.some(value=>value<18))return null;
+  if(years.length>1)return null;
   const stageMap:Record<string,PortraitAge>={青年:"young",中年:"middle",老年:"old"};
   const age=stages.length===1?stageMap[stages[0]]:stages.length>1?undefined:years.length===1&&years[0]<=150?(years[0]<40?"young":years[0]<65?"middle":"old"):undefined;
   if(!age)return null;
