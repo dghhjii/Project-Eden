@@ -42,16 +42,16 @@ A failure is reported as a failure; a local fallback is not counted as a success
 
 ## Cost and safety limits
 
-The harness enforces all of the following:
+The initial six-check diagnostic used a maximum of 8 provider requests and a US$0.10 preflight ceiling. The subsequent 20-turn diagnostic uses:
 
-- Maximum **8 provider requests**.
-- Maximum **US$0.10 conservative preflight estimate** for the entire run.
-- World Compiler preserves the production request shape and leaves max_tokens unset; the cost guard reserves the provider's 64K thinking-mode default. Other explicit DeepSeek requests are capped at **8,192 output tokens**.
+- Maximum **80 provider requests**.
+- Maximum **US$0.25 conservative estimated run cost**.
+- Primary model HTTP timeout defaults to **240 seconds**, configurable through `LLM_TIMEOUT_SECONDS` within 10–600 seconds. Invalid values revert to 240.
+- World Compiler preserves the production request shape and leaves `max_tokens` unset; the cost guard reserves the provider's 64K thinking-mode default. Explicit gameplay DeepSeek requests are capped at **8,192 output tokens**.
 - Only the exact two model IDs and two exact provider endpoints above.
 - Temporary SQLite database; no formal or user saves.
 - No source novels, private materials, real player saves, prompts, completions, headers or API keys in logs or report artifacts.
-- Diagnostic HTTP timeout is **180 seconds**. The production primary client remains at **60 seconds**; this difference is important to the result below.
-- Sanitized JSON report retained for 7 days.
+- Sanitized JSON reports retained for 7 days.
 
 Cost estimates use conservative DeepSeek peak prices: input $0.30/M, output $1.20/M, cache read $0.006/M. Off-peak rates are lower: input $0.15/M, output $0.60/M, cache read $0.003/M. JEV 1.14.0 is budgeted at $0.042/M input and $0 output/cache. These are usage-based estimates, not an invoice. Reconcile exact charges in Command Code Studio → Usage.
 
@@ -92,21 +92,53 @@ From the measured gameplay turn:
 
 A straight-line 100-turn projection is roughly **$0.25–$0.50**, including one initial world construction, depending on peak/off-peak pricing. This is an extrapolation from one gameplay turn, not a measured 100-turn run. More NPCs, factions, longer context and additional model calls can increase the cost.
 
-### Production blocker
+### Follow-up: 20 real saved turns — 2026-12-08
 
-The test harness used a 180-second HTTP timeout to isolate model capability. The existing production primary client still has a 60-second timeout. The successful world-compilation calls took approximately **159–171 seconds**, so the current production timeout can still trigger local fallback before the model finishes.
+GitHub run: [48001782978](https://github.com/dghhjii/Project-Eden/actions/runs/48001782978). The workflow conclusion is FAIL because its social-simulation coverage assertion was not met. The 20 gameplay turns themselves all completed and passed their saved-state checks:
 
-Therefore, the conclusion is:
+- **20/20 turns committed and reloaded** from the same temporary SQLite session.
+- **0 fallback turns**, **0 failed provider requests**, no budget block.
+- 10 real DeepSeek narrative turns, 5 real JEV semantic routes, 5 deterministic local structured actions.
+- Each turn's index, saved world state and current story turn matched after reload; clock and usage counters did not regress; event IDs remained unique.
+- World Compiler returned a schema-valid world with **3 characters, 2 factions and 3 locations** in **121.79 seconds**.
+- Average DeepSeek narrative latency: **28.50 seconds** (maximum 44.52s); JEV routing average **0.68s**; local structured action average **0.03s**.
 
-- Real DeepSeek + JEV capability: **proven for the tested paths**.
-- Current production integration settings: **not yet fully ready**, because the primary timeout is too short for world compilation.
-- Large-scale NPC, multi-genre and 100-turn cost/performance: **not yet measured**.
-- This is a diagnostic result, **not formal F10 acceptance**.
+Usage-based cost at conservative peak rates:
+
+| Scope | Estimated cost |
+|---|---:|
+| World construction | **$0.0141933** |
+| 20 gameplay turns | **$0.0429289** |
+| Combined | **$0.0571222** |
+
+The combined run used 84,003 input tokens, 28,071 output tokens and 1,280 cached input tokens across 16 provider calls (11 DeepSeek, 5 JEV). These are provider-usage estimates, not an invoice.
+
+The 20-turn fixture did not trigger background NPC/faction simulation: no `social_simulation` usage entry or typed NPC decision was recorded. The harness created the session from the fixture's world but did not carry over its seeded initial state/request. This is a test-setup coverage gap; it is not evidence that the provider request failed. The run recorded 29 state warnings but intentionally retained only their count, not the warning text; their causes therefore remain unclassified.
+
+### Follow-up: isolated JEV social consumer — 2026-12-08
+
+GitHub run: [48003909332](https://github.com/dghhjii/Project-Eden/actions/runs/48003909332). **3/3 PASS**:
+
+- JEV SystemOne returned typed decisions.
+- JEV confirmed a clear player action; the local rule engine settled energy from 50 to 49 and advanced game time.
+- JEV NPC/faction social batch was consumed; **2 typed decisions** were recorded, with both `action_routing` and `social_simulation` present in the usage ledger.
+
+This focused check made 3 JEV calls (2,460 input tokens, 215 output tokens), estimated at **$0.00010332** using the published usage rates.
+
+### Current conclusion
+
+- Real DeepSeek world construction and narrative generation: **verified on the tested paths**.
+- Real JEV action routing and local rule settlement: **verified**.
+- Real JEV NPC/faction simulation: **verified separately; 2 typed decisions consumed**.
+- Primary timeout: **240-second default is now configurable and the 121.79-second world compile completed successfully**.
+- 20 consecutive saved turns: **20/20 passed persistence and continuity checks**, though the workflow remains marked FAIL because social simulation was not triggered in that particular session fixture.
+- 29 state warnings from the 20-turn run remain unclassified because their text was not retained.
+- 100-turn, multi-genre and large-NPC-scale performance/cost remain unmeasured.
+- These are isolated diagnostics, **not formal F10 acceptance**.
 
 ## How to run again
 
-1. Keep the API key only as the repository Actions Secret **EDEN_TEST_API_KEY**; never put it in source files or chat.
-2. Open the [manual diagnostic workflow](https://github.com/dghhjii/Project-Eden/actions/workflows/real-model-capability-cost.yml) on branch **experiment/real-model-capability-cost-20261208**.
-3. Choose **full** for the complete DeepSeek + JEV matrix, or **jev-only** for a lower-cost JEV check.
+- [20-turn real-model diagnostic](https://github.com/dghhjii/Project-Eden/actions/workflows/real-model-capability-cost.yml)
+- [Focused JEV NPC/faction diagnostic](https://github.com/dghhjii/Project-Eden/actions/workflows/real-model-social-consumer.yml)
 
-The workflow is manual-only and restricted to this experiment branch. It does not run on normal project branches or main. Do not merge this diagnostic branch into the product line. After the final diagnostic, revoke the temporary key and delete the repository secret.
+Both workflows are restricted to **experiment/real-model-capability-cost-20261208** and do not run on normal project branches or main. Do not merge this diagnostic branch into the product line. Keep the API key only as repository Actions Secret **EDEN_TEST_API_KEY**; after all required diagnostics, revoke the temporary key and delete the repository secret. The key previously pasted into chat should be considered exposed and must not be reused.
