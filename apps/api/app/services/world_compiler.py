@@ -98,6 +98,12 @@ def _normalize_world(world: WorldDefinition) -> WorldDefinition:
 
     bible = world.world_bible
     bible.central_premise = bible.central_premise.strip() or world.premise
+    from app.services.oae_organization import CONFIG as OAE_CONFIG, policies as oae_policies
+    organization_config = bible.mechanics.get(OAE_CONFIG)
+    organization_members = {}
+    if OAE_CONFIG in bible.mechanics:
+        organization_members = {fid: sorted(ch.id for ch in bible.characters if fid in ch.faction_ids)
+                                for fid in oae_policies(world)}
     profile = resolve_world_profile(bible)
     bible.genre, bible.era, bible.tone = profile.genre, profile.era, profile.tone
     if profile.rule_package is None:
@@ -105,6 +111,8 @@ def _normalize_world(world: WorldDefinition) -> WorldDefinition:
         bible.unresolved_questions.append("通用行动规则未通过本地校验，已停用；不影响基础剧情。")
     else:
         bible.mechanics = profile.rule_package.model_dump(mode="json")
+    if organization_config is not None:
+        bible.mechanics[OAE_CONFIG] = organization_config
 
     collections = [
         (bible.rules, "rule", "title"),
@@ -219,6 +227,11 @@ def _normalize_world(world: WorldDefinition) -> WorldDefinition:
     bible.unresolved_questions = list(dict.fromkeys(
         question.strip() for question in bible.unresolved_questions if question.strip()
     ))[:20]
+    if organization_config is not None:
+        current_members = {fid: sorted(ch.id for ch in bible.characters if fid in ch.faction_ids)
+                           for fid in oae_policies(world)}
+        if current_members != organization_members:
+            raise ValueError("OAE normalization changed reviewed organization membership")
     return world
 
 
@@ -366,6 +379,11 @@ async def compile_world_candidate(request: WorldCompileRequest) -> CompilationCa
                 # template. Drop the whole action, never convert it to guaranteed
                 # success by removing only the check predicate.
                 mechanics = bible.get("mechanics")
+                if isinstance(mechanics, dict):
+                    # The model is not an authority for initial roles, consent,
+                    # or numerical organization templates. Manual review owns them.
+                    from app.services.oae_organization import CONFIG as OAE_CONFIG
+                    mechanics.pop(OAE_CONFIG, None)
                 actions = mechanics.get("actions") if isinstance(mechanics, dict) else None
                 if isinstance(actions, dict):
                     from app.services.opportunity_rules import rule_id, decline_rule_id

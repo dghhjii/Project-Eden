@@ -144,12 +144,15 @@ def _oae_template_payload(world, state, plan):
                and permitted(world, state, fid, plan.character_id, "internal_reform")]
     if len(matches) != 1:
         return None
-    fid, rules = matches[0]
-    recipe_id = "oae-" + sha256(repr((fid, plan.goal_id, rules)).encode()).hexdigest()[:32]
+    fid, template = matches[0]
+    rules = template if isinstance(template, list) else template.capabilities
+    edges = ([[i-1, i] for i in range(1, len(rules))] if isinstance(template, list)
+             else sorted(template.edges, key=lambda edge: (edge[1], edge[0])))
+    recipe_id = "oae-" + sha256(repr((fid, plan.goal_id, rules, edges)).encode()).hexdigest()[:32]
     nodes = [{"node_id": f"s{i}", "capability_id": key, "repeat": 1}
              for i, key in enumerate(rules)]
     return {"version": 2, "recipe_id": recipe_id, "nodes": nodes,
-            "edges": [[f"s{i-1}", f"s{i}"] for i in range(1, len(nodes))]}
+            "edges": [[f"s{a}", f"s{b}"] for a, b in edges]}
 
 
 def select_local_oae_recipe(world, state, local_plans):

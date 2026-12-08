@@ -40,12 +40,18 @@ class GovernanceIntent(DomainModel):
     leader_benefit: StrictInt = Field(default=30, ge=-100, le=100)
 
 
+class ReviewedRecipeTemplate(DomainModel):
+    # A bounded graph over existing U11 capability IDs, never executable code.
+    capabilities: list[StrictStr] = Field(min_length=2, max_length=6)
+    edges: list[list[StrictInt]] = Field(default_factory=list, max_length=15)
+
+
 class OrganizationPolicy(DomainModel):
     kind: Literal["organization", "department", "faction", "alliance"] = "organization"
     parent_id: StrictStr | None = Field(default=None, min_length=1, max_length=64)
     decision: LocalDecisionPolicy = Field(default_factory=LocalDecisionPolicy)
     # Reviewed goal -> ordered URE capability IDs. Rebound at creation/execution.
-    recipe_templates: dict[StrictStr, list[StrictStr]] = Field(default_factory=dict, max_length=8)
+    recipe_templates: dict[StrictStr, list[StrictStr] | ReviewedRecipeTemplate] = Field(default_factory=dict, max_length=8)
     governance_intents: dict[StrictStr, GovernanceIntent] = Field(default_factory=dict, max_length=8)
     offices: dict[StrictStr, Office] = Field(default_factory=dict, max_length=16)
     assignments: dict[StrictStr, StrictStr] = Field(default_factory=dict, max_length=100)
@@ -76,7 +82,14 @@ def policies(world):
             raise ValueError("OAE invalid strength attribute")
         if any(key not in faction.resources for key in policy.controlled_resources.values()):
             raise ValueError("OAE resource must belong to the organization")
-        for goal_id, rules in policy.recipe_templates.items():
+        for goal_id, template in policy.recipe_templates.items():
+            rules = template if isinstance(template, list) else template.capabilities
+            if isinstance(template, ReviewedRecipeTemplate):
+                # Canonical forward edges guarantee the s0..s5 order is a
+                # valid topological order. U11 checks overlapping writes/time.
+                if any(len(edge) != 2 or not 0 <= edge[0] < edge[1] < len(rules)
+                       for edge in template.edges) or len({tuple(edge) for edge in template.edges}) != len(template.edges):
+                    raise ValueError("OAE invalid reviewed recipe edges")
             if (not 1 <= len(goal_id) <= 64 or not 2 <= len(rules) <= 6
                     or any(not 1 <= len(rule) <= 64 or not rule.isascii()
                            or not all(ch.isalnum() or ch in "_-" for ch in rule) for rule in rules)):

@@ -181,7 +181,7 @@ def test_reviewed_oae_template_reaches_actual_ure_math_and_rebinds_office():
     old = accepted.entity_attributes["character:mira"]
     assert old == state.entity_attributes["character:mira"]
     outcome = StateTransitionService.apply_npc_recipe_turn(
-        world, accepted, plan.id, scope=("ephemeral", world.id))
+        world, accepted, plan.id, scope=("ephemeral", "ephemeral"))
     assert outcome.status == "accepted", outcome.warnings
     assert outcome.state.entity_attributes["character:mira"] == {
         **old, "ore": old["ore"] - 2, "iron": old["iron"] + 10, "skill": old["skill"] + 50}
@@ -202,3 +202,46 @@ def test_oae_envelope_preserves_strict_rule_package():
     del world.world_bible.mechanics["unknown_extension"]
     world.world_bible.mechanics[CONFIG]["organizations"]["guild"]["unknown_key"] = True
     assert resolve_world_profile(world.world_bible).rule_package is None
+
+
+def test_normalization_retains_reviewed_oae_extension_and_rule_package():
+    from app.services.world_compiler import _normalize_world
+    from app.services.world_profile import resolve_world_profile
+    from test_local_npc_planner import setup
+    from test_ure2_u11_recipe_consumers import configure_npc_recipe
+    world, state = setup()
+    configure_npc_recipe(world, state)
+    world.world_bible.mechanics[CONFIG] = {"organizations": {"guild": {
+        "offices": {"manager": {"title": "主管", "actions": ["internal_reform"]}},
+        "assignments": {"mira": "manager"},
+        "recipe_templates": {"g1": {"capabilities": ["smelt", "train"], "edges": []}}
+    }}}
+    original = world.world_bible.mechanics[CONFIG].copy()
+    normalized = _normalize_world(world)
+    assert normalized.world_bible.mechanics[CONFIG] == original
+    assert set(resolve_world_profile(normalized.world_bible).rule_package.actions) == {"smelt", "train"}
+
+
+def test_reviewed_graph_uses_existing_ure_admission_without_model():
+    from app.services.ure_npc_recipe import accepted_recipe_plan
+    from app.services.state_transition import StateTransitionService
+    from test_local_npc_planner import due, propose
+    from test_ure2_u11_recipe_consumers import configure_npc_recipe
+    world, previous, state = due()
+    configure_npc_recipe(world, previous, state)
+    world.world_bible.mechanics[CONFIG] = {"organizations": {"guild": {
+        "offices": {"manager": {"title": "主管", "actions": ["internal_reform"]}},
+        "assignments": {"mira": "manager"},
+        "recipe_templates": {"g1": {"capabilities": ["smelt", "train"], "edges": []}}
+    }}}
+    batch, runtime = propose(world, previous, state, Disabled())
+    assert runtime.total_calls == 0
+    plan, = batch.npc_plan_creations
+    assert plan.rationale.startswith("u11-recipe:oae-")
+    accepted, warnings = StateTransitionService.apply_social_proposal(world, state, batch)
+    _, payload = accepted_recipe_plan(world, accepted, plan.id)
+    assert payload["edges"] == []
+    outcome = StateTransitionService.apply_npc_recipe_turn(
+        world, accepted, plan.id, scope=("ephemeral", "ephemeral"))
+    assert outcome.status == "accepted", outcome.warnings
+    assert outcome.state.npc_plans[0].status == "completed"
