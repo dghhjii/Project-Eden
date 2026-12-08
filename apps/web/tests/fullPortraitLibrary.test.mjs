@@ -90,3 +90,15 @@ test("temporary preview uses explicit age and sex, no random face change on the 
   assert.equal(previewPortrait(m,"world","npc","性别：女"),null);
   assert.equal(previewPortrait(m,"world","npc","无明确资料"),null);
 });
+
+
+test("ambiguous age labels and mismatched saved sex fall back without reroll",()=>{
+  const m=parseFullPortraitManifest(fixture());
+  for(const description of [
+    "性别：女；年龄：12岁；年龄：25岁；年龄段：青年；",
+    "性别：女；年龄：25岁；年龄：52岁；年龄段：青年；"
+  ]) assert.equal(previewPortrait(m,"world","npc",description),null);
+  const profile={version:2,source:"catalog",portraitId:"a",packVersion:m.packVersion,sex:"male"};
+  assert.equal(resolveFullPortrait(m,profile),null);
+  assert.equal(profile.portraitId,"a");
+});
