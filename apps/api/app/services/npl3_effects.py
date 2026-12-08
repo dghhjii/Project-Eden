@@ -5,7 +5,7 @@ recomputed on a detached snapshot; the containing mechanism owns acceptance.
 """
 from __future__ import annotations
 from typing import Literal
-from pydantic import Field, StrictStr, StrictInt
+from pydantic import Field, StrictStr, StrictInt, StrictBool
 from app.domain.entities import DomainModel, EntityRef, EntityDefinition, EntityState, ComponentInstance, EntityProvenance
 from app.schemas import InventoryItem, InventoryEffectRecord, WorldEventRecord
 from app.services.npl_resource_capabilities import _protected
@@ -30,7 +30,7 @@ class AssetRecord(DomainModel):
     turn: StrictInt = Field(ge=1)
     index: StrictInt = Field(ge=0, le=31)
     template_digest: StrictStr = Field(pattern=r"^[0-9a-f]{64}$")
-    retired: bool = False
+    retired: StrictBool = False
     initial_owner: StrictStr | None = Field(default=None, max_length=64)
     expires_minute: StrictInt | None = Field(default=None, ge=0)
     transfer_receipt: StrictStr | None = Field(default=None, max_length=96)
@@ -104,7 +104,7 @@ def validate_assets(world,state):
         rec = AssetRecord.model_validate(row.components[ASSET].data)
         source = next((e for e in state.events if e.id==rec.receipt),None)
         if source is not None and (source.turn_index!=rec.turn or source.actor_ref is None
-                or source.actor_ref.kind!="custom_mechanism" or not source.target_refs
+                or source.actor_ref.kind!="custom_mechanism" or source.source_action_id!=source.id or not source.target_refs
                 or source.target_refs[0]!=EntityRef(kind="character",id=rec.initial_owner or rec.owner)
                 or row.ref not in source.target_refs):
             raise ValueError("runtime asset receipt mismatch")
@@ -211,6 +211,8 @@ def _validate_step(world,package,spec,step,*,cost=False):
         if (step.capability is None or step.template_id is None or step.operation is None
                 or any(v is not None for v in (step.attribute,step.amount,step.random_max,step.target_id,step.source_attribute,step.duration_minutes))):
             raise ValueError("reviewed capability requires exact typed binding")
+        if step.capability in {"item_lifecycle","constraint_schedule"} and spec.trigger.kind!="manual":
+            raise ValueError("manual reviewed capability required")
         _reviewed_binding(world,spec.owner_id,step)
         return
     if any(v is not None for v in (step.template_id,step.duration_minutes,step.capability,step.operation)):
@@ -312,7 +314,7 @@ def _reviewed_binding(world,owner,step):
         # Do not let a mechanism select another actor's private environment or
         # constraint. The existing capability still independently checks source.
         from app.services.npl3_mechanism import player
-        if owner!=player(world):
+        if owner!=player(world) or (module is constraints and spec.actor_id!=owner):
             raise ValueError("environment capabilities currently player scoped")
     return module,entity
 
@@ -501,7 +503,7 @@ def preview_bundle(world,state,spec,cursor,owner,identity,fp,*,receipt=None,scop
     if growth and growth.required_task_id:
         awarded.append(growth.required_task_id)
     extra={"experience":xp,"pity":pity,"last_reward":selected.id if selected else None,"rewarded_tasks":awarded}
-    summary="；".join(labels)
+    summary="；".join(([f"奖励{selected.id}"] if selected else [])+labels)
     commitment=digest([candidate.entity_attributes,[i.model_dump(mode="json") for i in candidate.inventory],
         [row.model_dump(mode="json") for row in candidate.entity_states],
         [event.model_dump(mode="json") for event in candidate.events],candidate.model_dump(mode="json"),extra,summary])

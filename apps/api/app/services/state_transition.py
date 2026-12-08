@@ -5502,6 +5502,8 @@ class StateTransitionService:
         state.model_usage = state.model_usage[-500:]
         state.schema_version = CURRENT_WORLD_STATE_SCHEMA_VERSION
         validate_extension_entity_states(world, state)
+        from app.services.npl3_effects import validate_assets
+        validate_assets(world,state)
         if _dispatch_event_ids is not None:
             # Use the actual occurrence bindings, not model aliases or a
             # reconstructed guess from a canonical-looking ID. A retained

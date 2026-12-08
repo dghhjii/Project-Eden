@@ -260,7 +260,7 @@ def _prepare(world: WorldDefinition, state: WorldState, request: ActionRequest,
                         context.state.model_dump(mode="json"), request.model_dump(mode="json"),
                         proposal.model_dump(mode="json"), asdict(limits), asdict(evidence),
                         asdict(rate)])
-    return package, PreparedProgress(plan, rate, values, interval, evidence, snapshot, configuration)
+    return base_package, PreparedProgress(plan, rate, values, interval, evidence, snapshot, configuration)
 
 
 def prepare_progress_runtime(world, state, request, proposal, binding, *, scope, limits):

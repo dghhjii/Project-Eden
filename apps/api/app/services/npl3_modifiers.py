@@ -32,7 +32,7 @@ def slot_registry(world, package, rule_id):
                         and attr.kind=="integer" and attr.minimum is not None and attr.maximum is not None
                         and effect.attribute not in protected):
                     cap=min(10**9,attr.maximum-attr.minimum)
-                    lo,hi=(-cap,-1) if group=="costs" else (-cap,0) if effect.value<0 else (0,cap)
+                    lo,hi=(-cap,0) if group=="costs" else (-cap,0) if effect.value<0 else (0,cap)
                     if lo<=effect.value<=hi:
                         slots[f"{group}.{index}.value"]=(effect.value,lo,hi,attr.unit)
         for index,condition in enumerate(rule.conditions):
@@ -40,7 +40,7 @@ def slot_registry(world, package, rule_id):
             if (condition.role=="actor" and condition.op in {"gte","lte"} and attr.kind=="integer"
                     and attr.minimum is not None and attr.maximum is not None and condition.attribute not in protected):
                 slots[f"conditions.{index}.value"]=(condition.value,attr.minimum,attr.maximum,attr.unit)
-    if rule.minutes>0:
+    if rule.minutes>0 and not (rule.objective_work is not None and rule.objective_work.kind=="progress"):
         slots["minutes"]=(rule.minutes,1,720,None)
     for group in ("objective_check","objective_work_gate"):
         check=getattr(rule,group)
@@ -149,6 +149,7 @@ def project_package(world,state,package,owner,rule_id):
     # Evidence describes the authored baseline, not the dynamic runtime value.
     # Leave it on the immutable original; the temporary rule is fully validated.
     payload["objective_parameter_evidence"]=[]
+    payload["costs"]=[cost for cost in payload["costs"] if cost["value"]!=0]
     effective=ActionRule.model_validate(payload)
     actions=dict(package.actions); actions[rule_id]=effective
     projected=package.model_copy(update={"actions":actions})
