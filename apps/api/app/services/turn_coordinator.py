@@ -229,7 +229,8 @@ async def coordinate_turn(
     cohort_promotion_rule_id = (
         cohort_record.plan.promotion_rule_id if cohort_record is not None else None
     )
-    if structured_route is None and cohort_promotion_rule_id is not None:
+    if (structured_route is None and cohort_promotion_rule_id is not None
+            and not request.player_action.strip().startswith("机制 ")):
         # Reject ordinary text before F8/JEV routing or StoryDirector. A reviewed
         # F5 option arrives only as the server-recomputed structured_route above.
         from app.services.task_routing import classify_player_task

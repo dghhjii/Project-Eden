@@ -1,5 +1,6 @@
 """First NPL3 real consumer: reviewed recurring resource authority."""
 from dataclasses import replace
+import json
 
 import pytest
 
@@ -274,3 +275,174 @@ def test_period_backlog_respects_total_execution_cap():
     assert m.cursor_for(after2, entity, fp).count == 10
     end = step(world, after2, 20)
     assert m.apply_due(world, after2, end) == end
+
+
+def configuration(key, spec, action="create"):
+    return "机制 配置 " + json.dumps({"action":action, "key":key, "spec":spec}, ensure_ascii=False)
+
+
+def base_spec(**updates):
+    spec = {"owner_id":"hero", "attribute_id":"money", "authority":"external_grant",
+            "max_delta":100, "amount":const(5), "trigger":{"kind":"manual"}, "max_executions":10}
+    spec.update(updates)
+    return spec
+
+
+@pytest.mark.parametrize("saved", [False, True])
+def test_structured_runtime_config_actual_api_event_delta_and_copy(offline, saved, monkeypatch):
+    world, state = case()
+    world.world_bible.entities = []
+    # Existing accepted rule actually debits money and raises skill.
+    world.world_bible.mechanics["actions"]["train"]["costs"] = [
+        {"role":"actor","attribute":"money","op":"add","value":-4}]
+    async def story(*args, **kwargs):
+        return OPENING, StateDelta(time_advance_minutes=15,
+            rule_actions=[RuleActionProposal(action_id="train", summary="练习")]), "local-fallback", CacheMetrics()
+    monkeypatch.setattr(main_module, "direct_story_turn", story)
+    if saved:
+        sid = create_session(world, OPENING)["session_id"]
+        endpoint = f"/api/sessions/{sid}/turns"
+        state = get_session(sid)["world_state"]
+    else:
+        endpoint = "/api/game/turn"
+    def call(snapshot, action, *, expected=200, request_id=None):
+        body = {"player_action":action,"director_preference":"no_intervention"}
+        if saved and request_id is not None:
+            body["request_id"] = request_id
+        if not saved:
+            body.update(world=world.model_dump(mode="json"),world_state=snapshot.model_dump(mode="json"))
+        response = offline.post(endpoint,json=body)
+        if expected != 200:
+            assert response.status_code != 200, response.text
+            return snapshot
+        assert response.status_code == 200,response.text
+        return WorldState.model_validate(response.json()["world_state"])
+    spec = base_spec(amount={"op":"abs","args":[{"op":"event_delta","key":"money"}]},
+        trigger={"kind":"event","event_type":"rule_action","event_rule_id":"train","event_outcome":"success"})
+    cmd = configuration("refund",spec)
+    assert len(cmd) > 180
+    state = call(state, cmd, request_id="cfg-refund")
+    assert balance(state) == 20
+    if saved:
+        call(state, cmd, expected=409, request_id="cfg-refund")
+    state = call(state, "练习")
+    assert balance(state) == 20  # accepted debit 4 and refund 4, not a fabricated balance
+    assert state.entity_attributes["character:hero"]["skill"] == 1
+    entity, _, _, fp = m.configs(world, state)["live-refund"]
+    assert m.cursor_for(state,entity,fp).count == 1
+    state = call(state, "机制 live-refund 复制 second")
+    other, _, _, fp2 = m.configs(world,state)["live-second"]
+    assert m.cursor_for(state,other,fp2).count == 0
+    assert m.cursor_for(state,entity,fp).count == 1
+    invalid = configuration("foreign",base_spec(owner_id="mira"))
+    call(state,invalid,expected=409)
+    call(state,"机制 配置 {broken",expected=409)
+    if saved:
+        assert get_session(sid)["world_state"] == state
+    assert migrate_world_state(world,state.model_dump(mode="json"))[0] == state
+
+
+def test_delayed_runtime_effect_once_and_expiry():
+    world, before = case()
+    world.world_bible.entities = []
+    spec = base_spec(trigger={"kind":"delay","delay_minutes":15},lifetime_minutes=40)
+    state, view = StateTransitionService.apply_npl3_command(world,before,configuration("delayed",spec),scope=SCOPE)
+    assert view is not None and balance(state) == 20
+    first = step(world,state,5)
+    assert m.apply_due(world,state,first) == first
+    end = step(world,first,10)
+    after = m.apply_due(world,first,end)
+    assert balance(after) == 25
+    later = step(world,after,30)
+    assert m.apply_due(world,after,later) == later
+    view_state, view = StateTransitionService.apply_npl3_command(world,later,"机制 live-delayed 查看",scope=SCOPE)
+    assert "已过期" in view and balance(view_state) == 25
+    denied, view = StateTransitionService.apply_npl3_command(world,later,configuration("delayed",base_spec(),action="edit"),scope=SCOPE)
+    assert denied == later and view is None
+
+
+def test_story_acquisition_requires_known_actual_accepted_event():
+    from app.schemas import WorldEventProposal
+    world, before = case("manual")
+    raw = world.world_bible.entities[0].components[m.CONFIG].data
+    raw["acquire_event_id"] = "turn-1-unlock"
+    denied, view = StateTransitionService.apply_npl3_command(world,before,"机制 bonus 领取",scope=SCOPE)
+    assert denied == before and view is None
+    # F3 accepts the event from the ordinary turn, not a mechanism flag.
+    result = StateTransitionService.apply_with_outcome(world,before,
+        StateDelta(time_advance_minutes=15,events=[WorldEventProposal(
+            id="unlock",summary="玩家取得机制奖励",location_id="port",known_by_character_ids=["hero"])]),
+        1,player_action="观察")
+    assert result.status == "accepted"
+    assert any(e.id == "turn-1-unlock" and "hero" in e.known_by_character_ids for e in result.state.events)
+    after, view = StateTransitionService.apply_npl3_command(world,result.state,"机制 bonus 领取",scope=SCOPE)
+    assert view is not None
+    assert any(e.id.startswith("npl3-acquire-") for e in after.events)
+    denied, view = StateTransitionService.apply_npl3_command(world,after,"机制 bonus 领取",scope=SCOPE)
+    assert denied == after and view is None
+    final, view = StateTransitionService.apply_npl3_command(world,after,"机制 bonus 使用",scope=SCOPE)
+    assert balance(final) == 25 and migrate_world_state(world,final.model_dump(mode="json"))[0] == final
+
+
+@pytest.mark.parametrize("refuse", [False,True])
+def test_transfer_only_by_independent_recipient_and_real_future_account(refuse):
+    from app.schemas import NPCScheduleEntry, NPCRelationshipRecord
+    world, before = case()
+    world.world_bible.entities[0].components[m.CONFIG].data["transferable"] = True
+    world.world_bible.characters[1].daily_schedule = [NPCScheduleEntry(id="duty",start_minute=0,end_minute=1440,
+        location_id="port",activity="工作")]
+    before = create_initial_world_state(world)
+    if refuse:
+        before.npc_relationships = [NPCRelationshipRecord(source_character_id="mira",
+            target_character_id="hero",trust=-100,tension=100)]
+    transferred, view = StateTransitionService.apply_npl3_command(world,before,"机制 bonus 赠予 mira",scope=SCOPE)
+    if refuse:
+        assert transferred == before and view is None
+        return
+    assert view is not None and balance(transferred)==balance(transferred,"mira")==20
+    end = step(world,transferred)
+    after = m.apply_due(world,transferred,end)
+    assert balance(after)==20 and balance(after,"mira")==25
+    assert not m.notices(world,after)
+    denied, view = StateTransitionService.apply_npl3_command(world,after,"机制 bonus 暂停",scope=SCOPE)
+    assert denied==after and view is None
+    assert migrate_world_state(world,after.model_dump(mode="json"))[0]==after
+
+
+def test_first_blocked_period_is_observed_and_recovered_without_double_payment():
+    world, before = case(period_minutes=2,phase_minute=0,catch_up=True,amount=const(3),authority="external_debit")
+    before.entity_attributes["character:hero"]["money"] = 0
+    end = step(world,before,10)
+    blocked = m.apply_due(world,before,end)
+    assert balance(blocked)==0
+    entity,_,_,fp=m.configs(world)["bonus"]
+    assert m.cursor_for(blocked,entity,fp).period_observed
+    # An independent accepted rule provides the balance in the next turn.
+    world.world_bible.mechanics["actions"]["train"]["success_effects"]=[
+        {"role":"actor","attribute":"money","op":"add","value":30}]
+    # A different rule package invalidates a bound definition instead of
+    # silently reinterpreting the historical cursor; keep original rule package.
+    with pytest.raises(ValueError):
+        migrate_world_state(world,blocked.model_dump(mode="json"))
+    world.world_bible.mechanics["actions"]["train"]["success_effects"]=[
+        {"role":"actor","attribute":"skill","op":"add","value":1}]
+    # Explicitly emulate an existing authorized account balance in the detached
+    # fixture; actual settlement below is still F3, not a fake effect.
+    funded = blocked.model_copy(deep=True)
+    funded.entity_attributes["character:hero"]["money"]=30
+    after=m.apply_due(world,funded,step(world,funded,2))
+    assert balance(after)==12 and m.cursor_for(after,entity,fp).count==6
+
+
+def test_unit_mismatch_and_private_filter_fail_closed():
+    world, state = case()
+    world.world_bible.mechanics["attributes"]["money"]["unit"]="coin"
+    world.world_bible.mechanics["attributes"]["skill"]["unit"]="xp"
+    raw=world.world_bible.entities[0].components[m.CONFIG].data
+    raw["amount"]={"op":"add","args":[{"op":"attribute","key":"money"},{"op":"attribute","key":"skill"}]}
+    with pytest.raises(ValueError):
+        m.configs(world)
+    raw["amount"]={"op":"member_stat","scope":"guild","key":"money","aggregate":"sum","filter_key":"skill","filter_minimum":1}
+    raw["member_reads"]=["money"]
+    with pytest.raises(ValueError):
+        m.configs(world)

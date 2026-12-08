@@ -381,6 +381,10 @@ def migrate_world_state(
             ):
                 migrated = True
                 break
+    if source_version < 20 and any(row.ref.kind == "custom_mechanism" or
+            {"eden_npl3_mechanism_state", "eden_npl3_runtime_definition"} & set(row.components)
+            for row in state.entity_states):
+        raise ValueError("legacy snapshot cannot supply NPL3 authority")
     state.schema_version = CURRENT_WORLD_STATE_SCHEMA_VERSION
     validate_extension_entity_states(world, state)
     from app.services.npl_entity_capabilities import validate_lifecycle_snapshot
@@ -1092,6 +1096,19 @@ class StateTransitionService:
             return settled, view
         except (ValueError, TypeError, KeyError, AttributeError):
             return current_state, None
+
+    @staticmethod
+    def apply_npl3_period_observations(world, previous_state, current_state):
+        from app.services.npl3_mechanism import observe_periods
+        if _historical_event_rejection(current_state) is not None:
+            return current_state
+        try:
+            result = observe_periods(world, previous_state, current_state)
+            if result is not current_state:
+                validate_extension_entity_states(world, result)
+            return result
+        except (ValueError, TypeError, KeyError, StopIteration):
+            return current_state
 
     @staticmethod
     def apply_npl3_occurrence(world, previous_state, current_state, proposal, *, manual=None, receipts=()):

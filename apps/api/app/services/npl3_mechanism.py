@@ -81,6 +81,7 @@ class Cursor(DomainModel):
     last_turn: StrictInt = Field(default=0, ge=0)
     last_minute: StrictInt = Field(default=0, ge=0)
     last_period: StrictInt = Field(default=-1, ge=-1)
+    period_observed: StrictBool = False
     last_event_id: StrictStr = Field(default="", max_length=96)
     created_minute: StrictInt = Field(default=0, ge=0)
     acquired_turn: StrictInt | None = Field(default=None, ge=1)
@@ -268,12 +269,22 @@ def configs(world, state=None):
     if package is None:
         raise ValueError("mechanism requires an existing rule package")
     result = {}
+    runtime_keys = {row.ref.storage_key for row in state.entity_states if RUNTIME in row.components} if state is not None else set()
+    authored_reads = {}
+    if runtime_keys:
+        for authored in definitions(world):
+            if CONFIG in authored.components:
+                spec = Mechanism.model_validate(authored.components[CONFIG].data)
+                authored_reads.setdefault(spec.owner_id, set()).update(spec.member_reads)
     for e in entries:
         if (e.ref.kind != KIND or e.attribute_schema or set(e.components) != {CONFIG}
                 or e.components[CONFIG].schema_version != 1
                 or e.provenance.source_kind != "creative_addition" or not e.provenance.note.strip()):
             raise ValueError("mechanism requires reviewed definition")
         spec = Mechanism.model_validate(e.components[CONFIG].data)
+        if e.ref.storage_key in runtime_keys and (spec.acquire_event_id is not None or
+                not set(spec.member_reads).issubset(authored_reads.get(spec.owner_id, set()))):
+            raise ValueError("runtime definition has unauthorized reviewed read or acquisition grant")
         attr = package.attributes.get(spec.attribute_id)
         if (sum(c.id == spec.owner_id for c in world.world_bible.characters) != 1
                 or attr is None or attr.kind != "integer" or attr.minimum is None or attr.maximum is None
@@ -357,12 +368,16 @@ def validate_snapshot(world, state):
             raise ValueError("mechanism receipt without execution")
         if related and related[-1].id != cursor.last_event_id:
             raise ValueError("mechanism latest receipt mismatch")
+        if cursor.count and not related and (len(state.events) < 200 or cursor.last_turn >= state.turn_index):
+            raise ValueError("missing accepted mechanism receipt")
         if spec.acquire_event_id is not None and cursor.count and cursor.acquired_turn is None:
             raise ValueError("unacquired mechanism executed")
         if cursor.acquired_turn is not None:
             if spec.acquire_event_id is None:
                 raise ValueError("unexpected acquisition record")
             acquisition = [e for e in state.events if e.id == acquisition_id(world, key, spec, cursor.acquired_turn)]
+            if not acquisition and (len(state.events) < 200 or cursor.acquired_turn >= state.turn_index):
+                raise ValueError("missing acquisition receipt")
             if acquisition and (len(acquisition) != 1 or acquisition[0].actor_ref != entity.ref
                     or acquisition[0].turn_index != cursor.acquired_turn
                     or acquisition[0].known_by_character_ids != [spec.owner_id]):
@@ -373,6 +388,8 @@ def validate_snapshot(world, state):
             if cursor.transfer_event_id != transfer_id(world, key, spec.owner_id, cursor.holder_id, cursor.transfer_turn):
                 raise ValueError("invalid transferred identity")
             transfer = [e for e in state.events if e.id == cursor.transfer_event_id]
+            if not transfer and (len(state.events) < 200 or cursor.transfer_turn >= state.turn_index):
+                raise ValueError("missing transfer receipt")
             if transfer and (len(transfer) != 1 or transfer[0].actor_ref != entity.ref
                     or transfer[0].turn_index != cursor.transfer_turn
                     or transfer[0].target_refs != [EntityRef(kind="character", id=cursor.holder_id)]
@@ -522,7 +539,7 @@ def _proposal(world, previous, state, key, config, *, manual=None, receipts=()):
             # for an existing cursor, and the actual starting interval for a
             # previously unobserved static mechanism. Backlog is bounded to
             # 64 periods; process at most 8 per accepted time advance.
-            observed = cursor.last_period if cursor.count or cursor.last_period >= 0 else max(-1, previous_period)
+            observed = cursor.last_period if cursor.period_observed or cursor.count or cursor.last_period >= 0 else max(-1, previous_period)
             batch_base = max(observed, period-64)
             executions = min(8, period-batch_base, spec.max_executions-cursor.count)
             if executions < 1:
@@ -605,7 +622,8 @@ def candidate_state(world, previous, state, proposal, *, manual=None, receipts=(
     values = expected.entity_attributes["character:"+owner]
     values[spec.attribute_id] = checked_integer_add(attr, values[spec.attribute_id], proposal.delta)
     updated = cursor.model_copy(update={"count": cursor.count+proposal.executions, "last_turn": proposal.turn,
-        "last_minute": proposal.minute, "last_period": proposal.period, "last_event_id": proposal.identity})
+        "last_minute": proposal.minute, "last_period": proposal.period, "last_event_id": proposal.identity,
+        "period_observed": spec.trigger.kind == "period"})
     _put_cursor(expected, entity, updated)
     event = WorldEventRecord(id=proposal.identity, turn_index=state.turn_index,
         event_type="story_event", summary=(f"{entity.name}：{attr.label}{proposal.delta:+d}。"
@@ -621,8 +639,37 @@ def candidate_state(world, previous, state, proposal, *, manual=None, receipts=(
     return expected, event
 
 
+def observe_periods(world, previous, state):
+    """Initialize a durable period watermark even if a first grant is blocked.
+    Does not settle an effect or advance the clock; F3 validates the result.
+    """
+    if state.turn_index != previous.turn_index+1 or not 0 < clock(state)-clock(previous) <= 720:
+        return state
+    updates = []
+    for key, (entity, spec, _, fp) in sorted(configs(world, state).items()):
+        trigger = spec.trigger
+        if trigger.kind != "period" or not trigger.catch_up:
+            continue
+        cursor = cursor_for(state, entity, fp)
+        if (cursor.period_observed or cursor.count or cursor.last_period >= 0 or
+                not cursor.enabled or cursor.retired or expires(spec, cursor, state) or
+                (spec.acquire_event_id is not None and cursor.acquired_turn is None)):
+            continue
+        period = max(-1, (clock(previous)-trigger.phase_minute)//trigger.period_minutes)
+        updates.append((entity, cursor.model_copy(update={"last_period": period, "period_observed": True})))
+    if not updates:
+        return state
+    result = state.model_copy(deep=True)
+    for entity, cursor in updates:
+        _put_cursor(result, entity, cursor)
+    validate_snapshot(world, result)
+    return result
+
+
 def apply_due(world, previous, state, *, manual=None, receipts=()):
     from app.services.state_transition import StateTransitionService
+    if manual is None:
+        state = StateTransitionService.apply_npl3_period_observations(world, previous, state)
     # Stable order; recompute each candidate after earlier accepted effects.
     # Only conditions already eligible in the original accepted snapshot may run.
     keys = [p.mechanism_id for p in proposals_for(world, previous, state, manual=manual, receipts=receipts)]
@@ -725,7 +772,8 @@ def upsert(world, state, command):
     # New/edited periodic mechanisms start with the current period already
     # observed: no catch-up for time before player authorization.
     period = (clock(state)-trigger.phase_minute)//trigger.period_minutes if trigger.kind == "period" else -1
-    cursor = cursor.model_copy(update={"fingerprint": fingerprint, "last_period": max(-1, period)})
+    cursor = cursor.model_copy(update={"fingerprint": fingerprint, "last_period": max(-1, period),
+        "period_observed": trigger.kind == "period"})
     _put_cursor(expected, entity, cursor)
     validate_snapshot(world, expected)
     return expected, f"{entity.name}｜配置版本 {version}｜已结算 {cursor.count} 次"
@@ -746,7 +794,8 @@ def control(world, state, key, action):
         state = state.model_copy(deep=True)
         cursor = cursor.model_copy(update={"acquired_turn": state.turn_index, "acquired_minute": clock(state)})
         if spec.trigger.kind == "period":
-            cursor = cursor.model_copy(update={"last_period": max(-1, (clock(state)-spec.trigger.phase_minute)//spec.trigger.period_minutes)})
+            cursor = cursor.model_copy(update={"last_period": max(-1, (clock(state)-spec.trigger.phase_minute)//spec.trigger.period_minutes),
+                "period_observed": True})
         _put_cursor(state, entity, cursor)
         event_id = acquisition_id(world, key, spec, state.turn_index)
         from app.services.oae_operations import append_receipt
@@ -764,13 +813,20 @@ def control(world, state, key, action):
         if action == "恢复" and not cursor.enabled and spec.trigger.kind == "period":
             # No retroactive payments for a paused interval or old backlog.
             changes["last_period"] = max(-1, (clock(state)-spec.trigger.phase_minute)//spec.trigger.period_minutes)
+            changes["period_observed"] = True
         cursor = cursor.model_copy(update=changes)
         _put_cursor(state, entity, cursor)
     status = ("已删除" if cursor.retired else "已过期" if expires(spec, cursor, state)
               else "待领取" if spec.acquire_event_id and cursor.acquired_turn is None
-              else "次数已用尽" if cursor.count >= spec.max_executions
+              else "次数已用尽" if cursor.count >= spec.max_executions or (spec.trigger.kind == "delay" and cursor.count)
               else "启用" if cursor.enabled else "暂停")
     details = f"{entity.name}｜{status}｜已结算 {cursor.count} 次（上限{spec.max_executions}）"
+    if spec.trigger.kind == "period" and status == "启用":
+        period = max(cursor.last_period, (clock(state)-spec.trigger.phase_minute)//spec.trigger.period_minutes)
+        details += f"｜下个周期边界{(period+1)*spec.trigger.period_minutes+spec.trigger.phase_minute}游戏分钟"
+    if spec.trigger.kind == "delay" and status == "启用":
+        origin = cursor.acquired_minute if cursor.acquired_minute is not None else cursor.created_minute
+        details += f"｜延迟边界{origin+spec.trigger.delay_minutes}游戏分钟"
     if spec.lifetime_minutes is not None and (spec.acquire_event_id is None or cursor.acquired_minute is not None):
         origin = cursor.acquired_minute if cursor.acquired_minute is not None else cursor.created_minute
         details += f"｜剩余{max(0, origin+spec.lifetime_minutes-clock(state))}游戏分钟"
@@ -843,7 +899,8 @@ def transfer(world, state, key, target):
         location_id=state.current_location_id, world_time=state.world_time,
         day_index=state.day_index, minute_of_day=state.minute_of_day)
     cursor = cursor.model_copy(update={"holder_id": target, "transfer_turn": state.turn_index,
-        "transfer_event_id": event_id, "last_period": max(-1, (clock(state)-spec.trigger.phase_minute)//spec.trigger.period_minutes)})
+        "transfer_event_id": event_id, "last_period": max(-1, (clock(state)-spec.trigger.phase_minute)//spec.trigger.period_minutes),
+        "period_observed": True})
     _put_cursor(expected, entity, cursor)
     from app.services.oae_operations import append_receipt
     append_receipt(expected, event)
