@@ -1059,6 +1059,86 @@ a { color: inherit; text-decoration: none; }
     radial-gradient(ellipse at 70% 34%, rgba(76, 143, 151, .28), transparent 44%),
     radial-gradient(ellipse at 22% 74%, rgba(79, 108, 126, .22), transparent 46%);
 }
+/* Theme-aware procedural fallback. Real local background assets paint above this layer. */
+.scene-background::before,
+.scene-background::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.scene-background::before { opacity: .96; }
+.scene-background::after { opacity: .42; }
+
+.scene-theme-shared .scene-background::before {
+  background:
+    radial-gradient(ellipse at 76% 24%, rgba(241, 218, 177, .42), transparent 24%),
+    linear-gradient(180deg, #879eaa 0%, #c6c2ad 58%, #7b8877 59%, #485c55 100%);
+}
+.scene-theme-modern .scene-background::before {
+  background:
+    radial-gradient(ellipse at 78% 22%, rgba(255, 231, 187, .42), transparent 22%),
+    linear-gradient(180deg, #91b7d0 0%, #d8d9d1 64%, #718b83 65%, #344b4b 100%);
+}
+.scene-theme-modern .scene-background::after {
+  background:
+    linear-gradient(180deg, transparent 0 55%, rgba(43, 61, 65, .52) 55% 100%),
+    repeating-linear-gradient(90deg, transparent 0 8%, rgba(244, 237, 214, .14) 8.2% 8.8%, transparent 9% 15%);
+}
+.scene-theme-campus .scene-background::before {
+  background:
+    radial-gradient(ellipse at 78% 20%, rgba(255, 242, 202, .52), transparent 21%),
+    linear-gradient(180deg, #8fc4e3 0%, #d7e3dc 57%, #7caa7c 58%, #456b54 100%);
+}
+.scene-theme-campus .scene-background::after {
+  background:
+    linear-gradient(180deg, transparent 0 48%, rgba(51, 76, 75, .2) 48% 51%, transparent 51%),
+    linear-gradient(90deg, transparent 0 13%, rgba(224, 220, 199, .72) 13% 29%, transparent 29% 34%, rgba(224, 220, 199, .62) 34% 56%, transparent 56% 100%);
+  clip-path: polygon(0 38%, 12% 38%, 12% 24%, 31% 24%, 31% 38%, 35% 38%, 35% 17%, 57% 17%, 57% 38%, 70% 38%, 70% 29%, 88% 29%, 88% 38%, 100% 38%, 100% 100%, 0 100%);
+}
+.scene-theme-eastern_ancient .scene-background::before {
+  background:
+    radial-gradient(ellipse at 78% 22%, rgba(255, 221, 163, .48), transparent 20%),
+    linear-gradient(180deg, #aebfc0 0%, #e1c9a5 56%, #9a967d 57%, #5b6656 100%);
+}
+.scene-theme-eastern_ancient .scene-background::after {
+  background:
+    linear-gradient(164deg, transparent 0 52%, rgba(74, 88, 75, .44) 52.5% 61%, transparent 61.5%),
+    linear-gradient(196deg, transparent 0 58%, rgba(58, 75, 68, .52) 58.5% 68%, transparent 68.5%),
+    linear-gradient(180deg, transparent 0 78%, rgba(66, 58, 49, .5) 78% 100%);
+}
+.scene-theme-western_ancient .scene-background::before {
+  background:
+    radial-gradient(ellipse at 76% 22%, rgba(255, 222, 167, .46), transparent 22%),
+    linear-gradient(180deg, #b9b5a6 0%, #e0c69d 62%, #9b8061 63%, #665747 100%);
+}
+.scene-theme-western_ancient .scene-background::after {
+  background:
+    linear-gradient(90deg, transparent 0 14%, rgba(94, 76, 59, .4) 14% 19%, transparent 19% 31%, rgba(94, 76, 59, .35) 31% 36%, transparent 36% 64%, rgba(94, 76, 59, .35) 64% 69%, transparent 69% 81%, rgba(94, 76, 59, .4) 81% 86%, transparent 86%),
+    linear-gradient(180deg, transparent 0 66%, rgba(66, 54, 44, .42) 66% 100%);
+}
+.scene-theme-cultivation .scene-background::before {
+  background:
+    radial-gradient(ellipse at 76% 20%, rgba(220, 240, 222, .52), transparent 23%),
+    linear-gradient(180deg, #9dbfc0 0%, #d1d9c6 55%, #829d8d 56%, #435f59 100%);
+}
+.scene-theme-cultivation .scene-background::after {
+  background:
+    linear-gradient(152deg, transparent 0 48%, rgba(64, 91, 83, .34) 48.5% 61%, transparent 61.5%),
+    linear-gradient(205deg, transparent 0 56%, rgba(48, 77, 73, .48) 56.5% 72%, transparent 72.5%),
+    linear-gradient(180deg, transparent 0 82%, rgba(45, 62, 57, .48) 82% 100%);
+}
+.scene-theme-scifi .scene-background::before {
+  background:
+    radial-gradient(ellipse at 50% 46%, rgba(66, 145, 190, .36), transparent 36%),
+    linear-gradient(180deg, #101b39 0%, #253c63 60%, #101b32 100%);
+}
+.scene-theme-scifi .scene-background::after {
+  background:
+    linear-gradient(180deg, transparent 0 59%, rgba(79, 186, 213, .3) 59.2% 59.7%, transparent 60%),
+    repeating-linear-gradient(90deg, transparent 0 9%, rgba(95, 173, 208, .12) 9.2% 9.5%, transparent 9.8% 18%),
+    repeating-linear-gradient(0deg, transparent 0 12%, rgba(95, 173, 208, .1) 12.2% 12.5%, transparent 12.8% 24%);
+}
 .scene-atmosphere {
   position: absolute;
   z-index: 1;
