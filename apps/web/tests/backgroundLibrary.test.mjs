@@ -4,6 +4,7 @@ import test from "node:test";
 import ts from "typescript";
 
 const source = await readFile(new URL("../src/lib/backgroundLibrary.ts", import.meta.url), "utf8");
+const styles = await readFile(new URL("../src/styles.css", import.meta.url), "utf8");
 const {outputText} = ts.transpileModule(source, {compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.ESNext}});
 const {parseBackgroundManifest, resolveBackground, visualTheme} =
   await import("data:text/javascript;base64," + Buffer.from(outputText).toString("base64"));
@@ -51,4 +52,17 @@ test("the checked-in manifest is background-only and parses without V1 parts",as
   const raw=JSON.parse(await readFile(new URL("../public/assets/eden-pack/backgrounds/manifest.json",import.meta.url),"utf8"));
   assert.ok(parseBackgroundManifest(raw));
   assert.equal("parts" in raw,false);
+});
+
+test("checked-in campus background is matched to campus worlds only",async()=>{
+  const raw=JSON.parse(await readFile(new URL("../public/assets/eden-pack/backgrounds/manifest.json",import.meta.url),"utf8"));
+  const manifest=parseBackgroundManifest(raw);
+  assert.equal(resolveBackground(manifest,"campus","campus_spring")?.id,"campus_spring");
+  assert.equal(resolveBackground(manifest,"modern","office"),null);
+});
+
+test("every supported visual theme has a local CSS fallback layer",()=>{
+  for(const theme of ["shared","modern","campus","eastern_ancient","western_ancient","cultivation","scifi"]){
+    assert.ok(styles.includes(".scene-theme-"+theme+" .scene-background::before"),"missing fallback for "+theme);
+  }
 });
