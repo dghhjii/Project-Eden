@@ -27,7 +27,7 @@ JEV_MODEL = "typesafe/jev-1.14.0"
 ALLOWED_JEV_MODELS = {JEV_MODEL, "typesafe/jev"}
 
 # Conservative peak-rate preflight ceiling. Actual costs use provider usage when present.
-PRIMARY_RATES = {"input": 0.30, "cached_input": 0.003, "output": 1.20}
+PRIMARY_RATES = {"input": 0.30, "cached_input": 0.006, "output": 1.20}
 JEV_RATES = {"input": 0.042, "cached_input": 0.0, "output": 0.0}
 MAX_PROVIDER_CALLS = 8
 MAX_ESTIMATED_RUN_COST_USD = 0.10
