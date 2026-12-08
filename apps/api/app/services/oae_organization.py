@@ -36,6 +36,8 @@ class OrganizationPolicy(DomainModel):
     kind: Literal["organization", "department", "faction", "alliance"] = "organization"
     parent_id: StrictStr | None = Field(default=None, min_length=1, max_length=64)
     decision: LocalDecisionPolicy = Field(default_factory=LocalDecisionPolicy)
+    # Reviewed goal -> ordered URE capability IDs. Rebound at creation/execution.
+    recipe_templates: dict[StrictStr, list[StrictStr]] = Field(default_factory=dict, max_length=8)
     offices: dict[StrictStr, Office] = Field(default_factory=dict, max_length=16)
     assignments: dict[StrictStr, StrictStr] = Field(default_factory=dict, max_length=100)
     strength_attributes: dict[Action, StrictStr] = Field(default_factory=dict, max_length=8)
@@ -65,6 +67,11 @@ def policies(world):
             raise ValueError("OAE invalid strength attribute")
         if any(key not in faction.resources for key in policy.controlled_resources.values()):
             raise ValueError("OAE resource must belong to the organization")
+        for goal_id, rules in policy.recipe_templates.items():
+            if (not 1 <= len(goal_id) <= 64 or not 2 <= len(rules) <= 6
+                    or any(not 1 <= len(rule) <= 64 or not rule.isascii()
+                           or not all(ch.isalnum() or ch in "_-" for ch in rule) for rule in rules)):
+                raise ValueError("OAE invalid reviewed recipe template")
         for office_id, office in policy.offices.items():
             if not 1 <= len(office_id) <= 64 or len(set(office.actions)) != len(office.actions):
                 raise ValueError("OAE invalid office identity or duplicate permission")

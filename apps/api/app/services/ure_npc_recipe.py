@@ -104,13 +104,17 @@ def resolve_npc_recipe_plan(world, state, candidate, result):
         question_key=NPC_RECIPE_QUESTION)
     if not outcome.ok:
         return None
-    graph = outcome.admitted.graph
+    return _draft_from_admitted(world, plan, outcome.admitted)
+
+
+def _draft_from_admitted(world, plan, admitted):
+    graph = admitted.graph
     if not 2 <= len(graph.nodes) <= NPC_RECIPE_MAX_NODES:
         return None
     # The existing F6 step schema supports up to five predecessors. Refuse
     # excess dependencies instead of dropping edges to fit.
     nodes = {node.node_id: node for node in graph.nodes}
-    binding = {item.node_id: item.capability for item in outcome.admitted.bindings}
+    binding = {item.node_id: item.capability for item in admitted.bindings}
     steps = []
     for node_id in graph.order():
         predecessors = [source for source, target in graph.edges if target == node_id]
@@ -129,6 +133,54 @@ def resolve_npc_recipe_plan(world, state, candidate, result):
     payload = _read_steps(draft, graph.recipe_id)
     commitment = _plan_configuration(world, draft, payload, plan.source_event_id)
     return draft.model_copy(update={"rationale": PLAN_MARKER + graph.recipe_id + ":" + commitment})
+
+
+def _oae_template_payload(world, state, plan):
+    """Select one unambiguous live reviewed sequence, with no stored authority."""
+    from app.services.oae_organization import policies, permitted
+    matches = [(fid, policy.recipe_templates[plan.goal_id])
+               for fid, policy in policies(world).items()
+               if plan.goal_id in policy.recipe_templates
+               and permitted(world, state, fid, plan.character_id, "internal_reform")]
+    if len(matches) != 1:
+        return None
+    fid, rules = matches[0]
+    recipe_id = "oae-" + sha256(repr((fid, plan.goal_id, rules)).encode()).hexdigest()[:32]
+    nodes = [{"node_id": f"s{i}", "capability_id": key, "repeat": 1}
+             for i, key in enumerate(rules)]
+    return {"version": 2, "recipe_id": recipe_id, "nodes": nodes,
+            "edges": [[f"s{i-1}", f"s{i}"] for i in range(1, len(nodes))]}
+
+
+def select_local_oae_recipe(world, state, local_plans):
+    """Reuse U11 graph admission and F6 plan acceptance without JEV.
+    Only actor-local reviewed capabilities; no shared ledger or role grant.
+    Return a single existing pending task replacement, never an outcome.
+    """
+    from app.services.ure_dynamic_recipe import _catalog
+    from app.services.ure_recipe_admission import admit_recipe_proposal
+    for plan in local_plans:
+        if (not _explicit_recipe_request(plan.title)
+                or any(s.action_type == "travel" for s in plan.steps)
+                or not plan.steps or not plan.steps[0].location_id):
+            continue
+        payload = _oae_template_payload(world, state, plan)
+        if payload is None:
+            continue
+        package = resolve_world_profile(world.world_bible).rule_package
+        if package is None:
+            continue
+        actor_key = "character:" + plan.character_id
+        caps = {key: cap for key, cap in _catalog(world, state, package, actor_key).items()
+                if all(write.startswith(actor_key + ".") for write in cap.writes)}
+        try:
+            admitted = admit_recipe_proposal(payload, source="oae-local", registered_capabilities=caps)
+            draft = _draft_from_admitted(world, plan, admitted)
+            if draft is not None and validate_recipe_creation(world, state, draft):
+                return draft
+        except (ValueError, TypeError, KeyError, AttributeError):
+            continue
+    return None
 
 
 def is_recipe_plan(plan):
@@ -172,6 +224,10 @@ def _validated_payload(world, state, plan, source_id):
     if len(parts) != 2 or len(parts[1]) != 64:
         raise ValueError("invalid recipe plan commitment")
     payload = _read_steps(plan, parts[0])
+    # Reserved OAE identity must still bind the identical live template and
+    # office on every creation, reload and execution; revocation invalidates it.
+    if parts[0].startswith("oae-") and payload != _oae_template_payload(world, state, plan):
+        raise ValueError("OAE recipe template or authority no longer available")
     if _plan_configuration(world, plan, payload, source_id) != parts[1]:
         raise ValueError("recipe plan configuration changed")
     actor_key = "character:" + plan.character_id

@@ -64,13 +64,13 @@ def select_local_organization_actions(world, state, *, local_actions=(),
         reps[faction_id] = sorted(eligible, key=lambda item: (-item[1].rank, item[0].id))[:4]
     ranked = []
 
-    def add(score, faction_id, actor, source, action, summary, **kwargs):
+    def add(score, faction_id, actor, source, action, summary, *, proposal_id=None, **kwargs):
         if score <= 0:
             return
         key = sha256(repr((state.turn_index, faction_id, actor.id, source.id,
                            action, kwargs)).encode()).hexdigest()[:32]
         proposal = FactionActionProposal(
-            id="oae-" + key, faction_id=faction_id, action_type=action,
+            id=proposal_id or "oae-" + key, faction_id=faction_id, action_type=action,
             actor_character_ids=[actor.id], source_event_id=source.id,
             summary=summary[:500], **kwargs,
         )
@@ -127,6 +127,51 @@ def select_local_organization_actions(world, state, *, local_actions=(),
                                 target_faction_id=target_id, target_character_ids=[other.id],
                                 resource_deltas={give: -1, receive: 1},
                                 target_resource_deltas={give: 1, receive: -1})
+    # N03 governance: accept only an already independently consented,
+    # exact reviewed reform. Never generate consent from a leader's utility.
+    from app.services import npl_social_information as n03
+    from app.domain.entities import EntityRef
+    from app.services.state_transition import _safe_id
+    for definition in n03.definitions(world):
+        _, spec, digest = n03.config_for(world, definition.ref.storage_key)
+        if (spec.faction_id not in reps or spec.operation not in {"membership_change", "authority_change"}
+                or state.turn_index < spec.not_before_turn
+                or n03._row(world, state, definition, digest) is not None):
+            continue
+        prefix = f"turn-{state.turn_index}-faction-action-"
+        if not spec.source_event_id.startswith(prefix):
+            continue
+        proposal_id = spec.source_event_id[len(prefix):]
+        if not 1 <= len(proposal_id) <= 64 or _safe_id(proposal_id) != proposal_id:
+            continue
+        actor, target = characters.get(spec.actor_id), characters.get(spec.target_id)
+        if (actor is None or target is None or actor.id in reserved
+                or actor.name == world.protagonist_name or target.name == world.protagonist_name
+                or not permitted(world, state, spec.faction_id, actor.id, "internal_reform")):
+            continue
+        consent = [e for e in actor_known_events(state, actor.id) if e.id == spec.consent_event_id
+                   and e.actor_ref == EntityRef(kind="character", id=target.id)
+                   and e.source_action_id == e.id and target.id in e.known_by_character_ids
+                   and ((e.event_type == "npc_interaction"
+                         and e.target_refs == [EntityRef(kind="character", id=actor.id)]
+                         and {actor.id, target.id}.issubset(e.participant_character_ids))
+                        or (e.event_type in {"npc_action", "rule_action"}
+                            and EntityRef(kind="faction", id=spec.faction_id) in e.target_refs))]
+        if len(consent) != 1 or (trigger_event_ids is not None and consent[0].id not in trigger_event_ids):
+            continue
+        members, offices = organization_roster(world, state, spec.faction_id)
+        if spec.operation == "membership_change":
+            if (target.id in members) != (spec.membership_mode == "leave"):
+                continue
+        elif target.id not in members or (spec.revoke_office and target.id not in offices):
+            continue
+        policy = configured[spec.faction_id].decision
+        # Reviewed, mutually accepted reform has bounded benefit; cost can
+        # still make waiting rational. Actual membership is changed only by N03.
+        score = _utility(actor, state, policy, "internal_reform", 30)
+        add(score, spec.faction_id, actor, consent[0], "internal_reform",
+            f"{names[spec.faction_id]}正式审核{target.name}已经同意的成员或职位变更。",
+            proposal_id=proposal_id, target_character_ids=[target.id])
     selected, groups, people = [], set(), set(reserved)
     for *_, proposal in sorted(ranked, key=lambda item: item[:-1]):
         participants = set(proposal.actor_character_ids + proposal.target_character_ids)

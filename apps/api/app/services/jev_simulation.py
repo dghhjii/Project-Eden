@@ -35,7 +35,7 @@ from app.domain.runtime import SessionRuntimeMetadata
 from app.services.usage_tracking import append_runtime_usage
 from app.services.budget_manager import check_runtime_budget
 from app.services.ure_npc_recipe import (
-    NPC_RECIPE_OUTPUT_TOKENS, add_npc_recipe_question, resolve_npc_recipe_plan,
+    NPC_RECIPE_OUTPUT_TOKENS, add_npc_recipe_question, resolve_npc_recipe_plan, select_local_oae_recipe,
 )
 
 logger = logging.getLogger(__name__)
@@ -1072,6 +1072,10 @@ async def propose_jev_social_simulation(
         actions = schedule_candidates(actions, (), (), (), accepted_state=next_state).npc_actions
         groups = select_local_organization_actions(world, evidence, local_actions=actions,
             trigger_event_ids=triggers, accepted_state=next_state)
+        plans = propose_local_task_plans(world, evidence, trigger_event_ids=triggers)
+        local_recipe = select_local_oae_recipe(world, evidence, plans)
+        if local_recipe is not None:
+            plans = tuple(local_recipe if p.id == local_recipe.id else p for p in plans)
         record("scheduled_candidates", "faction_action", len(groups))
         record("scheduled_candidates", "npc_action", len(actions))
         # An admitted local evaluation with no start is explicit wait: only
@@ -1080,7 +1084,7 @@ async def propose_jev_social_simulation(
             evaluated_turn=task.turn_index, evaluated_day=next_state.day_index,
             evaluated_minute=next_state.minute_of_day, base_digest=task.base_digest,
             npc_actions=actions, faction_actions=groups,
-            npc_plan_creations=propose_local_task_plans(world, evidence, trigger_event_ids=triggers),
+            npc_plan_creations=plans, npc_recipe_admissions=(local_recipe,) if local_recipe is not None else (),
             npc_opportunity_claims=(select_local_opportunity_claims(world, next_state, evidence=evidence)
                                     if task.reason in {"daily_boundary", "both"} else ()),
         )
@@ -1105,7 +1109,11 @@ async def propose_jev_social_simulation(
         trigger_event_ids=triggers, accepted_state=next_state)
     state, _ = migrate_world_state(world, evidence)
     payload, questions, metadata = build_social_decision_batch(world, state, local_actions=local_actions, trigger_event_ids=triggers)
-    recipe_candidate = add_npc_recipe_question(
+    local_recipe = select_local_oae_recipe(world, state, local_plans)
+    local_recipe_admissions = (local_recipe,) if local_recipe is not None else ()
+    if local_recipe is not None:
+        local_plans = tuple(local_recipe if p.id == local_recipe.id else p for p in local_plans)
+    recipe_candidate = None if local_recipe is not None else add_npc_recipe_question(
         world, state, local_plans, payload, questions, metadata,
         max_questions=SOCIAL_LIMITS.questions,
         max_state_characters=SOCIAL_LIMITS.state_characters,
@@ -1121,7 +1129,7 @@ async def propose_jev_social_simulation(
     if not questions:
         scheduler.admit_batch(next_state, payload, questions, metadata, budget_allowed=False)
         record("scheduled_candidates", "npc_action", len(local_actions))
-        return SocialSimulationProposal(**evaluation, npc_actions=local_actions, faction_actions=local_groups, npc_plan_creations=local_plans)
+        return SocialSimulationProposal(**evaluation, npc_actions=local_actions, faction_actions=local_groups, npc_plan_creations=local_plans, npc_recipe_admissions=local_recipe_admissions)
 
     runtime = runtime_metadata
     budget_decision = check_runtime_budget(
@@ -1136,7 +1144,7 @@ async def propose_jev_social_simulation(
     )
     if admission.reason == "budget_denied":
         return SocialSimulationProposal(
-            **evaluation, npc_actions=local_actions, faction_actions=local_groups, npc_plan_creations=local_plans,
+            **evaluation, npc_actions=local_actions, faction_actions=local_groups, npc_plan_creations=local_plans, npc_recipe_admissions=local_recipe_admissions,
             warnings=("预算保护已跳过本轮 JEV 后台社会模拟，优先保留预算用于玩家剧情。",)
         )
     if not admission.allowed:
@@ -1160,7 +1168,7 @@ async def propose_jev_social_simulation(
         )
         logger.warning("JEV social simulation skipped (%s)", type(error).__name__)
         return SocialSimulationProposal(
-            **evaluation, npc_actions=local_actions, faction_actions=local_groups, npc_plan_creations=local_plans,
+            **evaluation, npc_actions=local_actions, faction_actions=local_groups, npc_plan_creations=local_plans, npc_recipe_admissions=local_recipe_admissions,
             warnings=("JEV 背景决策暂不可用，本回合剧情和存档不受影响。",)
         )
 
@@ -1175,7 +1183,7 @@ async def propose_jev_social_simulation(
         estimated_cost_usd=budget_decision.estimated_cost_usd,
     )
 
-    recipe_admissions = ()
+    recipe_admissions = local_recipe_admissions
     if recipe_candidate is not None:
         proposed_plan = resolve_npc_recipe_plan(world, state, recipe_candidate, result)
         record("recipe_port", "admitted" if proposed_plan is not None else "rejected")
