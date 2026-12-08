@@ -37,7 +37,9 @@ def apply_step(world, baseline, state, owner, step, package):
         # Existing destination and previously explored, with the same real entry
         # restriction as ordinary travel; no fabricated locations or access bypass.
         loc = next(loc for loc in world.world_bible.locations if loc.id == target)
-        if (target == state.current_location_id or target not in baseline.explored_location_ids
+        from app.services.npl3_spaces import private_location_owner
+        if (private_location_owner(world,state.current_location_id) is not None
+                or target == state.current_location_id or target not in baseline.explored_location_ids
                 or not location_available(world, state, target)):
             raise ValueError("destination unknown, closed or already occupied")
         state.current_location_id = target

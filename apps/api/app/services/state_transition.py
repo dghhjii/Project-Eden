@@ -3896,9 +3896,11 @@ class StateTransitionService:
         if delta.current_location_id:
             location_id = delta.current_location_id.strip()
             from app.services.npl_environment_task import location_available
+            from app.services.npl3_spaces import private_location_owner
             if (location_id in location_ids and (
                 location_id == state.current_location_id
-                or location_available(world, state, location_id)
+                or (private_location_owner(world,state.current_location_id) is None
+                    and location_available(world, state, location_id))
             )):
                 state.current_location_id = location_id
                 if location_id not in state.explored_location_ids:
@@ -3908,9 +3910,10 @@ class StateTransitionService:
             else:
                 warnings.append("忽略了不存在的地点 ID，当前地点未改变。")
 
+        from app.services.npl3_spaces import private_location_owner
         for location_id in delta.explored_location_ids:
             value = location_id.strip()
-            if value in location_ids:
+            if value in location_ids and private_location_owner(world,value) is None:
                 if value not in state.explored_location_ids:
                     state.explored_location_ids.append(value)
             else:
@@ -4667,7 +4670,8 @@ class StateTransitionService:
                     warnings.append("移动步骤只能在出发时标记为进行中，抵达后由后端自动完成。")
                     continue
                 destination_id = step.location_id
-                if not destination_id or destination_id not in location_ids:
+                if (not destination_id or destination_id not in location_ids
+                        or private_location_owner(world,destination_id) is not None):
                     warnings.append("移动步骤缺少有效目标地点。")
                     continue
                 if actor_presence.location_id == destination_id:
@@ -5504,6 +5508,13 @@ class StateTransitionService:
         validate_extension_entity_states(world, state)
         from app.services.npl3_effects import validate_assets
         validate_assets(world,state)
+        from app.services.npl3_spaces import validate_snapshot as validate_spaces
+        from app.services.npl3_orders import validate_snapshot as validate_orders
+        try:
+            validate_spaces(world,state)
+            validate_orders(world,state)
+        except (ValueError, TypeError, KeyError):
+            return current_state.model_copy(deep=True), ["机制空间或订单快照无效，拒绝本回合。"]
         if _dispatch_event_ids is not None:
             # Use the actual occurrence bindings, not model aliases or a
             # reconstructed guess from a canonical-looking ID. A retained

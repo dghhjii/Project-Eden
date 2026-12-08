@@ -234,9 +234,13 @@ def _live(world, state, key, spec):
     return True
 
 
-def location_available(world, state, location_id):
-    """An entry closure affects destinations, never forces anyone to leave."""
+def location_available(world, state, location_id, *, private_owner=None):
+    """Entry restrictions apply to normal travel; only trusted space entry binds an owner."""
     try:
+        from app.services.npl3_spaces import private_location_owner
+        owner=private_location_owner(world,location_id)
+        if owner is not None and private_owner!=owner:
+            return False
         for e in definitions(world):
             _, spec, _ = config_for(world, e.ref.id)
             if (spec.operation == "location_state_change" and spec.location_id == location_id

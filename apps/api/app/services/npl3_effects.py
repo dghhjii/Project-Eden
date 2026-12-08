@@ -186,6 +186,10 @@ def _attribute(package,key):
 def _validate_step(world,package,spec,step,*,cost=False):
     if cost and (step.kind not in {"debit","consume_asset","consume_inventory"} or step.minimum_level!=1):
         raise ValueError("costs must be unconditional debits")
+    from app.services.npl3_spaces import SPACE_STEPS, validate_step as validate_space_step
+    if step.kind in SPACE_STEPS:
+        validate_space_step(world, spec, step)
+        return
     from app.services.npl3_orders import ORDER_STEPS, validate_step as validate_order_step
     if step.kind in ORDER_STEPS:
         validate_order_step(world, package, spec, step)
@@ -404,6 +408,9 @@ def _apply_step(world,baseline,state,spec,owner,step,receipt,identity,index,leve
     from app.services.opportunity_rules import clock
     if step.minimum_level>level:
         return None
+    from app.services.npl3_spaces import SPACE_STEPS, apply_step as apply_space_step
+    if step.kind in SPACE_STEPS:
+        return apply_space_step(world, state, owner, step, identity)
     from app.services.npl3_orders import ORDER_STEPS, apply_step as apply_order_step
     if step.kind in ORDER_STEPS:
         return apply_order_step(world, baseline, state, spec, owner, step, identity, index, receipt)
@@ -591,6 +598,9 @@ def preview_bundle(world,state,spec,cursor,owner,identity,fp,*,receipt=None,scop
 
 
 def ability_rule_available(world,state,owner,rule_id):
+    from app.services.npl3_spaces import rule_available as space_rule_available
+    if not space_rule_available(world,state,owner,rule_id):
+        return False
     if not any(TEMPLATE in item.components for item in world.world_bible.entities):
         return True
     ids={key for key,(_,spec,_) in templates(world).items() if spec.kind=="ability" and spec.rule_id==rule_id}
