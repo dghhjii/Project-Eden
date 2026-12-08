@@ -256,4 +256,4 @@ NPL3-01 源码/测试冻结 `24d83b3c4d748d3f3dfaf7896520ed29c8bcd797`，[定向
 ### 12.4 局部属性快照与一次性恢复（待专项验证）
 - 在既有 F3 `WorldState.entity_states` 中保存经指纹绑定的单属性快照，使用现有 NPL3 bundle 步骤 `snapshot_attribute` / `restore_attribute`。恢复必须显式引用源机制 ID 与 checkpoint ID；一次性消费，跨回合生效，保留捕获/消费回执，来源定义修改后快照失效。
 - 仅允许有界、非保护、非资源成本、非转账、非生产输入/输出、非对抗计数、非生命账户的个人整数属性。拒绝资金账户、物品/库存、其他角色、完整存档或交易回滚；不建立第二数据库。
-- 代码与迁移/伪造快照专项待新 SHA 的 GitHub Actions 实测；不得将实现状态写成已验收。
+- 首次测试发现 F3 扩展目录缺少快照实体投影；现通过 `runtime_attribute_checkpoints` 接入共享 EntityCatalog，保留原有目录校验。修复版待 GitHub Actions 实测。

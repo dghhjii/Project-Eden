@@ -577,6 +577,20 @@ def _gift_consent(world,state,owner,target,benefit):
         raise ValueError("recipient independently declined")
 
 
+def runtime_attribute_checkpoints(world,state):
+    """Project persisted one-shot checkpoints into the shared extension catalog."""
+    rows=[row for row in state.entity_states if CHECKPOINT in row.components or row.ref.id.startswith(CHECKPOINT_PREFIX)]
+    if not rows:
+        return ()
+    from app.services.npl3_mechanism import configs
+    resolved=configs(world,state)
+    validate_attribute_checkpoints(world,state,resolved)
+    return tuple(EntityDefinition(ref=row.ref,name="局部属性快照",
+        description="一次性、经回执绑定的个人属性检查点",
+        provenance=EntityProvenance(note="Reviewed NPL3 one-shot personal attribute checkpoint"),
+        tags=["npl3_attribute_checkpoint"]) for row in rows)
+
+
 def _apply_step(world,baseline,state,spec,owner,step,receipt,identity,index,level,package,scope,fp,mechanism_id):
     from app.services.npl3_mechanism import evaluate,number,player
     from app.services.opportunity_rules import clock

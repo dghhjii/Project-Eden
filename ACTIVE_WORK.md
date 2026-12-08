@@ -26,3 +26,5 @@
 - 未执行 NPL3 整体全量、前端、Windows、真实 provider 验收，未访问真实玩家存档，未合并 main。04 自然语言配置/统一 UI/整体验收仍待03完整。NPL3→OAE2→WCS→UI2→F10。
 
 - 局部属性快照/一次性恢复已实现于 `test_npl3_local_restore.py`，复用 F3 `WorldState.entity_states`，无新表/数据库；只允许不承担成本、转账、生产、对抗计数或生命账户的有界个人属性。待 CI 验证；不回滚物品、资金、交易或其他角色。
+
+- 局部属性快照首轮 CI 48091313878：215 passed / 2 failed。已定位目录投影缺口；通过既有 `build_legacy_entity_catalog` 接入 `runtime_attribute_checkpoints`，不放宽 F3 实体目录校验。修复版专项待测。
