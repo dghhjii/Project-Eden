@@ -203,7 +203,7 @@ def test_dynamic_create_edit_retire_and_restore(offline, saved):
 def test_fixed_period_batch_is_bounded_and_no_duplicate():
     world, before = case(period_minutes=2, phase_minute=0, catch_up=True, amount=const(3))
     world.world_bible.entities[0].components[m.CONFIG].data["max_executions"] = 20
-    end = step(world, before, 20
+    end = step(world, before, 20)
     after = m.apply_due(world, before, end)
     assert balance(after) == 44  # ten crossed boundaries, eight settled, two pending
     entity, _, _, fp = m.configs(world)["bonus"]
