@@ -67,12 +67,61 @@ class Trigger(DomainModel):
     cooldown_minutes: StrictInt = Field(default=0, ge=0, le=525600)
 
 
+class EffectStep(DomainModel):
+    kind: Literal["credit", "debit", "set", "copy_attribute", "transfer", "create_asset", "consume_asset"]
+    attribute: StrictStr | None = Field(default=None, max_length=64)
+    amount: Expression | None = None
+    source_attribute: StrictStr | None = Field(default=None, max_length=64)
+    target_id: StrictStr | None = Field(default=None, max_length=64)
+    template_id: StrictStr | None = Field(default=None, max_length=64)
+    minimum_level: StrictInt = Field(default=1, ge=1, le=20)
+
+
+class RewardOption(DomainModel):
+    id: StrictStr = Field(pattern=r"^[A-Za-z0-9_-]{1,48}$")
+    weight: Expression
+    eligibility: Expression | None = None
+    minimum_level: StrictInt = Field(default=1, ge=1, le=20)
+    effects: list[EffectStep] = Field(min_length=1, max_length=8)
+
+
+class RewardPool(DomainModel):
+    options: list[RewardOption] = Field(min_length=1, max_length=8)
+    pity_after: StrictInt | None = Field(default=None, ge=1, le=1000)
+    pity_id: StrictStr | None = None
+
+
+class Growth(DomainModel):
+    experience: Expression
+    thresholds: list[StrictInt] = Field(default_factory=list, max_length=19)
+    required_task_id: StrictStr | None = Field(default=None, max_length=64)
+    required_progress: StrictInt = Field(default=100, ge=0, le=100)
+
+
+class EffectBundle(DomainModel):
+    costs: list[EffectStep] = Field(default_factory=list, max_length=8)
+    effects: list[EffectStep] = Field(default_factory=list, max_length=8)
+    rewards: RewardPool | None = None
+    growth: Growth | None = None
+
+
+class ParameterModifier(DomainModel):
+    rule_id: StrictStr = Field(min_length=1, max_length=64)
+    slot: StrictStr = Field(min_length=1, max_length=100)
+    mode: Literal["add", "percent_bp", "multiply_bp", "override", "min", "max"]
+    amount: Expression
+    priority: StrictInt = Field(default=0, ge=-100, le=100)
+    exclusive_group: StrictStr | None = Field(default=None, max_length=64)
+
+
 class Mechanism(DomainModel):
     owner_id: StrictStr = Field(min_length=1, max_length=64)
-    attribute_id: StrictStr = Field(min_length=1, max_length=64)
-    authority: Literal["external_grant", "external_debit"]
-    max_delta: StrictInt = Field(ge=1, le=10**9)
-    amount: Expression
+    attribute_id: StrictStr | None = Field(default=None, min_length=1, max_length=64)
+    authority: Literal["external_grant", "external_debit", "bundle", "modifier"]
+    max_delta: StrictInt = Field(default=1, ge=1, le=10**9)
+    amount: Expression = Field(default_factory=lambda: Expression(op="const", value=1))
+    bundle: EffectBundle | None = None
+    modifiers: list[ParameterModifier] | None = Field(default=None, min_length=1, max_length=8)
     # Explicit authored read authority; player-created simple mechanisms do not acquire it.
     member_reads: list[StrictStr] = Field(default_factory=list, max_length=8)
     trigger: Trigger
@@ -87,6 +136,9 @@ class Cursor(DomainModel):
     enabled: StrictBool = True
     retired: StrictBool = False
     count: StrictInt = Field(default=0, ge=0, le=100000)
+    experience: StrictInt = Field(default=0, ge=0, le=10**9)
+    pity: StrictInt = Field(default=0, ge=0, le=100000)
+    last_reward: StrictStr | None = Field(default=None, max_length=48)
     last_turn: StrictInt = Field(default=0, ge=0)
     last_minute: StrictInt = Field(default=0, ge=0)
     last_period: StrictInt = Field(default=-1, ge=-1)
@@ -110,6 +162,7 @@ class Occurrence:
     identity: str
     delta: int
     executions: int = 1
+    bundle_digest: str | None = None
 
 
 def digest(value):
@@ -146,8 +199,17 @@ def runtime_definitions(world, state):
         result.append(EntityDefinition(ref=row.ref, name=row.ref.id[5:],
             provenance=EntityProvenance(note="Explicit player mechanism authorization"),
             tags=[f"runtime-v{record.version}"],
-            components={CONFIG: ComponentInstance(type_id=CONFIG, data=record.spec.model_dump(mode="json"))}))
+            components={CONFIG: ComponentInstance(type_id=CONFIG, data=canonical_spec(record.spec))}))
     return tuple(result)
+
+
+def canonical_spec(spec):
+    data = spec.model_dump(mode="json")
+    # Preserve the exact 01 configuration fingerprint for old simple saves.
+    for key in ("bundle", "modifiers"):
+        if data[key] is None:
+            data.pop(key)
+    return data
 
 
 def definitions(world, state=None):
@@ -385,10 +447,15 @@ def configs(world, state=None):
                 not set(spec.member_reads).issubset(authored_reads.get(spec.owner_id, set()))):
             raise ValueError("runtime definition has unauthorized reviewed read or acquisition grant")
         attr = package.attributes.get(spec.attribute_id)
-        if (sum(c.id == spec.owner_id for c in world.world_bible.characters) != 1
-                or attr is None or attr.kind != "integer" or attr.minimum is None or attr.maximum is None
-                or spec.attribute_id in _protected(package)):
-            raise ValueError("mechanism target is not an authorized bounded integer account")
+        if sum(c.id == spec.owner_id for c in world.world_bible.characters) != 1:
+            raise ValueError("unknown mechanism owner")
+        if spec.authority in {"external_grant", "external_debit"}:
+            if (attr is None or attr.kind != "integer" or attr.minimum is None or attr.maximum is None
+                    or spec.attribute_id in _protected(package) or spec.bundle is not None or spec.modifiers is not None):
+                raise ValueError("mechanism target is not an authorized bounded integer account")
+        else:
+            from app.services.npl3_effects import validate_extended_spec
+            validate_extended_spec(world, package, spec)
         tr = spec.trigger
         if ((tr.kind == "delay") != (tr.delay_minutes is not None)
                 or (tr.kind == "period") != (tr.period_minutes is not None)
@@ -412,7 +479,7 @@ def configs(world, state=None):
         if "event_delta" in expression_ops(spec.amount) and (tr.kind != "event" or tr.event_type != "rule_action"):
             raise ValueError("event delta requires an accepted rule receipt")
         unit = expression_unit(spec.amount, package)
-        if unit is not None and unit != attr.unit:
+        if unit is not None and (attr is None or unit != attr.unit):
             raise ValueError("effect unit does not match account")
         if spec.transferable and (spec.authority != "external_grant" or spec.member_reads or
                 any(op not in {"const", "add", "sub", "mul", "div", "mod", "min", "max", "pow", "clamp", "abs"}
@@ -424,6 +491,8 @@ def configs(world, state=None):
 
 
 def validate_definitions(world):
+    from app.services.npl3_effects import templates
+    templates(world)
     configs(world)
 
 
@@ -453,6 +522,8 @@ def cursor_for(state, entity, fingerprint):
 
 
 def validate_snapshot(world, state):
+    from app.services.npl3_effects import validate_assets
+    validate_assets(world, state)
     conf = configs(world, state)
     for row in state.entity_states:
         if row.ref.kind == KIND or STATE in row.components or RUNTIME in row.components:
@@ -462,6 +533,8 @@ def validate_snapshot(world, state):
         cursor = cursor_for(state, entity, fingerprint)
         if cursor.count > spec.max_executions:
             raise ValueError("mechanism execution cap exceeded")
+        if cursor.experience > 10**9 or (cursor.count == 0 and (cursor.experience or cursor.pity or cursor.last_reward)):
+            raise ValueError("invalid growth cursor")
         related = [e for e in state.events if e.actor_ref == entity.ref and re.fullmatch(r"npl3-[0-9a-f]{48}", e.id)]
         if len(related) > cursor.count:
             raise ValueError("mechanism receipt without execution")
@@ -603,6 +676,8 @@ def _proposal(world, previous, state, key, config, *, manual=None, receipts=()):
             or cursor.count >= spec.max_executions or cursor.last_turn >= state.turn_index
             or cursor.count and clock(state)-cursor.last_minute < spec.trigger.cooldown_minutes):
         return None
+    if spec.authority == "modifier":
+        return None
     tr = spec.trigger
     period = -1
     source = ""
@@ -655,6 +730,13 @@ def _proposal(world, previous, state, key, config, *, manual=None, receipts=()):
         source = min(e.id for e in fresh)
         if tr.event_type == "rule_action":
             receipt = exact[source]
+    if spec.authority == "bundle":
+        from app.services.npl3_effects import preview_bundle
+        identity = "npl3-" + digest([world.id, key, fingerprint, state.turn_index, period, source, 1])[:48]
+        if any(e.id == identity for e in state.events):
+            return None
+        _, _, _, commitment = preview_bundle(world, state, spec, cursor, owner, identity, fingerprint, receipt=receipt)
+        return Occurrence(key, state.turn_index, clock(state), period, source, identity, 0, 1, commitment)
     delta = evaluate(spec.amount, world, state, owner, receipt=receipt)
     if not 1 <= delta <= spec.max_delta:
         return None
@@ -708,15 +790,24 @@ def candidate_state(world, previous, state, proposal, *, manual=None, receipts=(
     cursor = cursor_for(state, entity, fingerprint)
     expected = state.model_copy(deep=True)
     owner = effective_owner(spec, cursor)
-    values = expected.entity_attributes["character:"+owner]
-    values[spec.attribute_id] = checked_integer_add(attr, values[spec.attribute_id], proposal.delta)
+    extra = {}
+    if spec.authority == "bundle":
+        from app.services.npl3_effects import preview_bundle
+        receipt = next((r for r in receipts if getattr(r, "event_id", None) == proposal.source), None)
+        expected, summary, extra, commitment = preview_bundle(world, state, spec, cursor, owner,
+            proposal.identity, fingerprint, receipt=receipt)
+        if commitment != proposal.bundle_digest:
+            raise ValueError("bundle commitment mismatch")
+    else:
+        values = expected.entity_attributes["character:"+owner]
+        values[spec.attribute_id] = checked_integer_add(attr, values[spec.attribute_id], proposal.delta)
+        summary = f"{attr.label}{proposal.delta:+d}。" + (f"（合计{proposal.executions}次）" if proposal.executions > 1 else "")
     updated = cursor.model_copy(update={"count": cursor.count+proposal.executions, "last_turn": proposal.turn,
         "last_minute": proposal.minute, "last_period": proposal.period, "last_event_id": proposal.identity,
-        "period_observed": spec.trigger.kind == "period"})
+        "period_observed": spec.trigger.kind == "period", **extra})
     _put_cursor(expected, entity, updated)
     event = WorldEventRecord(id=proposal.identity, turn_index=state.turn_index,
-        event_type="story_event", summary=(f"{entity.name}：{attr.label}{proposal.delta:+d}。"
-            + (f"（合计{proposal.executions}次）" if proposal.executions > 1 else ""))[:500],
+        event_type="story_event", summary=f"{entity.name}：{summary}"[:500],
         actor_ref=entity.ref, target_refs=[EntityRef(kind="character", id=owner)],
         source_action_id=proposal.identity, known_by_character_ids=[owner],
         caused_by_event_ids=[proposal.source] if proposal.source else [],
@@ -914,6 +1005,11 @@ def control(world, state, key, action):
               else "次数已用尽" if cursor.count >= spec.max_executions or (spec.trigger.kind == "delay" and cursor.count)
               else "启用" if cursor.enabled else "暂停")
     details = f"{entity.name}｜{status}｜已结算 {cursor.count} 次（上限{spec.max_executions}）"
+    if spec.bundle and spec.bundle.growth:
+        from app.services.npl3_effects import level_for
+        details += f"｜等级{level_for(spec.bundle.growth, cursor.experience)}｜经验{cursor.experience}"
+    if spec.bundle and spec.bundle.rewards:
+        details += f"｜连续未获保底奖励{cursor.pity}次"
     if spec.trigger.kind == "period" and status == "启用":
         period = max(cursor.last_period, (clock(state)-spec.trigger.phase_minute)//spec.trigger.period_minutes)
         details += f"｜下个周期边界{(period+1)*spec.trigger.period_minutes+spec.trigger.phase_minute}游戏分钟"
