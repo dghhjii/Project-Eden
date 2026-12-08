@@ -245,3 +245,93 @@ def test_reviewed_graph_uses_existing_ure_admission_without_model():
         world, accepted, plan.id, scope=("ephemeral", "ephemeral"))
     assert outcome.status == "accepted", outcome.warnings
     assert outcome.state.npc_plans[0].status == "completed"
+
+
+def test_creative_recipe_uses_primary_only_for_reviewed_unmapped_goal(monkeypatch):
+    import json
+    from types import SimpleNamespace
+    from app.services import ure_npc_recipe
+    from app.services.state_transition import StateTransitionService
+    from test_local_npc_planner import due, propose
+    from test_ure2_u11_recipe_consumers import configure_npc_recipe, graph
+    world, previous, state = due()
+    configure_npc_recipe(world, previous, state)
+    org = {"offices": {"manager": {"title": "主管", "actions": ["internal_reform"]}},
+           "assignments": {"mira": "manager"}, "creative_recipe_goals": ["g1"]}
+    world.world_bible.mechanics[CONFIG] = {"organizations": {"guild": org}}
+    calls = []
+    class Primary:
+        configured = True
+        model = "fake-primary"
+        async def complete(self, messages, *, max_tokens):
+            calls.append(messages)
+            assert max_tokens == ure_npc_recipe.NPC_RECIPE_OUTPUT_TOKENS
+            return SimpleNamespace(content=json.dumps(graph()), model=self.model,
+                usage={"prompt_tokens": 100, "completion_tokens": 30})
+    monkeypatch.setattr(ure_npc_recipe, "OpenAICompatibleClient", Primary)
+    class ForbiddenJev:
+        configured = True
+        async def evaluate(self, *args):
+            raise AssertionError("OAE creative proposal must not be a JEV call")
+    batch, runtime = propose(world, previous, state, ForbiddenJev())
+    assert len(calls) == 1 and runtime.total_calls == 1
+    assert runtime.usage_ledger[0].provider == "primary"
+    plan, = batch.npc_plan_creations
+    assert plan.rationale.startswith("u11-recipe:oae-ai-")
+    accepted, warnings = StateTransitionService.apply_social_proposal(world, state, batch)
+    assert accepted.npc_plans[0].id == plan.id, warnings
+    outcome = StateTransitionService.apply_npc_recipe_turn(
+        world, accepted, plan.id, scope=("ephemeral", "ephemeral"))
+    assert outcome.status == "accepted", outcome.warnings
+    # A reviewed local graph suppresses all creative primary calls.
+    del org["creative_recipe_goals"]
+    org["recipe_templates"] = {"g1": ["smelt", "train"]}
+    batch, runtime = propose(world, previous, state, Disabled())
+    assert len(calls) == 1 and runtime.total_calls == 0
+    assert batch.npc_plan_creations[0].rationale.startswith("u11-recipe:oae-")
+
+
+def test_creative_invalid_capability_is_not_admitted(monkeypatch):
+    import json
+    from types import SimpleNamespace
+    from app.services import ure_npc_recipe
+    from test_local_npc_planner import due, propose
+    from test_ure2_u11_recipe_consumers import configure_npc_recipe, graph
+    world, previous, state = due()
+    configure_npc_recipe(world, previous, state)
+    world.world_bible.mechanics[CONFIG] = {"organizations": {"guild": {
+        "offices": {"manager": {"title": "主管", "actions": ["internal_reform"]}},
+        "assignments": {"mira": "manager"}, "creative_recipe_goals": ["g1"]
+    }}}
+    class Primary:
+        configured = True
+        model = "fake-primary"
+        async def complete(self, messages, *, max_tokens):
+            return SimpleNamespace(content=json.dumps(graph("forged")), model=self.model,
+                usage={"prompt_tokens": 100, "completion_tokens": 30})
+    monkeypatch.setattr(ure_npc_recipe, "OpenAICompatibleClient", Primary)
+    batch, runtime = propose(world, previous, state, Disabled())
+    assert runtime.total_calls == 1
+    assert batch.npc_recipe_admissions == ()
+    assert batch.npc_plan_creations[0].steps[0].action_type == "investigate"
+
+
+def test_f2_cannot_force_configured_counterparty_trade():
+    from app.schemas import CharacterProfile
+    from app.services.action_executor import ActionExecutor
+    from app.services.action_preconditions import build_action_validation_context, validate_action_preconditions
+    from test_group_operation_handler import make_case
+    context, request, proposal = make_case()
+    world, state = context.world, context.state
+    world.world_bible.characters.append(CharacterProfile(id="buyer", name="Buyer", faction_ids=["b"]))
+    state.faction_states[1].member_character_ids = ["buyer"]
+    world.world_bible.mechanics[CONFIG] = {"organizations": {"b": {
+        "offices": {"merchant": {"title": "经办", "actions": ["trade"]}},
+        "assignments": {"buyer": "merchant"}
+    }}}
+    context = build_action_validation_context(world, state)
+    preconditions = validate_action_preconditions(context, request, proposal)
+    before = state.model_dump_json()
+    result = ActionExecutor().execute(context, request, proposal, preconditions)
+    assert result.status == "blocked" and result.reason_code == "group_oae_counterparty_authority_required"
+    assert state.model_dump_json() == before

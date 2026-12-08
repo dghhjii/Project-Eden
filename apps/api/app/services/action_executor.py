@@ -832,6 +832,18 @@ class GroupOperationHandler:
             return blocked("group_target_state_missing")
         if target_id and target is None and payload.target_resource_deltas:
             return blocked("group_target_state_missing")
+        from app.services.oae_organization import policies as oae_policies, permitted
+        configured = oae_policies(context.world)
+        # A configured counterparty cannot be made to trade by another
+        # faction's unilateral model output. Both offices and shared source
+        # evidence must be present on the exact authoritative snapshot.
+        if payload.operation_kind == "trade" and target_id in configured:
+            representatives = [ref.id for ref in request.target_refs if ref.kind == "character"]
+            if (not representatives or not all(
+                    permitted(context.world, context.state, target_id, key, "trade")
+                    and key in context.events_by_id[source_id].known_by_character_ids
+                    for key in representatives)):
+                return blocked("group_oae_counterparty_authority_required")
         pair = tuple(sorted((actor_id, target_id))) if target_id else None
         candidate_relations_by_pair = {
             tuple(sorted((item.faction_a_id, item.faction_b_id))): item
