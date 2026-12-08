@@ -186,6 +186,10 @@ def _attribute(package,key):
 def _validate_step(world,package,spec,step,*,cost=False):
     if cost and (step.kind not in {"debit","consume_asset","consume_inventory"} or step.minimum_level!=1):
         raise ValueError("costs must be unconditional debits")
+    from app.services.npl3_advanced import ADVANCED_STEPS, validate_step
+    if step.kind in ADVANCED_STEPS:
+        validate_step(world, package, spec, step)
+        return
     if step.quantity is not None:
         if step.kind not in {"create_asset","consume_asset","copy_asset"}:
             raise ValueError("only asset batch creation, copying and consumption accept quantity")
@@ -396,6 +400,9 @@ def _apply_step(world,baseline,state,spec,owner,step,receipt,identity,index,leve
     from app.services.opportunity_rules import clock
     if step.minimum_level>level:
         return None
+    from app.services.npl3_advanced import ADVANCED_STEPS, apply_step
+    if step.kind in ADVANCED_STEPS:
+        return apply_step(world, baseline, state, owner, step, package)
     if step.kind=="consume_inventory":
         if owner!=player(world):
             raise ValueError("no NPC inventory consumer")
