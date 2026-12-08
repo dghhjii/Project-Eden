@@ -280,6 +280,25 @@ def test_event_driven_birth_uses_real_two_parent_consent_and_supports_multiple_c
     assert action.status=="accepted",action.warnings
     accepted=next(r for r in action.receipts if isinstance(r,RuleActionAcceptance))
     assert accepted.outcome=="success" and accepted.target_keys==("character:mira",)
+    source=next(e for e in action.state.events if e.id==accepted.event_id)
+    assert source.event_type=="rule_action"
+    assert source.actor_ref==EntityRef(kind="character",id="hero")
+    assert "hero" in source.known_by_character_ids
+    assert source.source_action_id==accepted.action_id
+    assert source.model_dump_json()==accepted.event_json
+    config=mechanism.configs(world,action.state)["live-birth"]
+    proposal=mechanism._proposal(world,before,action.state,"live-birth",config,receipts=action.receipts,scope=SCOPE)
+    assert proposal is not None
+    from app.services.npl3_mechanism import candidate_state
+    from app.compat.legacy_entities import validate_extension_entity_states
+    candidate,event=candidate_state(world,before,action.state,proposal,receipts=action.receipts,scope=SCOPE)
+    assert event is not None
+    validate_extension_entity_states(world,candidate)
+    from app.services.state_transition import _historical_event_rejection
+    assert _historical_event_rejection(action.state) is None
+    assert _historical_event_rejection(candidate) is None
+    accepted_state,accepted_event=StateTransitionService.apply_npl3_occurrence(world,before,action.state,proposal,receipts=action.receipts,scope=SCOPE)
+    assert accepted_event is not None
     after=mechanism.apply_due(world,before,action.state,receipts=action.receipts,scope=SCOPE)
     assert {c.id for c in project_world(world,after).world_bible.characters}>={c.id for c in children}
     edges=lineage_edges(world,after)
