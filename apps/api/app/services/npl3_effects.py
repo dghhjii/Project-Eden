@@ -644,7 +644,7 @@ def _apply_step(world,baseline,state,spec,owner,step,receipt,identity,index,leve
         return "已恢复"+attr.label+"至快照值"
     if step.kind=="spawn_group":
         from app.services.npl3_spawn import activate
-        return activate(world,state,owner,step,identity)
+        return activate(world,state,owner,step,identity,receipt=receipt,mechanism_id=mechanism_id)
     if step.kind=="lineage_recognize":
         from app.services.npl3_lineage import recognize
         return recognize(world,baseline,state,owner,step,identity)
