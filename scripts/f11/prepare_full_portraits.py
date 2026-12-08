@@ -12,7 +12,7 @@ import json
 import re
 from pathlib import Path
 
-from PIL import Image, ImageOps
+from PIL import Image, ImageDraw, ImageFont, ImageOps
 
 ID_RE = re.compile(r"^f11_[fm]_(\d{4})$")
 SAFE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
@@ -373,6 +373,61 @@ def validate_pack(pack_path, manifest=None, provenance=None):
         "review_status": review_counts
     }
 
+
+def create_contact_sheets(pack_path, output_dir, columns=8, per_page=80):
+    """Create read-only, labeled JPEG overview pages outside the asset pack."""
+    pack = Path(pack_path).resolve()
+    output = Path(output_dir).resolve()
+    if columns < 1 or columns > 16 or per_page < columns or per_page > 200:
+        raise ValueError("Contact sheet requires 1-16 columns and per_page between columns and 200")
+    try:
+        output.relative_to(pack)
+    except ValueError:
+        pass
+    else:
+        raise ValueError("Contact sheets must be written outside the portrait asset pack")
+    manifest, provenance = load_pack(pack)
+    validate_pack(pack, manifest=manifest, provenance=provenance)
+    if output.exists() and any(output.iterdir()):
+        raise ValueError("Contact sheet output directory must be empty")
+
+    sex_order = {"female": 0, "male": 1}
+    age_order = {"young": 0, "middle": 1, "old": 2}
+    portraits = sorted(manifest["portraits"],
+                       key=lambda p: (sex_order[p["sex"]], age_order[p["age"]], p["id"]))
+    output.mkdir(parents=True, exist_ok=True)
+    cell_width, cell_height = 144, 202
+    thumbnail_size = (128, 160)
+    font = ImageFont.load_default()
+    files = []
+    for page_index, start in enumerate(range(0, len(portraits), per_page), 1):
+        page = portraits[start:start + per_page]
+        rows = (len(page) + columns - 1) // columns
+        sheet = Image.new("RGB", (columns * cell_width, rows * cell_height), (246, 244, 239))
+        draw = ImageDraw.Draw(sheet)
+        for index, entry in enumerate(page):
+            column, row = index % columns, index // columns
+            x, y = column * cell_width, row * cell_height
+            relative = entry["src"].split("/assets/eden-pack/full-portraits/", 1)[1]
+            with Image.open(pack / relative, formats=["PNG"]) as source:
+                source.load()
+                thumbnail = ImageOps.contain(source.convert("RGBA"), thumbnail_size,
+                                              method=Image.Resampling.LANCZOS)
+            tile = Image.new("RGBA", thumbnail_size, (232, 232, 232, 255))
+            tile.alpha_composite(thumbnail,
+                ((thumbnail_size[0] - thumbnail.width) // 2,
+                 (thumbnail_size[1] - thumbnail.height) // 2))
+            sheet.paste(tile.convert("RGB"), (x + 8, y + 5))
+            sex_label = "F" if entry["sex"] == "female" else "M"
+            age_label = {"young": "Y", "middle": "M", "old": "O"}[entry["age"]]
+            draw.text((x + 8, y + 171), f"{sex_label}-{age_label} {entry['id']}",
+                      fill=(35, 35, 35), font=font)
+            draw.rectangle((x + 2, y + 2, x + cell_width - 3, y + cell_height - 3),
+                           outline=(205, 201, 192), width=1)
+        destination = output / f"f11-contact-sheet-{page_index:02d}.jpg"
+        sheet.save(destination, format="JPEG", quality=88, optimize=True)
+        files.append(str(destination))
+    return {"portraits": len(portraits), "pages": len(files), "files": files}
 
 def parse_ages(value):
     labels = {"青年": "young", "中年": "middle", "老年": "old"}
