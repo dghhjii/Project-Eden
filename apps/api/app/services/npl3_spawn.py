@@ -326,6 +326,8 @@ def activate(world,state,owner,step,identity,*,receipt=None,mechanism_id=None):
         raise ValueError("runtime activation mechanism missing")
     trigger=mechanism[1].trigger
     source_event_id=None
+    source_rule_id=None
+    source_mechanism_id=None
     source_parent_ids=[]
     if trigger.kind=="event":
         from app.services.state_transition import RuleActionAcceptance
@@ -344,7 +346,7 @@ def activate(world,state,owner,step,identity,*,receipt=None,mechanism_id=None):
         if (source_event is None or source_event.model_dump_json()!=receipt.event_json
                 or source_event.turn_index!=state.turn_index or source_event.event_type!="rule_action"
                 or source_event.actor_ref!=EntityRef(kind="character",id=owner)
-                or source_event.source_action_id!=source_event.id
+                or source_event.source_action_id!=receipt.rule_id
                 or EntityRef(kind="character",id=partner) not in source_event.target_refs
                 or source_event.location_id is None or source_event.location_id!=receipt.location_id
                 or partner_values.get("family_consent") is not True):
@@ -355,6 +357,8 @@ def activate(world,state,owner,step,identity,*,receipt=None,mechanism_id=None):
             if life is not None and (life["dead"] or life["age_minutes"]<18*YEAR):
                 raise ValueError("runtime birth requires living adult parents")
         source_event_id=receipt.event_id
+        source_rule_id=receipt.rule_id
+        source_mechanism_id=mechanism_id
         source_parent_ids=sorted(parent_ids)
     elif trigger.kind!="manual":
         raise ValueError("unsupported runtime activation trigger")
@@ -366,7 +370,8 @@ def activate(world,state,owner,step,identity,*,receipt=None,mechanism_id=None):
     event_id=_event_id(world,entity,identity)
     from app.services.opportunity_rules import clock
     record=Activation(fingerprint=fp,turn=state.turn_index,activated_minute=clock(state),receipt=identity,event_id=event_id,
-        source_event_id=source_event_id,source_parent_ids=source_parent_ids)
+        source_event_id=source_event_id,source_rule_id=source_rule_id,
+        source_mechanism_id=source_mechanism_id,source_parent_ids=source_parent_ids)
     state.entity_states.append(EntityState(ref=entity.ref,components={STATE:ComponentInstance(
         type_id=STATE,data=record.model_dump(mode="json"))}))
     projected=project_world(world,state)
