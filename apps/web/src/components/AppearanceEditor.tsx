@@ -97,7 +97,7 @@ export function AppearanceEditor({player,sessionId,applied,onApply,onClose}: Pro
             </div>
             {pack&&galleryPortraits.length===0&&<p>当前筛选条件下没有人物。</p>}
             {!pack&&<p>图库暂时不可用，可使用本机自定义图片。</p>}
-          </div>}
+          </div>
           {sessionId?<><label>自定义图片<input type="file" accept="image/png,image/jpeg,image/webp" disabled={saving} onChange={e=>{
             const next=e.target.files?.[0];if(!next)return;
             if(next.size>MAX_BYTES||!["image/png","image/jpeg","image/webp"].includes(next.type)){setError("请选择不超过4 MB的PNG、JPEG或WebP图片。");return;}
