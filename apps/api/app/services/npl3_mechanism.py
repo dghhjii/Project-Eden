@@ -70,7 +70,7 @@ class Trigger(DomainModel):
 class EffectStep(DomainModel):
     kind: Literal["credit", "debit", "set", "copy_attribute", "transfer", "create_asset", "consume_asset",
                   "copy_asset", "lease_ability", "transfer_asset", "consume_inventory", "reviewed_capability",
-                  "teleport", "inspect_actor", "inspect_event", "forecast_rule", "order_open", "order_deliver", "order_cancel", "space_enter", "space_exit", "space_store", "space_take", "life_restore", "life_extend", "life_protect", "life_revive"]
+                  "teleport", "inspect_actor", "inspect_event", "forecast_rule", "order_open", "order_deliver", "order_cancel", "space_enter", "space_exit", "space_store", "space_take", "life_restore", "life_extend", "life_protect", "life_revive", "inspect_mind"]
     attribute: StrictStr | None = Field(default=None, max_length=64)
     amount: Expression | None = None
     random_max: Expression | None = None
@@ -545,6 +545,8 @@ def validate_definitions(world):
     spaces(world)
     from app.services.npl3_life import policy
     policy(world)
+    from app.services.npl3_insight import grants
+    grants(world)
     configs(world)
 
 

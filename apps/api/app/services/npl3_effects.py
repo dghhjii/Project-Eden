@@ -188,6 +188,10 @@ def _attribute(package,key):
 def _validate_step(world,package,spec,step,*,cost=False):
     if cost and (step.kind not in {"debit","consume_asset","consume_inventory"} or step.minimum_level!=1):
         raise ValueError("costs must be unconditional debits")
+    if step.kind=="inspect_mind":
+        from app.services.npl3_insight import validate_step as validate_insight_step
+        validate_insight_step(world,spec,step)
+        return
     from app.services.npl3_life import LIFE_STEPS, validate_step as validate_life_step
     if step.kind in LIFE_STEPS:
         validate_life_step(world,package,spec,step)
@@ -414,6 +418,9 @@ def _apply_step(world,baseline,state,spec,owner,step,receipt,identity,index,leve
     from app.services.opportunity_rules import clock
     if step.minimum_level>level:
         return None
+    if step.kind=="inspect_mind":
+        from app.services.npl3_insight import inspect
+        return inspect(world,baseline,owner,step)
     from app.services.npl3_life import LIFE_STEPS, apply_step as apply_life_step
     if step.kind in LIFE_STEPS:
         return apply_life_step(world,baseline,state,owner,step,identity,receipt)
