@@ -113,7 +113,7 @@ def settle_inventory_group(
     supplied = [(effect.item_id, effect.operation, effect.quantity) for effect in effects]
     if (
         not declared or len(declared) != len(supplied)
-        or any(not item_id for item_id, _, _ in declared)
+        or any(not item_id or item_id.startswith("npl3asset-") for item_id, _, _ in declared)
         or len({item_id for item_id, _, _ in declared}) != len(declared)
         or set(declared) != set(supplied)
         or any((operation == "add") != (quantity is not None)

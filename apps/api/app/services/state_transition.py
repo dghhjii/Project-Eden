@@ -2876,7 +2876,19 @@ class StateTransitionService:
                 from app.services.opportunity_rules import (
                     is_opportunity_rule, is_claim_rule, is_decline_rule, match_opportunity_rule, opportunity_rule_candidate,
                 )
+                base_rule_package = rule_package
+                from app.services.npl3_modifiers import project_package, verify_modified_ordinary
                 for proposal_index, proposal in enumerate(delta.rule_actions):
+                    rule_package = base_rule_package
+                    try:
+                        if _dynamic_recipe is None:
+                            rule_package = project_package(world, state, base_rule_package, protagonist_id, proposal.action_id)
+                            if rule_package != project_package(world, current_state, base_rule_package, protagonist_id, proposal.action_id):
+                                raise ValueError("modifier input changed during model projection")
+                    except (ValueError, TypeError, KeyError, StopIteration):
+                        warnings.append("机制参数修正无效，未接受通用行动。")
+                        continue
+                    modified_rule = rule_package is not base_rule_package
                     opportunity_claim = is_opportunity_rule(world, proposal.action_id)
                     from app.services.ure_cohort_initialization import is_cohort_promotion_rule, promotion_candidate, cohort_ledger
                     cohort_promotion = is_cohort_promotion_rule(world, proposal.action_id)
@@ -3194,6 +3206,12 @@ class StateTransitionService:
                                               else ("success", "failure")):
                         warnings.append("通用行动未执行：缺少有效结算结果。")
                         continue
+                    if modified_rule and objective_report is None and work_report is None:
+                        try:
+                            verify_modified_ordinary(world,context,rule_package,request,candidate_proposal,result,turn_index)
+                        except (ValueError,TypeError,KeyError):
+                            warnings.append("机制修正行动未通过独立权威结算。")
+                            continue
                     from app.services.npl_resource_capabilities import is_registered_transfer, verify_transfer_candidate
                     if is_registered_transfer(world, rule_package, proposal.action_id, objective_rule):
                         try:
@@ -3656,6 +3674,7 @@ class StateTransitionService:
                             turn_index=turn_index, importance=proposal.importance,
                         ))
                         existing_memory_keys.add(memory_key)
+                rule_package = base_rule_package
 
         previous_absolute_minutes = (state.day_index - 1) * 1440 + state.minute_of_day
         requested_elapsed = max(0, min(delta.time_advance_minutes, 720))

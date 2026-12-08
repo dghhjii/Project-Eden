@@ -72,6 +72,8 @@ def prepare_saved_progress_candidate(
     if package is None:
         raise ValueError("reviewed RulePackage required")
     rule_id = proposal.payload.rule_id
+    from app.services.npl3_modifiers import project_package
+    package = project_package(world,state,package,request.actor_ref.id,rule_id)
     rule = package.actions.get(rule_id)
     work = None if rule is None else rule.objective_work
     if (work is None or work.kind != "progress" or rule.requires_target

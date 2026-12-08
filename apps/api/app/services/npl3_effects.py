@@ -73,6 +73,8 @@ def runtime_assets(world,state):
         if set(row.components) != {ASSET} or row.components[ASSET].schema_version != 1 or row.location_ref is not None:
             raise ValueError("invalid runtime asset state")
         record = AssetRecord.model_validate(row.components[ASSET].data)
+        if record.template_id not in available:
+            raise ValueError("unknown runtime asset template")
         template,spec,fp = available[record.template_id]
         if (record.template_digest != fp or row.ref != asset_ref(world,record,spec.kind)
                 or record.turn > state.turn_index or sum(c.id==record.owner for c in world.world_bible.characters)!=1):
@@ -327,3 +329,14 @@ def preview_bundle(world,state,spec,cursor,owner,identity,fp,*,receipt=None):
     commitment=digest([candidate.entity_attributes,[i.model_dump(mode="json") for i in candidate.inventory],
         [row.model_dump(mode="json") for row in candidate.entity_states],extra,summary])
     return candidate,summary,extra,commitment
+
+
+def ability_rule_available(world,state,owner,rule_id):
+    if not any(TEMPLATE in item.components for item in world.world_bible.entities):
+        return True
+    ids={key for key,(_,spec,_) in templates(world).items() if spec.kind=="ability" and spec.rule_id==rule_id}
+    if not ids:
+        return True
+    return any(rec.owner==owner and not rec.retired and rec.template_id in ids
+        for row in state.entity_states if ASSET in row.components
+        for rec in [AssetRecord.model_validate(row.components[ASSET].data)])

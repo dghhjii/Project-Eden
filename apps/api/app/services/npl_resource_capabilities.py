@@ -57,6 +57,9 @@ def _protected(package):
     protect = getattr(rule_engine, "protected_layered_keys", None)
     if protect is not None:
         keys.update(protect(package))
+    directed = getattr(rule_engine, "directed_contest_keys", None)
+    if directed is not None:
+        keys.update(directed(package))
     return keys
 
 

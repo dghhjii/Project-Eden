@@ -166,6 +166,8 @@ def build_legacy_entity_catalog(world: WorldDefinition, state: WorldState | None
     if state is not None:
         from app.services.npl3_mechanism import runtime_definitions
         definitions.extend(runtime_definitions(world, state))
+        from app.services.npl3_effects import runtime_assets
+        definitions.extend(runtime_assets(world,state))
     return EntityCatalog(definitions=definitions)
 
 

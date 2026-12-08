@@ -934,6 +934,10 @@ def validate_rule_action(
         )
         return output
 
+    from app.services.npl3_effects import ability_rule_available
+    if not ability_rule_available(context.world,context.state,request.actor_ref.id,proposal.payload.rule_id):
+        _add_issue(output,code="npl3_ability_required",field="proposal.payload.rule_id",
+                   message="The actor does not hold the reviewed required ability.")
     from app.services.opportunity_rules import (
         opportunity_rule_available, is_opportunity_rule, is_claim_rule, is_decline_rule, protagonist,
     )
