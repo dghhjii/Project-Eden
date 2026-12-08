@@ -96,3 +96,53 @@ def test_known_sex_without_age_does_not_guess_an_age_group(offline, tmp_path, mo
     world.world_bible.characters[1].appearance = "性别：女"
     session = create_session(world, NEUTRAL)["session_id"]
     assert assign(offline, session, "mira") is None
+
+def test_npc_portraits_survive_scene_departure_return_and_remain_session_scoped(
+    offline, tmp_path, monkeypatch
+):
+    from app.repositories.sessions import append_turn
+    from app.schemas import SceneCharacterPlan, ScenePlan, StoryTurn
+
+    install_catalogue(tmp_path, monkeypatch)
+    world = world_fixture()
+    opening = StoryTurn(
+        chapter="序章", narration="开始", speaker_name=world.protagonist_name,
+        speaker_role="玩家", dialogue="开始游戏"
+    )
+    session = create_session(world, opening)["session_id"]
+    first = assign(offline, session, "mira")
+    second = assign(offline, session, "fixture_other")
+    assert first["portraitId"] != second["portraitId"]
+
+    other_session = create_session(world, opening)["session_id"]
+    assert offline.get(
+        f"/api/sessions/{other_session}/appearances/mira"
+    ).json()["profile"] is None
+
+    def change_scene(character_id, chapter, action):
+        saved = get_session(session)
+        next_state = saved["world_state"].model_copy(deep=True)
+        next_state.turn_index = saved["turn_count"] + 1
+        next_turn = StoryTurn(
+            chapter=chapter, narration=chapter, speaker_name=world.protagonist_name,
+            speaker_role="玩家", dialogue=action,
+            scene=ScenePlan(characters=[
+                SceneCharacterPlan(character_id=character_id, slot="center")
+            ])
+        )
+        return append_turn(
+            session, action, next_turn, saved["history"] + [action],
+            next_state, saved["turn_count"]
+        )
+
+    assert change_scene("fixture_other", "第二场景", "前往另一地点") == 1
+    second_scene = get_session(session)
+    assert [p.character_id for p in second_scene["current_turn"].scene.characters] == ["fixture_other"]
+    assert assign(offline, session, "mira") == first
+    assert assign(offline, session, "fixture_other") == second
+
+    assert change_scene("mira", "第三场景", "返回原地点") == 2
+    third_scene = get_session(session)
+    assert [p.character_id for p in third_scene["current_turn"].scene.characters] == ["mira"]
+    assert assign(offline, session, "mira") == first
+    assert assign(offline, session, "fixture_other") == second
