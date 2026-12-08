@@ -47,7 +47,7 @@ V1 单用户、单机模块化单体；React + TypeScript + Vite 负责界面，
 | F7 剧情与导演 | story_graph.py、story_threads.py、story_results.py、prompt_builder.py；因果、机会、分支、线程、结局与叙事校正 |
 | URE 客观推演 | 六类数学求解、属性、尺度、组合与可信回执；见 [URE2](docs/URE_2_ARCHITECTURE.md) |
 | NPL 剧情原语 | 受限 typed DSL、组合、条件、持久演化、导演与配方；见 [NPL2](docs/NPL_2_ARCHITECTURE.md) |
-| F8/F11 玩家界面与演出 | apps/web/src/App.tsx、SceneStage.tsx；[F8](docs/F8_PLAYER_INTEGRATION_PLAN.md)、[场景](docs/SCENE_GRAPH.md)、[F11](docs/VISUAL_SYSTEM_MODULAR_PORTRAIT_PLAN.md) |
+| F8/F11 玩家界面与演出 | apps/web/src/App.tsx、SceneStage.tsx；[F8](docs/F8_PLAYER_INTEGRATION_PLAN.md)、[场景](docs/SCENE_GRAPH.md)、[F11](docs/F11_V2_LIGHTWEIGHT_SCOPE.md) |
 
 以上为职责导航，不断言每个候选功能已验收。文件路径按实际分支核验；[运行架构](docs/ARCHITECTURE.md) 为历史审计时点代码地图，不代表最新 schema 版本。
 
