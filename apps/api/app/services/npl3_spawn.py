@@ -238,7 +238,7 @@ def validate_snapshot(world,state):
                     continue
                 raise ValueError("missing runtime birth source event")
             source,=sources
-            partner_refs={EntityRef(kind="character",id=p) for p in expected_parents if p!=spec.owner_id}
+            partner_refs=[EntityRef(kind="character",id=p) for p in expected_parents if p!=spec.owner_id]
             activation=next((e for e in state.events if e.id==record.event_id),None)
             mechanism_receipts=[e for e in state.events if e.id==record.receipt]
             if mechanism_receipts and (mechanism_receipts[0].actor_ref is None
@@ -247,7 +247,7 @@ def validate_snapshot(world,state):
                 raise ValueError("runtime birth mechanism receipt mismatch")
             if (source.turn_index!=record.turn or source.event_type!="rule_action"
                     or source.actor_ref!=EntityRef(kind="character",id=spec.owner_id)
-                    or source.source_action_id!=record.source_action_id or not partner_refs<=set(source.target_refs)
+                    or source.source_action_id!=record.source_action_id or any(ref not in source.target_refs for ref in partner_refs)
                     or activation is None or source.id not in activation.caused_by_event_ids
                     or source.location_id!=activation.location_id):
                 raise ValueError("runtime birth source receipt mismatch")
