@@ -30,7 +30,7 @@ jobs:
         run: python -m pip install -r requirements.txt
       - name: Record exact SHA and run NPL3-03 advanced consumer slice and existing NPL3 matrix
         run: |
-          echo 'Verify one-shot local attribute checkpoints, entity catalog projection, migration and NPL3 matrix'
+          echo 'Diagnose one-shot local attribute checkpoint candidate acceptance and run NPL3 matrix'
           git rev-parse HEAD
           export EDEN_DATABASE_PATH="$RUNNER_TEMP/eden-npl3-targeted.sqlite3"
           python -m pytest tests/test_npl3_mechanism.py tests/test_npl3_effects.py tests/test_npl3_advanced.py tests/test_npl3_local_restore.py tests/test_npl3_lineage.py tests/test_npl3_orders.py tests/test_npl3_spaces.py tests/test_npl3_growth.py tests/test_npl3_life.py tests/test_npl3_insight.py tests/test_npl3_spawn.py tests/test_npl3_checkpoints.py tests/test_database_migrations.py tests/test_backup_restore.py tests/test_f11_appearances.py tests/test_npl2_n03_social_information.py tests/test_objective_work.py tests/test_oae_operations.py tests/test_ure2_u11_recipe_consumers.py -q -ra --durations=10

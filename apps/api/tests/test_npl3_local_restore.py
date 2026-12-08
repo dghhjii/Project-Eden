@@ -62,3 +62,23 @@ def test_checkpoint_tampering_is_rejected():
     row.components[CHECKPOINT].data["value"]+=1
     with pytest.raises(ValueError):
         validate_snapshot(world,captured)
+
+
+def test_checkpoint_direct_candidate_surfaces_rejection():
+    from app.schemas import StateDelta
+    from app.services.state_transition import StateTransitionService
+    from app.services.npl3_mechanism import configs, _proposal, candidate_state
+    from app.compat.legacy_entities import validate_extension_entity_states
+    from test_npl3_mechanism import SCOPE
+    world,state=world_case()
+    state=configure(world,state,"capture",bundle(effects=[{
+        "kind":"snapshot_attribute","attribute":"skill","checkpoint_id":"direct"}]))
+    baseline=StateTransitionService.apply_with_outcome(world,state,StateDelta(time_advance_minutes=0),
+        state.turn_index+1,player_action="机制 live-capture 使用",replay_scope=SCOPE)
+    assert baseline.status=="accepted",baseline.warnings
+    config=configs(world,baseline.state)["live-capture"]
+    proposal=_proposal(world,state,baseline.state,"live-capture",config,manual="live-capture",scope=SCOPE)
+    assert proposal is not None
+    expected,event=candidate_state(world,state,baseline.state,proposal,manual="live-capture",scope=SCOPE)
+    assert event is not None
+    validate_extension_entity_states(world,expected)
