@@ -37,7 +37,7 @@ jobs:
 
       - name: Run no-network harness self-check
         working-directory: apps/api
-        run: python scripts/real_model_acceptance.py --self-check
+        run: python scripts/real_model_acceptance.py --jev-only --self-check
 
       - name: Require temporary API key
         env:
