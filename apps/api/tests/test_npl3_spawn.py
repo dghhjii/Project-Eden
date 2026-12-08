@@ -195,6 +195,11 @@ def test_event_driven_birth_uses_real_two_parent_consent_and_supports_multiple_c
     config=mechanism.configs(world,action.state)["live-birth"]
     proposal=mechanism._proposal(world,before,action.state,"live-birth",config,receipts=action.receipts,scope=SCOPE)
     assert proposal is not None
+    from app.services.npl3_mechanism import candidate_state
+    from app.compat.legacy_entities import validate_extension_entity_states
+    candidate,event=candidate_state(world,before,action.state,proposal,receipts=action.receipts,scope=SCOPE)
+    assert event is not None
+    validate_extension_entity_states(world,candidate)
     after=mechanism.apply_due(world,before,action.state,receipts=action.receipts,scope=SCOPE)
     assert {c.id for c in project_world(world,after).world_bible.characters}>={c.id for c in children}
     edges=lineage_edges(world,after)
