@@ -248,6 +248,9 @@ async def coordinate_turn(
     request = request.model_copy(update={"world_state": current_state, "director_preference": None})
     turn_index = current_state.turn_index + 1
 
+    from app.services.npl3_life import dead, revival_command
+    if dead(request.world,current_state) and (structured_route is not None or not revival_command(request.world,current_state,request.player_action)):
+        raise TurnRejected("primary_rejected")
     from app.services.npl3_mechanism import definitions as mechanism_definitions, notices as mechanism_notices
     # Exact reserved namespace: malformed configuration must never fall
     # through to narrative/model execution.

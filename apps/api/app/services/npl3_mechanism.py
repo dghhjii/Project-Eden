@@ -70,7 +70,7 @@ class Trigger(DomainModel):
 class EffectStep(DomainModel):
     kind: Literal["credit", "debit", "set", "copy_attribute", "transfer", "create_asset", "consume_asset",
                   "copy_asset", "lease_ability", "transfer_asset", "consume_inventory", "reviewed_capability",
-                  "teleport", "inspect_actor", "inspect_event", "forecast_rule", "order_open", "order_deliver", "order_cancel", "space_enter", "space_exit", "space_store", "space_take"]
+                  "teleport", "inspect_actor", "inspect_event", "forecast_rule", "order_open", "order_deliver", "order_cancel", "space_enter", "space_exit", "space_store", "space_take", "life_restore", "life_extend", "life_protect", "life_revive"]
     attribute: StrictStr | None = Field(default=None, max_length=64)
     amount: Expression | None = None
     random_max: Expression | None = None
@@ -543,6 +543,8 @@ def validate_definitions(world):
     contracts(world)
     from app.services.npl3_spaces import spaces
     spaces(world)
+    from app.services.npl3_life import policy
+    policy(world)
     configs(world)
 
 
@@ -580,6 +582,8 @@ def validate_snapshot(world, state):
     validate_orders(world, state)
     from app.services.npl3_spaces import validate_snapshot as validate_spaces
     validate_spaces(world, state)
+    from app.services.npl3_life import validate_snapshot as validate_life
+    validate_life(world,state)
     conf = configs(world, state)
     for row in state.entity_states:
         if row.ref.kind == KIND or STATE in row.components or RUNTIME in row.components:
@@ -735,6 +739,9 @@ def _proposal(world, previous, state, key, config, *, manual=None, receipts=(), 
         return None
     cursor = cursor_for(state, entity, fingerprint)
     owner = effective_owner(spec, cursor)
+    from app.services.npl3_life import dead, revival_spec
+    if dead(world,state,owner) and not (manual==key and revival_spec(spec)):
+        return None
     if (not cursor.enabled or cursor.retired or expires(spec, cursor, state)
             or (spec.acquire_event_id is not None and cursor.acquired_turn is None)
             or cursor.count >= spec.max_executions or cursor.last_turn >= state.turn_index

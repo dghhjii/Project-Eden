@@ -188,6 +188,10 @@ def _attribute(package,key):
 def _validate_step(world,package,spec,step,*,cost=False):
     if cost and (step.kind not in {"debit","consume_asset","consume_inventory"} or step.minimum_level!=1):
         raise ValueError("costs must be unconditional debits")
+    from app.services.npl3_life import LIFE_STEPS, validate_step as validate_life_step
+    if step.kind in LIFE_STEPS:
+        validate_life_step(world,package,spec,step)
+        return
     from app.services.npl3_spaces import SPACE_STEPS, validate_step as validate_space_step
     if step.kind in SPACE_STEPS:
         validate_space_step(world, spec, step)
@@ -410,6 +414,9 @@ def _apply_step(world,baseline,state,spec,owner,step,receipt,identity,index,leve
     from app.services.opportunity_rules import clock
     if step.minimum_level>level:
         return None
+    from app.services.npl3_life import LIFE_STEPS, apply_step as apply_life_step
+    if step.kind in LIFE_STEPS:
+        return apply_life_step(world,baseline,state,owner,step,identity,receipt)
     from app.services.npl3_spaces import SPACE_STEPS, apply_step as apply_space_step
     if step.kind in SPACE_STEPS:
         return apply_space_step(world, state, owner, step, identity)
@@ -600,6 +607,9 @@ def preview_bundle(world,state,spec,cursor,owner,identity,fp,*,receipt=None,scop
 
 
 def ability_rule_available(world,state,owner,rule_id):
+    from app.services.npl3_life import dead
+    if dead(world,state,owner):
+        return False
     from app.services.npl3_spaces import rule_available as space_rule_available
     if not space_rule_available(world,state,owner,rule_id):
         return False

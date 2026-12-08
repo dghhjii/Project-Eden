@@ -1131,6 +1131,9 @@ class StateTransitionService:
             control, apply_due, upsert, transfer, copy_definition,
         )
         try:
+            from app.services.npl3_life import dead, revival_command
+            if dead(world,current_state) and not revival_command(world,current_state,player_action):
+                return current_state,None
             command = parse_command(player_action)
             edit = parse_configuration(player_action) or parse_edit(player_action)
             gift = parse_transfer(player_action)
@@ -1908,6 +1911,11 @@ class StateTransitionService:
         _npc_recipe_admissions=(), _n08_player_plan=None, _oae_local_consents=(),
     ) -> tuple[WorldState, list[str]]:
         """Validate model-proposed state changes, then apply them deterministically."""
+        from app.services.npl3_life import dead, revival_command
+        if (turn_index>current_state.turn_index and dead(world,current_state)
+                and not (delta==StateDelta(time_advance_minutes=0)
+                         and revival_command(world,current_state,_player_action or ""))):
+            return current_state.model_copy(deep=True), ["生命已终止；仅允许已授权复活或存档恢复。"]
         rejection = _historical_event_rejection(current_state)
         if rejection is not None:
             return current_state.model_copy(deep=True), [rejection]
