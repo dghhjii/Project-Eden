@@ -18,7 +18,7 @@ export interface FullPortraitManifest {
 export interface FullPortraitProfile {
   version: 2;
   portraitId: string;
-  source: "catalog";
+  source: "catalog" | "player-upload";
   packVersion: string;
   sex: PortraitSex;
 }
@@ -90,9 +90,10 @@ export function resolveFullPortrait(
 
 /** Runtime validation for API records; an absent image is not an invalid binding. */
 export function isFullPortraitProfile(value: unknown): value is FullPortraitProfile {
-  return isObject(value) && value.version === 2 && value.source === "catalog" &&
+  return isObject(value) && value.version === 2 && (value.source === "catalog" || value.source === "player-upload") &&
     typeof value.portraitId === "string" && IDENTIFIER.test(value.portraitId) &&
-    typeof value.packVersion === "string" && IDENTIFIER.test(value.packVersion) && sexOK(value.sex);
+    typeof value.packVersion === "string" && IDENTIFIER.test(value.packVersion) && sexOK(value.sex) &&
+    (value.source !== "player-upload" || (HASH.test(value.portraitId) && value.packVersion === "player-upload"));
 }
 
 /** Keep speaker visible, deduplicate, preserve plan order and never mutate the scene. */

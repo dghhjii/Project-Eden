@@ -43,9 +43,8 @@ from app.schemas import (
     WorldCompileResponse,
 )
 from app.repositories.appearances import (
-    AppearanceInitialization, AppearanceConflict, PlayerAppearanceEdit,
-    read_appearance, initialize_appearance, edit_player_appearance,
-    FullPortraitInitialization, initialize_full_appearance,
+    AppearanceConflict, PlayerPortraitEdit, read_appearance, edit_player_appearance,
+    FullPortraitInitialization, initialize_full_appearance, read_player_image,
 )
 from app.repositories.sources import retrieve_source_context
 from app.repositories.sessions import (
@@ -688,17 +687,6 @@ def get_saved_appearance(session_id: str, character_id: str):
         raise HTTPException(status_code=409, detail="外貌记录不可用。") from None
 
 
-@app.put("/api/sessions/{session_id}/appearances/{character_id}")
-def initialize_saved_appearance(session_id: str, character_id: str,
-                                request: AppearanceInitialization):
-    try:
-        return initialize_appearance(session_id, character_id, request)
-    except KeyError:
-        raise HTTPException(status_code=404, detail="存档或角色不存在。") from None
-    except (AppearanceConflict, ValueError):
-        raise HTTPException(status_code=409, detail="外貌记录冲突，请重新读取存档。") from None
-
-
 @app.put("/api/sessions/{session_id}/appearances/{character_id}/full")
 def initialize_saved_full_appearance(session_id: str, character_id: str,
                                      request: FullPortraitInitialization):
@@ -711,7 +699,7 @@ def initialize_saved_full_appearance(session_id: str, character_id: str,
 
 
 @app.patch("/api/sessions/{session_id}/appearances/{character_id}")
-def edit_saved_player_appearance(session_id: str, character_id: str, request: PlayerAppearanceEdit):
+def edit_saved_player_appearance(session_id: str, character_id: str, request: PlayerPortraitEdit):
     try:
         return edit_player_appearance(session_id, character_id, request)
     except KeyError:
@@ -720,6 +708,16 @@ def edit_saved_player_appearance(session_id: str, character_id: str, request: Pl
         raise HTTPException(status_code=403, detail="只能编辑唯一确定的玩家角色。") from None
     except (AppearanceConflict, ValueError):
         raise HTTPException(status_code=409, detail="外貌已变化，请重新打开编辑器。") from None
+
+
+@app.get("/api/sessions/{session_id}/appearances/{character_id}/image/{portrait_id}")
+def get_player_portrait_image(session_id: str, character_id: str, portrait_id: str):
+    try:
+        png = read_player_image(session_id, character_id, portrait_id)
+    except (KeyError, ValueError):
+        raise HTTPException(status_code=404, detail="图片不存在或不可用。") from None
+    return Response(png, media_type="image/png", headers={
+        "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"})
 
 
 def _load_session_or_conflict(session_id: str):

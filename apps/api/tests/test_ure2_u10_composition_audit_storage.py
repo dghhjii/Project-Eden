@@ -29,11 +29,11 @@ COMPOSITION_COLUMNS = (
     "composition_audit_commitment")
 
 
-def test_fresh_database_is_v10_with_nullable_audit_and_commitment_columns(tmp_path, monkeypatch):
+def test_fresh_database_has_nullable_audit_and_commitment_columns(tmp_path, monkeypatch):
     monkeypatch.setenv("EDEN_DATABASE_PATH", str(tmp_path / "fresh.db"))
     with get_connection() as connection:
         assert connection.execute("PRAGMA user_version").fetchone()[0] == \
-            CURRENT_SCHEMA_VERSION == 10
+            CURRENT_SCHEMA_VERSION == 11
     with sqlite3.connect(str(tmp_path / "fresh.db")) as raw:
         columns = {row[1]: tuple(row) for row in raw.execute(
             "PRAGMA table_info(session_turns)")}
@@ -73,10 +73,10 @@ def test_v8_upgrade_adds_columns_rolls_back_and_is_idempotent(tmp_path, monkeypa
         assert not (set(COMPOSITION_COLUMNS) & remaining)
         assert "accepted_state_commitment" not in remaining
         _ensure_schema(conn)
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == 10
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == CURRENT_SCHEMA_VERSION
         # Idempotent second pass.
         _ensure_schema(conn)
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == 10
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == CURRENT_SCHEMA_VERSION
 
 
 def test_the_v9_to_v10_step_rolls_back_independently(tmp_path, monkeypatch):
@@ -103,7 +103,7 @@ def test_the_v9_to_v10_step_rolls_back_independently(tmp_path, monkeypatch):
         remaining = {row[1] for row in conn.execute("PRAGMA table_info(session_turns)")}
         assert "accepted_state_commitment" not in remaining
         _ensure_schema(conn)
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == 10
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == CURRENT_SCHEMA_VERSION
 
 
 def test_a_future_version_is_refused_not_downgraded(tmp_path, monkeypatch):

@@ -1,11 +1,10 @@
 import { useEffect, useState } from "react";
-import { LayeredPortrait } from "./LayeredPortrait";
 import { loadPortraitPack } from "../data/portraitPack";
-import { loadOrInitializeFullAppearance, type FullAppearanceRecord } from "../lib/worldClient";
+import { loadOrInitializeFullAppearance, playerPortraitImageUrl, type FullAppearanceRecord } from "../lib/worldClient";
 import { FullPortrait } from "./FullPortrait";
 import { loadFullPortraitPack } from "../data/fullPortraitPack";
-import { isFullPortraitProfile, resolveFullPortrait, visiblePortraitPlans, type FullPortraitManifest } from "../lib/fullPortraitLibrary";
-import { resolvePortrait, resolveBackground, visualTheme, type PortraitManifest, type AppearanceProfile } from "../lib/portraitAssembly";
+import { isFullPortraitProfile, resolveFullPortrait, visiblePortraitPlans, type FullPortraitManifest, type FullPortraitProfile } from "../lib/fullPortraitLibrary";
+import { resolveBackground, visualTheme, type PortraitManifest } from "../lib/portraitAssembly";
 import { PixiBackdrop } from "./PixiBackdrop";
 import { resolveCharacterAsset } from "../data/assetManifest";
 import type { ScenePlan, WorldDefinition } from "../types";
@@ -17,7 +16,7 @@ interface SceneStageProps {
   currentLocationId: string | null;
   previewPortraits?: boolean;
   sessionId?: string | null;
-  playerAppearance?: {characterId: string; profile: AppearanceProfile};
+  playerAppearance?: {characterId: string; profile: FullPortraitProfile};
 }
 
 export function SceneStage({
@@ -105,10 +104,11 @@ export function SceneStage({
           const asset = character ? resolveCharacterAsset(character) : null;
           const record = character && savedAppearances?.session === sessionId && savedAppearances.worldId === world.id
             ? savedAppearances.profiles.get(character.id) : null;
-          const appearance = record?.profile ?? (character && playerAppearance?.characterId === character.id ? playerAppearance.profile : null);
+          const appearance = character && playerAppearance?.characterId === character.id ? playerAppearance.profile : record?.profile;
           const fullProfile = isFullPortraitProfile(appearance) ? appearance : null;
           const portrait = fullPack && fullProfile ? resolveFullPortrait(fullPack, fullProfile) : null;
-          const layers = pack && appearance && !fullProfile ? resolvePortrait(pack, appearance, plan.expression) : null;
+          const uploadSrc = fullProfile?.source === "player-upload" && sessionId && character
+            ? playerPortraitImageUrl(sessionId, character.id, fullProfile.portraitId) : null;
           const isSpeaker = name === speakerName;
           return (
             <div
@@ -119,14 +119,12 @@ export function SceneStage({
               }
               style={{left: ((index + 0.5) * 100 / plannedCharacters.length) + "%", right: "auto",
                 transform: "translateX(-50%)", width: Math.min(46, 100 / plannedCharacters.length) + "%"}}
-              data-expression={layers ? plan.expression : undefined}
               data-portrait-id={fullProfile?.portraitId}
               key={plan.character_id}
               aria-label={name + (isSpeaker ? "，当前发言人物" : "")}
             >
-              {layers ? <div style={{width:"100%",height:"100%",opacity:isSpeaker ? 1 : 0.55}}><LayeredPortrait layers={layers} name={name} /></div>
-                : !fullProfile && !record?.sex && asset && !sessionId ? <img src={asset.src} alt={asset.alt} style={{opacity:isSpeaker ? 1 : 0.55}} />
-                : <FullPortrait portrait={portrait} name={name} sex={fullProfile?.sex ?? record?.sex ?? null} active={isSpeaker} />}
+              {!fullProfile && !record?.sex && asset && !sessionId ? <img src={asset.src} alt={asset.alt} style={{opacity:isSpeaker ? 1 : 0.55}} />
+                : <FullPortrait portrait={portrait} uploadSrc={uploadSrc} name={name} sex={fullProfile?.sex ?? record?.sex ?? null} active={isSpeaker} />}
               <span className="scene-character-name">{name}</span>
             </div>
           );
