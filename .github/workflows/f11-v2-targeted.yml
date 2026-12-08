@@ -1,7 +1,5 @@
 name: F11 V2 targeted acceptance
 on:
-  push:
-    branches: [assets/f11-v2-placeholder-fallback-20261208]
   workflow_dispatch:
 permissions:
   contents: read
@@ -26,8 +24,6 @@ jobs:
         run: python -m pytest -q tests/test_f11_appearances.py tests/test_f11_full_portraits.py tests/test_f11_asset_pipeline.py tests/test_scene_director.py tests/test_ure2_u10_composition_audit_storage.py tests/test_f3_save_lifecycle.py
       - name: Verify checked-in F11 V2 PNG pack and provenance
         run: python ../../scripts/f11/prepare_full_portraits.py validate ../../apps/web/public/assets/eden-pack/full-portraits
-      - name: Report exact F11 V2 target gaps
-        run: python ../../scripts/f11/prepare_full_portraits.py report ../../apps/web/public/assets/eden-pack/full-portraits
   web:
     runs-on: ubuntu-24.04
     defaults:
