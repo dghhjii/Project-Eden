@@ -46,7 +46,7 @@ The harness enforces all of the following:
 
 - Maximum **8 provider requests**.
 - Maximum **US$0.10 conservative preflight estimate** for the entire run.
-- Maximum **2,048 output tokens per DeepSeek request**.
+- Maximum **8,192 output tokens per DeepSeek request**.
 - Only the exact two model IDs and two exact provider endpoints above.
 - Temporary SQLite database; no formal or user saves.
 - No source novels, private materials, real player saves, prompts, completions, headers or API keys in logs or report artifacts.
