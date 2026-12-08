@@ -17,7 +17,7 @@ ID_RE = re.compile(r"^f11_[fm]_(\d{4})$")
 SAFE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
 SEXES = {"male", "female"}
 AGES = {"young", "middle", "old"}
-REVIEW = {"candidate", "approved", "reserve"}
+REVIEW = {"candidate", "approved"}
 MANIFEST_NAME = "manifest.json"
 PROVENANCE_NAME = "provenance.json"
 
@@ -264,7 +264,8 @@ def validate_pack(pack_path, manifest=None, provenance=None):
         if set(entry) != {"id", "sex", "age", "src", "width", "height", "sha256"}:
             raise ValueError("Unexpected portrait manifest fields")
         portrait_id, sex, age = entry["id"], entry["sex"], entry["age"]
-        if not SAFE.fullmatch(portrait_id) or sex not in SEXES or age not in AGES:
+        expected_prefix = "f11_m_" if sex == "male" else "f11_f_"
+        if not SAFE.fullmatch(portrait_id) or not portrait_id.startswith(expected_prefix) or sex not in SEXES or age not in AGES:
             raise ValueError("Invalid portrait identity: " + str(portrait_id))
         if entry["src"] != f"/assets/eden-pack/full-portraits/{sex}/{portrait_id}.png":
             raise ValueError("Invalid portrait path: " + portrait_id)
@@ -310,7 +311,8 @@ def validate_pack(pack_path, manifest=None, provenance=None):
 
 
 def parse_ages(value):
-    return [part.strip() for part in value.split(",") if part.strip()]
+    labels = {"青年": "young", "中年": "middle", "老年": "old"}
+    return [labels.get(part.strip(), part.strip()) for part in value.split(",") if part.strip()]
 
 
 def parse_skip(value):

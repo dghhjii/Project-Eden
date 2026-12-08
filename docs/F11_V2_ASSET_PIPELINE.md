@@ -1,0 +1,83 @@
+# F11 V2.0 完整人物立绘素材流水线
+
+本工具只处理完整人物立绘，不处理旧版五官、头发、身体或服装零件。
+
+## 输入与输出
+
+- 输入：本地原始人物矩阵图，支持同一性别的 3×3、5×5 矩阵；不规则矩阵使用人工裁切框。
+- 年龄：必须按从左到右、从上到下为每格明确提供青年 / 中年 / 老年；工具不猜年龄。
+- 输出：512×768、RGBA 透明 PNG，追加到男女独立目录，并更新 V2 manifest 与 provenance。
+- 原始矩阵图、预览和临时文件留在本地，不提交到 GitHub。
+- 默认 review_status=candidate；只有完成视觉人工审核后才可指定 approved。
+
+## 环境
+
+在仓库根目录运行。需要 Python 3.12 和 Pillow：
+
+```powershell
+py -m pip install pillow
+```
+
+## 3×3 矩阵
+
+```powershell
+py scripts/f11/prepare_full_portraits.py add --source "D:\F11\M12.png" --pack "apps/web/public/assets/eden-pack/full-portraits" --sex male --grid 3x3 --ages "young,young,young,middle,middle,middle,old,old,old"
+```
+
+## 5×5 矩阵
+
+```powershell
+py scripts/f11/prepare_full_portraits.py add --source "D:\F11\M13.png" --pack "apps/web/public/assets/eden-pack/full-portraits" --sex female --grid 5x5 --ages "young,young,young,young,young,young,young,young,middle,middle,middle,middle,middle,middle,middle,middle,middle,middle,old,old,old,old,old,old,old"
+```
+
+年龄标签也可以直接使用中文：青年、中年、老年。
+
+## 不规则矩阵 / 空白格
+
+不规则图片先创建一个 JSON 文件，按人物阅读顺序填写每个人的裁切框：
+
+```json
+{
+  "boxes": [
+    [0, 0, 250, 500],
+    [250, 0, 500, 500]
+  ]
+}
+```
+
+执行：
+
+```powershell
+py scripts/f11/prepare_full_portraits.py add --source "D:\F11\irregular.png" --pack "apps/web/public/assets/eden-pack/full-portraits" --sex male --grid manual --boxes "D:\F11\boxes.json" --ages "young,middle"
+```
+
+规则：
+- boxes 和 ages 数量必须一致。
+- 空白格或不合格格位用 `--skip "2,7,13"` 跳过；ages 仍按原始所有格位提供。
+- 不要把两个人跨格的图片强行自动裁切；使用人工 boxes 或淘汰该格。
+
+## 防重复与稳定编号
+
+- 自动读取现有 manifest，按性别寻找最大编号并只追加新 ID。
+- 不覆盖现有文件，不重排或重编号旧 ID。
+- 成品 SHA-256 重复时立即拒绝本批，避免同一人物重复入库。
+- 每张成品记录原图 SHA-256、裁切框、年龄/性别标注依据、处理方式和成品 SHA-256。
+
+## 验证
+
+每次批量处理后运行：
+
+```powershell
+py scripts/f11/prepare_full_portraits.py validate "apps/web/public/assets/eden-pack/full-portraits"
+```
+
+验证包括 manifest 结构、唯一 ID / 路径 / SHA-256、PNG 解码、512×768 RGBA、真实透明通道、成品哈希、provenance 一致性和男女目录文件数。
+
+只提交：
+- `apps/web/public/assets/eden-pack/full-portraits/male/*.png`
+- `apps/web/public/assets/eden-pack/full-portraits/female/*.png`
+- `manifest.json`
+- `provenance.json`
+- `scripts/f11/prepare_full_portraits.py`
+
+不要提交原始矩阵图、boxes 临时文件、审查预览、ZIP 或 7z 源包。
