@@ -253,7 +253,13 @@ NPL3-01 源码/测试冻结 `24d83b3c4d748d3f3dfaf7896520ed29c8bcd797`，[定向
 - 最新冻结 `ecfcf55923bda7868d8e12cd916ed04bef61c7b0`，[CI 48086570199](https://github.com/dghhjii/Project-Eden/actions/runs/48086570199)，214 passed / 0 failed / 1 warning / 11.47s。03 仍 IN_PROGRESS，剩余 URE 高级槽、有限局部恢复、事件驱动生育、费用保留回溯与集成范围见 ACTIVE_WORK。
 
 
-### 12.4 局部属性快照与一次性恢复（待专项验证）
+### 12.4 局部属性快照与一次性恢复（专项通过）
 - 在既有 F3 `WorldState.entity_states` 中保存经指纹绑定的单属性快照，使用现有 NPL3 bundle 步骤 `snapshot_attribute` / `restore_attribute`。恢复必须显式引用源机制 ID 与 checkpoint ID；一次性消费，跨回合生效，保留捕获/消费回执，来源定义修改后快照失效。
 - 仅允许有界、非保护、非资源成本、非转账、非生产输入/输出、非对抗计数、非生命账户的个人整数属性。拒绝资金账户、物品/库存、其他角色、完整存档或交易回滚；不建立第二数据库。
 - 首轮测试发现 F3 扩展目录投影缺失；直接候选测试随后定位唯一性校验误将不可哈希 `EntityRef` 放入集合，现改用 `storage_key`。快照通过 `runtime_attribute_checkpoints` 接入共享 EntityCatalog，消费回执核对恢复机制授权。修复版待 GitHub Actions 实测。
+
+
+### 12.5 事件驱动出生与亲属继承（待专项验证）
+- 复用 NPL3 spawn_group、F3 RuleActionAcceptance、npl3_lineage 与现有属性继承。仅接受明确配置的成功 rule_action；规则必须要求同地点目标并检查目标 family_consent == true；出生模板必须为每名子女绑定同一对父母，玩家为其中一方。若父母配置生命档案，则拒绝死亡或未满18岁父母。
+- 出生事件反向引用真实源行动，双方父母与子女进入回执可见范围；每个孩子作为独立原生角色初始化属性、日程与亲属边。一个审核模板最多支持4名子女，模板本身仍一次性激活。
+- 当前实现事件驱动出生，不包含妊娠、孕期、自然受孕概率或自动怀孕状态机；不应对外宣称这些已完成。专项测试待 CI。
