@@ -40,6 +40,10 @@ test("F11 real browser: five roles, durable NPCs, image fallback, player selecti
     let page=await browser.newPage();
     const resume=async()=>{await page.goto(url);await page.getByRole("button",{name:"继续故事"}).click();await page.getByText("本机自动存档已开启",{exact:true}).waitFor();};
     await resume();
+    const visualStage=page.locator('.scene-stage[data-visual-theme="shared"][data-background-state="fallback"]');
+    await visualStage.waitFor();
+    const fallbackPaint=await page.locator(".scene-stage .scene-background").evaluate(el=>getComputedStyle(el,"::before").backgroundImage);
+    assert.notEqual(fallbackPaint,"none");
     const stage=()=>page.locator(".scene-stage .scene-character");
     assert.equal(await stage().count(),5);
     const speaker=()=>page.locator(".scene-stage .scene-character.is-speaking");
