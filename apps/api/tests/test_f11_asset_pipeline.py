@@ -1,9 +1,13 @@
 """Focused tests for the F11 V2 offline portrait pipeline."""
 import json
+import sys
 from pathlib import Path
 
 import pytest
 from PIL import Image, ImageDraw
+
+REPO_ROOT = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(REPO_ROOT))
 
 from scripts.f11.prepare_full_portraits import (
     process_sheet, regular_boxes, validate_pack
