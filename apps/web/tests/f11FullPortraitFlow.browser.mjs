@@ -68,6 +68,11 @@ test("F11 real browser: five roles, durable NPCs, image fallback, player selecti
     await page.getByRole("button",{name:"玩家外貌"}).click();
     const image=await readFile(new URL("../public/assets/eden-pack/full-portraits/placeholders/female.png",import.meta.url));
     await editor().getByLabel("自定义图片").setInputFiles({name:"test-only.png",mimeType:"image/png",buffer:image});
+    await editor().getByLabel("自定义图片").setInputFiles({name:"invalid.png",mimeType:"image/png",buffer:Buffer.alloc(0)});
+    await editor().getByRole("alert").waitFor();
+    assert.equal(await editor().getByRole("button",{name:"应用完整立绘"}).isDisabled(),true);
+    assert.equal((await read(session+"/appearances/lyra")).profile.portraitId,"fixture_c");
+    await editor().getByLabel("自定义图片").setInputFiles({name:"test-only.png",mimeType:"image/png",buffer:image});
     await editor().getByRole("button",{name:"应用完整立绘"}).click();
     await editor().waitFor({state:"detached"});
     const uploaded=(await read(session+"/appearances/lyra")).profile;
