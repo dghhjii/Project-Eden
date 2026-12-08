@@ -36,6 +36,7 @@ from app.services.usage_tracking import append_runtime_usage
 from app.services.budget_manager import check_runtime_budget
 from app.services.ure_npc_recipe import (
     NPC_RECIPE_OUTPUT_TOKENS, add_npc_recipe_question, resolve_npc_recipe_plan, select_local_oae_recipe,
+    request_oae_creative_recipe,
 )
 
 logger = logging.getLogger(__name__)
@@ -1075,6 +1076,10 @@ async def propose_jev_social_simulation(
             local_consents=consents, trigger_event_ids=triggers, accepted_state=next_state)
         plans = propose_local_task_plans(world, evidence, trigger_event_ids=triggers)
         local_recipe = select_local_oae_recipe(world, evidence, plans)
+        if local_recipe is None and task.reason != 'reviewed_governance':
+            _, local_recipe = await request_oae_creative_recipe(world, evidence, plans,
+                scheduler=scheduler, accepted_state=next_state, runtime_metadata=runtime_metadata,
+                turn_index=turn_index)
         if local_recipe is not None:
             plans = tuple(local_recipe if p.id == local_recipe.id else p for p in plans)
         record("scheduled_candidates", "faction_action", len(groups))
@@ -1112,10 +1117,15 @@ async def propose_jev_social_simulation(
     state, _ = migrate_world_state(world, evidence)
     payload, questions, metadata = build_social_decision_batch(world, state, local_actions=local_actions, trigger_event_ids=triggers)
     local_recipe = select_local_oae_recipe(world, state, local_plans)
+    creative_slot = False
+    if local_recipe is None and task.reason != 'reviewed_governance':
+        creative_slot, local_recipe = await request_oae_creative_recipe(world, state, local_plans,
+            scheduler=scheduler, accepted_state=next_state, runtime_metadata=runtime_metadata,
+            turn_index=turn_index)
     local_recipe_admissions = (local_recipe,) if local_recipe is not None else ()
     if local_recipe is not None:
         local_plans = tuple(local_recipe if p.id == local_recipe.id else p for p in local_plans)
-    recipe_candidate = None if local_recipe is not None else add_npc_recipe_question(
+    recipe_candidate = None if local_recipe is not None or creative_slot else add_npc_recipe_question(
         world, state, local_plans, payload, questions, metadata,
         max_questions=SOCIAL_LIMITS.questions,
         max_state_characters=SOCIAL_LIMITS.state_characters,
@@ -1128,7 +1138,7 @@ async def propose_jev_social_simulation(
         "npc_opportunity_claims": (select_local_opportunity_claims(world, next_state, evidence=evidence)
                                    if task.reason in {"daily_boundary", "both"} else ()),
     }
-    if task.reason == 'reviewed_governance':
+    if task.reason == 'reviewed_governance' or creative_slot:
         # An exact reviewed local opportunity is not a reason to wake JEV.
         return SocialSimulationProposal(**evaluation, npc_actions=local_actions,
             faction_actions=local_groups, npc_interactions=local_consents,

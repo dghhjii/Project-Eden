@@ -53,6 +53,7 @@ class OrganizationPolicy(DomainModel):
     # Reviewed goal -> ordered URE capability IDs. Rebound at creation/execution.
     recipe_templates: dict[StrictStr, list[StrictStr] | ReviewedRecipeTemplate] = Field(default_factory=dict, max_length=8)
     governance_intents: dict[StrictStr, GovernanceIntent] = Field(default_factory=dict, max_length=8)
+    creative_recipe_goals: list[StrictStr] = Field(default_factory=list, max_length=8)
     offices: dict[StrictStr, Office] = Field(default_factory=dict, max_length=16)
     assignments: dict[StrictStr, StrictStr] = Field(default_factory=dict, max_length=100)
     strength_attributes: dict[Action, StrictStr] = Field(default_factory=dict, max_length=8)
@@ -82,6 +83,10 @@ def policies(world):
             raise ValueError("OAE invalid strength attribute")
         if any(key not in faction.resources for key in policy.controlled_resources.values()):
             raise ValueError("OAE resource must belong to the organization")
+        if (len(set(policy.creative_recipe_goals)) != len(policy.creative_recipe_goals)
+                or any(not 1 <= len(goal_id) <= 64 for goal_id in policy.creative_recipe_goals)
+                or set(policy.creative_recipe_goals) & set(policy.recipe_templates)):
+            raise ValueError("OAE creative goals must be distinct from reviewed local templates")
         for goal_id, template in policy.recipe_templates.items():
             rules = template if isinstance(template, list) else template.capabilities
             if isinstance(template, ReviewedRecipeTemplate):
