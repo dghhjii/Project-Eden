@@ -38,7 +38,7 @@ jobs:
           node-version: 22
       - run: npm install --no-audit --no-fund
       - run: npm run typecheck
-      - run: node --test tests/fullPortraitLibrary.test.mjs
+      - run: node --test tests/fullPortraitLibrary.test.mjs tests/backgroundLibrary.test.mjs
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
