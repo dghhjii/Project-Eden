@@ -1,0 +1,141 @@
+"""OAE-03 real clock, URE stock, scoped reports and disposable API saves."""
+import pytest
+
+from app import main as main_module
+from app.schemas import CacheMetrics, NPCScheduleEntry, StateDelta, StoryTurn, WorldState
+from app.repositories.sessions import create_session, append_turn, get_session
+from app.services.oae_organization import CONFIG
+from app.services.oae_operations import apply_due, proposals_for, pause_key
+from app.services.oae_management import organization_view
+from app.services.state_transition import StateTransitionService, migrate_world_state
+from test_oae_organization import configured
+from test_local_npc_behavior import offline  # noqa: F401
+
+SCOPE = ("ephemeral", "ephemeral")
+OPENING = StoryTurn(chapter="开始", narration="测试", speaker_name="主角", speaker_role="玩家", dialogue="继续")
+
+
+def case(genre="企业", *, manager=True):
+    world, state = configured()
+    from app.schemas import WorldLocation
+    world.world_bible.genre = genre
+    world.world_bible.locations = [WorldLocation(id="port", name="工坊", description="工作地点")]
+    world.world_bible.factions[0].resources = ["原料", "成果"]
+    for c in world.world_bible.characters[1:]:
+        c.daily_schedule = [NPCScheduleEntry(id="work", start_minute=0, end_minute=1440,
+                            location_id="port", activity="工作")]
+    org = world.world_bible.mechanics[CONFIG]["organizations"]["guild"]
+    org["offices"]["manager"]["actions"] = ["other", "internal_reform"]
+    org["operating_shift"] = {"location_id": "port", "start_minute": 540, "minutes": 15,
+                              "inputs": {"原料": 2}, "outputs": {"成果": 3}, "minimum_members": 2}
+    world.world_bible.characters[0].faction_ids = ["guild"]
+    state.faction_states[0].member_character_ids.append("hero")
+    if manager:
+        org["assignments"]["hero"] = "manager"
+    state.faction_states[0].resource_levels = {"原料": 50, "成果": 20}
+    state.current_location_id = "port"
+    state.events = []
+    state.last_jev_evaluation_day = state.day_index
+    state, _ = migrate_world_state(world, state)
+    return world, state
+
+
+def primary(world, state, minutes):
+    outcome = StateTransitionService.apply_with_outcome(world, state,
+        StateDelta(time_advance_minutes=minutes), state.turn_index + 1)
+    assert outcome.status == "accepted", outcome.warnings
+    return outcome.state
+
+
+@pytest.mark.parametrize("genre", ["科技企业", "古代朝堂", "修仙宗门", "校园组织"])
+def test_real_clock_stock_and_feedback_across_genres(genre):
+    world, before = case(genre)
+    intermediate = primary(world, before, 5)
+    assert apply_due(world, before, intermediate, scope=SCOPE) == intermediate
+    end = primary(world, intermediate, 10)
+    after = apply_due(world, intermediate, end, scope=SCOPE)
+    assert after.faction_states[0].resource_levels == {"原料": 48, "成果": 23}
+    assert after.faction_states[0].cohesion == end.faction_states[0].cohesion + 1
+    assert after.minute_of_day == 555 and after.turn_index == end.turn_index
+    assert end.faction_states[0].resource_levels == {"原料": 50, "成果": 20}
+    assert apply_due(world, intermediate, after, scope=SCOPE) == after
+    event, = [e for e in after.events if e.id.startswith("oae-shift-")]
+    assert event.known_by_character_ids == ["mira", "hero"]
+    assert migrate_world_state(world, after.model_dump(mode="json"))[0] == after
+
+
+@pytest.mark.parametrize("reason", ["stock", "capacity", "authority", "absence", "paused", "utility"])
+def test_shift_blocks_without_minting_output(reason):
+    world, state = case()
+    org = world.world_bible.mechanics[CONFIG]["organizations"]["guild"]
+    if reason == "stock": state.faction_states[0].resource_levels["原料"] = 1
+    elif reason == "capacity": state.faction_states[0].resource_levels["成果"] = 99
+    elif reason == "authority": org["offices"]["manager"]["actions"] = ["internal_reform"]
+    elif reason == "absence": world.world_bible.characters[2].daily_schedule = []
+    elif reason == "paused": state.flags[pause_key("guild")] = "paused"
+    elif reason == "utility": org["operating_shift"]["benefit"] = -100
+    end = primary(world, state, 15)
+    assert apply_due(world, state, end, scope=SCOPE) == end
+
+
+def test_f3_rejects_forged_shift_and_repeated_boundary():
+    from dataclasses import replace
+    world, state = case()
+    end = primary(world, state, 15)
+    proposal, = proposals_for(world, state, end, scope=SCOPE)
+    forged = replace(proposal, changes=(("成果", 99),))
+    unchanged, event = StateTransitionService.apply_oae_operating_shift(world, state, end, forged, scope=SCOPE)
+    assert event is None and unchanged == end
+    accepted, event = StateTransitionService.apply_oae_operating_shift(world, state, end, proposal, scope=SCOPE)
+    assert event is not None
+    unchanged, event = StateTransitionService.apply_oae_operating_shift(world, state, accepted, proposal, scope=SCOPE)
+    assert event is None and unchanged == accepted
+
+
+@pytest.mark.parametrize("saved", [False, True])
+def test_actual_api_management_and_stock(offline, monkeypatch, saved):
+    world, state = case()
+    async def story(*args, **kwargs):
+        return OPENING, StateDelta(time_advance_minutes=15), "local-fallback", CacheMetrics()
+    monkeypatch.setattr(main_module, "direct_story_turn", story)
+    if saved:
+        sid = create_session(world, OPENING)["session_id"]
+        for i in range(1, state.turn_index+1):
+            prior = state if i == state.turn_index else get_session(sid)["world_state"].model_copy(update={"turn_index": i})
+            assert append_turn(sid, "fixture", OPENING, ["fixture"]*i, prior, i-1) == i
+        endpoint = f"/api/sessions/{sid}/turns"
+        state = get_session(sid)["world_state"]
+    else:
+        endpoint = "/api/game/turn"
+
+    def call(snapshot, action):
+        body = {"player_action": action, "director_preference": "no_intervention"}
+        if not saved:
+            body.update(world=world.model_dump(mode="json"), world_state=snapshot.model_dump(mode="json"))
+        response = offline.post(endpoint, json=body)
+        assert response.status_code == 200, response.text
+        return WorldState.model_validate(response.json()["world_state"]), response.json()
+
+    paused, report = call(state, "组织 guild 暂停")
+    assert paused.flags[pause_key("guild")] == "paused"
+    assert paused.minute_of_day == state.minute_of_day
+    resumed, report = call(paused, "组织 guild 恢复")
+    assert pause_key("guild") not in resumed.flags
+    after, _ = call(resumed, "看看")
+    assert after.faction_states[0].resource_levels == {"原料": 48, "成果": 23}
+    view, report = call(after, "组织 guild 查看")
+    assert "成果 23" in report["turn"]["narration"]
+    meeting, report = call(view, "组织 guild 会议")
+    assert "召开经营会议" in report["turn"]["narration"]
+    assert meeting.model_usage_total_calls == 0
+    if saved:
+        assert get_session(sid)["world_state"] == meeting
+
+
+def test_ordinary_member_cannot_manage_or_observe_private_inventory():
+    world, state = case(manager=False)
+    view = organization_view(world, state, "guild")
+    assert view["resources"] is None and not view["can_manage"]
+    rejected, view = StateTransitionService.apply_oae_player_command(
+        world, state, "组织 guild 暂停", scope=SCOPE)
+    assert rejected == state and view is None
