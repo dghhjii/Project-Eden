@@ -44,17 +44,7 @@ jobs:
 
       - name: Run no-network harness self-check
         working-directory: apps/api
-        shell: bash
-        run: |
-          if [ "$GITHUB_REF" != "refs/heads/experiment/real-model-capability-cost-20261208" ]; then
-            echo "::error::This diagnostic is restricted to its isolated experiment branch."
-            exit 1
-          fi
-          if [ "${{ inputs.scope }}" = "jev-only" ]; then
-            python scripts/real_model_acceptance.py --jev-only
-          else
-            python scripts/real_model_acceptance.py
-          fi --self-check
+        run: python scripts/real_model_acceptance.py --self-check
 
       - name: Require temporary API key
         env:
@@ -77,7 +67,17 @@ jobs:
           JEV_MODEL: typesafe/jev-1.14.0
           JEV_API_KEY: ""
           EDEN_REAL_TEST_REPORT_PATH: ${{ github.workspace }}/real-model-report.json
-        run: python scripts/real_model_acceptance.py
+        shell: bash
+        run: |
+          if [ "$GITHUB_REF" != "refs/heads/experiment/real-model-capability-cost-20261208" ]; then
+            echo "::error::This diagnostic is restricted to its isolated experiment branch."
+            exit 1
+          fi
+          if [ "${{ inputs.scope }}" = "jev-only" ]; then
+            python scripts/real_model_acceptance.py --jev-only
+          else
+            python scripts/real_model_acceptance.py
+          fi
 
       - name: Upload sanitized report
         if: always()
