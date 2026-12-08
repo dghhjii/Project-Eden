@@ -5569,6 +5569,8 @@ def project_npc_recipe_execution(world, baseline, binding, recomputed, event_id)
     once; the trusted solver owns all mechanical effects and the exact plan
     completion record. Goal progress is deliberately not inferred.
     """
+    from app.services.npl3_spawn import project_world
+    world=project_world(world,baseline)
     from app.services.ure_npc_recipe import accepted_recipe_plan
     from app.services.ure_composition_trusted import AUTHORITATIVE_FIELDS
     from app.services.ure_composition_receipts import composition_parent_event_id

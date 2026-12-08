@@ -101,3 +101,52 @@ def test_runtime_activation_real_http_and_reload(offline,saved):
     forged.entity_states=[r for r in forged.entity_states if STATE not in r.components]
     with pytest.raises(ValueError):
         migrate_world_state(world,forged.model_dump(mode="json"))
+
+
+def test_runtime_actor_actual_f6_plan_and_start():
+    from app.services.local_npc_planner import propose_local_task_plans
+    from app.services.local_npc_behavior import select_local_plan_starts
+    world,_=case()
+    world.world_bible.entities[0].components[CONFIG].data["tasks"]=[
+        {"actor_id":ID,"goal_id":"work","title":"核查工坊","location_id":"port"}]
+    state=create_initial_world_state(world)
+    state=configure(world,state,"spawn",config())
+    created,view=use(world,state,"spawn")
+    assert view and created.tasks[-1].owner_character_ids==[ID]
+    plan,=propose_local_task_plans(world,created)
+    assert plan.character_id==ID and plan.source_event_id==created.tasks[-1].related_event_ids[0]
+    planned=StateTransitionService.apply_with_outcome(world,created,StateDelta(time_advance_minutes=0,npc_plan_creations=[plan]),
+        created.turn_index+1,player_action="观察")
+    assert planned.status=="accepted",planned.warnings
+    assert planned.state.npc_plans[-1].id==plan.id
+    action,=select_local_plan_starts(world,planned.state)
+    assert action.character_id==ID and action.plan_id==plan.id
+    started=StateTransitionService.apply_with_outcome(world,planned.state,StateDelta(time_advance_minutes=0,npc_actions=[action]),
+        planned.state.turn_index+1,player_action="观察")
+    assert started.status=="accepted",started.warnings
+    assert started.state.npc_plans[-1].steps[0].status=="in_progress"
+    assert any(ev.actor_ref==EntityRef(kind="character",id=ID) and ev.event_type=="npc_action" for ev in started.state.events)
+
+
+def test_dynamic_private_location_only_after_activation():
+    from app.services.npl3_spaces import KIND as SPACE_KIND,CONFIG as SPACE_CONFIG
+    world,_=case()
+    world.world_bible.entities.append(EntityDefinition(ref=EntityRef(kind=SPACE_KIND,id="space"),name="私有",
+        provenance=EntityProvenance(note="Synthetic reviewed private location"),
+        components={SPACE_CONFIG:ComponentInstance(type_id=SPACE_CONFIG,data={
+          "owner_id":"hero","location_id":LOC,"capacity":5})}))
+    state=create_initial_world_state(world)
+    state=configure(world,state,"enter",bundle(effects=[{"kind":"space_enter","template_id":"space"}]))
+    state=configure(world,state,"exit",bundle(effects=[{"kind":"space_exit","template_id":"space"}]))
+    state=configure(world,state,"spawn",config())
+    assert use(world,state,"enter")== (state,None)
+    created,view=use(world,state,"spawn")
+    assert view
+    blocked=StateTransitionService.apply_with_outcome(world,created,StateDelta(current_location_id=LOC),
+        created.turn_index+1,player_action="移动")
+    assert blocked.state.current_location_id=="port"
+    inside,view=use(world,created,"enter")
+    assert view and inside.current_location_id==LOC
+    assert migrate_world_state(world,inside.model_dump(mode="json"))[0]==inside
+    outside,view=use(world,inside,"exit")
+    assert view and outside.current_location_id=="port"

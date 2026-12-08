@@ -7,7 +7,7 @@ template has unique pre-reviewed identities; activation is one-shot.
 import re
 from pydantic import Field,StrictInt,StrictStr
 from app.domain.entities import DomainModel,EntityRef,EntityState,ComponentInstance
-from app.schemas import CharacterProfile,WorldFaction,WorldLocation,NPCGoalRecord,FactionStateRecord,WorldEventRecord
+from app.schemas import CharacterProfile,WorldFaction,WorldLocation,NPCGoalRecord,FactionStateRecord,WorldEventRecord,WorldTaskRecord
 from app.services.oae_organization import CONFIG as OAE,OrganizationPolicy
 
 KIND="spawn_template"
@@ -22,6 +22,13 @@ class Parent(DomainModel):
     read_attributes: list[StrictStr]=Field(default_factory=list,max_length=8)
 
 
+class InitialTask(DomainModel):
+    actor_id: StrictStr=Field(min_length=1,max_length=64)
+    goal_id: StrictStr=Field(min_length=1,max_length=64)
+    title: StrictStr=Field(min_length=1,max_length=100)
+    location_id: StrictStr=Field(min_length=1,max_length=64)
+
+
 class Template(DomainModel):
     owner_id: StrictStr=Field(min_length=1,max_length=64)
     characters: list[CharacterProfile]=Field(default_factory=list,max_length=8)
@@ -29,6 +36,7 @@ class Template(DomainModel):
     organization: OrganizationPolicy|None=None
     location: WorldLocation|None=None
     parents: list[Parent]=Field(default_factory=list,max_length=16)
+    tasks: list[InitialTask]=Field(default_factory=list,max_length=8)
 
 
 class Activation(DomainModel):
@@ -93,6 +101,10 @@ def templates(world):
                     or any(s.location_id not in local_locations for s in actor.daily_schedule)):
                 raise ValueError("invalid runtime actor affiliations, schedule or identity")
             names.add(actor.name)
+        goals={(c.id,g.id) for c in spec.characters for g in c.goals}
+        task_goals={(task.actor_id,task.goal_id) for task in spec.tasks}
+        if len(task_goals)!=len(spec.tasks) or not task_goals<=goals or any(t.location_id not in local_locations for t in spec.tasks):
+            raise ValueError('invalid runtime initial task binding')
         pairs=set()
         for parent in spec.parents:
             pair=(parent.parent_id,parent.child_id)
@@ -222,6 +234,10 @@ def validate_snapshot(world,state):
         raise ValueError("unaccepted runtime faction")
     if any(p.character_id.startswith(PREFIX) and p.character_id not in active_profiles["characters"] for p in state.npc_presence):
         raise ValueError("unaccepted runtime presence")
+    if any(loc and loc.startswith(PREFIX) and loc not in active_profiles['locations'] for loc in [state.current_location_id,*state.explored_location_ids,*[p.location_id for p in state.npc_presence]]):
+        raise ValueError('unaccepted runtime location')
+    if any(p.character_id.startswith(PREFIX) and p.character_id not in active_profiles['characters'] for p in state.npc_plans):
+        raise ValueError('unaccepted runtime plan owner')
 
 
 def lineage_edges(world,state):
@@ -249,6 +265,8 @@ def activate(world,state,owner,step,identity):
     entity,spec,fp=templates(world)[step.template_id]
     if owner!=spec.owner_id or _record(state,(entity,spec,fp)) is not None:
         raise ValueError("runtime activation already used or wrong owner")
+    if len(state.tasks)+len(spec.tasks)>100 or any(t.location_id!=state.current_location_id for t in spec.tasks):
+        raise ValueError('runtime initial tasks require actual current location and capacity')
     event_id=_event_id(world,entity,identity)
     record=Activation(fingerprint=fp,turn=state.turn_index,receipt=identity,event_id=event_id)
     state.entity_states.append(EntityState(ref=entity.ref,components={STATE:ComponentInstance(
@@ -277,4 +295,12 @@ def activate(world,state,owner,step,identity):
         source_action_id=event_id,location_id=state.current_location_id,
         day_index=state.day_index,minute_of_day=state.minute_of_day,world_time=state.world_time)
     append_receipt(state,event)
+    from app.services.npl3_mechanism import digest
+    for task in spec.tasks:
+        task_id='npl3spawn-task-'+digest([event_id,task.actor_id,task.goal_id])[:40]
+        if any(t.id==task_id for t in state.tasks):
+            raise ValueError('duplicate runtime task')
+        state.tasks.append(WorldTaskRecord(id=task_id,title=task.title,owner_character_ids=[task.actor_id],
+            goal_character_id=task.actor_id,goal_id=task.goal_id,location_id=task.location_id,
+            related_event_ids=[event_id],created_turn=state.turn_index,updated_turn=state.turn_index))
     return event.summary

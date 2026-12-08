@@ -461,6 +461,9 @@ def expression_unit(expr, package):
 
 
 def configs(world, state=None):
+    if state is not None:
+        from app.services.npl3_spawn import project_world
+        world=project_world(world,state)
     entries = definitions(world, state)
     if not entries:
         return {}
@@ -551,6 +554,8 @@ def validate_definitions(world):
     grants(world)
     from app.services.npl3_spawn import templates as spawn_templates
     spawn_templates(world)
+    from app.services.npl3_spawn import project_world
+    project_world(world,None)
     configs(world)
 
 

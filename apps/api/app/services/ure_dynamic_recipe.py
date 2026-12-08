@@ -101,6 +101,8 @@ def bind_dynamic_recipe(world, state, payload, *, scope, actor_key=None, npc_pla
     """Read-only re-admission from authoritative definitions and live snapshot."""
     if not isinstance(world, WorldDefinition) or not isinstance(state, WorldState):
         raise ValueError("typed recipe snapshot required")
+    from app.services.npl3_spawn import project_world
+    world=project_world(world,state)
     if npc_plan_id is not None:
         from app.services.ure_npc_recipe import accepted_recipe_plan
         plan, accepted_payload = accepted_recipe_plan(world, state, npc_plan_id)
@@ -174,6 +176,8 @@ def settle_dynamic_recipe(world, state, binding, *, attempt_id, composition_even
         CompositionSettlement, _build_requests, _assert_authoritative_effects, absolute_minute,
     )
     from app.services.ure_composition_rule import CompositionStage, prepare_plan, settle_composition
+    from app.services.npl3_spawn import project_world
+    world=project_world(world,state)
     live = rebind_dynamic_recipe(world, state, binding)
     package = resolve_world_profile(world.world_bible).rule_package
     spec = live.rule.reviewed_composition

@@ -27,6 +27,8 @@ def select_local_plan_starts(
     trigger_event_ids: frozenset[str] | None = None,
 ) -> tuple[NPCActionProposal, ...]:
     """Select legal starts; empty is wait. None denotes a due daily evaluation."""
+    from app.services.npl3_spawn import project_world
+    world=project_world(world,state)
     if len(state.npc_plans) > 50:
         return ()
     characters = {c.id: c for c in world.world_bible.characters}

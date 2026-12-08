@@ -1049,6 +1049,8 @@ async def propose_jev_social_simulation(
     dispatcher: EventDispatcher | None = None,
 ) -> SocialSimulationProposal | None:
     """Generate bounded intents and record call telemetry; never accept world changes."""
+    from app.services.npl3_spawn import project_world
+    world=project_world(world,next_state)
     client = jev_client if jev_client is not None else JevClient()
     if not client.configured:
         record("social_port", "disabled")

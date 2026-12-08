@@ -57,6 +57,10 @@ def spaces(world):
     from app.services.rule_engine import ActionRule
     package=resolve_world_profile(world.world_bible).rule_package
     locations=[l.id for l in world.world_bible.locations]
+    from app.services.npl3_spawn import templates as spawn_templates
+    pending=[entry[1] for entry in spawn_templates(world).values()]
+    locations+= [spec.location.id for spec in pending if spec.location and spec.location.id not in locations]
+    future_actors=[c for spec in pending for c in spec.characters]
     result={}
     used=set()
     rules=set()
@@ -71,7 +75,7 @@ def spaces(world):
         spec=Space.model_validate(entity.components[CONFIG].data)
         if (spec.owner_id!=player(world) or locations.count(spec.location_id)!=1
                 or spec.location_id==locations[0] or spec.location_id in used
-                or any(entry.location_id==spec.location_id for actor in world.world_bible.characters
+                or any(entry.location_id==spec.location_id for actor in [*world.world_bible.characters,*future_actors]
                        for entry in actor.daily_schedule)
                 or len(set(spec.work_rules))!=len(spec.work_rules)
                 or set(spec.work_rules)&rules):
@@ -195,7 +199,11 @@ def validate_step(world,mechanism,step):
 def apply_step(world,state,owner,step,identity,*,scope=("ephemeral","ephemeral")):
     from app.services.npl_environment_task import location_available
     from app.services.opportunity_rules import clock
+    from app.services.npl3_spawn import project_world
+    world=project_world(world,state)
     entity,spec,fp=spaces(world)[step.template_id]
+    if sum(loc.id==spec.location_id for loc in world.world_bible.locations)!=1:
+        raise ValueError('private location not activated')
     if owner!=spec.owner_id:
         raise ValueError("private space owner required")
     record=_record(state,entity,fp) or SpaceState(fingerprint=fp,last_receipt=identity,last_turn=state.turn_index)
