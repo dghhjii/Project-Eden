@@ -29,3 +29,5 @@
 - 事件驱动出生当前 HEAD `e4d2563d8a9d58b4f72bbe1206e39f90bac32b55`：复用 F3 RuleActionAcceptance 与 NPL3 spawn/lineage；仅在成功 rule_action、目标同地点且 family_consent=true 时生成；模板内每名子女绑定同一对父母，可一次多个子女；若父母配置生命档案，需存活且满18岁。出生事件保留源行动、双方父母和子女回执。妊娠/孕期时长/自然受孕概率仍未实现，专项待测。
 
 - 事件驱动出生首轮 CI 48097921432：219 passed / 1 failed。真实 F3 事件的 source_action_id 绑定的是后端 ActionRequest.action_id，而不是事件 ID 或 rule_id；已改为保存并校验独立 source_action_id，同时保留 source_rule_id 与 mechanism id。修复版当前 SHA 3576fe0155d601c59872b7293998094d76a13425，待专项复验。
+
+- 事件驱动出生首轮复验发现手动 spawn 路径的 source_action_id 未初始化，导致既有手动激活回归失败；事件出生本身的测试通过。已为手动路径显式设空值，保留事件路径的真实 ActionRequest 身份。新 SHA 待测。

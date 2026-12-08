@@ -328,6 +328,7 @@ def activate(world,state,owner,step,identity,*,receipt=None,mechanism_id=None):
     trigger=mechanism[1].trigger
     source_event_id=None
     source_rule_id=None
+    source_action_id=None
     source_mechanism_id=None
     source_parent_ids=[]
     if trigger.kind=="event":

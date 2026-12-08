@@ -267,3 +267,5 @@ NPL3-01 源码/测试冻结 `24d83b3c4d748d3f3dfaf7896520ed29c8bcd797`，[定向
 
 ### 12.5 事件驱动出生与亲属继承（专项复验中）
 - 首轮 CI 48097921432：219 passed / 1 failed，根因是出生源事件的 source_action_id 被错误地与 event ID 比较。已改为独立保存 F3 后端 action identity，rule ID 与机制 ID 另行记录；修复版待重新验收。
+
+- 回归修正：Activation 新增事件来源字段后，手动 spawn 路径需将 source_action_id 显式初始化为 None；修复已提交，待 CI。
