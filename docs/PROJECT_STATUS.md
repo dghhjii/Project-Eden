@@ -3,7 +3,9 @@
 > 本文件是动态状态快照。每次项目工作结束时必须更新。
 > 产品和架构目标以 PROJECT_MASTER_PLAN.md 为准。
 
-## 当前导航（2026-12-07）
+## 当前导航（2026-12-08）
+
+- **2026-12-08 最新路线决定（覆盖本文件下方旧快照中的后续阶段顺序）：** F11 正式退出 → OAE → NPL 3.0 → UI 2.0 → F10。当前仍在开发 F11；OAE 在 F11 后启动，NPL3 在 OAE 正式退出后启动，UI2 在 NPL3 正式退出后启动，F10 仍为最后的真实模型/provider 验收。此决定只调整未来阶段顺序，不改变 F11 当前任务或既有验收结论。
 
 - [统一开发入口](../DEVELOPMENT_ENTRY.md) 是现行执行纲领；[ACTIVE_WORK](../ACTIVE_WORK.md) 是唯一动态任务和分支记录，本文件只维护正式完成及验收证据。
 - **F9 GITHUB_ACCEPTED（2026-12-07）**：精确验收 SHA `7f2d9e16974e300a97e53104d1b55ebca21b8b07`，[CI 47720491965](https://github.com/dghhjii/Project-Eden/actions/runs/47720491965) 三个任务通过，后端 4913 passed / 0 failed / 3 既有 skips（767.30s）；五题材各20回合实际 API 流程通过，Web 与 Windows 通过。NPL2 精确验收 SHA `f5f666c459eb55dab4bac35d00644d0c77e5722d`，[CI 47716436021](https://github.com/dghhjii/Project-Eden/actions/runs/47716436021) 三任务通过、4908 passed / 3 skips。URE2 U12 既有本机退出证据 `411bfd3e3d397831febce97ab1c7ed2d14d90e5e`。F11 已解锁，开发分支 `feature/f11-modular-portrait-20261207`，最新观察 HEAD `11ffe6d9ba5414c7f5ebafdc6b1bd302351b8fbf`（仅文档初始化）。未声称 F11 功能已实现或验收，未声称任何候选代码已合并 main。下方旧状态为历史。

@@ -17,7 +17,7 @@ Project Eden 是一款 Windows 本地运行、通过浏览器访问的 AI 原生
 | 追溯一次设计调整 | 查[历史决策](docs/PROJECT_HISTORY_AND_DECISIONS.md)和相关合并 PR。[2026-11-30 架构审计](docs/ARCHITECTURE_AUDIT_2026-11-30.md)保留当时的基线。 |
 | 开始一个开发批次 | 单普通 ChatGPT 聊天开发，GitHub 正式验收，OpenCode 仅按需只读辅助。见 [验收规范](docs/GITHUB_ACCEPTANCE_POLICY.md)。 |
 
-阶段顺序见[总方案 §25](docs/PROJECT_MASTER_PLAN.md#25-总开发顺序)：F8 → URE2 → NPL2 → F9 → F11 → F10。当前任务以 [ACTIVE_WORK](ACTIVE_WORK.md) 和远端事实为准，不根据历史快照重新开始。
+阶段顺序见[总方案 §25](docs/PROJECT_MASTER_PLAN.md#25-总开发顺序)：F8 → URE2 → NPL2 → F9 → F11 → OAE → NPL 3.0 → UI 2.0 → F10。当前任务以 [ACTIVE_WORK](ACTIVE_WORK.md) 和远端事实为准，不根据历史快照重新开始。
 
 ## 技术架构
 
