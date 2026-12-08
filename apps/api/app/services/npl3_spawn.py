@@ -45,6 +45,8 @@ class Activation(DomainModel):
     activated_minute: StrictInt|None=Field(default=None,ge=0)
     receipt: StrictStr=Field(pattern=r"^npl3-[0-9a-f]{48}$")
     event_id: StrictStr=Field(pattern=r"^npl3-spawn-[0-9a-f]{40}$")
+    source_event_id: StrictStr|None=Field(default=None,min_length=1,max_length=96)
+    source_parent_ids: list[StrictStr]=Field(default_factory=list,max_length=2)
 
 
 def _native(world):
@@ -210,9 +212,35 @@ def validate_snapshot(world,state):
                     or hits[0].actor_ref is None or hits[0].actor_ref.kind!=kind
                     or hits[0].source_action_id!=event_id):
                 raise ValueError("runtime activation receipt mismatch")
-            if kind==KIND and (hits[0].actor_ref!=entity.ref
-                    or hits[0].known_by_character_ids!=[spec.owner_id,*[c.id for c in spec.characters]]):
-                raise ValueError("runtime native evidence mismatch")
+            if kind==KIND:
+                expected_known=[spec.owner_id,*[p for p in record.source_parent_ids if p!=spec.owner_id],*[c.id for c in spec.characters]]
+                if (hits[0].actor_ref!=entity.ref or hits[0].known_by_character_ids!=expected_known
+                        or any(EntityRef(kind="character",id=p) not in hits[0].target_refs for p in record.source_parent_ids)):
+                    raise ValueError("runtime native evidence mismatch")
+                if record.source_event_id is not None and record.source_event_id not in hits[0].caused_by_event_ids:
+                    raise ValueError("runtime birth cause mismatch")
+        if record.source_event_id is None:
+            if record.source_parent_ids:
+                raise ValueError("manual activation cannot claim event parents")
+        else:
+            expected_parents={p.parent_id for p in spec.parents}
+            if (expected_parents!=set(record.source_parent_ids) or spec.owner_id not in expected_parents
+                    or len(expected_parents)!=2):
+                raise ValueError("runtime birth parent evidence mismatch")
+            sources=[e for e in state.events if e.id==record.source_event_id]
+            if not sources:
+                if len(state.events)==200:
+                    continue
+                raise ValueError("missing runtime birth source event")
+            source,=sources
+            partner_refs={EntityRef(kind="character",id=p) for p in expected_parents if p!=spec.owner_id}
+            activation=next((e for e in state.events if e.id==record.event_id),None)
+            if (source.turn_index!=record.turn or source.event_type!="rule_action"
+                    or source.actor_ref!=EntityRef(kind="character",id=spec.owner_id)
+                    or source.source_action_id!=source.id or not partner_refs<=set(source.target_refs)
+                    or activation is None or source.id not in activation.caused_by_event_ids
+                    or source.location_id!=activation.location_id):
+                raise ValueError("runtime birth source receipt mismatch")
         for kind,profiles in (("character",spec.characters),("faction",[spec.faction] if spec.faction else [])):
             for profile in profiles:
                 values=state.entity_attributes.get(kind+":"+profile.id,{})
@@ -250,15 +278,35 @@ def lineage_edges(world,state):
 
 def validate_step(world,mechanism,step):
     entry=templates(world).get(step.template_id)
-    if (entry is None or mechanism.owner_id!=entry[1].owner_id or mechanism.trigger.kind!="manual"
+    if (entry is None or mechanism.owner_id!=entry[1].owner_id
             or set(step.model_dump(exclude_none=True))!={"kind","template_id","minimum_level"}
             or mechanism.bundle is None or len(mechanism.bundle.effects)!=1
             or mechanism.bundle.effects[0].kind!="spawn_group"
             or mechanism.bundle.rewards is not None or mechanism.bundle.growth is not None):
         raise ValueError("runtime activation requires isolated reviewed player template")
+    spec=entry[1]
+    trigger=mechanism.trigger
+    if trigger.kind=="manual":
+        return
+    if (trigger.kind!="event" or trigger.event_type!="rule_action" or trigger.event_outcome!="success"
+            or not trigger.event_rule_id or spec.faction is not None or spec.organization is not None
+            or spec.location is not None or spec.tasks):
+        raise ValueError("event birth requires one accepted, successful family action")
+    parents={p.parent_id for p in spec.parents}
+    if len(parents)!=2 or mechanism.owner_id not in parents or any(
+            {p.parent_id for p in spec.parents if p.child_id==child.id}!=parents for child in spec.characters):
+        raise ValueError("event birth requires the same two reviewed parents for every child")
+    from app.services.world_profile import resolve_world_profile
+    package=resolve_world_profile(world.world_bible).rule_package
+    rule=package.actions.get(trigger.event_rule_id) if package else None
+    consent=package.attributes.get("family_consent") if package else None
+    if (rule is None or not rule.requires_target or not rule.same_location or consent is None
+            or consent.kind!="boolean" or sum(c.role=="target" and c.attribute=="family_consent"
+                and c.op=="eq" and c.value is True for c in rule.conditions)!=1):
+        raise ValueError("birth action must require explicit target family consent")
 
 
-def activate(world,state,owner,step,identity):
+def activate(world,state,owner,step,identity,*,receipt=None,mechanism_id=None):
     from app.services.state_transition import _ensure_entity_attributes,resolve_npc_presence
     from app.services.world_profile import resolve_world_profile
     from app.services.oae_operations import append_receipt
