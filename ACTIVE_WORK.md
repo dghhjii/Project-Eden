@@ -1,5 +1,9 @@
 # Project Eden — ACTIVE_WORK
 
+## 2026-12-08 P0 targeted candidate
+
+Adds actual isolated browser fixture and real browser test for five visible actors, speaking brightness, missing image fallback without ID mutation, catalogue selection, upload, persisted image and reopened game; a narrow push-triggered workflow runs V2 API/scene/schema regression and the real browser without restarting full CI of PR #312. Exact remote HEAD is authoritative; tests pending until workflow evidence. No formal image added by the fixture.
+
 ## 2026-12-08 independent P0 stage / identity / fallback slice
 
 Stacked PR #313, branch assets/f11-v2-placeholder-fallback-20261208, now incorporates current #312 parent d6bf9b9c5b6dfd06d0cabccb349c7aa90035d8d7 and prior fallback parent 95b5b15a3ff66f63a357e5b4f21089a14cd05320. The original 2 placeholder PNG blobs were fetched and locally decoded with Pillow: both 512×768, transparency alpha 0/255, matching documented SHA-256; no formal art. This slice extends actual backend scene schema/director/LLM instructions to five distinct slots, frontend layout and non-saved deterministic preview, and explicit appearance age-stage extraction. Uses existing appearance field and avoids unrelated world schema changes. Adds genuine scene normalizer and catalogue tests. #312 CI 47954391173 ongoing independently; typecheck and existing node tests success at last observation. No full P0 acceptance claimed. No old F11 migration, no real player records/providers. Next: test current stacked candidate, verify V2 real browser flow, then pilot nine-grid production tool and art. F10 blocked.
