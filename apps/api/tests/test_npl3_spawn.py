@@ -150,3 +150,77 @@ def test_dynamic_private_location_only_after_activation():
     assert migrate_world_state(world,inside.model_dump(mode="json"))[0]==inside
     outside,view=use(world,inside,"exit")
     assert view and outside.current_location_id=="port"
+
+
+def test_event_driven_birth_uses_real_two_parent_consent_and_supports_multiple_children():
+    from app.schemas import RuleActionProposal
+    from app.services.npl3_spawn import lineage_edges,birth_minute
+    from app.services import npl3_mechanism as mechanism
+    from app.services.opportunity_rules import clock
+    from app.services.state_transition import RuleActionAcceptance
+    world,_=case()
+    world.world_bible.mechanics["attributes"]["family_consent"]={"label":"生育意愿","kind":"boolean","default":False}
+    world.world_bible.mechanics["actions"]["family_birth"]={
+        "label":"共同决定生育","minutes":30,"requires_target":True,"same_location":True,
+        "success_percent":100,"conditions":[{"role":"target","attribute":"family_consent","op":"eq","value":True}]}
+    mira=next(c for c in world.world_bible.characters if c.id=="mira")
+    mira.daily_schedule=[NPCScheduleEntry(id="home",start_minute=0,end_minute=1440,location_id="port",activity="在家")]
+    provenance=Provenance(note="Synthetic reviewed newborn profile")
+    children=[CharacterProfile(id=f"npl3spawn-child-{suffix}",name=f"新生儿{suffix}",role="子女",
+        simulation_tier="supporting",daily_schedule=[NPCScheduleEntry(id="home",start_minute=0,end_minute=1440,
+            location_id="port",activity="休息")],provenance=provenance) for suffix in ("a","b")]
+    template=world.world_bible.entities[0].components[CONFIG].data
+    template.update({"characters":[c.model_dump(mode="json") for c in children],"faction":None,
+        "organization":None,"location":None,"tasks":[],
+        "parents":[{"parent_id":parent,"child_id":child.id,"read_attributes":["skill"]}
+            for child in children for parent in ("hero","mira")]})
+    state=create_initial_world_state(world)
+    state.entity_attributes["character:mira"]["family_consent"]=True
+    birth=bundle(effects=[{"kind":"spawn_group","template_id":"new-group"}])
+    birth["trigger"]={"kind":"event","event_type":"rule_action","event_rule_id":"family_birth","event_outcome":"success"}
+    state=configure(world,state,"birth",birth)
+    before=state
+    action=StateTransitionService.apply_with_outcome(world,state,StateDelta(time_advance_minutes=30,
+        rule_actions=[RuleActionProposal(action_id="family_birth",target_entity_id="character:mira",summary="双方同意组建家庭")]),
+        state.turn_index+1,player_action="共同决定生育")
+    assert action.status=="accepted",action.warnings
+    accepted=next(r for r in action.receipts if isinstance(r,RuleActionAcceptance))
+    assert accepted.outcome=="success" and accepted.target_keys==("character:mira",)
+    after=mechanism.apply_due(world,before,action.state,receipts=action.receipts,scope=SCOPE)
+    assert {c.id for c in project_world(world,after).world_bible.characters}>={c.id for c in children}
+    edges=lineage_edges(world,after)
+    for child in children:
+        assert {(e.parent_id,e.child_id) for e in edges if e.child_id==child.id}=={
+            ("hero",child.id),("mira",child.id)}
+        assert "character:"+child.id in after.entity_attributes
+        assert birth_minute(world,after,child.id)==clock(after)
+    event=next(e for e in after.events if e.actor_ref==EntityRef(kind=KIND,id="new-group"))
+    assert event.caused_by_event_ids==[accepted.event_id]
+    assert {"hero","mira",*(c.id for c in children)}<=set(event.known_by_character_ids)
+    assert migrate_world_state(world,after.model_dump(mode="json"))[0]==after
+
+
+def test_event_driven_birth_does_not_fire_without_target_consent():
+    from app.schemas import RuleActionProposal
+    from app.services import npl3_mechanism as mechanism
+    world,_=case()
+    world.world_bible.mechanics["attributes"]["family_consent"]={"label":"生育意愿","kind":"boolean","default":False}
+    world.world_bible.mechanics["actions"]["family_birth"]={
+        "label":"共同决定生育","minutes":30,"requires_target":True,"same_location":True,
+        "success_percent":100,"conditions":[{"role":"target","attribute":"family_consent","op":"eq","value":True}]}
+    mira=next(c for c in world.world_bible.characters if c.id=="mira")
+    mira.daily_schedule=[NPCScheduleEntry(id="home",start_minute=0,end_minute=1440,location_id="port",activity="在家")]
+    child=CharacterProfile(id="npl3spawn-child-no-consent",name="未出生",role="子女",
+        simulation_tier="supporting",provenance=Provenance(note="Synthetic reviewed profile"))
+    template=world.world_bible.entities[0].components[CONFIG].data
+    template.update({"characters":[child.model_dump(mode="json")],"faction":None,"organization":None,"location":None,
+        "parents":[{"parent_id":"hero","child_id":child.id},{"parent_id":"mira","child_id":child.id}]})
+    state=create_initial_world_state(world)
+    birth=bundle(effects=[{"kind":"spawn_group","template_id":"new-group"}])
+    birth["trigger"]={"kind":"event","event_type":"rule_action","event_rule_id":"family_birth","event_outcome":"success"}
+    state=configure(world,state,"birth",birth)
+    action=StateTransitionService.apply_with_outcome(world,state,StateDelta(time_advance_minutes=30,
+        rule_actions=[RuleActionProposal(action_id="family_birth",target_entity_id="character:mira",summary="请求组建家庭")]),
+        state.turn_index+1,player_action="提出请求")
+    after=mechanism.apply_due(world,state,action.state,receipts=action.receipts,scope=SCOPE)
+    assert child.id not in [c.id for c in project_world(world,after).world_bible.characters]
