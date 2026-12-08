@@ -1055,6 +1055,59 @@ class StateTransitionService:
             return current_state, None
 
     @staticmethod
+    def apply_oae_player_command(world, current_state, player_action, *, scope):
+        from app.services.oae_management import parse_command, settle_command, approval_proposal, organization_view
+        command = parse_command(player_action)
+        if command is None:
+            return current_state, None
+        try:
+            # Preserve the existing primary F3 lifecycle and canonical turn revision.
+            approval = approval_proposal(world, current_state, command)
+            if command[1].startswith("审批 ") and approval is None:
+                return current_state, None
+            delta = StateDelta(time_advance_minutes=0, faction_actions=[approval] if approval else [])
+            baseline = StateTransitionService.apply_with_outcome(
+                world, current_state, delta, current_state.turn_index + 1,
+                player_action=player_action, replay_scope=scope)
+            if baseline.status != "accepted":
+                return current_state, None
+            if approval is not None:
+                from app.services import npl_social_information as n03
+                legal = [p for p in n03.proposals_for(world, baseline.state)
+                         if p.payload.definition_id == command[1].split(" ", 1)[1]]
+                if len(legal) != 1:
+                    return current_state, None
+                settled, receipt = StateTransitionService.apply_reviewed_social_information(
+                    world, baseline.state, legal[0])
+                if receipt is None:
+                    return current_state, None
+                view = organization_view(world, settled, command[0])
+            else:
+                settled, view = settle_command(world, baseline.state, command)
+            if _historical_event_rejection(settled) is not None:
+                return current_state, None
+            return settled, view
+        except (ValueError, TypeError, KeyError, AttributeError):
+            return current_state, None
+
+    @staticmethod
+    def apply_oae_operating_shift(world, previous_state, current_state, proposal, *, scope):
+        """Trusted recurring URE settlement; recompute before accepting facts."""
+        from app.services.oae_operations import candidate_state
+        if _historical_event_rejection(current_state) is not None:
+            return current_state, None
+        try:
+            expected, event = candidate_state(world, previous_state, current_state, proposal, scope=scope)
+            validate_extension_entity_states(world, expected)
+            from app.services.npl_social_information import validate_snapshot
+            validate_snapshot(world, expected)
+            if len(expected.events) > MAX_WORLD_EVENTS or _historical_event_rejection(expected) is not None:
+                return current_state, None
+            return expected, event
+        except (ValueError, TypeError, KeyError, AttributeError):
+            return current_state, None
+
+    @staticmethod
     def apply_reviewed_social_information(world: WorldDefinition, current_state: WorldState, proposal):
         """F3 independently recomputes an accepted actor consequence before append."""
         from app.domain.actions import SocialInformationPayload
@@ -1256,6 +1309,9 @@ class StateTransitionService:
                                  if p in proposal.npc_plan_creations and validate_recipe_creation(world, state, p))
         if len(approved_recipes) > 1:
             approved_recipes = ()
+        from app.services.oae_local_decision import select_local_governance_consents
+        legal_consents = select_local_governance_consents(world, state, local_actions=proposal.npc_actions)
+        approved_consents = tuple(p for p in proposal.npc_interactions if p in legal_consents)
         if (
             proposal.npc_actions or proposal.faction_actions
             or proposal.npc_interactions or proposal.npc_relationship_changes
@@ -1273,6 +1329,7 @@ class StateTransitionService:
                     npc_relationship_changes=list(proposal.npc_relationship_changes),
                 ), proposal.evaluated_turn, allow_npc_relationship_changes=True,
                 **({"_npc_recipe_admissions": approved_recipes} if approved_recipes else {}),
+                **({"_oae_local_consents": approved_consents} if approved_consents else {}),
             )
             warnings.extend(action_warnings)
         # Recheck original intent, then bind the same action to the actual
@@ -1771,7 +1828,7 @@ class StateTransitionService:
         _contest_review=None, _contest_rule_id: str | None = None,
         _contest_disengage: bool = False,
         _world_review=None, _dynamic_recipe=None,
-        _npc_recipe_admissions=(), _n08_player_plan=None,
+        _npc_recipe_admissions=(), _n08_player_plan=None, _oae_local_consents=(),
     ) -> tuple[WorldState, list[str]]:
         """Validate model-proposed state changes, then apply them deterministically."""
         rejection = _historical_event_rejection(current_state)
@@ -1942,7 +1999,12 @@ class StateTransitionService:
         # Preserve it during legacy F3 normalization rather than overwriting
         # the authoritative member roster with static WorldBible affiliation.
         from app.services.npl_social_information import reviewed_member, dynamic_member
+        from app.services.oae_organization import policies as oae_policies, organization_roster
+        configured_organizations = oae_policies(world)
         for faction_id, members in faction_members_by_id.items():
+            if faction_id in configured_organizations:
+                faction_members_by_id[faction_id], _ = organization_roster(world, state, faction_id)
+                continue
             for character_id in sorted(character_ids - members):
                 if reviewed_member(world, state, faction_id, character_id):
                     members.add(character_id)
@@ -2181,6 +2243,15 @@ class StateTransitionService:
                 warnings.append("忽略了缺少有效 ID 的 NPC 互动。")
                 continue
             event_id = f"turn-{turn_index}-npc-interaction-{safe_id}"[:96]
+            from app.services.oae_organization import reviewed_consent_interaction_allowed
+            if not reviewed_consent_interaction_allowed(world, event_id, actor_id, target_id,
+                    proposal.interaction_type, protagonist_id):
+                warnings.append("组织同意事件必须由指定人物自主合作并绑定审核对象。")
+                continue
+            from app.services.oae_local_decision import reserved_local_consent
+            if reserved_local_consent(world, event_id) and proposal not in _oae_local_consents:
+                warnings.append("组织意愿必须通过独立本地利益判断，拒绝未经授权的同意事件。")
+                continue
             if event_id in existing_event_ids:
                 warnings.append("忽略了重复的 NPC 互动事件。")
                 continue
@@ -2396,12 +2467,26 @@ class StateTransitionService:
                 or any(character_id not in character_ids for character_id in actor_ids)
                 or any(
                     character_id not in faction_members_by_id[faction_id]
-                    or (character_id not in static_faction_members_by_id[faction_id]
+                    or (faction_id not in configured_organizations
+                        and character_id not in static_faction_members_by_id[faction_id]
                         and not dynamic_member(world, state, faction_id, character_id))
                     for character_id in actor_ids
                 )
             ):
                 warnings.append("势力行动者必须是该势力中已定义的人物成员。")
+                continue
+
+            from app.services.oae_organization import permitted as oae_permitted
+            if faction_id in configured_organizations and protagonist_id in actor_ids:
+                from app.services.oae_management import parse_command, approval_proposal
+                command = parse_command(_player_action or "")
+                approved = approval_proposal(world, current_state, command) if command else None
+                if approved != proposal:
+                    warnings.append("组织玩家代表的批准必须来自明确的本地审批命令。")
+                    continue
+            if not all(oae_permitted(world, state, faction_id, actor_id, proposal.action_type)
+                       for actor_id in actor_ids):
+                warnings.append("组织行动缺少明确职位权限。")
                 continue
 
             target_faction_id = (proposal.target_faction_id or "").strip() or None
@@ -2419,8 +2504,12 @@ class StateTransitionService:
                 if character_id.strip()
             ))
             if target_ids and not target_faction_id:
-                warnings.append("指定目标人物时必须同时指定目标势力。")
-                continue
+                from app.services.oae_organization import internal_target_allowed
+                if not internal_target_allowed(world, faction_id, proposal.action_type,
+                        f"turn-{turn_index}-faction-action-{_safe_id(proposal.id)}"[:96],
+                        actor_ids, target_ids):
+                    warnings.append("指定目标人物时必须同时指定目标势力，或绑定已审核的组织内部改革。")
+                    continue
             if target_faction_id and any(
                 character_id not in character_ids
                 or character_id not in faction_members_by_id[target_faction_id]
@@ -5394,4 +5483,8 @@ def project_npc_recipe_execution(world, baseline, binding, recomputed, event_id)
         minute_of_day=baseline.minute_of_day, importance=2)][-MAX_WORLD_EVENTS:]
     if plan.last_event_id not in {e.id for e in state.events}:
         raise ValueError("NPC recipe source evidence would be evicted")
+    # Shared by F3 and SQLite replay; the accepted recipe interval is not a
+    # separate clock. Other eligible organizations may finish during it.
+    from app.services.oae_operations import apply_due
+    state = apply_due(world, baseline, state, scope=binding.scope)
     return state, warnings

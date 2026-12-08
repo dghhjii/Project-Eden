@@ -29,7 +29,7 @@ class AcceptedEventSource:
 class SocialDispatchTask:
     kind: Literal["social_simulation"]
     turn_index: int
-    reason: Literal["major_event", "daily_boundary", "both"]
+    reason: Literal["major_event", "daily_boundary", "both", "reviewed_governance"]
     sources: tuple[AcceptedEventSource, ...]
     base_digest: str
 
@@ -42,12 +42,20 @@ def _social_audience(world: WorldDefinition, state: WorldState) -> set[str]:
         if character.simulation_tier == "supporting"
         and character.name != world.protagonist_name
     }
+    from app.services.oae_organization import policies, organization_roster
+    configured = policies(world)
     factions = {faction.id: faction for faction in world.world_bible.factions}
     for faction_state in state.faction_states:
         faction = factions.get(faction_state.faction_id)
         if faction is None:
             continue
         members = [key for key in faction_state.member_character_ids if key in characters]
+        if faction.id in configured:
+            _, offices = organization_roster(world, state, faction.id)
+            audience.update(key for key in members if key in offices
+                            and characters[key].name != world.protagonist_name
+                            and characters[key].simulation_tier != 'background')
+            continue
         leader = next((key for key in members
                        if faction.leader.strip() in {key, characters[key].name}), None)
         if leader:
@@ -137,8 +145,11 @@ class EventDispatcher:
             accepted.last_jev_evaluation_turn == 0
             or turn_index - accepted.last_jev_evaluation_turn >= SOCIAL_LIMITS.major_cooldown_turns
         )
-        if daily or major:
-            reason = "both" if daily and major else "daily_boundary" if daily else "major_event"
+        from app.services.oae_local_decision import local_governance_due
+        governance = local_governance_due(world, accepted)
+        if daily or major or governance:
+            reason = ("both" if daily and major else "daily_boundary" if daily else
+                      "reviewed_governance" if governance else "major_event")
             self._task = SocialDispatchTask(
                 "social_simulation", turn_index, reason,
                 tuple(sources) if major else (), social_proposal_base_digest(accepted),

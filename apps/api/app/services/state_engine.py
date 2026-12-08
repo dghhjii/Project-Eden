@@ -64,6 +64,8 @@ def create_initial_world_state(
     world: WorldDefinition,
     opening_turn: StoryTurn | None = None,
 ) -> WorldState:
+    from app.services.oae_organization import policies as validate_oae_policies
+    validate_oae_policies(world)
     first_location_id = (
         world.world_bible.locations[0].id if world.world_bible.locations else None
     )

@@ -832,6 +832,18 @@ class GroupOperationHandler:
             return blocked("group_target_state_missing")
         if target_id and target is None and payload.target_resource_deltas:
             return blocked("group_target_state_missing")
+        from app.services.oae_organization import policies as oae_policies, permitted
+        configured = oae_policies(context.world)
+        # A configured counterparty cannot be made to trade by another
+        # faction's unilateral model output. Both offices and shared source
+        # evidence must be present on the exact authoritative snapshot.
+        if payload.operation_kind == "trade" and target_id in configured:
+            representatives = [ref.id for ref in request.target_refs if ref.kind == "character"]
+            if (not representatives or not all(
+                    permitted(context.world, context.state, target_id, key, "trade")
+                    and key in context.events_by_id[source_id].known_by_character_ids
+                    for key in representatives)):
+                return blocked("group_oae_counterparty_authority_required")
         pair = tuple(sorted((actor_id, target_id))) if target_id else None
         candidate_relations_by_pair = {
             tuple(sorted((item.faction_a_id, item.faction_b_id))): item
@@ -850,6 +862,23 @@ class GroupOperationHandler:
                 target_resources=target_definition.resources if target_definition else None,
                 target_balances=target.resource_levels if target else None,
             )
+            if actor_id in configured and payload.operation_kind != "trade" and any(
+                    amount > 0 for amount in changes.values()):
+                return blocked("group_oae_unreviewed_resource_creation")
+            if payload.operation_kind == "trade" and target_id in configured:
+                from app.services.oae_local_decision import trade_utility
+                # Recompute the counterparty's own decision from validated
+                # balances, rather than treating an office as advance consent.
+                target_people = {c.id: c for c in context.world.world_bible.characters}
+                if target is None or not all(
+                    key in target_people
+                    and target_people[key].name != context.world.protagonist_name
+                    and trade_utility(target_people[key], context.state,
+                        configured[target_id].decision, target.resource_levels,
+                        target_changes, relation.score if relation else 0) > 0
+                    for key in representatives
+                ):
+                    return blocked("group_oae_counterparty_unwilling")
             influence, cohesion, score = calculate_group_social_values(
                 influence=actor.influence, cohesion=actor.cohesion,
                 influence_delta=params.get("influence_delta", 0),

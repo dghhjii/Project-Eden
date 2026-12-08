@@ -1,0 +1,198 @@
+"""Exact player-issued organization commands. Read views never grant authority."""
+import re
+
+from app.domain.entities import EntityRef
+from app.schemas import WorldEventRecord
+from app.services.oae_organization import policies, organization_roster, permitted
+from app.services.oae_operations import pause_key, digest, append_receipt
+
+
+def parse_command(text):
+    if not text.startswith("组织 "):
+        return None
+    match = re.fullmatch(r"组织 (\S{1,64}) (查看|会议|暂停|恢复|审批 [A-Za-z0-9_-]{1,64})", text.strip())
+    if not match:
+        return ("", "")
+    return match.groups()
+
+
+def _player(world):
+    ids = [c.id for c in world.world_bible.characters if c.name == world.protagonist_name]
+    return ids[0] if len(ids) == 1 else None
+
+
+def organization_view(world, state, faction_id):
+    configured = policies(world)
+    player = _player(world)
+    if faction_id not in configured or player is None:
+        return None
+    members, offices = organization_roster(world, state, faction_id)
+    if player not in members:
+        return None
+    row = next(r for r in state.faction_states if r.faction_id == faction_id)
+    manage = permitted(world, state, faction_id, player, "internal_reform")
+    ref = EntityRef(kind="faction", id=faction_id)
+    known = [e for e in state.events if e.actor_ref == ref and player in e.known_by_character_ids]
+    return {"name": next(f.name for f in world.world_bible.factions if f.id == faction_id),
+            "office": configured[faction_id].offices[offices[player]].title if player in offices else "普通成员",
+            "can_manage": manage,
+            "members": len(members) if manage else None,
+            "resources": dict(row.resource_levels) if manage else None,
+            "cohesion": row.cohesion if manage else None,
+            "influence": row.influence if manage else None,
+            "paused": state.flags.get(pause_key(faction_id)) == "paused" if manage else None,
+            "known_events": [e.summary for e in known[-3:]]}
+
+
+def approval_proposal(world, state, command):
+    """Bind a player approval to an already accepted independent consent.
+    The authored N03 contract still owns the exact effect and receipt.
+    """
+    from app.services import npl_social_information as n03
+    from app.services.state_transition import _safe_id
+    from app.services.actor_evidence import actor_known_events
+    from app.schemas import FactionActionProposal
+    fid, action = command
+    if not action.startswith("审批 ") or fid not in policies(world):
+        return None
+    name = action.split(" ", 1)[1]
+    player = _player(world)
+    if player is None or not permitted(world, state, fid, player, "internal_reform"):
+        return None
+    definitions = [item for item in n03.definitions(world) if item.ref.id == name]
+    if len(definitions) != 1:
+        return None
+    definition, spec, commitment = n03.config_for(world, definitions[0].ref.storage_key)
+    if (spec.faction_id != fid or spec.actor_id != player
+            or spec.operation not in {"membership_change", "authority_change"}
+            or state.turn_index + 1 < spec.not_before_turn
+            or n03._row(world, state, definition, commitment) is not None):
+        return None
+    prefix = f"turn-{state.turn_index + 1}-faction-action-"
+    if not spec.source_event_id.startswith(prefix):
+        return None
+    suffix = spec.source_event_id[len(prefix):]
+    if not 1 <= len(suffix) <= 64 or _safe_id(suffix) != suffix:
+        return None
+    consent = [event for event in actor_known_events(state, player)
+               if event.id == spec.consent_event_id
+               and event.actor_ref == EntityRef(kind="character", id=spec.target_id)
+               and event.source_action_id == event.id
+               and spec.target_id in event.known_by_character_ids
+               and ((event.event_type == "npc_interaction"
+                     and event.target_refs == [EntityRef(kind="character", id=player)]
+                     and {player, spec.target_id}.issubset(event.participant_character_ids))
+                    or (event.event_type in {"rule_action", "npc_action"}
+                        and EntityRef(kind="faction", id=fid) in event.target_refs))]
+    if len(consent) != 1:
+        return None
+    return FactionActionProposal(id=suffix, faction_id=fid,
+        action_type="internal_reform", actor_character_ids=[player],
+        target_character_ids=[spec.target_id], source_event_id=consent[0].id,
+        summary="玩家依据独立同意事件批准已审核的组织成员或职位变更。")
+
+
+def settle_command(world, state, command):
+    """Called only by F3 after the exact player input advances the revision.
+    Management does not create NPC consent or transfer stock.
+    """
+    faction_id, action = command
+    view = organization_view(world, state, faction_id)
+    if view is None:
+        raise ValueError("组织不可见或玩家不是成员。")
+    player = _player(world)
+    if action == "查看":
+        return state, view
+    if not view["can_manage"]:
+        raise ValueError("玩家没有该组织的现任管理权限。")
+    policy = policies(world)[faction_id]
+    ref = EntityRef(kind="faction", id=faction_id)
+    key = pause_key(faction_id)
+    result = state.model_copy(deep=True)
+    participants = [player]
+    causes = []
+    if action in {"暂停", "恢复"}:
+        if policy.operating_shift is None:
+            raise ValueError("该组织没有审核经营班次。")
+        if action == "暂停":
+            if key not in result.flags and len(result.flags) >= 200:
+                raise ValueError("世界标记容量已满。")
+            result.flags[key] = "paused"
+        else:
+            result.flags.pop(key, None)
+        summary = f"{view['name']}：玩家授权{action}经营班次。"
+    elif action == "会议":
+        # Only present authorized officers may report their personally known
+        # accepted work. No forced vote, private memory or arbitrary disclosure.
+        from app.services.state_transition import resolve_npc_presence
+        members, offices = organization_roster(world, state, faction_id)
+        present = {p.character_id for p in resolve_npc_presence(
+            world, state.day_index, state.minute_of_day, state.npc_travel)
+                   if p.location_id == state.current_location_id}
+        officers = sorted((id for id in members & present if id != player and id in offices
+                           and permitted(world, state, faction_id, id, "other")),
+                          key=lambda id: (-policy.offices[offices[id]].rank, id))[:3]
+        if not state.current_location_id or not officers:
+            raise ValueError("当前地点没有可参会的授权组织代表。")
+        reports = [e for e in state.events if e.actor_ref == ref
+                   and e.id.startswith("oae-shift-")
+                   and set(officers).intersection(e.known_by_character_ids)][-3:]
+        participants.extend(officers)
+        causes = [e.id for e in reports]
+        summary = f"{view['name']}召开经营会议。" + (" ".join(e.summary for e in reports) if reports else "暂无可核实的新经营报告。")
+    else:
+        raise ValueError("未知组织管理命令。")
+    event_id = "oae-player-" + digest([state.turn_index, faction_id, action])[:48]
+    if any(e.id == event_id for e in state.events):
+        raise ValueError("重复组织管理操作。")
+    append_receipt(result, WorldEventRecord(id=event_id, turn_index=state.turn_index,
+        summary=summary[:500], event_type="faction_action", actor_ref=ref,
+        source_action_id=event_id, participant_character_ids=participants,
+        known_by_character_ids=participants, location_id=state.current_location_id,
+        caused_by_event_ids=causes, day_index=state.day_index, minute_of_day=state.minute_of_day,
+        world_time=state.world_time, importance=2))
+    return result, organization_view(world, result, faction_id)
+
+
+def render_view(view):
+    lines = [f"{view['name']}｜{view['office']}"]
+    if view["can_manage"]:
+        lines.append(f"成员：{view['members']}；凝聚力：{view['cohesion']}；影响力：{view['influence']}。")
+        lines.append("库存：" + "、".join(f"{k} {v}" for k, v in sorted(view["resources"].items())))
+        lines.append("经营状态：" + ("暂停" if view["paused"] else "正常"))
+    lines.extend(view["known_events"] or ["暂无本人已知的组织事件。"])
+    return "\n".join(lines)
+
+
+def command_choices(world, state, *, faction_id=None):
+    """Existing Galgame choices expose only authorized local commands."""
+    from app.schemas import Choice
+    choices = []
+    for fid in sorted(policies(world)):
+        if faction_id is not None and fid != faction_id:
+            continue
+        view = organization_view(world, state, fid)
+        if view is None:
+            continue
+        actions = ["查看"]
+        if faction_id is not None and view["can_manage"]:
+            actions.append("会议")
+            if policies(world)[fid].operating_shift is not None:
+                actions.append("恢复" if view["paused"] else "暂停")
+        if view["can_manage"]:
+            from app.services.npl_social_information import definitions
+            for definition in definitions(world):
+                approval = "审批 " + definition.ref.id
+                if approval_proposal(world, state, (fid, approval)) is not None:
+                    actions.insert(0, approval)
+        for action in actions:
+            choices.append(Choice(id="oae-command-" + digest([fid, action])[:32],
+                                  label=f"组织 {fid} {action}", intent="organization"))
+    return choices[:4]
+
+
+def visible_shift_notices(world, state):
+    player = _player(world)
+    return [e.summary for e in state.events
+            if e.id.startswith("oae-shift-") and e.turn_index == state.turn_index
+            and player in e.known_by_character_ids]

@@ -1443,6 +1443,13 @@ def validate_group_operation(
             field="proposal.participant_refs",
             message="A group operation must bind one to four trusted representative members.",
         )
+    from app.services.oae_organization import policies as oae_policies, permitted, internal_target_allowed
+    try:
+        configured = oae_policies(context.world)
+    except (ValueError, TypeError, KeyError):
+        _add_issue(output, code="group_oae_policy_invalid", field="request.actor_ref",
+                   message="Invalid reviewed organization policy.")
+        return output
     for index, member_ref in enumerate(proposal.participant_refs):
         if member_ref.kind != "character":
             _add_issue(
@@ -1454,6 +1461,12 @@ def validate_group_operation(
             )
             continue
         member = context.characters_by_id.get(member_ref.id)
+        if actor_ref.id in configured:
+            if not permitted(context.world, context.state, actor_ref.id, member_ref.id, operation_kind):
+                _add_issue(output, code="group_oae_authority_required",
+                           field=f"proposal.participant_refs[{index}]", subject_ref=member_ref,
+                           message="The organization representative lacks explicit current office authority.")
+            continue
         if member is not None and actor_ref.id not in member.faction_ids:
             from app.services.npl_social_information import dynamic_member
             try:
@@ -1511,7 +1524,9 @@ def validate_group_operation(
         elif target_faction_ref.id not in context.factions_by_id:
             # The shared reference validator already reports an unresolved target.
             pass
-    if target_characters and target_faction_ref is None:
+    if target_characters and target_faction_ref is None and not internal_target_allowed(
+            context.world, actor_ref.id, operation_kind, request.action_id,
+            [ref.id for ref in proposal.participant_refs], [ref.id for ref in target_characters]):
         _add_issue(
             output,
             code="group_target_member_requires_target_faction",
@@ -1525,7 +1540,15 @@ def validate_group_operation(
     ):
         for index, member_ref in enumerate(target_characters):
             member = context.characters_by_id.get(member_ref.id)
-            if member is not None and target_faction_ref.id not in member.faction_ids:
+            allowed = member is not None and target_faction_ref.id in member.faction_ids
+            if target_faction_ref.id in configured:
+                from app.services.oae_organization import organization_roster
+                try:
+                    roster, _ = organization_roster(context.world, context.state, target_faction_ref.id)
+                    allowed = member is not None and member_ref.id in roster
+                except (ValueError, TypeError, KeyError):
+                    allowed = False
+            if member is not None and not allowed:
                 _add_issue(
                     output,
                     code="group_target_member_not_in_target_faction",

@@ -1,0 +1,41 @@
+name: OAE targeted regression
+
+on:
+  push:
+    branches: ["oae/organization-autonomy-20261208"]
+    paths: [".github/workflows/oae-targeted.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: eden-oae-targeted-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  oae-targeted:
+    name: OAE-02 local decisions and direct authority consumers
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    defaults:
+      run:
+        working-directory: apps/api
+    env:
+      EDEN_BUDGET_ENABLED: "false"
+      JEV_ENABLED: "false"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: apps/api/requirements.txt
+      - name: Install dependencies
+        run: python -m pip install -r requirements.txt
+      - name: Record tested SHA
+        run: git rev-parse HEAD
+      - name: Run OAE-03 final integration and player authority
+        run: |
+          export EDEN_DATABASE_PATH="$RUNNER_TEMP/eden-oae-targeted.sqlite3"
+          python -m pytest tests/test_oae_operations.py tests/test_oae_local_decision.py tests/test_oae_organization.py tests/test_npl2_n03_social_information.py tests/test_group_operation_handler.py tests/test_jev_simulation.py tests/test_ure2_u11_recipe_consumers.py -q -ra --durations=10

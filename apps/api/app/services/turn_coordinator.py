@@ -247,6 +247,29 @@ async def coordinate_turn(
     request = request.model_copy(update={"world_state": current_state, "director_preference": None})
     turn_index = current_state.turn_index + 1
 
+    from app.services.oae_management import parse_command, render_view, command_choices, visible_shift_notices
+    command = (parse_command(request.player_action) if structured_route is None
+               and request.world.world_bible.mechanics.get("eden_oae_organizations") is not None else None)
+    if command is not None:
+        state, view = StateTransitionService.apply_oae_player_command(
+            request.world, current_state, request.player_action,
+            scope=replay_scope or ("ephemeral", "ephemeral"))
+        if view is None:
+            raise TurnRejected("primary_rejected")
+        if runtime is not None:
+            state = project_runtime_metadata_to_legacy_state(state, runtime)
+        turn = StoryTurn(chapter="组织管理", narration=render_view(view),
+                         speaker_name=request.world.protagonist_name,
+                         speaker_role=request.world.protagonist_role, dialogue="组织信息已核实。",
+                         choices=command_choices(request.world, state, faction_id=command[0]))
+        turn = turn.model_copy(update={"story_result": StateTransitionService.project_story_result(request.world, state)})
+        turn = normalize_scene_plan(request.world, state, turn)
+        record("selected_route", "local")
+        record("primary_acceptance", "accepted")
+        record("final_route", "local")
+        record("candidate", "ready")
+        return CandidateTurn(turn, state, [], "local-rule-engine", CacheMetrics(), runtime, final_route="local")
+
     route = None
     package = resolve_world_profile(request.world.world_bible).rule_package
     directed_rules = ({key: rule for key, rule in package.actions.items()
@@ -299,7 +322,10 @@ async def coordinate_turn(
                 # Do not reveal off-screen NPC identity or private plan contents.
                 turn = StoryTurn(chapter="等待", narration="你等待了一段时间，世界继续运行。",
                     speaker_name=request.world.protagonist_name, speaker_role=request.world.protagonist_role,
-                    dialogue="时间已经推进。", choices=[])
+                    dialogue="时间已经推进。", choices=command_choices(request.world, settled))
+                notices = visible_shift_notices(request.world, settled)
+                if notices:
+                    turn = turn.model_copy(update={"narration": turn.narration + "\n\n" + "\n".join(notices)})
                 turn = turn.model_copy(update={"story_result": StateTransitionService.project_story_result(
                     request.world, settled)})
                 turn = normalize_scene_plan(request.world, settled, turn)
@@ -757,6 +783,13 @@ async def coordinate_turn(
             else:
                 warnings.append("已审核的游戏时间计划暂未结算：当前快照或事件保留条件不满足。")
                 break
+    # Recurring OAE work consumes only the accepted game's elapsed interval,
+    # including provider-budget fallback. No independent clock or model call.
+    if not planning_only:
+        from app.services.oae_operations import apply_due
+        next_state = apply_due(request.world, current_state, next_state,
+                               scope=replay_scope or ("ephemeral", "ephemeral"))
+
     # Derive E02 only from the final post-social primary evidence. A local
     # director may select a legally configured opportunity, never a character
     # action. F3 revalidates the exact same-revision proposal before appending.
@@ -1016,6 +1049,17 @@ async def coordinate_turn(
             rule = decline_rule_for(request.world, key)
             choices.append(Choice(id="director-opportunity-decline-" + key, label=rule.label,
                                   intent="opportunity"))
+    # Preserve ordinary and F7 choices, but model text may not mint a
+    # reserved organization command. The local server supplies discoverable
+    # entries only for actual members.
+    if request.world.world_bible.mechanics.get("eden_oae_organizations") is not None:
+        choices = [choice for choice in choices if not choice.id.startswith("oae-command-")
+                   and parse_command(choice.label) is None]
+        choices.extend(command_choices(request.world, next_state))
+        notices = [notice for notice in visible_shift_notices(request.world, next_state)
+                   if notice not in turn.narration]
+        if notices:
+            turn = turn.model_copy(update={"narration": turn.narration + "\n\n" + "\n".join(notices)})
     if choices != turn.choices:
         turn = turn.model_copy(update={"choices": choices})
     final_route: RouteMode = (

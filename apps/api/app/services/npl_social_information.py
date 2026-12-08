@@ -34,6 +34,9 @@ class SocialInformationConfig(DomainModel):
     subject_event_id: StrictStr | None = Field(default=None, min_length=1, max_length=96)
     faction_id: StrictStr | None = Field(default=None, min_length=1, max_length=64)
     consent_event_id: StrictStr | None = Field(default=None, min_length=1, max_length=96)
+    membership_mode: Literal["join", "leave"] = "join"
+    office_id: StrictStr | None = Field(default=None, min_length=1, max_length=64)
+    revoke_office: bool = False
 
 
 def definitions(world):
@@ -71,6 +74,19 @@ def config_for(world, key):
             raise ValueError("N03 disclosure needs an earlier distinct subject")
     elif spec.subject_event_id is not None:
         raise ValueError("N03 operation cannot declare a subject event")
+    from app.services.oae_organization import policies
+    configured = policies(world) if spec.faction_id is not None else {}
+    oae = configured.get(spec.faction_id)
+    if spec.membership_mode != "join" and (oae is None or spec.operation != "membership_change"):
+        raise ValueError("OAE leave requires configured membership operation")
+    if spec.office_id is not None or spec.revoke_office:
+        if (oae is None or spec.operation != "authority_change"
+                or (spec.office_id is not None) == spec.revoke_office
+                or (spec.office_id is not None and spec.office_id not in oae.offices)):
+            raise ValueError("OAE invalid office change")
+    if oae is not None and spec.operation == "authority_change" and not (
+            spec.office_id is not None or spec.revoke_office):
+        raise ValueError("OAE authority change must bind an explicit office or revocation")
     digest = sha256(entity.model_dump_json().encode("utf-8")).hexdigest()
     return entity, spec, digest
 
@@ -79,12 +95,23 @@ def validate_definitions(world):
     entries = definitions(world)
     if len(entries) > MAX_DEFINITIONS:
         raise ValueError("N03 maximum reviewed definitions exceeded")
+    from app.services.oae_organization import policies
+    configured = policies(world)
     sources = set()
+    consents = set()
+    reviewed_intents = {(fid, key) for fid, policy in configured.items() for key in policy.governance_intents}
     for item in entries:
         _, spec, _ = config_for(world, item.ref.storage_key)
         if spec.source_event_id in sources:
             raise ValueError("N03 accepted actor event cannot grant two independent effects")
         sources.add(spec.source_event_id)
+        if spec.faction_id in configured:
+            reviewed_intents.discard((spec.faction_id, item.ref.id))
+            if spec.consent_event_id in consents:
+                raise ValueError("OAE each organization change requires distinct consent")
+            consents.add(spec.consent_event_id)
+    if reviewed_intents:
+        raise ValueError("OAE governance intent requires a matching reviewed N03 definition")
 
 
 def _row(world, state, entity, digest):
@@ -124,6 +151,12 @@ def validate_snapshot(world, state):
                  or retained[0].turn_index != data["accepted_turn"]
                  or retained[0].target_refs != [entity.ref])):
             raise ValueError("N03 retained receipt mismatch")
+    from app.services.oae_organization import policies, organization_roster
+    for faction_id in policies(world):
+        members, _ = organization_roster(world, state, faction_id)
+        rows = [r for r in state.faction_states if r.faction_id == faction_id]
+        if len(rows) != 1 or sorted(rows[0].member_character_ids) != sorted(members):
+            raise ValueError("OAE roster disagrees with accepted membership facts")
 
 
 def _receipt(key, source):
@@ -143,13 +176,28 @@ def _source(world, state, spec):
                 or spec.target_id not in source.known_by_character_ids
                 or EntityRef(kind="character", id=spec.target_id) not in source.target_refs):
             raise ValueError("N03 faction authority is not an accepted group choice")
+        from app.services.oae_organization import policies, permitted
+        oae_enabled = spec.faction_id in policies(world)
+        if oae_enabled and (
+                not permitted(world, state, spec.faction_id, spec.actor_id, "internal_reform")
+                or source.source_action_id != source.id
+                or source.target_refs != [EntityRef(kind="character", id=spec.target_id)]):
+            raise ValueError("OAE reform requires explicit authority and exact accepted internal target")
         consent = [e for e in state.events if e.id == spec.consent_event_id]
         if (len(consent) != 1 or consent[0].turn_index > source.turn_index
                 or consent[0].actor_ref != EntityRef(kind="character", id=spec.target_id)
-                or faction not in consent[0].target_refs
-                or consent[0].event_type not in {"rule_action", "npc_action"}
                 or spec.target_id not in consent[0].known_by_character_ids):
             raise ValueError("N03 no independent accepted membership/office consent")
+        occurrence = consent[0]
+        direct = (faction in occurrence.target_refs
+                  and occurrence.event_type in {"rule_action", "npc_action"})
+        cooperation = (oae_enabled and occurrence.event_type == "npc_interaction"
+                       and occurrence.target_refs == [EntityRef(kind="character", id=spec.actor_id)]
+                       and {spec.actor_id, spec.target_id}.issubset(
+                           set(occurrence.participant_character_ids) & set(occurrence.known_by_character_ids)))
+        if (not (direct or cooperation)
+                or (oae_enabled and occurrence.source_action_id != occurrence.id)):
+            raise ValueError("OAE/N03 consent is not an independently accepted bound actor action")
     else:
         if (source.event_type != "npc_interaction"
                 or source.actor_ref != EntityRef(kind="character", id=spec.actor_id)
@@ -248,7 +296,13 @@ def candidate(world, state, proposal):
         if len(factions) != 1:
             raise ValueError("N03 authoritative faction state missing or ambiguous")
         faction = factions[0]
-        if spec.operation == "membership_change":
+        from app.services.oae_organization import policies, organization_roster
+        if spec.faction_id in policies(world):
+            members, _ = organization_roster(world, result, spec.faction_id)
+            faction.member_character_ids = sorted(members)
+            faction.last_event_id = source.id
+            faction.last_updated_turn = state.turn_index
+        elif spec.operation == "membership_change":
             if (spec.target_id in faction.member_character_ids
                     or len(faction.member_character_ids) >= 100):
                 raise ValueError("N03 duplicate or over-capacity membership")
