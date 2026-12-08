@@ -57,6 +57,10 @@ def policies(world):
         for office_id, office in policy.offices.items():
             if not 1 <= len(office_id) <= 64 or len(set(office.actions)) != len(office.actions):
                 raise ValueError("OAE invalid office identity or duplicate permission")
+        roster = [c.id for c in world.world_bible.characters if faction_id in c.faction_ids]
+        if len(roster) > 100 or len(roster) != len(set(roster)) or any(
+                not 1 <= len(actor_id) <= 64 or characters[actor_id] != 1 for actor_id in roster):
+            raise ValueError("OAE invalid initial organization roster")
         for actor_id, office_id in policy.assignments.items():
             if (characters[actor_id] != 1 or not 1 <= len(actor_id) <= 64
                     or faction_id not in static[actor_id]
@@ -135,7 +139,7 @@ def permitted(world, state, faction_id, actor_id, action):
         if len(rows) != 1 or rows[0].member_character_ids.count(actor_id) != 1:
             return False
         members, offices = organization_roster(world, state, faction_id)
-        if actor_id not in members:
+        if actor_id not in members or sorted(rows[0].member_character_ids) != sorted(members):
             return False
         office = policy.offices.get(offices.get(actor_id, ""))
         return office is not None and action in office.actions
@@ -158,6 +162,27 @@ def internal_target_allowed(world, faction_id, action, action_id, actor_ids, tar
         )
     except (ValueError, TypeError, KeyError):
         return False
+
+
+def reviewed_consent_interaction_allowed(world, event_id, actor_id, target_id,
+                                         interaction_type, protagonist_id):
+    """Reserve reviewed NPC consent identities for exact autonomous cooperation.
+
+    A generic story event or unrelated interaction must not fulfill a reviewed
+    organization contract merely by copying its event ID.
+    """
+    configured = policies(world)
+    if not configured:
+        return True
+    from app.services import npl_social_information as n03
+    specs = [spec for _, spec, _ in (
+        n03.config_for(world, e.ref.storage_key) for e in n03.definitions(world)
+    ) if spec.faction_id in configured and spec.consent_event_id == event_id]
+    if not specs:
+        return True
+    return (len(specs) == 1 and interaction_type == "cooperation"
+            and actor_id != protagonist_id and actor_id == specs[0].target_id
+            and target_id == specs[0].actor_id)
 
 
 def power_profile(world, state, faction_id, actor_id, action):
@@ -196,7 +221,27 @@ def perceived_power(world, state, faction_id, viewer_id, actor_id, action):
     actual = power_profile(world, state, faction_id, actor_id, action) if viewer_id == actor_id else None
     relations = [r for r in state.npc_relationships
                  if r.source_character_id == viewer_id and r.target_character_id == actor_id]
+    from app.services import npl_social_information as n03
+    policy = policies(world)[faction_id]
+    observed = []
+    for entity in n03.definitions(world):
+        _, spec, digest = n03.config_for(world, entity.ref.storage_key)
+        if (spec.faction_id != faction_id or spec.target_id != actor_id
+                or spec.operation not in {"authority_change", "membership_change"}):
+            continue
+        row = n03._row(world, state, entity, digest)
+        if row is None:
+            continue
+        facts = row.components[n03.STATE].data
+        events = [e for e in state.events if e.id == facts["receipt_id"]
+                  and viewer_id in e.known_by_character_ids]
+        if len(events) == 1:
+            rank = policy.offices[spec.office_id].rank if spec.office_id else None
+            observed.append((facts["accepted_turn"], rank))
+    latest = max(observed, key=lambda item: item[0]) if observed else None
     return {"own_authority": actual["authorized"] if actual is not None else None,
             "own_rank": actual["office_rank"] if actual is not None else None,
+            "last_known_rank": latest[1] if latest else None,
+            "last_known_turn": latest[0] if latest else None,
             "direct_respect": relations[0].respect if len(relations) == 1 else None,
             "direct_trust": relations[0].trust if len(relations) == 1 else None}

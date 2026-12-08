@@ -2186,6 +2186,11 @@ class StateTransitionService:
                 warnings.append("忽略了缺少有效 ID 的 NPC 互动。")
                 continue
             event_id = f"turn-{turn_index}-npc-interaction-{safe_id}"[:96]
+            from app.services.oae_organization import reviewed_consent_interaction_allowed
+            if not reviewed_consent_interaction_allowed(world, event_id, actor_id, target_id,
+                    proposal.interaction_type, protagonist_id):
+                warnings.append("组织同意事件必须由指定人物自主合作并绑定审核对象。")
+                continue
             if event_id in existing_event_ids:
                 warnings.append("忽略了重复的 NPC 互动事件。")
                 continue

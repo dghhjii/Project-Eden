@@ -504,6 +504,9 @@ def build_social_decision_batch(
     questions: dict[str, dict[str, Any]] = {}
     metadata: dict[str, dict[str, Any]] = {}
 
+    from app.services.oae_organization import policies as oae_policies, permitted, power_profile
+    configured_organizations = oae_policies(world)
+    organization_actions = ("internal_reform", "mobilization", "diplomacy", "trade", "intelligence")
     faction_items: list[tuple[str, dict[str, Any], dict[str, Any]]] = []
     for faction_id, faction in faction_definitions.items():
         faction_state = faction_states.get(faction_id)
@@ -524,6 +527,25 @@ def build_social_decision_batch(
         )
         if leader_id:
             member_ids = [leader_id] + [item for item in member_ids if item != leader_id]
+        allowed_actions = {}
+        if faction_id in configured_organizations:
+            # Local authorization and current office rank select eligible
+            # representatives before the existing bounded semantic batch.
+            # Never send hidden power/relationship aggregates to the model.
+            for character_id in member_ids:
+                if characters[character_id].name == world.protagonist_name:
+                    continue
+                eligible = tuple(action for action in organization_actions
+                                 if permitted(world, state, faction_id, character_id, action))
+                if eligible:
+                    allowed_actions[character_id] = eligible
+            member_ids = sorted(member_ids, key=lambda character_id: (
+                character_id not in allowed_actions,
+                -(power_profile(world, state, faction_id, character_id,
+                   allowed_actions[character_id][0])["office_rank"] or 0)
+                if character_id in allowed_actions else 0,
+                character_id,
+            ))
         member_knowledge: dict[str, list[dict[str, Any]]] = {}
         fresh_evidence_by_member: dict[str, list[Any]] = {}
         for character_id in member_ids[:2]:
@@ -556,6 +578,7 @@ def build_social_decision_batch(
             (
                 character_id for character_id in member_ids[:2]
                 if fresh_evidence_by_member.get(character_id)
+                and (faction_id not in configured_organizations or character_id in allowed_actions)
             ),
             None,
         )
@@ -573,7 +596,10 @@ def build_social_decision_batch(
                 target_state = faction_states.get(target_id)
                 target_members = [
                     item for item in world.world_bible.characters
-                    if target_id in item.faction_ids and item.id != world.protagonist_name
+                    if (item.id in target_state.member_character_ids
+                        if target_id in configured_organizations and target_state is not None
+                        else target_id in item.faction_ids)
+                    and item.name != world.protagonist_name
                 ]
                 if target_state is None or not target_members:
                     continue
@@ -653,6 +679,9 @@ def build_social_decision_batch(
                 }
         # Seven existing strategy choices precede bounded concrete actions.
         # Never send a question the JEV port must reject for >20 choices.
+        if faction_id in configured_organizations:
+            action_candidates = {key: value for key, value in action_candidates.items()
+                                 if value["action_type"] in allowed_actions.get(action_actor_id, ())}
         action_candidates = dict(list(action_candidates.items())[:SOCIAL_LIMITS.choice_options - 7])
         entity_key = "faction:" + faction_id
         entities[entity_key] = {
@@ -723,6 +752,8 @@ def build_social_decision_batch(
                         "actor_name": characters[action_actor_id].name,
                         "faction_name": faction.name,
                         "candidates": action_candidates,
+                        "permitted_operations": allowed_actions.get(action_actor_id, ())
+                        if faction_id in configured_organizations else organization_actions,
                     }
                     if action_actor_id else None
                 ),
@@ -1203,6 +1234,7 @@ async def propose_jev_social_simulation(
             meta["entity_type"] == "faction"
             and selected in {"mobilization", "internal_reform"}
             and faction_action
+            and selected in faction_action.get("permitted_operations", ("mobilization", "internal_reform"))
             and len(autonomous_faction_actions) < MAX_AUTONOMOUS_FACTION_ACTIONS_PER_CYCLE
             and confidence >= MIN_FACTION_ACTION_CONFIDENCE
         ):

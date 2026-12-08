@@ -163,6 +163,11 @@ class ReviewWorkspace:
             if origin != "manual_edit" and (has_contest_review_marker(world)
                                             or has_composition_review_marker(world)):
                 raise ReviewConflict("模型不能提交已审核的竞赛/组合绑定记录。")
+            from app.services.oae_organization import policies as validate_oae_policies
+            try:
+                validate_oae_policies(world)
+            except (ValueError, TypeError, KeyError) as error:
+                raise ReviewConflict("组织层级、初始职位或权限引用无效。") from error
             history = prior.history if prior else ()
             revision = _revision(world, request, history[-1] if history else None, origin)
             draft = PendingReview(draft_id or uuid.uuid4().hex, generation,
@@ -353,6 +358,7 @@ class ReviewWorkspace:
                             config_for(world, matches[0])
                 validate_debit_definitions(world)
                 validate_lifecycle_definitions(world)
+                validate_oae_policies(world)
                 validate_n03_definitions(world)
                 validate_n04_definitions(world)
                 validate_n05_definitions(world)

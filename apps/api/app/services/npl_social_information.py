@@ -95,12 +95,19 @@ def validate_definitions(world):
     entries = definitions(world)
     if len(entries) > MAX_DEFINITIONS:
         raise ValueError("N03 maximum reviewed definitions exceeded")
+    from app.services.oae_organization import policies
+    configured = policies(world)
     sources = set()
+    consents = set()
     for item in entries:
         _, spec, _ = config_for(world, item.ref.storage_key)
         if spec.source_event_id in sources:
             raise ValueError("N03 accepted actor event cannot grant two independent effects")
         sources.add(spec.source_event_id)
+        if spec.faction_id in configured:
+            if spec.consent_event_id in consents:
+                raise ValueError("OAE each organization change requires distinct consent")
+            consents.add(spec.consent_event_id)
 
 
 def _row(world, state, entity, digest):
@@ -166,17 +173,27 @@ def _source(world, state, spec):
                 or EntityRef(kind="character", id=spec.target_id) not in source.target_refs):
             raise ValueError("N03 faction authority is not an accepted group choice")
         from app.services.oae_organization import policies, permitted
-        if spec.faction_id in policies(world) and (
+        oae_enabled = spec.faction_id in policies(world)
+        if oae_enabled and (
                 not permitted(world, state, spec.faction_id, spec.actor_id, "internal_reform")
+                or source.source_action_id != source.id
                 or source.target_refs != [EntityRef(kind="character", id=spec.target_id)]):
-            raise ValueError("OAE reform requires explicit authority and exact internal target")
+            raise ValueError("OAE reform requires explicit authority and exact accepted internal target")
         consent = [e for e in state.events if e.id == spec.consent_event_id]
         if (len(consent) != 1 or consent[0].turn_index > source.turn_index
                 or consent[0].actor_ref != EntityRef(kind="character", id=spec.target_id)
-                or faction not in consent[0].target_refs
-                or consent[0].event_type not in {"rule_action", "npc_action"}
                 or spec.target_id not in consent[0].known_by_character_ids):
             raise ValueError("N03 no independent accepted membership/office consent")
+        occurrence = consent[0]
+        direct = (faction in occurrence.target_refs
+                  and occurrence.event_type in {"rule_action", "npc_action"})
+        cooperation = (oae_enabled and occurrence.event_type == "npc_interaction"
+                       and occurrence.target_refs == [EntityRef(kind="character", id=spec.actor_id)]
+                       and {spec.actor_id, spec.target_id}.issubset(
+                           set(occurrence.participant_character_ids) & set(occurrence.known_by_character_ids)))
+        if (not (direct or cooperation)
+                or (oae_enabled and occurrence.source_action_id != occurrence.id)):
+            raise ValueError("OAE/N03 consent is not an independently accepted bound actor action")
     else:
         if (source.event_type != "npc_interaction"
                 or source.actor_ref != EntityRef(kind="character", id=spec.actor_id)
