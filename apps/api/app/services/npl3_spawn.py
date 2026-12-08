@@ -47,6 +47,7 @@ class Activation(DomainModel):
     event_id: StrictStr=Field(pattern=r"^npl3-spawn-[0-9a-f]{40}$")
     source_event_id: StrictStr|None=Field(default=None,min_length=1,max_length=96)
     source_rule_id: StrictStr|None=Field(default=None,min_length=1,max_length=64)
+    source_action_id: StrictStr|None=Field(default=None,min_length=1,max_length=96)
     source_mechanism_id: StrictStr|None=Field(default=None,min_length=1,max_length=64)
     source_parent_ids: list[StrictStr]=Field(default_factory=list,max_length=2)
 
@@ -222,10 +223,10 @@ def validate_snapshot(world,state):
                 if record.source_event_id is not None and record.source_event_id not in hits[0].caused_by_event_ids:
                     raise ValueError("runtime birth cause mismatch")
         if record.source_event_id is None:
-            if record.source_parent_ids or record.source_rule_id is not None or record.source_mechanism_id is not None:
+            if record.source_parent_ids or record.source_rule_id is not None or record.source_action_id is not None or record.source_mechanism_id is not None:
                 raise ValueError("manual activation cannot claim event parents")
         else:
-            if record.source_rule_id is None or record.source_mechanism_id is None:
+            if record.source_rule_id is None or record.source_action_id is None or record.source_mechanism_id is None:
                 raise ValueError("incomplete event-driven activation identity")
             expected_parents={p.parent_id for p in spec.parents}
             if (expected_parents!=set(record.source_parent_ids) or spec.owner_id not in expected_parents
@@ -246,7 +247,7 @@ def validate_snapshot(world,state):
                 raise ValueError("runtime birth mechanism receipt mismatch")
             if (source.turn_index!=record.turn or source.event_type!="rule_action"
                     or source.actor_ref!=EntityRef(kind="character",id=spec.owner_id)
-                    or source.source_action_id!=record.source_rule_id or not partner_refs<=set(source.target_refs)
+                    or source.source_action_id!=record.source_action_id or not partner_refs<=set(source.target_refs)
                     or activation is None or source.id not in activation.caused_by_event_ids
                     or source.location_id!=activation.location_id):
                 raise ValueError("runtime birth source receipt mismatch")
@@ -346,7 +347,7 @@ def activate(world,state,owner,step,identity,*,receipt=None,mechanism_id=None):
         if (source_event is None or source_event.model_dump_json()!=receipt.event_json
                 or source_event.turn_index!=state.turn_index or source_event.event_type!="rule_action"
                 or source_event.actor_ref!=EntityRef(kind="character",id=owner)
-                or source_event.source_action_id!=receipt.rule_id
+                or source_event.source_action_id!=receipt.action_id
                 or EntityRef(kind="character",id=partner) not in source_event.target_refs
                 or source_event.location_id is None or source_event.location_id!=receipt.location_id
                 or partner_values.get("family_consent") is not True):
@@ -358,6 +359,7 @@ def activate(world,state,owner,step,identity,*,receipt=None,mechanism_id=None):
                 raise ValueError("runtime birth requires living adult parents")
         source_event_id=receipt.event_id
         source_rule_id=receipt.rule_id
+        source_action_id=receipt.action_id
         source_mechanism_id=mechanism_id
         source_parent_ids=sorted(parent_ids)
     elif trigger.kind!="manual":
@@ -370,7 +372,7 @@ def activate(world,state,owner,step,identity,*,receipt=None,mechanism_id=None):
     event_id=_event_id(world,entity,identity)
     from app.services.opportunity_rules import clock
     record=Activation(fingerprint=fp,turn=state.turn_index,activated_minute=clock(state),receipt=identity,event_id=event_id,
-        source_event_id=source_event_id,source_rule_id=source_rule_id,
+        source_event_id=source_event_id,source_rule_id=source_rule_id,source_action_id=source_action_id,
         source_mechanism_id=source_mechanism_id,source_parent_ids=source_parent_ids)
     state.entity_states.append(EntityState(ref=entity.ref,components={STATE:ComponentInstance(
         type_id=STATE,data=record.model_dump(mode="json"))}))
