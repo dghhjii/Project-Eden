@@ -96,6 +96,16 @@ py scripts/f11/prepare_full_portraits.py report "apps/web/public/assets/eden-pac
 报告会校验并汇总实际素材总数、男女数量、年龄分布和人工审核状态。它不计算“还差多少张”，也不设人物总量、性别或年龄配额；是否补图只依据实际游玩中发现的具体缺口。
 
 
+## 一次性缩略图总览
+
+为完成F11收尾时的一次整体视觉抽查，可在素材包之外生成只读JPEG缩略图页：
+
+```powershell
+py scripts/f11/prepare_full_portraits.py contact-sheet --pack "apps/web/public/assets/eden-pack/full-portraits" --output "D:\F11\contact-sheets"
+```
+
+默认每页80张、8列，按女性/男性及青年/中年/老年分组排序。生成文件只写入指定的外部输出目录，不修改PNG、manifest或provenance；输出目录必须为空且不得位于素材包内部。总览用于发现明显裁切、重复或透明边缘问题，不等同于逐张人工批准。
+
 ## 已入库素材的人工审核与留痕
 
 新增素材默认是 `candidate`。审核人员完成逐张视觉检查后，使用 JSON 决策文件批量变更状态；`approved` 计入正式可用素材，`reserve` 保留但不计入正式配额，`candidate` 表示仍待审核。审核理由必须由实际审核者填写，工具不会自动批准素材。
