@@ -146,6 +146,7 @@ class ProviderCallGuard:
                 separators=(",", ":"),
             )
             input_estimate = estimate_tokens(input_text)
+            effective_output_reserve = 0
             reserve = input_estimate * JEV_RATES["input"] / 1_000_000
             provider = "jev"
             endpoint = "systemone"
@@ -561,12 +562,13 @@ def self_check() -> int:
 def run() -> int:
     if "--self-check" in sys.argv:
         return self_check()
+    jev_only = "--jev-only" in sys.argv
     api_key = os.getenv("LLM_API_KEY", "").strip()
     report: dict[str, Any] = {
         "baseline": "F9 accepted SHA 7f2d9e16974e300a97e53104d1b55ebca21b8b07",
         "configured_models": {"primary": PRIMARY_MODEL, "jev": JEV_MODEL},
         "provider_base_url": BASE_URL,
-        "scope": "isolated one-off diagnostic; not formal F10 acceptance",
+        "scope": "isolated JEV-only consumer diagnostic" if jev_only else "isolated one-off diagnostic; not formal F10 acceptance",
         "tests": [],
         "calls": [],
         "pricing_basis": {
@@ -642,17 +644,19 @@ def run() -> int:
             jev_client_module.httpx = guarded_httpx
 
             with TestClient(app, raise_server_exceptions=False) as client:
-                # 1. Real DeepSeek provider connectivity.
-                try:
-                    data = require_200(client.post("/api/settings/provider/test"), "DEEPSEEK_SMOKE")
-                    if not data.get("ok") or not is_primary_model(data.get("model")):
-                        raise AssertionError("DEEPSEEK_SMOKE_MODEL_OR_RESPONSE_INVALID")
-                    if not data.get("cache", {}).get("usage_reported"):
-                        raise AssertionError("DEEPSEEK_SMOKE_USAGE_MISSING")
-                    add_test(report, "deepseek_provider_connectivity", "Real Chat Completions response and usage received.")
-                except Exception as error:
-                    fail_test(report, "deepseek_provider_connectivity", error)
-
+                if not jev_only:
+                    # 1. Real DeepSeek provider connectivity.
+                    try:
+                        data = require_200(client.post("/api/settings/provider/test"), "DEEPSEEK_SMOKE")
+                        if not data.get("ok") or not is_primary_model(data.get("model")):
+                            raise AssertionError("DEEPSEEK_SMOKE_MODEL_OR_RESPONSE_INVALID")
+                        if not data.get("cache", {}).get("usage_reported"):
+                            raise AssertionError("DEEPSEEK_SMOKE_USAGE_MISSING")
+                        add_test(report, "deepseek_provider_connectivity", "Real Chat Completions response and usage received.")
+                    except Exception as error:
+                        fail_test(report, "deepseek_provider_connectivity", error)
+    
+    
                 # 2. Real TypeSafe JEV SystemOne connectivity.
                 try:
                     data = require_200(client.post("/api/settings/jev/test"), "JEV_SMOKE")
@@ -666,97 +670,101 @@ def run() -> int:
                 except Exception as error:
                     fail_test(report, "jev_systemone_connectivity", error)
 
-                # 3. Actual World Compiler request and schema validation.
-                compiled_world = None
-                if any(item["name"] == "deepseek_provider_connectivity" and item["status"] == "PASS"
-                       for item in report["tests"]):
-                    try:
-                        data = require_200(
-                            client.post(
-                                "/api/worlds/compile",
+                if not jev_only:
+                    # 3. Actual World Compiler request and schema validation.
+                    compiled_world = None
+                    if any(item["name"] == "deepseek_provider_connectivity" and item["status"] == "PASS"
+                           for item in report["tests"]):
+                        try:
+                            data = require_200(
+                                client.post(
+                                    "/api/worlds/compile",
+                                    json={
+                                        "prompt": (
+                                            "创建一个简体中文、现代港口商会经营题材的精简可玩世界。"
+                                            "玩家姓名必须是林澈；至少两名成年 NPC，其中包括商会管理者米拉和仓库主管周衡；"
+                                            "至少一个商会组织和两个地点（港口仓库、商会办公室）；"
+                                            "提供简短世界背景、开场旁白、引导对白和三个可执行的初始选择。"
+                                            "实体 ID 必须唯一，内容精简，严格输出 Project Eden 世界结构所需字段。"
+                                        ),
+                                        "source_text": "",
+                                        "source_name": "",
+                                    },
+                                ),
+                                "WORLD_COMPILE",
+                            )
+                            if not is_primary_model(data.get("model")):
+                                raise AssertionError("WORLD_COMPILE_USED_FALLBACK_OR_WRONG_MODEL")
+                            compiled_world = WorldDefinition.model_validate(data["world"])
+                            characters = compiled_world.world_bible.characters
+                            if len(characters) < 2 or not compiled_world.world_bible.factions or not compiled_world.world_bible.locations:
+                                raise AssertionError("WORLD_COMPILE_MISSING_REQUIRED_ENTITIES")
+                            if not any(item.name == compiled_world.protagonist_name for item in characters):
+                                raise AssertionError("WORLD_COMPILE_PROTAGONIST_NOT_BOUND")
+                            if not data.get("cache", {}).get("usage_reported"):
+                                raise AssertionError("WORLD_COMPILE_USAGE_MISSING")
+                            add_test(
+                                report,
+                                "world_compiler_real_generation",
+                                f"DeepSeek generated a typed world: {len(characters)} characters, "
+                                f"{len(compiled_world.world_bible.factions)} factions, "
+                                f"{len(compiled_world.world_bible.locations)} locations.",
+                            )
+                        except Exception as error:
+                            fail_test(report, "world_compiler_real_generation", error)
+                    else:
+                        report["tests"].append({
+                            "name": "world_compiler_real_generation",
+                            "status": "SKIPPED",
+                            "detail": "DeepSeek connectivity prerequisite failed.",
+                        })
+    
+    
+                if not jev_only:
+                    # 4. Actual story turn through the public game API and StateTransitionService.
+                    if compiled_world is not None:
+                        try:
+                            initial_state = create_initial_world_state(compiled_world)
+                            call_start = len(guard.calls)
+                            response = client.post(
+                                "/api/game/turn",
                                 json={
-                                    "prompt": (
-                                        "创建一个简体中文、现代港口商会经营题材的精简可玩世界。"
-                                        "玩家姓名必须是林澈；至少两名成年 NPC，其中包括商会管理者米拉和仓库主管周衡；"
-                                        "至少一个商会组织和两个地点（港口仓库、商会办公室）；"
-                                        "提供简短世界背景、开场旁白、引导对白和三个可执行的初始选择。"
-                                        "实体 ID 必须唯一，内容精简，严格输出 Project Eden 世界结构所需字段。"
-                                    ),
-                                    "source_text": "",
-                                    "source_name": "",
+                                    "world": compiled_world.model_dump(mode="json"),
+                                    "world_state": initial_state.model_dump(mode="json"),
+                                    "history": [],
+                                    "player_action": "我不想立即采取行动；先分析商会货运受阻的原因，并解释各方立场。",
                                 },
-                            ),
-                            "WORLD_COMPILE",
-                        )
-                        if not is_primary_model(data.get("model")):
-                            raise AssertionError("WORLD_COMPILE_USED_FALLBACK_OR_WRONG_MODEL")
-                        compiled_world = WorldDefinition.model_validate(data["world"])
-                        characters = compiled_world.world_bible.characters
-                        if len(characters) < 2 or not compiled_world.world_bible.factions or not compiled_world.world_bible.locations:
-                            raise AssertionError("WORLD_COMPILE_MISSING_REQUIRED_ENTITIES")
-                        if not any(item.name == compiled_world.protagonist_name for item in characters):
-                            raise AssertionError("WORLD_COMPILE_PROTAGONIST_NOT_BOUND")
-                        if not data.get("cache", {}).get("usage_reported"):
-                            raise AssertionError("WORLD_COMPILE_USAGE_MISSING")
-                        add_test(
-                            report,
-                            "world_compiler_real_generation",
-                            f"DeepSeek generated a typed world: {len(characters)} characters, "
-                            f"{len(compiled_world.world_bible.factions)} factions, "
-                            f"{len(compiled_world.world_bible.locations)} locations.",
-                        )
-                    except Exception as error:
-                        fail_test(report, "world_compiler_real_generation", error)
-                else:
-                    report["tests"].append({
-                        "name": "world_compiler_real_generation",
-                        "status": "SKIPPED",
-                        "detail": "DeepSeek connectivity prerequisite failed.",
-                    })
+                            )
+                            data = require_200(response, "STORY_TURN")
+                            if not is_primary_model(data.get("model")):
+                                raise AssertionError("STORY_TURN_USED_FALLBACK_OR_WRONG_MODEL")
+                            if not data.get("cache", {}).get("usage_reported"):
+                                raise AssertionError("STORY_TURN_USAGE_MISSING")
+                            if int(data.get("world_state", {}).get("turn_index", -1)) != initial_state.turn_index + 1:
+                                raise AssertionError("STORY_TURN_NOT_ACCEPTED_BY_STATE_ENGINE")
+                            turn = data.get("turn") or {}
+                            if not turn.get("narration") or not turn.get("dialogue"):
+                                raise AssertionError("STORY_TURN_TEXT_FIELDS_EMPTY")
+                            story_calls = [
+                                item for item in guard.calls[call_start:]
+                                if item["provider"] == "deepseek" and item.get("status_code") == 200
+                            ]
+                            if not story_calls:
+                                raise AssertionError("STORY_DIRECTOR_NOT_CALLED")
+                            add_test(
+                                report,
+                                "story_director_and_state_acceptance",
+                                f"Real DeepSeek story turn accepted; turn_index={data['world_state']['turn_index']}.",
+                            )
+                        except Exception as error:
+                            fail_test(report, "story_director_and_state_acceptance", error)
+                    else:
+                        report["tests"].append({
+                            "name": "story_director_and_state_acceptance",
+                            "status": "SKIPPED",
+                            "detail": "World Compiler prerequisite failed.",
+                        })
 
-                # 4. Actual story turn through the public game API and StateTransitionService.
-                if compiled_world is not None:
-                    try:
-                        initial_state = create_initial_world_state(compiled_world)
-                        call_start = len(guard.calls)
-                        response = client.post(
-                            "/api/game/turn",
-                            json={
-                                "world": compiled_world.model_dump(mode="json"),
-                                "world_state": initial_state.model_dump(mode="json"),
-                                "history": [],
-                                "player_action": "我不想立即采取行动；先分析商会货运受阻的原因，并解释各方立场。",
-                            },
-                        )
-                        data = require_200(response, "STORY_TURN")
-                        if not is_primary_model(data.get("model")):
-                            raise AssertionError("STORY_TURN_USED_FALLBACK_OR_WRONG_MODEL")
-                        if not data.get("cache", {}).get("usage_reported"):
-                            raise AssertionError("STORY_TURN_USAGE_MISSING")
-                        if int(data.get("world_state", {}).get("turn_index", -1)) != initial_state.turn_index + 1:
-                            raise AssertionError("STORY_TURN_NOT_ACCEPTED_BY_STATE_ENGINE")
-                        turn = data.get("turn") or {}
-                        if not turn.get("narration") or not turn.get("dialogue"):
-                            raise AssertionError("STORY_TURN_TEXT_FIELDS_EMPTY")
-                        story_calls = [
-                            item for item in guard.calls[call_start:]
-                            if item["provider"] == "deepseek" and item.get("status_code") == 200
-                        ]
-                        if not story_calls:
-                            raise AssertionError("STORY_DIRECTOR_NOT_CALLED")
-                        add_test(
-                            report,
-                            "story_director_and_state_acceptance",
-                            f"Real DeepSeek story turn accepted; turn_index={data['world_state']['turn_index']}.",
-                        )
-                    except Exception as error:
-                        fail_test(report, "story_director_and_state_acceptance", error)
-                else:
-                    report["tests"].append({
-                        "name": "story_director_and_state_acceptance",
-                        "status": "SKIPPED",
-                        "detail": "World Compiler prerequisite failed.",
-                    })
 
             # 5–6. Actual JEV route -> local rule execution -> JEV NPC/faction batch.
             if any(item["name"] == "jev_systemone_connectivity" and item["status"] == "PASS"
