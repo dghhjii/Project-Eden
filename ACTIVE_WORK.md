@@ -1,32 +1,46 @@
 # Project Eden — ACTIVE_WORK
 
-## 2026-12-08 P0 targeted candidate
+## 当前 F11 V2.0 实施状态（2026-12-08）
 
-Adds actual isolated browser fixture and real browser test for five visible actors, speaking brightness, missing image fallback without ID mutation, catalogue selection, upload, persisted image and reopened game; a narrow push-triggered workflow runs V2 API/scene/schema regression and the real browser without restarting full CI of PR #312. Exact remote HEAD is authoritative; tests pending until workflow evidence. No formal image added by the fixture.
+**状态：持续开发；PR 开放 Draft；未合并 main，未完成 F11 正式验收。** 唯一现行规范为 [F11 V2 完整人物立绘架构](docs/VISUAL_SYSTEM_MODULAR_PORTRAIT_PLAN.md)。用户确认没有正式旧存档；不做 V1 外貌迁移，不运行双轨，不删除真实数据。
 
-## 2026-12-08 independent P0 stage / identity / fallback slice
+### 远端位置
+- 唯一实施分支：`assets/f11-v2-placeholder-fallback-20261208`
+- 当前 HEAD：`81277aaa96a96bb2998c98c293bf72966bba024b`
+- PR #313：开放 Draft，base `feature/f11-v2-full-portrait-foundation-20261208`，尚未合并。
+- PR #312：V2 基础代码依赖，尚未合并；PR #311 是 V2 权威设计文档，尚未合并。
+- PR #315 背景独立化及旧组合器清理已并入 PR #313 分支，PR #315 已关闭。
+- 普通 ChatGPT 聊天是唯一代码/资产写入者；不使用 Work/Codex，不并发写入。
 
-Stacked PR #313, branch assets/f11-v2-placeholder-fallback-20261208, now incorporates current #312 parent d6bf9b9c5b6dfd06d0cabccb349c7aa90035d8d7 and prior fallback parent 95b5b15a3ff66f63a357e5b4f21089a14cd05320. The original 2 placeholder PNG blobs were fetched and locally decoded with Pillow: both 512×768, transparency alpha 0/255, matching documented SHA-256; no formal art. This slice extends actual backend scene schema/director/LLM instructions to five distinct slots, frontend layout and non-saved deterministic preview, and explicit appearance age-stage extraction. Uses existing appearance field and avoids unrelated world schema changes. Adds genuine scene normalizer and catalogue tests. #312 CI 47954391173 ongoing independently; typecheck and existing node tests success at last observation. No full P0 acceptance claimed. No old F11 migration, no real player records/providers. Next: test current stacked candidate, verify V2 real browser flow, then pilot nine-grid production tool and art. F10 blocked.
+### 已实现（仍属候选，未正式验收）
+- 461 张完整人物 PNG 已提交：女性318、男性143；青年221、中年165、老年75；全部512×768 RGBA。
+- 性别×年龄：女青年140、女中年121、女老年57；男青年81、男中年44、男老年18。
+- V2 manifest/provenance、唯一ID/路径/hash、PNG实际文件及来源一致性验证。
+- NPC按明确性别/年龄和当前存档最少使用次数分配；身份不完整时保守回退；同一NPC绑定ID持久固定。
+- 玩家图库筛选、预览、选图及安全自定义上传；五人舞台、当前发言者高亮、其余人物变暗。
+- 独立背景图库；V1人物拼装/换装/叠层运行时已清理，旧R3文件仅保留历史。
+- V2素材处理支持3×3、5×5、人工裁切框、绿幕去底、512×768 RGBA、稳定追加ID、重复hash拒绝及manifest/provenance生成。
 
+### 最近定向验证（不是项目全量验收）
+- 当前 HEAD `81277aaa96a96bb2998c98c293bf72966bba024b`，Run [48018884357](https://github.com/dghhjii/Project-Eden/actions/runs/48018884357)：API/Web 两个 job 均 success。
+- API：**35 passed**；包含NPC分配/并发、固定绑定、备份恢复、玩家上传、年龄身份约束、素材流水线、场景导演，以及新增的NPC离开场景再返回仍保持原立绘、不同存档隔离测试。
+- 素材技术验证：461张文件、512×768 RGBA、alpha、SHA-256、provenance、目录一致性通过；当前 review_status 为 candidate 461、approved 0。
+- Web：typecheck、人物/背景图库单测、真实浏览器（五人、发言高亮、缺图占位、玩家选图/上传、重开游戏）、production build 均通过。
+- 仅执行上述 F11 定向工作流；**开发期间不运行项目全量验收，只有 F11 整体收尾时统一进行一次全量验收。**
 
-## 2026-12-08 F11 V2 player selection/upload + direct runtime cutover
+### 素材正式配额缺额
+- 正式目标：男200/女300；青年250、中年175、老年75。
+- 现有候选中，女中年超额16、女老年超额12，最终28张转为备用，不计入正式500。
+- 还需新增：男青年19、男中年26、男老年12、女青年10，合计**67张新候选**；配合28张女中/老备用，最终得到500张正式图库（净增39）。
+- 当前461张全部是candidate，人工审核完成前不能称为500张正式合格图库。
 
-User confirmed no formal legacy play/save; PR #311 authority fba1640a376af0baa81937bcf0af08f85e1bddbb. No V1 appearance migration; no database deletion. Current implementation branch feature/f11-v2-full-portrait-foundation-20261208, parent f20d1ce3c8c9da0ef9689eaa70dbe32e9fb6ecc3. Prior CI 47945850073 Web/Windows success; API 4892 passed / 16 failed / 11 errors / 3 skipped, mainly repeated creation of F11 table in historical schema regression fixtures and obsolete v10 hardcoded current version. Candidate fixes transaction-time table schema validation and idempotent creation, adds V2-only player editor, validated private image upload normalized to 512×768 RGBA in SQLite, owner-scoped image route, CAS and synthetic tests. Removes V1 API and live layer renderer/editor; legacy background reader and offline old helpers remain for historical asset cleanup. Only legacy presentation rows treated as absent, not migrated or bulk deleted. Actual formal PNG count zero; no real saves/providers. PR #313 fallback assets independent; integrate after technical verification. New candidate tests pending, not accepted. Next: verify CI, complete portrait identity/preview and background-only cleanup, actual browser V2 flow and nine-grid pipeline. F10 blocked.
+### 下一步
+1. 继续沿用已提交的461张，不重做、不覆盖、不重新编号；按配额补充67张新候选。
+2. 对候选素材做快速人工总览，批准合格图片；28张女中/老超额图仅作为备用，不计入500。
+3. 只对实际发现的缺口补充专项验证；不重复运行已通过的完整专项，不触发项目全量测试。
+4. 全部素材配额、人工审核、运行集成及专项退出条件满足后，F11收尾时统一执行一次项目全量验收；F11正式退出后再进入F10。
 
-
-## 2026-12-08 F11 V2 P0 checkpoint (supersedes R3 production tasks)
-
-Authoritative V2 design: PR #311, exact head 42cdfe6aba896e4ad36472466022f277d7692cc6 (not merged at checkpoint). Implementation PR #312, branch feature/f11-v2-full-portrait-foundation-20261208, parent 7ab807acc0072960956f64e74641fc81c0a1f366. The commit containing this checkpoint adds server-side catalogue validation and transactional NPC allocation, versioned appearance parsing, SceneStage single-image integration and five-role cap, plus synthetic HTTP tests. Remote branch HEAD is authoritative. No formal acceptance yet; no formal images. Existing v1 records preserved, old explicit editor retained until P0 player selection and P1 migration. CharacterProfile lacks typed sex/age: only explicit Chinese labels in saved appearance are used; unknown sex does not bind. Unknown age permits same-sex selection; known minors do not bind. Temporary preview, actual placeholder PNGs, player selection/upload, image byte validation, full migration and browser acceptance remain. Next: check exact candidate CI and fix failures; implement player V2 selection, actual placeholder art and explicit identity evidence. F10 blocked. No real saves/providers, no Work/Codex. R3 history below is not current direction.
-
-
-2026-12-07. F11 DEVELOPING; actual development branch feature/f11-modular-portrait-20261207. Remote HEAD is authoritative; pre-art-standard checkpoint 0e7a4790feab709f2c81c72e7f768dea693bee11. F9 accepted 7f2d9e16974e300a97e53104d1b55ebca21b8b07 (CI 47720491965). No main code merge. Ordinary chat sole writer. OpenCode asset-only local import/push handoff only after chat stops writing; no source/test/config edits or concurrent writes. No Work/Codex, real providers/saves.
-
-**Current mandatory art baseline:** [F11_ART_GEOMETRY_STANDARD.md on main](https://github.com/dghhjii/Project-Eden/blob/main/docs/F11_ART_GEOMETRY_STANDARD.md), updated to V1.2 by 476b4ea48b1043dbf52caac0596fac4cd2faf664; section 0 is authoritative: manga construction as guides, approved real-layer Galgame landmarks and drawing workflow; no forced five-eye scaling or poster-derived geometry. User abandoned previous three art batches and restarted; old pilot-1 artwork/coordinates are historical only. Keep current modular software architecture. New pack restart-1, batch01 V3: Project-Eden-F11-restart-batch01-v3-import-ready.zip, SHA-256 90a07dd8a42f772d8f0f1c94daaa0da383452c8b371c804759dd13dae66468a7. 18 independent base parts, 6 color variants, 24 expression PNGs, 1 background = 25 IDs / 49 images. User approved refined eyebrow/eye direction. V3 anchors are historical audit data only; retain original files/IDs/hashes, never reapply offsets or silently overwrite. Obtain the actual ZIP from chat/library; do not rebuild from poster.
-
-Code: manifest/assembly, layered rendering, SQLite v11 actual-ID persistence, player editor/CAS/restore fence, CORS and offline art validator implemented. Application tests not executed. V3 archive records repository validator PASS, 200 seeds, 1000 expression stacks, 200 outfit switches, background resolution, synthetic repo dry-run/apply/repeat no-op. Residual slight collar seams/limited female outfit resolution; not Windows/PixiJS in-game acceptance. Remote branch asset manifest path returned 404 before this documentation update; no raster upload claimed. Prior pilot test evidence historical only for its original scope.
-
-Next: batch02 ancient candidate already supplied as Project-Eden-F11-restart-batch02-review.zip (24 independent base parts, 12 color variants, 24 expression PNGs, 1 modern background, 61 images). Ancient background missing, some hair combinations need refinement. User approved generated ancient male/female five-expression reference direction, not independently composited pixels or measured final coordinates. Apply V1.1 section 0 to candidate copies of shared face/features and all five expressions, verify actual independent layers and cumulative assembly for modern and ancient, record landmarks and hashes; do not use previous nose/mouth shifts or the temporary 45% formula. No new production geometry or pack acceptance claimed. Preserve existing V3 IDs/hashes until authorized versioned migration; keep cumulative ZIP and eight-batch 176-base/60-background scope. Authorized asset-only import/push of reviewed art remains pending; check actual branch HEAD, clean tree and old pack/save compatibility first; never force overwrite. Return actual SHA and validation evidence, verify remote assets and integrated game display before F11 exit. Role/age lifecycle only on authoritative facts. F10 blocked. Always read main DEVELOPMENT_ENTRY.md and this actual branch ACTIVE_WORK before writing.
-
+---
 
 ### 2026-12-07 — batch02 V1.1 candidate (supersedes prior next-step status)
 Produced actual cumulative candidate `Project-Eden-F11-restart-batch02-v11-review.zip` (7,487,323 bytes; SHA-256 `00ee95844ab1e082f5a3fc3d2c4121b4c8289769fc5a2ade1b052dff88112763`; 113 ZIP entries). 24 independent base parts + 12 color variants + 24 expression PNGs + 2 backgrounds = 38 IDs / 62 images. Added standalone ancient courtyard WebP; re-registered 32 shared feature/expression PNGs by V1.1 geometry and cleaned/refined hair; audit against old batch02 shows 17 unchanged images, 44 revised images, 1 added image. Old ZIPs remain unchanged. Measured/estimated bare-head landmarks and construction targets: male T=105 C=346 E=225.5 W=165 w=33 N=285.75 L=315.875; female T=105 C=345 E=225 W=175 w=35 N=285 L=315. Source anatomical landmarks manually estimated on enlarged existing PNGs; geometry_v11.json/hair_v11.json/revision_audit.json record transformations and hashes. No poster-derived coordinates. Female ancient fringe eye-alpha visibility improved from about 45–57% to 93–98% for five expressions. Actual rendered previews v11_*.jpg and PREVIEW.html. Validator passed 38 IDs/62 images; bundled previously verified TypeScript assembler ran 400 seeds, 2,000 expression stacks, 400 outfit switches, 40 matched stacks, both background resolutions, and 1,000 old-version rejection checks. Validator blob matches current branch. Local assembler blob e9fc32515507ba3d9319ee9f5123dd9a9407a6c0 matches earlier recorded repository blob; current path not independently located in this session. Synthetic importer fresh dry-run/apply/repeat no-op and restart-1 conflict rejection verified. Candidate packVersion restart-2 isolates changed bytes; old profiles reject by design, migration NOT implemented. Do NOT overwrite restart-1 or claim old-save compatibility. Current actual render has narrower eyes than the approved generated reference; some hair edges/mixed styles and collar visual details still require review. Not formal art acceptance or Windows/PixiJS in-game acceptance; no raster upload. Next: review real candidate render, resolve visual gaps with documented geometric constraints, authorize and implement safe versioned migration if prior pack/save exists, then seal batch02 before batch03. Retrieve candidate ZIP by filename/hash; do not regenerate from an infographic. F10 blocked.
