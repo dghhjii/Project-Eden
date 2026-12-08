@@ -33,7 +33,7 @@ def test_processes_3x3_and_5x5_sheets_without_overwriting_ids(tmp_path):
     pack = tmp_path / "pack"
     empty_pack(pack)
     female_source = tmp_path / "female.png"
-    make_sheet(female_source, 3, 3,  ninety :=  ninety if False else  ninety, 135, 80)
+    make_sheet(female_source, 3, 3, 90, 135, 80)
     female = process_sheet(
         female_source, pack, "female",
         ["young"] * 5 + ["middle"] * 3 + ["old"],
