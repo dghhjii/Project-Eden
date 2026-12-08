@@ -31,7 +31,7 @@ PRIMARY_RATES = {"input": 0.30, "cached_input": 0.003, "output": 1.20}
 JEV_RATES = {"input": 0.042, "cached_input": 0.0, "output": 0.0}
 MAX_PROVIDER_CALLS = 8
 MAX_ESTIMATED_RUN_COST_USD = 0.10
-MAX_PRIMARY_OUTPUT_TOKENS = 2048
+MAX_PRIMARY_OUTPUT_TOKENS = 8192
 
 
 def estimate_tokens(value: str) -> int:
@@ -159,6 +159,7 @@ class ProviderCallGuard:
             "cost_source": "preflight_estimate",
             "preflight_upper_bound_usd": round(reserve, 8),
             "error_type": None,
+            "response_shape": None,
         }
         self.calls.append(record)
         return body, record
@@ -180,8 +181,28 @@ class ProviderCallGuard:
         if isinstance(payload, dict):
             record["reported_model"] = str(payload.get("model") or "")[:120] or None
             usage = payload.get("usage")
+            choices = payload.get("choices")
+            first_choice = choices[0] if isinstance(choices, list) and choices else None
+            message = first_choice.get("message") if isinstance(first_choice, dict) else None
+            content_value = message.get("content") if isinstance(message, dict) else None
+            record["response_shape"] = {
+                "top_level_keys": sorted(str(key) for key in payload.keys())[:20],
+                "choices_type": type(choices).__name__,
+                "choices_count": len(choices) if isinstance(choices, list) else None,
+                "first_choice_keys": sorted(str(key) for key in first_choice.keys())[:20]
+                if isinstance(first_choice, dict) else [],
+                "finish_reason": str(first_choice.get("finish_reason") or "")[:40]
+                if isinstance(first_choice, dict) else None,
+                "message_keys": sorted(str(key) for key in message.keys())[:20]
+                if isinstance(message, dict) else [],
+                "content_type": type(content_value).__name__,
+                "content_characters": len(content_value) if isinstance(content_value, str) else None,
+                "has_reasoning_content": bool(message.get("reasoning_content"))
+                if isinstance(message, dict) else False,
+            }
         else:
             usage = None
+            record["response_shape"] = {"top_level_type": type(payload).__name__}
 
         input_tokens, output_tokens, cached_tokens, reported = usage_counts(usage)
         record["input_tokens"] = input_tokens
@@ -308,7 +329,7 @@ def fail_test(report: dict[str, Any], name: str, error: Exception) -> None:
         "name": name,
         "status": "FAIL",
         "error_type": type(error).__name__,
-        "detail": str(error)[:120] if isinstance(error, AssertionError) else "See sanitized call record",
+        "detail": str(error)[:160] if isinstance(error, (AssertionError, ValueError)) else "See sanitized call record",
     })
 
 
