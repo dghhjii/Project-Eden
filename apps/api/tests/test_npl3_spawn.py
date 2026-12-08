@@ -200,6 +200,12 @@ def test_event_driven_birth_uses_real_two_parent_consent_and_supports_multiple_c
     candidate,event=candidate_state(world,before,action.state,proposal,receipts=action.receipts,scope=SCOPE)
     assert event is not None
     validate_extension_entity_states(world,candidate)
+    from app.services.state_transition import _historical_event_rejection,StateTransitionService
+    assert _historical_event_rejection(action.state) is None, _historical_event_rejection(action.state)
+    assert _historical_event_rejection(candidate) is None, _historical_event_rejection(candidate)
+    f3_state,f3_event=StateTransitionService.apply_npl3_occurrence(
+        world,before,action.state,proposal,receipts=action.receipts,scope=SCOPE)
+    assert f3_event is not None, "F3 rejected an independently valid event birth candidate"
     after=mechanism.apply_due(world,before,action.state,receipts=action.receipts,scope=SCOPE)
     assert {c.id for c in project_world(world,after).world_bible.characters}>={c.id for c in children}
     edges=lineage_edges(world,after)
