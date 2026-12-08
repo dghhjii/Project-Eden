@@ -77,7 +77,7 @@ def main():
                 CharacterProfile(id="npc_missing", name="中年丁", appearance="性别：男；年龄段：中年；"),
             ])
             # Deliberate duplicate display name: only the actual speaker ID may be highlighted.
-            world.world_bible.characters[2].name = world.world_bible.characters[1].name
+            world.world_bible.characters[2].name = world.world_bible.characters[0].name
             slots = ("far_left", "left", "center", "right", "far_right")
             scene = ScenePlan(background_location_id="harbor", characters=[
                 SceneCharacterPlan(character_id=c.id, slot=slot)
