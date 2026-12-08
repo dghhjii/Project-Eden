@@ -14,7 +14,7 @@ from typing import Literal
 
 from pydantic import Field, StrictBool, StrictInt, StrictStr
 
-from app.domain.entities import ComponentInstance, DomainModel, EntityRef, EntityState
+from app.domain.entities import ComponentInstance, DomainModel, EntityRef, EntityState, EntityDefinition, EntityProvenance
 from app.schemas import WorldEventRecord
 from app.services.npl_resource_capabilities import _protected
 from app.services.rule_engine import checked_integer_add
@@ -25,6 +25,7 @@ from app.services.opportunity_rules import clock
 KIND = "custom_mechanism"
 CONFIG = "eden_npl3_mechanism"
 STATE = "eden_npl3_mechanism_state"
+RUNTIME = "eden_npl3_runtime_definition"
 MAX_MECHANISMS = 16
 MAX_INT = 10**12
 
@@ -59,6 +60,7 @@ class Mechanism(DomainModel):
 class Cursor(DomainModel):
     fingerprint: StrictStr = Field(pattern=r"^[0-9a-f]{64}$")
     enabled: StrictBool = True
+    retired: StrictBool = False
     count: StrictInt = Field(default=0, ge=0, le=100000)
     last_turn: StrictInt = Field(default=0, ge=0)
     last_minute: StrictInt = Field(default=0, ge=0)
@@ -82,9 +84,43 @@ def digest(value):
                              separators=(",", ":")).encode("ascii")).hexdigest()
 
 
-def definitions(world):
+class RuntimeDefinition(DomainModel):
+    version: StrictInt = Field(ge=1, le=100000)
+    spec: Mechanism
+
+
+def runtime_definitions(world, state):
+    """Resolve only explicitly typed runtime mechanism instances in the existing
+    entity state store. This is a derived catalog, not a second registry.
+    """
+    if state is None:
+        return ()
+    result = []
+    for row in state.entity_states:
+        if RUNTIME not in row.components:
+            continue
+        component = row.components[RUNTIME]
+        if (row.ref.kind != KIND or not re.fullmatch(r"live-[A-Za-z0-9_-]{1,48}", row.ref.id)
+                or component.schema_version != 1
+                or set(row.components) != {RUNTIME, STATE} or row.attributes or row.location_ref is not None):
+            raise ValueError("invalid runtime mechanism entity")
+        record = RuntimeDefinition.model_validate(component.data)
+        # Initial dynamic admission is restricted to the player himself.
+        # Later NPC/organization producers must supply their own reviewed
+        # authorization, not borrow this player path.
+        if record.spec.owner_id != player(world):
+            raise ValueError("invalid runtime mechanism owner")
+        result.append(EntityDefinition(ref=row.ref, name=row.ref.id[5:],
+            provenance=EntityProvenance(note="Explicit player mechanism authorization"),
+            tags=[f"runtime-v{record.version}"],
+            components={CONFIG: ComponentInstance(type_id=CONFIG, data=record.spec.model_dump(mode="json"))}))
+    return tuple(result)
+
+
+def definitions(world, state=None):
     return tuple(e for e in world.world_bible.entities
-                 if e.ref.kind == KIND or CONFIG in e.components or STATE in e.components)
+                 if e.ref.kind == KIND or CONFIG in e.components or STATE in e.components or RUNTIME in e.components
+                 ) + runtime_definitions(world, state)
 
 
 def number(value):
@@ -118,8 +154,8 @@ def validate_expr(expr, package, world, *, depth=0, nodes=None):
         validate_expr(arg, package, world, depth=depth+1, nodes=nodes)
 
 
-def configs(world):
-    entries = definitions(world)
+def configs(world, state=None):
+    entries = definitions(world, state)
     if not entries:
         return {}
     if len(entries) > MAX_MECHANISMS or len({e.ref.id for e in entries}) != len(entries):
@@ -162,7 +198,8 @@ def cursor_for(state, entity, fingerprint):
     rows = [r for r in state.entity_states if r.ref == entity.ref]
     if not rows:
         return Cursor(fingerprint=fingerprint)
-    if len(rows) != 1 or rows[0].attributes or rows[0].location_ref is not None or set(rows[0].components) != {STATE}:
+    if (len(rows) != 1 or rows[0].attributes or rows[0].location_ref is not None
+            or set(rows[0].components) not in ({STATE}, {STATE, RUNTIME})):
         raise ValueError("invalid mechanism cursor")
     component = rows[0].components[STATE]
     if component.schema_version != 1:
@@ -170,15 +207,16 @@ def cursor_for(state, entity, fingerprint):
     cursor = Cursor.model_validate(component.data)
     if cursor.fingerprint != fingerprint or cursor.last_turn > state.turn_index or cursor.last_minute > clock(state):
         raise ValueError("stale or future mechanism cursor")
-    if (cursor.count == 0) != (cursor.last_turn == 0) or bool(cursor.last_event_id) != bool(cursor.count):
+    if (cursor.retired and cursor.enabled or (cursor.count == 0) != (cursor.last_turn == 0)
+            or bool(cursor.last_event_id) != bool(cursor.count)):
         raise ValueError("invalid mechanism execution count")
     return cursor
 
 
 def validate_snapshot(world, state):
-    conf = configs(world)
+    conf = configs(world, state)
     for row in state.entity_states:
-        if row.ref.kind == KIND or STATE in row.components:
+        if row.ref.kind == KIND or STATE in row.components or RUNTIME in row.components:
             if row.ref.kind != KIND or row.ref.id not in conf:
                 raise ValueError("unknown mechanism state")
     for key, (entity, spec, _, fingerprint) in conf.items():
@@ -277,7 +315,7 @@ def _proposal(world, previous, state, key, config, *, manual=None):
 
 def proposals_for(world, previous, state, *, manual=None):
     result = []
-    for key, config in sorted(configs(world).items()):
+    for key, config in sorted(configs(world, state).items()):
         try:
             proposal = _proposal(world, previous, state, key, config, manual=manual)
             if proposal is not None:
@@ -288,8 +326,11 @@ def proposals_for(world, previous, state, *, manual=None):
 
 
 def _put_cursor(state, entity, cursor):
-    row = EntityState(ref=entity.ref, components={STATE: ComponentInstance(type_id=STATE,
-        schema_version=1, data=cursor.model_dump(mode="json"))})
+    existing = next((r for r in state.entity_states if r.ref == entity.ref), None)
+    components = {STATE: ComponentInstance(type_id=STATE, schema_version=1, data=cursor.model_dump(mode="json"))}
+    if existing is not None and RUNTIME in existing.components:
+        components[RUNTIME] = existing.components[RUNTIME]
+    row = EntityState(ref=entity.ref, components=components)
     state.entity_states = [r for r in state.entity_states if r.ref != entity.ref] + [row]
     if len(state.entity_states) > 2000:
         raise ValueError("mechanism state capacity")
@@ -298,7 +339,7 @@ def _put_cursor(state, entity, cursor):
 def candidate_state(world, previous, state, proposal, *, manual=None):
     if proposal not in proposals_for(world, previous, state, manual=manual):
         raise ValueError("mechanism proposal not independently authorized")
-    entity, spec, attr, fingerprint = configs(world)[proposal.mechanism_id]
+    entity, spec, attr, fingerprint = configs(world, state)[proposal.mechanism_id]
     cursor = cursor_for(state, entity, fingerprint)
     expected = state.model_copy(deep=True)
     values = expected.entity_attributes["character:"+spec.owner_id]
@@ -337,20 +378,81 @@ def apply_due(world, previous, state, *, manual=None):
 
 
 def parse_command(text):
-    match = re.fullmatch(r"机制 ([A-Za-z0-9_-]{1,64}) (使用|暂停|恢复|查看)", text.strip())
+    match = re.fullmatch(r"机制 ([A-Za-z0-9_-]{1,64}) (使用|暂停|恢复|查看|删除)", text.strip())
     return match.groups() if match else None
 
 
+def parse_edit(text):
+    # A compact, explicit player command, not natural-language/AI admission.
+    # It fits the existing 180-character turn input contract.
+    match = re.fullmatch(r"机制 (创建|修改) ([A-Za-z0-9_-]{1,48}) ([A-Za-z0-9_-]{1,64}) ([+-][0-9]{1,9}) (主动|每天|每月)", text.strip())
+    if not match:
+        return None
+    action, key, attribute, amount, mode = match.groups()
+    return action, "live-" + key, attribute, int(amount), mode
+
+
+def upsert(world, state, command):
+    """Trusted player intent. Copy/validate the definition and retain historical
+    execution count, never reset the accepted ledger on edit or reuse a deleted ID.
+    """
+    action, key, attribute, amount, mode = command
+    if not amount or player(world) is None:
+        raise ValueError("explicit nonzero effect and player required")
+    existing = configs(world, state)
+    old = existing.get(key)
+    if (action == "创建") != (old is None):
+        raise ValueError("mechanism create/edit identity conflict")
+    if old is None and len(existing) >= MAX_MECHANISMS:
+        raise ValueError("mechanism capacity")
+    previous_row = next((r for r in state.entity_states if r.ref == EntityRef(kind=KIND, id=key)), None)
+    version = 1
+    cursor = None
+    if old is not None:
+        if previous_row is None or RUNTIME not in previous_row.components:
+            raise ValueError("reviewed static definitions cannot be replaced")
+        cursor = cursor_for(state, old[0], old[3])
+        if cursor.retired:
+            raise ValueError("retired mechanism identity cannot be reused")
+        version = RuntimeDefinition.model_validate(previous_row.components[RUNTIME].data).version + 1
+    trigger = Trigger(kind="manual") if mode == "主动" else Trigger(
+        kind="period", period_minutes=1440 if mode == "每天" else 43200, phase_minute=480)
+    spec = Mechanism(owner_id=player(world), attribute_id=attribute,
+        authority="external_grant" if amount > 0 else "external_debit",
+        max_delta=abs(amount), amount=Expression(op="const", value=abs(amount)), trigger=trigger)
+    record = RuntimeDefinition(version=version, spec=spec)
+    expected = state.model_copy(deep=True)
+    row = EntityState(ref=EntityRef(kind=KIND, id=key), components={
+        RUNTIME: ComponentInstance(type_id=RUNTIME, data=record.model_dump(mode="json")),
+        STATE: ComponentInstance(type_id=STATE, data=Cursor(fingerprint="0"*64).model_dump(mode="json")),
+    })
+    expected.entity_states = [r for r in expected.entity_states if r.ref != row.ref] + [row]
+    entity, _, _, fingerprint = configs(world, expected)[key]
+    cursor = cursor or Cursor(fingerprint=fingerprint)
+    # New/edited periodic mechanisms start with the current period already
+    # observed: no catch-up for time before player authorization.
+    period = (clock(state)-trigger.phase_minute)//trigger.period_minutes if trigger.kind == "period" else -1
+    cursor = cursor.model_copy(update={"fingerprint": fingerprint, "last_period": max(-1, period)})
+    _put_cursor(expected, entity, cursor)
+    validate_snapshot(world, expected)
+    return expected, f"{entity.name}｜配置版本 {version}｜已结算 {cursor.count} 次"
+
+
 def control(world, state, key, action):
-    entity, spec, _, fingerprint = configs(world)[key]
+    entity, spec, _, fingerprint = configs(world, state)[key]
     if spec.owner_id != player(world):
         raise ValueError("mechanism owner authorization required")
     cursor = cursor_for(state, entity, fingerprint)
-    if action in {"暂停", "恢复"}:
+    if cursor.retired and action != "查看":
+        raise ValueError("mechanism retired")
+    if action in {"暂停", "恢复", "删除"}:
+        if action == "删除" and not any(r.ref == entity.ref and RUNTIME in r.components for r in state.entity_states):
+            raise ValueError("reviewed static definition cannot be deleted")
         state = state.model_copy(deep=True)
-        cursor = cursor.model_copy(update={"enabled": action == "恢复"})
+        cursor = cursor.model_copy(update={"enabled": action == "恢复", "retired": action == "删除"})
         _put_cursor(state, entity, cursor)
-    return state, f"{entity.name}｜{'启用' if cursor.enabled else '暂停'}｜已结算 {cursor.count} 次"
+    status = "已删除" if cursor.retired else "启用" if cursor.enabled else "暂停"
+    return state, f"{entity.name}｜{status}｜已结算 {cursor.count} 次"
 
 
 def notices(world, state):

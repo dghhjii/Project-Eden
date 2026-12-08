@@ -1108,19 +1108,25 @@ class StateTransitionService:
 
     @staticmethod
     def apply_npl3_command(world, current_state, player_action, *, scope):
-        from app.services.npl3_mechanism import parse_command, control, apply_due
+        from app.services.npl3_mechanism import parse_command, parse_edit, control, apply_due, upsert
         command = parse_command(player_action)
-        if command is None:
+        edit = parse_edit(player_action)
+        if command is None and edit is None:
             return current_state, None
         try:
-            key, action = command
-            control(world, current_state, key, "查看")
+            if edit is None:
+                key, action = command
+                control(world, current_state, key, "查看")
             baseline = StateTransitionService.apply_with_outcome(world, current_state,
                 StateDelta(time_advance_minutes=0), current_state.turn_index+1,
                 player_action=player_action, replay_scope=scope)
             if baseline.status != "accepted":
                 return current_state, None
             state = baseline.state
+            if edit is not None:
+                state, view = upsert(world, state, edit)
+                validate_extension_entity_states(world, state)
+                return state, view
             if action == "使用":
                 state = apply_due(world, current_state, state, manual=key)
                 if not any(e.id.startswith("npl3-") and e.turn_index == state.turn_index

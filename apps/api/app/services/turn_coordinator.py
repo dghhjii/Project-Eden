@@ -247,8 +247,9 @@ async def coordinate_turn(
     request = request.model_copy(update={"world_state": current_state, "director_preference": None})
     turn_index = current_state.turn_index + 1
 
-    from app.services.npl3_mechanism import parse_command as mechanism_command, definitions as mechanism_definitions, notices as mechanism_notices
-    if structured_route is None and mechanism_definitions(request.world) and mechanism_command(request.player_action):
+    from app.services.npl3_mechanism import parse_command as mechanism_command, parse_edit as mechanism_edit, definitions as mechanism_definitions, notices as mechanism_notices
+    if structured_route is None and (mechanism_edit(request.player_action)
+            or (mechanism_definitions(request.world, current_state) and mechanism_command(request.player_action))):
         state, view = StateTransitionService.apply_npl3_command(
             request.world, current_state, request.player_action,
             scope=replay_scope or ("ephemeral", "ephemeral"))
@@ -1082,7 +1083,7 @@ async def coordinate_turn(
                    if notice not in turn.narration]
         if notices:
             turn = turn.model_copy(update={"narration": turn.narration + "\n\n" + "\n".join(notices)})
-    if mechanism_definitions(request.world):
+    if mechanism_definitions(request.world, next_state):
         private_notices = [notice for notice in mechanism_notices(request.world, next_state)
                            if notice not in turn.narration]
         if private_notices:

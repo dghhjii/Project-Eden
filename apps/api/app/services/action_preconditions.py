@@ -92,7 +92,7 @@ def build_action_validation_context(
     world_snapshot = world.model_copy(deep=True)
     state_snapshot = state.model_copy(deep=True)
 
-    entity_catalog = build_legacy_entity_catalog(world_snapshot)
+    entity_catalog = build_legacy_entity_catalog(world_snapshot, state_snapshot)
     validated_entity_states = entity_catalog.validate_states(state_snapshot.entity_states)
     events_by_id = _index_unique(
         state_snapshot.events,
