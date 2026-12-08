@@ -445,6 +445,11 @@ def main():
     validate.add_argument("pack", type=Path)
     report = commands.add_parser("report")
     report.add_argument("pack", type=Path)
+    contact = commands.add_parser("contact-sheet")
+    contact.add_argument("--pack", required=True, type=Path)
+    contact.add_argument("--output", required=True, type=Path)
+    contact.add_argument("--columns", type=int, default=8)
+    contact.add_argument("--per-page", type=int, default=80)
     review = commands.add_parser("review")
     review.add_argument("--pack", required=True, type=Path)
     review.add_argument("--decisions", required=True, type=Path)
@@ -465,6 +470,10 @@ def main():
     if args.command == "report":
         # Inventory-only summary. No fixed portrait count or sex/age quota.
         print(json.dumps(validate_pack(args.pack), ensure_ascii=False))
+        return
+    if args.command == "contact-sheet":
+        print(json.dumps(create_contact_sheets(args.pack, args.output, args.columns, args.per_page),
+                         ensure_ascii=False))
         return
     if args.command == "review":
         print(json.dumps(apply_review_decisions(args.pack, args.decisions), ensure_ascii=False))
