@@ -28,7 +28,7 @@ class AssetRecord(DomainModel):
     owner: StrictStr = Field(min_length=1, max_length=64)
     receipt: StrictStr = Field(pattern=r"^npl3-[0-9a-f]{48}$")
     turn: StrictInt = Field(ge=1)
-    index: StrictInt = Field(ge=0, le=31)
+    index: StrictInt = Field(ge=0, le=255)
     template_digest: StrictStr = Field(pattern=r"^[0-9a-f]{64}$")
     retired: StrictBool = False
     initial_owner: StrictStr | None = Field(default=None, max_length=64)
@@ -157,8 +157,8 @@ def asset_receipt_fields(before,after,owner,identity):
         if l!=r:
             inventory.append(InventoryEffectRecord(item_id=key,operation="add" if r>l else "remove",
                 owner_character_id=owner,name=(right or left).name[:80],before_quantity=l,after_quantity=r))
-    if len(inventory)>16:
-        raise ValueError("effect inventory receipt capacity")
+    if len(inventory)>16 or len(targets)>25:
+        raise ValueError("effect receipt capacity")
     return targets,inventory
 
 
@@ -186,6 +186,17 @@ def _attribute(package,key):
 def _validate_step(world,package,spec,step,*,cost=False):
     if cost and (step.kind not in {"debit","consume_asset","consume_inventory"} or step.minimum_level!=1):
         raise ValueError("costs must be unconditional debits")
+    if step.quantity is not None:
+        if step.kind not in {"create_asset","consume_asset","copy_asset"}:
+            raise ValueError("only asset batch creation, copying and consumption accept quantity")
+        _expression(world,package,spec,step.quantity,receipt_allowed=True)
+    if (step.multiplier_min_bp is None)!=(step.multiplier_max_bp is None):
+        raise ValueError("incomplete random multiplier")
+    if step.multiplier_min_bp is not None:
+        if step.kind not in {"credit","debit","set","transfer"} or step.random_max is not None:
+            raise ValueError("random multiplier requires numeric amount and no second random range")
+        _expression(world,package,spec,step.multiplier_min_bp,receipt_allowed=True)
+        _expression(world,package,spec,step.multiplier_max_bp,receipt_allowed=True)
     asset_kinds={"create_asset","consume_asset","copy_asset","lease_ability","transfer_asset"}
     if step.kind in asset_kinds:
         available=templates(world)
@@ -463,6 +474,17 @@ def _apply_step(world,baseline,state,spec,owner,step,receipt,identity,index,leve
             "npl3-quantity-"+str(index),2,digest([amount,maximum]),fp)
         sample=sample_replay(Probability(1,maximum-amount+1),replay)
         amount+=sample.draw or 0
+    if step.multiplier_min_bp is not None:
+        low=number(evaluate(step.multiplier_min_bp,world,baseline,owner,receipt=receipt))
+        high=number(evaluate(step.multiplier_max_bp,world,baseline,owner,receipt=receipt))
+        if not 0<=low<=high<=1000000 or amount<0:
+            raise ValueError("invalid multiplier interval")
+        from app.services.ure_math import ReplayIdentity,Probability,sample_replay
+        from app.services.npl3_mechanism import digest
+        replay=ReplayIdentity(world.id,scope[0],scope[1],identity,"character:"+owner,
+            "npl3-multiplier-"+str(index),2,digest([amount,low,high]),fp)
+        sample=sample_replay(Probability(1,high-low+1),replay)
+        amount=amount*(low+(sample.draw or 0))//10000
     if not 0<=amount<=10**9:
         raise ValueError("invalid bounded effect quantity")
     if step.kind=="set":
@@ -518,6 +540,18 @@ def preview_bundle(world,state,spec,cursor,owner,identity,fp,*,receipt=None,scop
     for i,step in enumerate(steps):
         if step.kind=="reviewed_capability" and step.minimum_level<=level:
             candidate,label=_invoke_reviewed(world,candidate,owner,step)
+        elif step.minimum_level<=level and step.quantity is not None:
+            count=number(evaluate(step.quantity,world,state,owner,receipt=receipt))
+            if not 1<=count<=8:
+                raise ValueError("asset batch outside bound")
+            for j in range(count):
+                # First instance preserves the original single-step identity;
+                # remaining instances occupy disjoint sub-index ranges.
+                index=i if j==0 else 32+i*7+j-1
+                label=_apply_step(world,state,candidate,spec,owner,step,receipt,identity,index,level,package,scope,fp)
+                if label is not None:
+                    labels.append(label)
+            continue
         else:
             label=_apply_step(world,state,candidate,spec,owner,step,receipt,identity,i,level,package,scope,fp)
         if label is not None:

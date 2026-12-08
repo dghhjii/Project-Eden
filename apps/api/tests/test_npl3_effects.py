@@ -191,3 +191,62 @@ def test_reviewed_social_bundle_precedes_default_only_with_exact_actor_evidence(
     if approved:
         record=next(r for r in state.npc_relationships if r.source_character_id=="mira" and r.target_character_id=="worker")
         assert record.familiarity>=1
+
+
+def test_actual_batched_entity_instances_and_owned_scope():
+    world,state=world_case()
+    world.world_bible.entities=[template("worker-token","asset")]
+    state=create_initial_world_state(world)
+    state=configure(world,state,"mint",bundle(effects=[dict(kind="create_asset",template_id="worker-token",quantity=const(3))]))
+    state,view=use(world,state,"mint")
+    assert view
+    created={r.ref.id for r,_ in e.owned_assets(world,state,"hero","worker-token")}
+    assert len(created)==3
+    state=configure(world,state,"copy",bundle(effects=[dict(kind="copy_asset",template_id="worker-token",quantity=const(2))]))
+    state,view=use(world,state,"copy")
+    assert view
+    copies={r.ref.id for r,_ in e.owned_assets(world,state,"hero","worker-token")}
+    assert len(copies)==5 and created<=copies
+    state=configure(world,state,"convert",bundle(costs=[dict(kind="consume_asset",template_id="worker-token",quantity=const(2))],
+        effects=[credit("money",10)]))
+    state,view=use(world,state,"convert")
+    assert view and balance(state)==30 and len(e.owned_assets(world,state,"hero"))==3
+    assert migrate_world_state(world,state.model_dump(mode="json"))[0]==state
+
+def test_actual_random_multiplier_and_attribute_transfer():
+    world,state=world_case()
+    state=configure(world,state,"multiply",bundle(effects=[credit("money",10,multiplier_min_bp=const(20000),multiplier_max_bp=const(30000)),
+        dict(kind="transfer",attribute="money",target_id="mira",amount=const(4))]))
+    after,view=use(world,state,"multiply")
+    assert view and 36<=balance(after)<=46 and balance(after,"mira")==24
+    assert use(world,state,"multiply")[0]==after
+
+def test_actual_production_yield_uses_resource_limits():
+    world,_=world_case()
+    world.world_bible.mechanics=mechanics("production")
+    world.world_bible.mechanics["attributes"]["progress"]["maximum"]=100
+    state=create_initial_world_state(world)
+    state=configure(world,state,"yield",mods(modifier("objective_work.yield_per_batch","multiply_bp",30000,rule="practice")))
+    outcome=StateTransitionService.apply_with_outcome(world,state,StateDelta(time_advance_minutes=6,
+        rule_actions=[RuleActionProposal(action_id="practice",summary="练习")]),state.turn_index+1,player_action="练习")
+    assert outcome.status=="accepted",outcome.warnings
+    assert outcome.state.entity_attributes["character:hero"]=={"energy":1,"progress":6}
+
+def test_existing_opportunity_not_free_claim_and_replay():
+    from test_director_opportunities import prepare,configure as authored_opportunity
+    from app.services.opportunity_rules import claim_available
+    world,state,_=prepare()
+    authored_opportunity(world,goal="g2")
+    state.entity_attributes["character:hero"]={"credit":0}
+    state=configure(world,state,"offer",bundle(effects=[dict(kind="reviewed_capability",capability="opportunity_open",
+        operation="opportunity_open",template_id="slot")]))
+    after,view=use(world,state,"offer")
+    assert view and claim_available(world,after,"slot")
+    assert after.entity_attributes["character:hero"]["credit"]==0
+    denied,view=use(world,after,"offer")
+    assert view is None and denied==after
+    outcome=StateTransitionService.apply_with_outcome(world,after,StateDelta(time_advance_minutes=0,
+        rule_actions=[RuleActionProposal(action_id="opportunity_slot",summary="领取试行名额")]),
+        after.turn_index+1,player_action="领取试行名额")
+    assert outcome.state.entity_attributes["character:hero"]["credit"]==1
+    assert not claim_available(world,outcome.state,"slot")
