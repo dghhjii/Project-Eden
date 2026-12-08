@@ -1,9 +1,16 @@
 name: Real model capability and cost diagnostic
 
 on:
-  push:
-    branches:
-      - experiment/real-model-capability-cost-20261208
+  workflow_dispatch:
+    inputs:
+      scope:
+        description: "Choose a full DeepSeek + JEV run or a low-cost JEV-only check"
+        required: true
+        type: choice
+        options:
+          - full
+          - jev-only
+        default: full
 
 permissions:
   contents: read
@@ -37,7 +44,17 @@ jobs:
 
       - name: Run no-network harness self-check
         working-directory: apps/api
-        run: python scripts/real_model_acceptance.py --jev-only --self-check
+        shell: bash
+        run: |
+          if [ "$GITHUB_REF" != "refs/heads/experiment/real-model-capability-cost-20261208" ]; then
+            echo "::error::This diagnostic is restricted to its isolated experiment branch."
+            exit 1
+          fi
+          if [ "${{ inputs.scope }}" = "jev-only" ]; then
+            python scripts/real_model_acceptance.py --jev-only
+          else
+            python scripts/real_model_acceptance.py
+          fi --self-check
 
       - name: Require temporary API key
         env:
