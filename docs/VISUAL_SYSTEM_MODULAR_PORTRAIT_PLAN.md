@@ -1,8 +1,12 @@
-# Historical F11 Design Proposal — Modular Portrait Production Plan V1.1 (Superseded)
+> **历史规范：** 本文已被2026-12-08的 [F11 V2轻量收尾方案](F11_V2_LIGHTWEIGHT_SCOPE.md) 取代，保留原文供追溯，不作为现行生产或验收任务。
 
-> **Historical only — superseded on 2026-12-08.** The 176-part modular portrait architecture, four expression asset packs, 60-background target and associated production estimates below are retained only as decision history. They are NOT current F11 implementation requirements. The authoritative scope is [F11 V2.0 Lightweight Closeout](F11_V2_LIGHTWEIGHT_SCOPE.md).
- > The historical 35-round modular design is retained for traceability. The user subsequently selected the lower-cost complete-portrait V2 route; do not implement this historical proposal unless explicitly re-authorized.
+# Project Eden — F11 Visual System / Modular Portrait Production Plan V1.1
+
+> Status: **USER-CONFIRMED DESIGN BASELINE (2026-12-05); implementation deferred until F11.**
+> Original modular direction approved 2026-12-01. The subsequent 35-round design discussion and the user's final expression amendment supersede the earlier open product choices. This is documentation only, not implementation or acceptance evidence.
 > Authority: [PROJECT_MASTER_PLAN.md](PROJECT_MASTER_PLAN.md), especially §0.16; [ROADMAP.md](ROADMAP.md); [SCENE_GRAPH.md](SCENE_GRAPH.md); [AGENTS.md](../AGENTS.md). Formal order: URE 2.0 → NPL 2.0 → F9 → F11 → F10. Do not interrupt the current feature or start F11 early.
+
+> **2026-12-07 V1.3 美术生产修订（强制）：** 以 [F11 美术规范 V1.3](F11_ART_GEOMETRY_STANDARD.md) 第0A节及保留的 V1.2 第0节几何坐标为准。仅男女两套装配基准；同组新增脸型不得要求重复制作五官/头发/服装/饰品。全新第一批61图（22基础件、6颜色、32表情差分、1背景），计入原176基础件/60背景总目标。旧批次仅历史审计。独立部件实际合成、真实ZIP及用户视觉确认后才扩量；软件架构与正式验收规则不变。
 
 ## 1. Product goals and boundaries
 

@@ -1,170 +1,29 @@
 # Project Eden 当前进度与聊天交接状态
 
+## F11 V2.0 — GITHUB_ACCEPTED（2026-12-08）
+
+冻结候选 `db79b829db20976e5b1b26699c50a6f28d1cc923`，[Run 48033509671](https://github.com/dghhjii/Project-Eden/actions/runs/48033509671) 三任务通过：API 4931 passed / 3 skipped / 81 warnings（850.03s），Web 37 unit + 8 browser passed，typecheck/build、Windows均通过；461张PNG技术验证通过，六页缩略图总览经助手检查无明显阻断，非逐张人工批准。背景和题材适配不再作为退出条件。当前为整合候选，合并main后方标记COMPLETED；后续按现行正式路线。
+
+
 > 本文件是动态状态快照。每次项目工作结束时必须更新。
 > 产品和架构目标以 PROJECT_MASTER_PLAN.md 为准。
 
-## 当前快照
+## 当前导航（2026-12-07）
 
-## 2026-12-07 — F9 formal technical exit
+- [统一开发入口](../DEVELOPMENT_ENTRY.md) 是现行执行纲领；[ACTIVE_WORK](../ACTIVE_WORK.md) 是唯一动态任务和分支记录，本文件只维护正式完成及验收证据。
+- **F9 GITHUB_ACCEPTED（2026-12-07）**：精确验收 SHA `7f2d9e16974e300a97e53104d1b55ebca21b8b07`，[CI 47720491965](https://github.com/dghhjii/Project-Eden/actions/runs/47720491965) 三个任务通过，后端 4913 passed / 0 failed / 3 既有 skips（767.30s）；五题材各20回合实际 API 流程通过，Web 与 Windows 通过。NPL2 精确验收 SHA `f5f666c459eb55dab4bac35d00644d0c77e5722d`，[CI 47716436021](https://github.com/dghhjii/Project-Eden/actions/runs/47716436021) 三任务通过、4908 passed / 3 skips。URE2 U12 既有本机退出证据 `411bfd3e3d397831febce97ab1c7ed2d14d90e5e`。F11 已解锁，开发分支 `feature/f11-modular-portrait-20261207`，最新观察 HEAD `11ffe6d9ba5414c7f5ebafdc6b1bd302351b8fbf`（仅文档初始化）。未声称 F11 功能已实现或验收，未声称任何候选代码已合并 main。下方旧状态为历史。
 
-**F9 GITHUB_ACCEPTED**, tested SHA `7f2d9e16974e300a97e53104d1b55ebca21b8b07`, [CI 47720491965](https://github.com/dghhjii/Project-Eden/actions/runs/47720491965): API 4913 passed, zero failed, three existing skips, 767.30 s; Web/browser/build and Windows startup/save/restore all successful. Five new F9 scenarios (20 real Saved Turns each) pass. U05 optional benchmark skip and two inapplicable world-flag cases retained; U05 prior performance evidence is reused, not remeasured. Overall CI 13m07s versus prior NPL2 25m42s (observed, not controlled benchmark). 31 redundant named pytest steps removed, full coverage retained. NPL2 accepted `f5f666c459eb55dab4bac35d00644d0c77e5722d`, CI 47716436021; URE2 accepted `411bfd3e3d397831febce97ab1c7ed2d14d90e5e` per prior Windows report. Technical gates passed; no main merge asserted.
+## 当前执行制度（2026-12-07）
 
-F11 now unblocked. Development branch `feature/f11-modular-portrait-20261207`, inheriting exact F9 code. F11 must use current main 35-round visual design, not the obsolete draft on the old feature tree. F10 remains last; no live providers or real player saves. F11 art/software not yet implemented. Historical records below are not current blockers.
+- 用户十轮明确决策 C/B/C/B/C/C/C/C/C/C 已纳入 [总方案 §0.17](PROJECT_MASTER_PLAN.md) 与 [GitHub 高效率自动验收规范](GITHUB_ACCEPTANCE_POLICY.md)。GitHub Actions 正式验收，完整功能集中专项、重大阶段一次全量基线、增量复验；OpenCode 仅按需只读辅助。单聊天开发及正式阶段顺序不变。
+- 本次只提交制度文档；CI 配置尚未实施，未执行产品测试，未改变任何功能验收结论。下面 2026-12-05 U10 快照为历史记录，最新候选须核对当前开发聊天和实际远端分支，不得据此重启旧任务。
 
+## 2026-12-05 历史快照
 
-## 2026-12-07 — NPL 2.0 formal exit and F9 entry
-
-**NPL2 FORMAL_ACCEPTED** under the user's 2026-12-07 approval to use GitHub CI for complete-feature acceptance. Exact tested SHA: `f5f666c459eb55dab4bac35d00644d0c77e5722d`, [CI run 47716436021](https://github.com/dghhjii/Project-Eden/actions/runs/47716436021), all three jobs successful: API full suite **4908 passed / 0 failed / 3 skipped** in 950.20s, Web typecheck/tests/browser/build PASS, Windows launcher/SQLite save/backup/restore/restart PASS. Previous run 47713918658 failed 37 CancelledError cases; the two-test-file environment isolation repair was verified by the succeeding full suite. N15-15 is included in the passing full suite; do not claim an additional Windows-local N15-15 test run. Existing N15-01–14 bounded local evidence and performance/long-run/cross-genre evidence remain recorded. Three full-suite skips are reported, not silently counted as passes. URE2 U12 prior finite formal exit: `411bfd3e3d397831febce97ab1c7ed2d14d90e5e` (user-forwarded Windows acceptance). No main merge or live provider validation is claimed.
-
-**F9 entry authorized and unblocked.** F9 branch `feature/f9-cross-genre-stability-20261207` inherits the exact accepted NPL2 code baseline. Scope per PROJECT_MASTER_PLAN.md: at least five distinct genre worlds; 10–20+ consecutive turns each; success/failure/blocked/free-input/interaction/task/branch scenarios; save migration/backup/recovery; event/knowledge/relationship/resource/time invariants; performance/state growth/repeated actions. Reuse existing evidence where it actually proves requirements. Implement outstanding cross-genre product stability as one complete feature, run only necessary targeted checks during development, and perform one unified acceptance after completion. No new intermediate formal gates. F11 then F10 remain the required sequence. Fake/mock ports and disposable databases only. The following older work records are historical, not current blockers.
-
-
-## NPL2-N15-12 — cross-genre Saved Turn rollback/retry/replay (2026-12-07)
-
-- Branch: `feature/npl2-n15-12-cross-genre-saved-rollback-20261207`; base: N15-11 LOCAL_ACCEPTED SHA `7398df1771aa67b3fe2bc9021926d93495ad9612`.
-- New test: `apps/api/tests/test_npl2_n15_12_cross_genre_saved_rollback.py`; production code unchanged.
-- Five mechanically distinct worlds (ancient/wuxia/cultivation/modern/scifi) traverse actual N03/N04/N05 consumers through N13 → N08 and the Saved Turn HTTP route. A forced SQLite commit failure must preserve WorldState/history/turn count/runtime metadata; exact request retry must commit each owner receipt once; replay must return 409 without duplicate effects.
-- Acceptance from `apps/api`, sequentially:
-  1. `python -m pytest -q tests/test_npl2_n15_12_cross_genre_saved_rollback.py`
-  2. `python -m pytest -q tests/test_npl2_n15_09_ancient_world_integration.py tests/test_npl2_n15_10_remaining_genres_integration.py tests/test_npl2_n15_06_recipe_cache_http.py`
-  3. `python -m pytest -q tests/test_npl2_n08_composition.py tests/test_npl2_n09_lifecycle.py tests/test_npl2_n10_scheduler.py tests/test_session_turn_atomicity.py`
-- Fake primary/JEV, synthetic reviewed worlds and disposable SQLite only. No live provider, real player save, backend full suite or GitHub Actions.
-- **FROZEN_LOCAL_ACCEPTANCE_CANDIDATE / NOT LOCAL_ACCEPTED** pending exact-SHA Windows evidence.
-
-## NPL2-N15-11 — cross-genre N13 recipe authority boundaries LOCAL_ACCEPTED (2026-12-07)
-
-- Exact SHA: `7398df1771aa67b3fe2bc9021926d93495ad9612`; branch: `feature/npl2-n15-11-cross-genre-recipe-authority-20261207`.
-- User-forwarded OpenCode Windows evidence: 40 authority cases + 74 N13/N15-05 regressions + 167 N06/N07/N08/N15-09/N15-10 regressions = **281 passed / 0 failed**.
-- Production code unchanged. Five distinct reviewed genres × Saved/Ephemeral scopes; forged capability/write-set/edge proposals refused without cache/world mutation; valid bindings invalidated by changed snapshot or reviewed dependency.
-
-## NPL2-N15-10 — remaining four genres full-stack integration LOCAL_ACCEPTED (2026-12-07)
-
-- Exact SHA: `ca74f08042c97efff83ee812e31889b59a75a155`; branch: `feature/npl2-n15-10-remaining-genres-full-stack-20261207`.
-- User-forwarded OpenCode evidence: 4 focused + 36 recipe/URE/cross-genre regressions + 148 N08/N09/N10/N03/N04/N05/atomicity regressions = **188 passed / 0 failed**.
-- Four distinct wuxia, cultivation, modern workplace and science-fiction worlds each traversed N02 grant, actual URE2 Saved/Ephemeral multi-input/multi-output production, exact-event N04 task, N03/N04/N05 consumers and N08/N11/N12/N13 HTTP recipe path. Production code unchanged.
-
-## NPL2-N15-09 — ancient-world integration LOCAL_ACCEPTED (2026-12-07)
-
-- Exact SHA: `3fedc8ea1d0942996d0dbb0e635fec386765cacd`; branch: `feature/npl2-n15-09-ancient-world-minimal-20261207`.
-- User-forwarded OpenCode Windows result: 1 focused ancient-world integration pass + 107 cross-module regressions = **108 passed / 0 failed**. One test file changed (+21/-1); production code unchanged.
-- Sealed scope: ancient N02 grant, actual URE2 multi-input/multi-output Saved/Ephemeral settlement, exact-event N04 task, N03/N04/N05 accepted-event consumers, N08/N11/N12/N13 HTTP recipe, cooldown, cache/usage and persistence. N15-10 expands the same proof to four other genres.
-
-
-
-### N15-08 five-genre 365-day equivalent-time partition closure — LOCAL_ACCEPTED
-
-Exact SHA `dc8ac5f10a490aaa2e0dd4a79588e4c848f7ea4f`, branch `feature/npl2-n15-08-full-horizon-partition-20261207`. User-forwarded Windows evidence: five-genre 365-day partition suite 5 passed plus long-run/URE/N02/N04/atomicity regression 26 passed; **31 passed / 0 failed / 0 skipped**. All five distinct reviewed worlds matched at 7/30/365-day checkpoints under 360-minute and 720-minute partitions. Production code unchanged.
-
-### N15-06 verified recipe cache HTTP — LOCAL_ACCEPTED
-
-Exact SHA `d8c28f40a66db073eab45ebe03c27ec5c16d4096`, branch `feature/npl2-n15-06-recipe-cache-http-20261207`. User-forwarded Windows evidence: **161 passed / 0 failed** across the focused cache HTTP test and N13/N14/N08/URE consumer regressions. Production code unchanged.
-
-### N15-07 five-genre primitive consumer integration — LOCAL_ACCEPTED
-
-Exact SHA `f7f1ca481e3912d7fcc35c1d2a18639ca3611e2f`, branch `feature/npl2-n15-07-cross-genre-consumer-integration-20261207`. User-forwarded Windows-local evidence: 5 + 29 + 107 = **141 passed / 0 failed**. Production code unchanged. Finite cross-genre N03/N04/N05 owner integration through N11/N12/N13 HTTP consumers; sealed.
-
-### N15-04 bounded performance — LOCAL_ACCEPTED (2026-12-07)
-
-Branch `feature/npl2-n15-04-fix-sibling-receipts-20261207`, repair parent `f0c299397ac28b3818d16321c8e5f4ad5a6f6b73`, N15-03 LOCAL_ACCEPTED baseline SHA `9546bbe737ad7f72dc11c911f81295c6a6d48c54`. Candidate changes `turn_coordinator.py` plus the focused performance test and coordination/status documents. The direct Delay fixture now crosses an accepted F3 turn between N05 acceptance and N08 activation. The generic N05 queue reserves FIRE proposals belonging to active persisted N10 wait cursors; processes whose N10 patch completes in the current turn are not reserved, while a same-F7-thread deferred sibling's schedule remains pending until its own N10 continuation. The sibling regression checks intermediate schedule state and exact per-process receipt IDs. The 8-root maximum-load path remains part of the same four-test focused file. Fixed thresholds remain compile ≤5 s; real N08/N09 start turn ≤30 s; real N10 due turn ≤30 s and ≥0.25 due processes/s; combined ≤60 s; traced peak ≤128 MiB; Windows working set ≤768 MiB; zero live provider calls; fake primary and JEV/social-simulation call counts are recorded. Exact commands and evidence fields are in `docs/NPL_2_N15_EXECUTION.md`. The final candidate is **LOCAL_ACCEPTED** at exact SHA `2f803a227d17ba24c9156518fe439c1e467f83c8`: 191 passed / 0 failed; 8 due processes completed, 0.568 processes/s, 20.97s end-to-end, 7.4 MiB traced peak, zero live provider calls.
-
-### N15-03 multi-process long-run — LOCAL_ACCEPTED
-
-Exact SHA `9546bbe737ad7f72dc11c911f81295c6a6d48c54`; user-forwarded OpenCode Windows evidence: long-run 2 passed plus seven-file regression 244 passed; **246 passed / 0 failed / 0 skipped / 0 xfail**. Covers multi-process F7 lineage, 7/30/365-day saved progression, 730 turns, chunking-specific schedule revisions and SQLite backup/restore. Sealed branch preserved.
-
-### Historical handoff — N14-05 cross-turn integration
-
-N14-04 LOCAL_ACCEPTED at exact SHA `881ca31f8962d1ee3dcb87725348cb36e1dd46c7`: user-forwarded OpenCode Windows detached-worktree report, 208 + 45 + 2 + 1 = 256 passed / 0 failed / 0 skipped / 0 xfail; all four commands exit 0 (166.33s, 25.30s, 2.28s, 12.49s).
-
-N14-05 reuses the existing historical-court integration tests from exact SHA `e1b626482a62e8213c72c817df5ccdd55ab136af` without changing their assertions. N03 private rumor and scoped information transmission, N04 task, N05 schedule, N08 atomic composition, N09 persisted program, N10 Delay/resume, Saved/Ephemeral parity, F7 thread, SQLite reload and replay rejection; negative missing task source must leave the atomic group uncommitted. N11–N13 and URE contest/progress/evolution remain open.
-
-Branch: `feature/npl2-n14-05-cross-turn-integration-20261206`; parent: `881ca31f8962d1ee3dcb87725348cb36e1dd46c7`. Original N15-02 branch preserved. Production unchanged. From apps/api, sequentially:
-
-```powershell
-python -m pytest -q tests/test_npl2_n15_historical_court.py
-python -m pytest -q tests/test_npl2_entity_lifecycle.py tests/test_npl2_n03_social_information.py tests/test_npl2_n04_environment_task.py tests/test_npl2_n05_constraints_scheduling.py tests/test_npl2_n08_composition.py tests/test_npl2_n09_lifecycle.py tests/test_npl2_n10_scheduler.py tests/test_story_threads.py
-```
-
-Focused file: 2 tests; both commands must exit 0 with zero failures/skips/xfails. OpenCode read-only, exact frozen HEAD, fake providers and temporary SQLite only. No Actions or full suite. No N14/NPL2 formal exit.
-
-
-**2026-12-06 NPL2 full regression LOCAL_ACCEPTED:** exact SHA `92df0f87cfd1f0b06c5cf9e2af0e0b49cce068c6`; user-forwarded OpenCode detached Windows result: backend full 4781 passed / 0 failed / 3 skipped; frontend product-flow 1 passed / 0 failed; mixed-pool cross-genre regression 12 passed / 0 failed. This is not a main merge or NPL2 formal exit.
-
-**2026-12-06 N14-01/02/03 LOCAL_ACCEPTED:** N14-01 `287371c52784814223a2617de7d5094d1c8c2f6e`; N14-02 `24afa9155fee629098cbc527ffb2f555a49cd5b1`; N14-03 `caf112b5d06c9b512d52af5074d3ef28f846f66b`. Preserve these accepted slices; do not redo them.
-
-**2026-12-06 N14-04 implementation present / dedicated acceptance pending:** branch `feature/npl2-n14-04-regression-closure-20261206`, base `92df0f87cfd1f0b06c5cf9e2af0e0b49cce068c6`. Production fixes are inherited from accepted base: `narrative_consistency.py` reconstructs F3's N12 cooldown before exact external grant/pair reconciliation (commit `a62fd0969ea120d35a0638521f263f7f0d389e7b`); `legacy_state_view.py` maps WorldState v18-v20 fields to their actual schema ownership (commit `fb6e29e1f950fee76f3d1cc7451d49ac2c9d0cbb`). The N14-04 handoff adds scope and a dedicated local acceptance matrix; no duplicate production edits. **LOCAL_ACCEPTED** at the exact SHA recorded above. Commands: `docs/NPL_2_N14_EXECUTION.md`.
-
-**NPL2 phase boundary:** N14-01/02/03 remain accepted; N14-04 is the current bounded regression-closure candidate. Wider N14 multi-primitive/long-run integration, N15 formal exit, URE2 joint integration and NPL2 formal exit remain incomplete. F9 remains blocked.
-
-**2026-12-06 NPL2-N13 LOCAL_ACCEPTED:** exact user-reported SHA ae9e73f4741c174b5c10ad27bd75e1d88a8410fd; 145 passed / 0 failed / 0 skipped. N13 sealed.
-
-**2026-12-06 N14-01 LOCAL_ACCEPTED:** exact SHA 287371c52784814223a2617de7d5094d1c8c2f6e; user-reported 1 passed / 0 failed / 0 skipped. Actual F5 review -> saved F8 turn -> F6 local NPC -> F7 evidence -> F3 SQLite path.
-
-**2026-12-06 N14-02 LOCAL_ACCEPTED:** exact SHA 24afa9155fee629098cbc527ffb2f555a49cd5b1; user-reported Windows detached-worktree result: tests/test_npl2_n14_full_integration.py 1 passed (4.57s), tests/test_npl2_n14_ure_bridge.py 1 passed (4.24s); 2 passed / 0 failed / 0 skipped. N02 grant -> URE2 U07 multi-input/output -> N04 exact-event task -> F7 goal thread -> F3 SQLite; Saved/Ephemeral parity.
-
-**2026-12-06 N14-03 LOCAL_ACCEPTED:** exact SHA `caf112b5d06c9b512d52af5074d3ef28f846f66b`; user-reported Windows result: N14 full integration 1 passed, URE bridge 1 passed, `npm run test:n14-browser` 1 passed; 3 passed / 0 failed / 0 skipped.
-
-All N14 tests use synthetic worlds, Fake completion/JEV, loopback-only services and temporary SQLite. No real providers, real player saves, GitHub Actions acceptance or full NPL2 exit is implied. Browser test is read-only at acceptance time.
-
-**2026-12-06 NPL2-N10 LOCAL_ACCEPTED (finite scope):** user-forwarded OpenCode report \`work/eden-n10-accept-4c354ce.md\`, exact accepted candidate \`4c354ce1fd1df20fec40fc5162fac08d74c8f4657\` on \`feature/npl2-n10-cross-turn-scheduler-20261206\`. Six required commands all exit 0: N10 17, N08 47, N06/N09 86, N05/director opportunities 53, turn coordinator 14, story threads/session atomicity 53 = **270 passed / 0 failed / 0 skipped**. Separate event-retention regression 165 passed; FIRE-pin mutation probe effective. This is N10 finite acceptance only.
-
-**2026-12-06 NPL2-N10 LOCAL_ACCEPTED (finite scope):** user-forwarded OpenCode report `work/eden-n10-accept-4c354ce.md`, exact accepted candidate `4c354ce1fd1df20fec40fc5162fac08d74c8f4657` on `feature/npl2-n10-cross-turn-scheduler-20261206`. Six required commands all exit 0: N10 17, N08 47, N06/N09 86, N05/director opportunities 53, turn coordinator 14, story threads/session atomicity 53 = **270 passed / 0 failed / 0 skipped**. Separate event-retention regression 165 passed; FIRE-pin mutation probe effective. This is N10 finite acceptance only.
-
-**2026-12-06 NPL2-N11 LOCAL_ACCEPTED:** user-reported exact SHA `3e5815ce0e1456740d468273fe31719642ee8668`, ref `acceptance/n11-3e5815c`; user-reported `tests/test_story_threads.py` result **70 passed**. This chat verified that exact commit exists on GitHub. No claim is made here about unreported test groups or a main merge.
-
-**2026-12-06 NPL2-N12 FROZEN_LOCAL_ACCEPTANCE_CANDIDATE / NOT LOCAL_ACCEPTED:** branch `feature/npl2-n12-director-20261206`, based directly on N11 accepted SHA `3e5815ce0e1456740d468273fe31719642ee8668`; source/test checkpoints: implementation `b94118f33055a6a7beab7957164135a288c2ac98`, browser retry-coverage fix `f059e3c1022fa97f5bfb712528c0566daae7f44c`, and evidence-bound high-pressure guard `b44684edba6dba4dc264d36b83f3dad93e02b913`, and strict typed N11/N10 evidence plus relationship-category regression `b1e8311c295b99ffe3cf83f2c19abcb4cee2c586`; the frozen final candidate also includes status-only documentation handoff commits, whose exact branch HEAD is supplied in the coordinating chat. Implementation adds the six evidence families, six strategies, six categories, five per-turn styles, 60 in-game-minute F3-owned Director cooldown, WorldState v20 migration, Saved/Ephemeral style/idempotency propagation and the web selector. Existing budget manager and no-intervention path are reused. The cooldown gates Director interventions only; N03–N05 natural consequences, F6 actor behavior, URE settlement and N09/N10 scheduling remain independent. High-pressure style cannot create hardship or force character outcomes. See `NPL_2_N12_EXECUTION.md` for exact file list and Hermes matrix.
-
-**N12 test status:** no test command has been run by the ChatGPT development chat. Hermes is authorized for sequential, read-only local acceptance in one detached worktree at the exact SHA above. Stop at first failure; do not edit source or run the default full backend suite. N13 remains blocked until N12 is reported LOCAL_ACCEPTED.
-
-**2026-12-06 NPL2-N07 LOCAL_ACCEPTED:** exact tested SHA `c80a3c55af95a3e1ba9c9aea369fe2835ced0023`; user-forwarded OpenCode report records 52 + 102 + 66 = 220 unique local passes, no new failures. Finite condition-evaluation scope only; no main merge or full NPL2 exit.
-
-**2026-12-06 NPL2-N08 LOCAL_ACCEPTED:** user-forwarded OpenCode final report for exact checkpoint `c2654339018df50ed15a39d358403cb8eae266e5`: N08 **47 passed**; combined N06/N07 regression **115 passed**. This is finite N08 acceptance only; it does not establish N09/N10, full NPL2, full backend, real provider or real player-save acceptance. Earlier 31a 44 passed / 3 failed and its test-fixture diagnosis remain historical; see [N08 execution record](NPL_2_N08_EXECUTION.md).
-
-**2026-12-06 NPL2-N09 LOCAL_ACCEPTED (finite scope):** OpenCode final report `work/eden-n09-recheck-2fa2.md`; verified tested SHA `2fa2cd431818fc3fd9acf5fc2104214b5cfac3d9` (the GitHub branch ref observed before this documentation commit; note user message contained a differing `...3bd9...` transcription). Windows results: N09 23, F7 52, N08 47, F3 save 11, N06 63, N07 52 = **248 passed, 0 failed, 0 skipped**. Production unchanged from `56cb6804941efc3bd72b972c0333ac8912f11b6e` after the tested code checkpoint. Real Saved/Ephemeral HTTP resolved and injected 409 rollback passed. Merge/Split passed at real F3 service level, not HTTP end-to-end. Abandoned full F3 path, HTTP Merge/Split end-to-end, concurrent processes, real providers/saves and full backend remain unverified. No blocking reproducible product defect found. See [N09 execution record](NPL_2_N09_EXECUTION.md).
-
-**NPL2 phase boundary:** N09–N13 have finite user-reported LOCAL_ACCEPTED dispositions at their recorded exact SHAs. N14-01/02/03 are accepted bounded slices; N14-04 is the current regression-closure candidate. Wider N14 multi-primitive/long-run integration and N15 formal exit remain pending. No main merge, live provider or real player-save acceptance is implied.
-
-**2026-12-05 NPL2-N01:** LOCAL_ACCEPTED, exact user-forwarded OpenCode PASS SHA 7605228082779583c63f7b5a1c8d19bf8305283f: 156 focused; full backend 4379 passed/3 existing skips/0 failed; Web and Windows pass. No main merge implied.
-
-**2026-12-05 NPL2-N02:** Code/test freeze SHA 86fbeae495501ee98ed67c8179f0638435e78c5e on feature/npl2-n02-chat-integrated-20261205, followed by documentation-only handoff commits. Reviewed resource transfer, authorized ordinary item lifecycle with F2/F3, actual coordinator selection, retained identity and SQLite append rollback; historical NPL1 V1-V5 preserved. **NOT LOCAL_ACCEPTED**: tests not executed by ChatGPT; read the exact targeted selective Windows matrix in docs/NPL_2_N02_EXECUTION.md. No GitHub Actions, no compulsory backend full suite each feature, no N03 development until N02 acceptance. New legacy characters/factions/locations are not enabled by the N02 ordinary-item consumer.
-
-**2026-12-05 NPL2-N02 targeted authorization follow-up:** OpenCode-reported scoped local PASS at exact 569e592278c36540a6c21bb9b26fe626e80d0298: 62 N02 / 337 historical / 144 existing review-compiler; Web/Windows and atomic SQLite rollback passed. Three *coverage gaps*, not known failures, are now backed by new tests at code SHA e9093fb1d53dc8c3aa83ca0c39f2cf9af08a2360 (ReviewConflict/manual revision, compiled model lifecycle stripping, ninth-definition reject); no production changes. New SHA remains **PENDING_TARGETED_RECHECK / NOT LOCAL_ACCEPTED**. Run only the three named cases in docs/NPL_2_N02_EXECUTION.md in a detached worktree; do not rerun the full previous matrix absent a real regression. No GitHub Actions, real provider or main merge.
-
-**2026-12-05 NPL2-N02 LOCAL_ACCEPTED:** user-forwarded OpenCode selective Windows evidence at exact `7cc7b62cb7e4896a93bbf986ea7545d186e74a91`: first code baseline 62 N02 + 337 historical + 144 review/compiler passes, Web typecheck/product-flow and isolated Windows Save/backup/restore/retry checks PASS; three new authorization gaps tested 6 passed and affected files 61 passed. Only three tests and four docs changed after first PASS, no production difference; backend full pytest stopped and **not** passed. Explicitly bounded pre-reviewed ordinary items, resource operations and real SQLite rollback only; no main merge.
-
-**2026-12-05 NPL2-N03 STARTED:** fresh branch `feature/npl2-n03-social-information-20261205` from accepted N02 exact SHA; reviewed six social/information operation family v1, actor-evidence gating, F2/F3 and real coordinator consumer, scoped information recipients and conditional dynamic group permissions with authoritative faction roster, existing Saved/Ephemeral transaction and model stripping. Current **FROZEN_LOCAL_ACCEPTANCE_CANDIDATE / UNTESTED**. See `docs/NPL_2_N03_EXECUTION.md` for exact code/test checkpoint, boundaries, selective Windows commands and exclusions. Not an NPL2 stage exit; no GitHub Actions or real models. No N04 until N03 disposition.
-
-**2026-12-05 NPL2-N03 LOCAL_ACCEPTED:** exact `f004cc5d22a19ec5fcac390dae1553bf4550e0cc`, user-forwarded OpenCode bounded PASS; original four failed/unexecuted instances all passed, changed file 19 passed/0 skipped, production tree unchanged vs d5cfbef, previous 7 and 49 passes retained. Migration only projected known_by_refs; authorized JSON reload/real F3 representative and dual APIs/SQLite rollback-retry-409 passed; original worktree unchanged. Full backend, historical schema upgrade, Web, real model and real saves not run. No main merge implied.
-
-**2026-12-05 NPL2-N04:** serial branch `feature/npl2-n04-environment-task-20261205` directly inherits accepted N03, current code/test checkpoint `475a1e2963694b841fabd7615bf6fa01dd50f42c`. Actual reviewed finite environment/task v1 (six new operations plus existing F7 open), F2/F3, clock-scoped location/ordinary-rule eligibility, issuer closure, voluntary task offer and owner objective state, real API tests and persisted receipts. **FROZEN_LOCAL_ACCEPTANCE_CANDIDATE / NOT LOCAL_ACCEPTED**. Scope, limitations, changed files and selected Windows commands in `docs/NPL_2_N04_EXECUTION.md`. No test execution by development chat, no GitHub Actions, no default backend full or N05 pending disposition.
-
-**2026-12-05 NPL2-N04 LOCAL_ACCEPTED:** exact `c10669b0ac8fcf1fda6b320e923706a84ddf8ec5`; user-forwarded Windows selective PASS: 31+7+390+24=452 backend passed, 0 failure/skip, Web typecheck/product-flow, real dual API and SQLite rollback/retry. Original workspace unchanged. Full backend, historical schema upgrade, native Windows launcher smoke, promotion/recipe-specific negatives, pruning, dedicated frontend assertions and real provider/saves unrun. Foreign owner/paired opportunity refusal probes are narrower than repository regressions. V1/V3 same-name ordinary decline rules may be affected by N04 modifiers; do not generalize dedicated V2/V4/V5 refusal protection. N04 source unchanged; no main merge.
-
-**2026-12-05 NPL2-N05:** serial branch `feature/npl2-n05-constraints-scheduling-20261205` from accepted N04. Code/test checkpoint `926ac4daa2e395790097ca971858ff0fd6d0bd93`; six registered finite constraint/scheduling operations, stable pending identity, accepted game-time boundary, owner cancel/reschedule, bounded goal watch, F2/F3/F8 consumer, receipt validation, bounded retention, atomic Saved/Ephemeral tests. All 25 names registered in finite contracts, not full NPL2. **FROZEN_LOCAL_ACCEPTANCE_CANDIDATE / NOT LOCAL_ACCEPTED.** No tests run by developer chat. See `docs/NPL_2_N05_EXECUTION.md` for scope/limitations, exact files and selective local matrix. No Actions or default backend full. No N06 before actual acceptance.
-
-**2026-12-05 NPL2-N05 targeted follow-up:** exact d135550c24adf8635506462d150d394def957944 user-forwarded selective local PASS (442 backend, zero failures/skips; Web/product-flow PASS). Two critical unverified authorization paths now have new integrated tests at e22b656ade7c083db327f921b6b45d542bf17e3c: due schedule inert in real read-only preview; real F3 fail-closed warning/atomic pending-state preservation and retry. No production change. **PENDING_TARGETED_RECHECK / NOT LOCAL_ACCEPTED**; only two new cases and changed file in docs/NPL_2_N05_EXECUTION.md required. Preserve all other exclusions (promotion/recipe, schema, native launcher, dedicated UI, probes only, mixed retention, real models/saves and full backend). No GitHub Actions or N06.
-
-**2026-12-06 NPL2-N05 LOCAL_ACCEPTED:** exact `7c0e28773275154c9444da30fc3d772b85cd1a41`; user-forwarded Windows first matrix 442 backend PASS / 0 failed or skipped and Web typecheck/product-flow; new critical boundary cases 2 passed and full changed N05 file 23 passed / 0 failures or skips, production and frontend unchanged. External mutation probes confirmed assertion sensitivity. Original workspace unchanged. Retain fake preview route, one failure-warning cause, probe-only control/capacity, mixed retention, dedicated promotion/recipe, historical schema, native launcher, specific UI, full backend and real provider/saves exclusions. No main merge.
-
-**2026-12-06 NPL2-N06:** serial branch `feature/npl2-n06-typed-dsl-20261206` directly from accepted N05. Production/test checkpoint `3e3069dcd468e4669c8b234963b1093591398b44`. Versioned typed static AST, six structures, eight condition families, all 25 capability references, scope/owner/version/budget/dependency/snapshot binding, normalization and V5 preservation. Actual world review, compiler stripping, Saved review-receipt creation/read, Ephemeral request and save validation. No program execution or runtime condition evaluation (N07/N08/N09). **FROZEN_LOCAL_ACCEPTANCE_CANDIDATE / NOT LOCAL_ACCEPTED**. See `docs/NPL_2_N06_EXECUTION.md` for exact scope and selective commands. No tests run here, no Actions/default full suite, no N07 before actual disposition.
-
-**2026-12-06 NPL2-N06 PENDING_TARGETED_RECHECK:** candidate `b9797e6cbb9372692a021be7a2891ac1d307fee8` 448 passed / 1 failed (62+90+75+221 passed); actual review test stopped at immutable world-ID guard due to unrelated draft fixture. Test-only repair `7978f653582757929f585a7df232aaa5dcd91a14` uses same synthetic world, preserves identity guard, N06 rejection, revision/storage atomicity and canonical confirmation/reload. No production change; final first report pending. Recheck failed case and changed N06 file only; preserve other passing batches. See docs/NPL_2_N06_EXECUTION.md. NOT LOCAL_ACCEPTED; no N07, Actions or default full suite.
-
-**2026-12-06 NPL2-N06 LOCAL_ACCEPTED:** exact `4be37e19817ab26e6452c99fce09143a5afbdcbe`; user-forwarded actual local repair logs 1 passed former failed case, 63 passed full N06 file, exit codes 0, other unchanged batches 90+75+221 passed (449 total, do not double-count single rerun). Test/document-only repair; production identical. Final OpenCode report pending; later concrete findings may reopen affected scope. Static DSL only, not runtime condition evaluation, execution, real providers/saves or backend full suite. No main merge.
-
-**2026-12-06 NPL2-N07:** serial branch `feature/npl2-n07-condition-evaluation-20261206` from accepted N06, code/test checkpoint `3ca721473ad5cb5f13083c7f68ff00cb481e0e68`. Eight scoped condition families, three-valued logic, actual branch decisions, trigger/stop guards, N02–N05 authoritative reads, explicit N03 disclosure, snapshot/world/observer proof freshness, actual player-only read-only Saved/Ephemeral preview routes and tests. **FROZEN_LOCAL_ACCEPTANCE_CANDIDATE / NOT LOCAL_ACCEPTED**; no developer-chat test execution. See `docs/NPL_2_N07_EXECUTION.md` for finite visibility contract, limitations and selective local matrix. No Actions/default full suite, no N08 before actual disposition.
-
-**2026-12-06 NPL2-N07 PENDING_TARGETED_RECHECK:** initial `c7d0e5f6b24bcfbd54618d1a84aebd017903c8b1` user-forwarded 50 passed/2 failed N07, 102 + 66 other passes. Two fixture binding mismatches blocked intended paths; test-only repair `33113c35ea5deb80f2dd1b6cc117f2784df56c30` binds real item/state_change and constraint/apply, retains actual transitions and guards. No production change. N07 NOT LOCAL_ACCEPTED; recheck two failed cases and entire N07 file only, preserve unchanged prior evidence. Final first report pending. N06 acceptance remains bounded static combined evidence, not full or single-SHA retest. See docs/NPL_2_N07_EXECUTION.md. No N08, Actions or default full suite.
-
-**2026-12-05 current disposition:** URE2-U12 LOCAL_ACCEPTED / finite URE2 exit at tested SHA `411bfd3e3d397831febce97ab1c7ed2d14d90e5e`. User-forwarded Windows PASS: focused 221, full 4370 passed / 3 skipped / 0 failed, both 100-turn workloads and U05 all targets, Web and Windows pass. See docs/URE_2_U12_EXECUTION.md final disposition for precise metrics, scope limits and report paths. No main merge implied. Next serial feature NPL2-N01 typed capability registry and real dispatch, from accepted successor tree; retain bilateral anonymous Saved API and ephemeral browser coverage obligations. No Actions gate. No N01 implementation or local acceptance claimed yet.
-
-> 以下旧 U11/U12 当前状态描述为历史记录，以上述最新裁定为准。
-
-- **2026-12-05 最新分工：** 当前一个 ChatGPT 普通聊天独占架构、源码、测试、文档、修复和全部项目写入；Codex 仅做只读调度、检查、状态核对和证据转发；OpenCode 仅做 Windows 本机完整功能只读验收。详见总方案 §0.16 与 [工作流](OPENCODE_WORKFLOW.md)。
-- **URE2-U10：LOCAL_ACCEPTED。** 精确验收候选分支 `feature/ure2-u10-chat-integrated-20261205`，SHA `52018a9b100d494e85e72d8d2555a30b26743722`。本机后端全量 4288 passed / 3 existing conditional skips / 0 failed；U10 专项 90 passed；修复回归模块 21 passed；前端 typecheck、21 单测、4 评审页测试、1 product-flow、build 均通过；Windows CheckOnly、隔离启动、存档恢复、幂等性和停服端口检查通过。验收报告：`C:\Users\欲望钟摆\Documents\Codex\2026-12-05\new-chat\work\eden-u10-acceptance-52018a9.md`；日志为同目录 `log-u10-52018a9-*`。这是本机技术验收，不代表候选已合并 main。
-- **当前功能：URE2-U11 AI 配方提议接口。** 从 U10 精确验收候选继承，继续完成已有 recipe admission / bridge / consumer / dependency-cache 骨架与真实玩家、NPC 消费者集成。执行分支和最新 SHA 以 `ACTIVE_WORK.md` 及 GitHub 远端事实为准。
-- **URE2 其他状态：** U05 已恢复开发资格但尚未满足完整验收矩阵；U11 不得让模型提议 U05 contest 或 U06 progress 权限。U12 是 URE2 整体正式退出门槛。URE2 尚未正式退出，NPL2、F9、F11、F10 仍按总路线顺序执行。
-- **本地统一验收：** 每个完整功能冻结精确分支 / SHA，由 OpenCode 在 Windows 隔离环境执行功能矩阵并回传实际日志；失败由当前 ChatGPT 聊天修复。GitHub 仅交付 / 备份 / 追溯，不手动触发、不等待、不依赖 Actions。
-- **项目写入纪律：** 只有当前 ChatGPT 普通聊天可修改源码、测试、文档、配置、迁移、资产及 GitHub；Codex 和 OpenCode 均无项目写权限。保留既有提交，不强推、不覆盖成果，不访问真实用户存档或真实 provider。
+- **2026-12-05 用户最新决定：** 一个 ChatGPT 普通聊天独占开发、架构与修复；OpenCode 仅负责本机验收与证据回传。禁止 Work、Workbench、Codex 和 Codex 编码额度。详见总方案 §0.16 与 [工作流](OPENCODE_WORKFLOW.md)。
+- **本地统一验收：** 当前完整功能完成后，冻结分支和准确 SHA，OpenCode 安全同步至 D:\BaiduNetdiskDownload\Project Eden 并执行完整功能矩阵；失败回传原聊天修复，成功记录 LOCAL_ACCEPTED。GitHub 仅备份/交付，不手动触发、不等待、不依赖 Actions；平台合并限制另记。
+- **当前功能：** URE2-U10，仍在开发，未完成本机正式验收。活动分支 feature/ure2-u10-chat-completion；准确候选和交接以该分支最新远端事实及 ACTIVE_WORK.md 为准，不把历史 SHA 当最终候选。此次只修改工作流，不改变 U10 代码、不派新功能。
+- **正式路线：** URE2（含已恢复开发资格的 U05）→ NPL2 → F9 → F11 → F10；原已验收事实、旧 PR 与分支保留。禁止真实游戏 provider、真实小说、真实存档及敏感凭证；未确认调度方式前不声称自动调度启用。
 
 ## 2026-12-04 历史工作流快照（被 2026-12-05 规则取代）
 
@@ -1792,27 +1651,3 @@ Next unique task: **F7-E11 三至五 NPC 的端到端合作/竞争闭环首个�
 - 已验收：F3 当前接受的 goal/plan/task/opportunity effects 创建稳定根线程；只有新接受的 jointly-known shared occurrence 才能 Merge；只有精确持久 merge parent 的 jointly-known direct causal fork 才能 Split。完成/失败/放弃目标在活动计划、任务、开放机会或 in-flight travel 存在时保持 resolving；计划放弃不取消已开始的物理旅行，必须等后端接受 arrival 才能闭合。
 - Primary Director 只读取 director-only 持久身份/谱系；持久叶节点状态优先于有界临时图，Actor/NPC 不获得额外知识。保存/恢复、事件裁剪、重复请求 409、saved/ephemeral parity、rollback/retry 与提示词消费均有回归。
 - **不在本批次范围内**：global-ending/branch-result semantics、玩家结局 UI、F9 长程跨题材验收、F7 整体退出。单一局部线程终态不得推断全局结局。下一任务是审计真实全局结局消费者并定义 F3 权威结果契约；不得先添加无人消费的字段。
-
-
-## 2026-12-06 — N07 finite LOCAL_ACCEPTED (final local report)
-
-Exact tested SHA `c80a3c55af95a3e1ba9c9aea369fe2835ced0023`: user-forwarded final OpenCode Windows report `work/eden-n07-recheck-c80a3c5.md`, no additional failures or issues requiring repair. All three batches actually rerun at this same SHA: N07 52 passed, N06/legacy narrative 102 passed, entity/N03–N05 66 passed (220 distinct test instances total); two targeted repaired cases 2 passed, included in 52, not counted twice. The real item introduce/state_change/depart and active/expired constraint transitions drove expected branch changes; both targeted mutation probes caused their corresponding tests to fail. Compared to c7d0e5f, only the N07 test and four documents changed, no production changes. **LOCAL_ACCEPTED for finite N07 condition evaluation and read-only previews**; no full backend, frontend, Windows end-to-end, live providers, real saves, cross-turn or composition execution coverage. Other condition families were not individually audited for assertion strength. Evidence is user-forwarded; developer chat did not open local report directly. No main merge or Actions. N08 is the next serial feature, from the accepted successor tree; preserve this tested SHA and its production tree.
-
-
-### 2026-12-06 — N08 integrated implementation checkpoint
-- N07 finite LOCAL_ACCEPTED: exact tested SHA c80a3c55af95a3e1ba9c9aea369fe2835ced0023; 220 unique passes at that SHA; report and limitations in N07 execution record. Documentation successor ddd219218cc35aae74d9a23709e5c9702414dc4f.
-- Current serial feature: N08, branch feature/npl2-n08-composition-execution-20261206, code/test checkpoint 9374704c04e0dac7a06ba33d90d3138a4b724c83. Actual F2/F3 owner composition integrated in the shared Saved/Ephemeral coordinator. See [N08 execution record](./NPL_2_N08_EXECUTION.md) for implementation, limitations and selective Windows matrix.
-- IN_PROGRESS / NOT LOCAL_ACCEPTED. Temporal boundaries are not persisted cross-turn execution; player-authorized transfer within a composite is still unresolved. No local execution by the development chat; OpenCode checkpoint evidence pending. No N09 advancement, no Actions acceptance, no full suite by default.
-
-
-### 2026-12-06 — N08 finite-stage candidate replaces incomplete checkpoint
-- N08 same-stage implementation candidate frozen for targeted local acceptance. Code/test SHA `f44d031cd32a32002196bd8a1722cb39db942d12` (descendant of `0bccca3730c24c6c0cd8bd9426628f3e2d55f5e0`); branch `feature/npl2-n08-composition-execution-20261206`. Player-authorized resource transfer now follows actual F8 fixed-target selection, F2 conservation, F3 canonical time-bearing receipt and atomic subsequent graph. Standalone model/legacy transfer for reserved entry is rejected. Required late failure rejects the entire turn before dispatch; exact receipts and player-scoped presentation retained.
-- N09 owns persisted execution cursor/lifecycle; N10 owns cross-turn delay/repeat scheduling/resume. No claim of these in N08. Existing one-player-action entry and conservative parallel conflicts remain explicit boundaries. No N09 advancement; NOT LOCAL_ACCEPTED pending OpenCode evidence. See NPL_2_N08_EXECUTION.md for scope and selective five-group local matrix. No Actions acceptance, no default full suite.
-
-
-## 2026-12-06 — N14 browser integration accepted; N15-01 started
-
-- N14-03 exact candidate `caf112b5d06c9b512d52af5074d3ef28f846f66b` was reported by the user as Windows `LOCAL_ACCEPTED`: API `test_npl2_n14_full_integration.py` 1 passed, API `test_npl2_n14_ure_bridge.py` 1 passed, Web `npm run test:n14-browser` 1 passed; total 3 passed / 0 failed / 0 skipped. The only change relative to the preceding candidate was the browser test file; no production code changed.
-- This is bounded N14-03 acceptance, not NPL2 formal exit. NPL2 architecture still requires N01–N15, all 25 operation consumers, five-genre and 7/30/365-day long-run matrices, negative/security/rollback/performance evidence and URE2 joint integration.
-- N15-01 candidate branch: `feature/npl2-n15-cross-genre-integration-20261206`, based on exact N14 candidate `caf112b5d06c9b512d52af5074d3ef28f846f66b`. Adds a five-case cross-genre NPL2 → URE2 actual consumer test. It exercises F5 manual review, N02 grant, F8 options, URE2 multi-input/multi-output settlement, N04 exact-event task creation, F7 goal-thread projection, and F3 saved/ephemeral parity, reload and replay rejection.
-- Candidate is **NOT LOCAL_ACCEPTED** pending OpenCode's read-only Windows run of `python -m pytest -q tests/test_npl2_n15_cross_genre.py` and the documented N14/N02/N04 regression group in `docs/NPL_2_N15_EXECUTION.md`. Expected new-file collection is five parameter cases; record actual counts and logs. No production change, real provider, real save, full backend suite or Actions acceptance.

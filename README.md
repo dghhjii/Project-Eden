@@ -6,16 +6,18 @@ Project Eden 是一款 Windows 本地运行、通过浏览器访问的 AI 原生
 
 ## 从哪里开始
 
+**开发聊天接手或恢复：首先读取 [统一开发入口 DEVELOPMENT_ENTRY.md](DEVELOPMENT_ENTRY.md)，然后按其中协议核对 ACTIVE_WORK 和远端候选。**
+
 | 想了解什么 | 应该看哪里 |
 | --- | --- |
 | Eden 要做成什么、功能属于哪个阶段 | [项目总方案](docs/PROJECT_MASTER_PLAN.md) 定义产品、架构原则与阶段顺序。[路线图](docs/ROADMAP.md) 展开各阶段的交付和验收。 |
-| 接手今天的工作 | 先读[当前项目状态](docs/PROJECT_STATUS.md#当前快照)和[单聊天开发与本地验收工作流](docs/OPENCODE_WORKFLOW.md)；[URE2 历史协调记录](docs/URE_2_PARALLEL_COORDINATION.md)只用于追溯旧五窗口分支、PR 和证据，不再用于实时派工。 |
+| 接手今天的工作 | [统一开发入口](DEVELOPMENT_ENTRY.md) → [动态交接](ACTIVE_WORK.md) → 实际远端分支与验收证据。 |
 | 一个游戏回合如何运行、应改哪段代码 | [运行架构与代码地图](docs/ARCHITECTURE.md) 把职责、实现文件和回归测试放在一起。[基础契约](docs/FOUNDATION_CONTRACTS.md) 解释状态所有权和依赖边界。 |
 | 核实一个能力是否验收、当时测了哪些路径 | 查 [F3 状态与持久化](docs/F3_ACCEPTANCE_MATRIX.md)、[F4 协调与路由](docs/F4_ACCEPTANCE_MATRIX.md)、[F5 世界构筑](docs/F5_ACCEPTANCE_MATRIX.md)、[F6 人物](docs/F6_ACCEPTANCE_MATRIX.md)的验收矩阵。F7 见 [F7 正式退出矩阵](docs/F7_ACCEPTANCE_MATRIX.md) 与[导演计划 §10](docs/F7_EMERGENT_NARRATIVE_DIRECTOR_PLAN.md)。URE 正式验收见 [URE 执行方案](docs/UNIVERSAL_RESOLUTION_ENGINE_PLAN.md)，NPL 正式验收见 [NPL 执行方案](docs/NARRATIVE_PRIMITIVE_LIBRARY_PLAN.md)，F8 正式验收见 [F8 执行方案](docs/F8_PLAYER_INTEGRATION_PLAN.md)。 |
 | 追溯一次设计调整 | 查[历史决策](docs/PROJECT_HISTORY_AND_DECISIONS.md)和相关合并 PR。[2026-11-30 架构审计](docs/ARCHITECTURE_AUDIT_2026-11-30.md)保留当时的基线。 |
-| 开始一个开发批次 | 由唯一 ChatGPT 普通聊天串行实施架构、代码、测试、文档与修复；Codex 仅只读调度 / 检查 / 转发；OpenCode 只在本机同步精确完整候选并验收。GitHub 仅交付与备份，不等待 CI。先按[工程规则](AGENTS.md)和[工作流](docs/OPENCODE_WORKFLOW.md)检查本地仓库与 ACTIVE_WORK.md。 |
+| 开始一个开发批次 | 单普通 ChatGPT 聊天开发，GitHub 正式验收，OpenCode 仅按需只读辅助。见 [验收规范](docs/GITHUB_ACCEPTANCE_POLICY.md)。 |
 
-阶段顺序见[总方案 §25](docs/PROJECT_MASTER_PLAN.md#25-总开发顺序)。F7、URE 1.0、NPL 1.0 与 [F8 玩家流程](https://github.com/dghhjii/Project-Eden/pull/266#issuecomment-7364637799) 已正式有限验收；当前按串行路线推进 URE 2.0（U01–U12，含恢复开发资格但仍未完成的 U05）；U10 已本机验收通过，下一项为 U11 AI 配方提议接口。URE2 整体退出后再进入 NPL 2.0（N01–N15）、F9、F11 和最后的 F10。旧并行分支与 PR 保留为历史候选，须按当前代码和依赖逐项评估。详见 [F8 后交接](docs/POST_F8_ENGINE_EXPANSION.md) 和 [OpenCode 工作流](docs/OPENCODE_WORKFLOW.md)。
+阶段顺序见[总方案 §25](docs/PROJECT_MASTER_PLAN.md#25-总开发顺序)：F8 → URE2 → NPL2 → F9 → F11 → F10。当前任务以 [ACTIVE_WORK](ACTIVE_WORK.md) 和远端事实为准，不根据历史快照重新开始。
 
 ## 技术架构
 
