@@ -89,7 +89,8 @@ def build_action_validation_context(
     application turn. The default empty scope preserves the ordinary future-event
     rejection rule for external/current-snapshot validation.
     """
-    world_snapshot = world.model_copy(deep=True)
+    from app.services.npl3_spawn import project_world
+    world_snapshot = project_world(world,state).model_copy(deep=True)
     state_snapshot = state.model_copy(deep=True)
 
     entity_catalog = build_legacy_entity_catalog(world_snapshot, state_snapshot)

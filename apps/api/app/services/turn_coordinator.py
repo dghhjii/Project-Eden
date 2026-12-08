@@ -220,6 +220,11 @@ async def coordinate_turn(
             current_state, _ = migrate_world_state(request.world, current_state)
         except (ValueError, TypeError):
             raise TurnRejected("primary_rejected") from None
+    from app.services.npl3_spawn import project_world
+    try:
+        request=request.model_copy(update={"world":project_world(request.world,current_state)})
+    except (ValueError,TypeError,KeyError):
+        raise TurnRejected("primary_rejected") from None
     from app.services.ure_cohort_initialization import read_cohort_record, validate_cohort_snapshot
     try:
         validate_cohort_snapshot(request.world, current_state)

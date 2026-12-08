@@ -386,6 +386,8 @@ def migrate_world_state(
             for row in state.entity_states):
         raise ValueError("legacy snapshot cannot supply NPL3 authority")
     state.schema_version = CURRENT_WORLD_STATE_SCHEMA_VERSION
+    from app.services.npl3_spawn import project_world
+    world=project_world(world,state)
     validate_extension_entity_states(world, state)
     from app.services.npl_entity_capabilities import validate_lifecycle_snapshot
     validate_lifecycle_snapshot(world, state)
@@ -1362,6 +1364,8 @@ class StateTransitionService:
         accepted_npc_claim_events: list[str] | None = None,
     ) -> tuple[WorldState, list[str]]:
         """Accept a bounded same-turn intent batch; only this service writes world facts."""
+        from app.services.npl3_spawn import project_world
+        world=project_world(world,current_state)
         if (
             proposal.base_digest != social_proposal_base_digest(current_state)
             or proposal.evaluated_turn != current_state.turn_index
@@ -1775,6 +1779,8 @@ class StateTransitionService:
     @staticmethod
     def apply_npc_recipe_turn(world, current_state, plan_id, *, scope):
         """F3 independently rebinds and recomputes a selected accepted F6 plan."""
+        from app.services.npl3_spawn import project_world
+        world=project_world(world,current_state)
         from app.services.action_executor import execute_npc_recipe
         from app.services.ure_dynamic_recipe import bind_dynamic_recipe, settle_dynamic_recipe
         from app.services.ure_npc_recipe import accepted_recipe_plan
@@ -1911,6 +1917,8 @@ class StateTransitionService:
         _npc_recipe_admissions=(), _n08_player_plan=None, _oae_local_consents=(),
     ) -> tuple[WorldState, list[str]]:
         """Validate model-proposed state changes, then apply them deterministically."""
+        from app.services.npl3_spawn import project_world
+        world=project_world(world,current_state)
         from app.services.npl3_life import dead, revival_command
         if (turn_index>current_state.turn_index and dead(world,current_state)
                 and not (delta==StateDelta(time_advance_minutes=0)

@@ -157,6 +157,8 @@ def _candidate(world, previous, state, faction_id, policy, boundary, scope):
 
 
 def proposals_for(world, previous, state, *, scope):
+    from app.services.npl3_spawn import project_world
+    world=project_world(world,state)
     if (state.turn_index != previous.turn_index + 1
             or not 0 < clock(state) - clock(previous) <= 720):
         return ()
@@ -182,6 +184,8 @@ def proposals_for(world, previous, state, *, scope):
 
 
 def candidate_state(world, previous, state, proposal, *, scope):
+    from app.services.npl3_spawn import project_world
+    world=project_world(world,state)
     if proposal not in proposals_for(world, previous, state, scope=scope):
         raise ValueError("OAE shift is not due or eligible")
     expected = state.model_copy(deep=True)

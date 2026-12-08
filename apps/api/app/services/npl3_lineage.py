@@ -133,8 +133,9 @@ def active_edges(world,state):
     pending=_pending(world)
     accepted={(spec.parent_id,spec.child_id) for entry in pending.values()
               for spec in [entry[1]] if _record(state,entry) is not None}
+    from app.services.npl3_spawn import lineage_edges
     return tuple(edge for edge in reviewed_edges(world) if edge.recognition_event_id is None
-                 or (edge.parent_id,edge.child_id) in accepted)
+                 or (edge.parent_id,edge.child_id) in accepted)+lineage_edges(world,state)
 
 
 def validate_snapshot(world,state):

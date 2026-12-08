@@ -22,6 +22,8 @@ def propose_local_task_plans(
     Forecast only; neither route promises success or completes the task.
     No new goals, arbitrary location discovery, or repeated terminal plan.
     """
+    from app.services.npl3_spawn import project_world
+    world=project_world(world,state)
     if len(state.npc_plans) >= MAX_PLANS:
         return ()
     capacity = min(MAX_CREATIONS, MAX_PLANS - len(state.npc_plans))

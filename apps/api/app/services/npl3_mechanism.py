@@ -70,7 +70,7 @@ class Trigger(DomainModel):
 class EffectStep(DomainModel):
     kind: Literal["credit", "debit", "set", "copy_attribute", "transfer", "create_asset", "consume_asset",
                   "copy_asset", "lease_ability", "transfer_asset", "consume_inventory", "reviewed_capability",
-                  "teleport", "inspect_actor", "inspect_event", "forecast_rule", "order_open", "order_deliver", "order_cancel", "space_enter", "space_exit", "space_store", "space_take", "life_restore", "life_extend", "life_protect", "life_revive", "inspect_mind", "lineage_recognize", "space_produce"]
+                  "teleport", "inspect_actor", "inspect_event", "forecast_rule", "order_open", "order_deliver", "order_cancel", "space_enter", "space_exit", "space_store", "space_take", "life_restore", "life_extend", "life_protect", "life_revive", "inspect_mind", "lineage_recognize", "space_produce", "spawn_group"]
     attribute: StrictStr | None = Field(default=None, max_length=64)
     amount: Expression | None = None
     random_max: Expression | None = None
@@ -350,6 +350,8 @@ def select_refs(world, state, owner, selector):
     """Resolve a bounded dynamic scope from the existing authority at call time.
     Future OAE2/effect consumers must separately prove write permissions.
     """
+    from app.services.npl3_spawn import project_world
+    world=project_world(world,state)
     validate_selector(selector, world)
     characters = {c.id for c in world.world_bible.characters}
     if owner not in characters:
@@ -547,6 +549,8 @@ def validate_definitions(world):
     policy(world)
     from app.services.npl3_insight import grants
     grants(world)
+    from app.services.npl3_spawn import templates as spawn_templates
+    spawn_templates(world)
     configs(world)
 
 
@@ -576,6 +580,9 @@ def cursor_for(state, entity, fingerprint):
 
 
 def validate_snapshot(world, state):
+    from app.services.npl3_spawn import validate_snapshot as validate_spawn,project_world
+    validate_spawn(world,state)
+    world=project_world(world,state)
     from app.services.npl3_lineage import validate_snapshot as validate_lineage
     validate_lineage(world,state)
     from app.services.npl3_effects import validate_assets
@@ -942,6 +949,8 @@ def observe_periods(world, previous, state):
 
 
 def apply_due(world, previous, state, *, manual=None, receipts=(), scope=("ephemeral","ephemeral"), phase=None):
+    from app.services.npl3_spawn import project_world
+    world=project_world(world,state)
     from app.services.state_transition import StateTransitionService
     if manual is None and phase != "reviewed":
         state = StateTransitionService.apply_npl3_period_observations(world, previous, state)

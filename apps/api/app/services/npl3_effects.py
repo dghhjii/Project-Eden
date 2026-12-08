@@ -188,6 +188,10 @@ def _attribute(package,key):
 def _validate_step(world,package,spec,step,*,cost=False):
     if cost and (step.kind not in {"debit","consume_asset","consume_inventory"} or step.minimum_level!=1):
         raise ValueError("costs must be unconditional debits")
+    if step.kind=="spawn_group":
+        from app.services.npl3_spawn import validate_step as validate_spawn_step
+        validate_spawn_step(world,spec,step)
+        return
     if step.kind=="lineage_recognize":
         from app.services.npl3_lineage import validate_step as validate_lineage_step
         validate_lineage_step(world,spec,step)
@@ -422,6 +426,9 @@ def _apply_step(world,baseline,state,spec,owner,step,receipt,identity,index,leve
     from app.services.opportunity_rules import clock
     if step.minimum_level>level:
         return None
+    if step.kind=="spawn_group":
+        from app.services.npl3_spawn import activate
+        return activate(world,state,owner,step,identity)
     if step.kind=="lineage_recognize":
         from app.services.npl3_lineage import recognize
         return recognize(world,baseline,state,owner,step,identity)

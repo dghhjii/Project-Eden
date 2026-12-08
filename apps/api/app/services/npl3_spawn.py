@@ -1,0 +1,280 @@
+"""Reviewed runtime native entity activation with one durable source of truth.
+
+WorldBible remains immutable. A small extension record authorizes detached
+native profile projection into existing F2/F3/F6/OAE consumers. Every
+template has unique pre-reviewed identities; activation is one-shot.
+"""
+import re
+from pydantic import Field,StrictInt,StrictStr
+from app.domain.entities import DomainModel,EntityRef,EntityState,ComponentInstance
+from app.schemas import CharacterProfile,WorldFaction,WorldLocation,NPCGoalRecord,FactionStateRecord,WorldEventRecord
+from app.services.oae_organization import CONFIG as OAE,OrganizationPolicy
+
+KIND="spawn_template"
+CONFIG="eden_npl3_spawn_template"
+STATE="eden_npl3_spawn_state"
+PREFIX="npl3spawn-"
+
+
+class Parent(DomainModel):
+    parent_id: StrictStr=Field(min_length=1,max_length=64)
+    child_id: StrictStr=Field(min_length=1,max_length=64)
+    read_attributes: list[StrictStr]=Field(default_factory=list,max_length=8)
+
+
+class Template(DomainModel):
+    owner_id: StrictStr=Field(min_length=1,max_length=64)
+    characters: list[CharacterProfile]=Field(default_factory=list,max_length=8)
+    faction: WorldFaction|None=None
+    organization: OrganizationPolicy|None=None
+    location: WorldLocation|None=None
+    parents: list[Parent]=Field(default_factory=list,max_length=16)
+
+
+class Activation(DomainModel):
+    fingerprint: StrictStr=Field(pattern=r"^[0-9a-f]{64}$")
+    turn: StrictInt=Field(ge=1)
+    receipt: StrictStr=Field(pattern=r"^npl3-[0-9a-f]{48}$")
+    event_id: StrictStr=Field(pattern=r"^npl3-spawn-[0-9a-f]{40}$")
+
+
+def _native(world):
+    b=world.world_bible
+    return {"characters":b.characters,"factions":b.factions,"locations":b.locations}
+
+
+def _profiles(spec):
+    return {"characters":spec.characters,"factions":[spec.faction] if spec.faction else [],
+            "locations":[spec.location] if spec.location else []}
+
+
+def templates(world):
+    from app.services.npl3_mechanism import digest,player
+    from app.services.world_profile import resolve_world_profile
+    rows=[e for e in world.world_bible.entities if e.ref.kind==KIND or CONFIG in e.components]
+    if not rows:
+        return {}
+    if len(rows)>16:
+        raise ValueError("runtime template capacity")
+    native=_native(world)
+    base={key:[p for p in values if not p.id.startswith(PREFIX)] for key,values in native.items()}
+    ids={key:{p.id for p in values} for key,values in base.items()}
+    names={c.name for c in base["characters"]}
+    package=resolve_world_profile(world.world_bible).rule_package
+    if package is None:
+        raise ValueError("runtime entity activation requires rule package")
+    result={}
+    for entity in rows:
+        if (entity.ref.kind!=KIND or set(entity.components)!={CONFIG} or entity.attribute_schema
+                or entity.components[CONFIG].schema_version!=1 or not entity.provenance.note.strip()
+                or entity.provenance.source_kind!="creative_addition" or entity.ref.id in result
+                or len(entity.ref.id)>64):
+            raise ValueError("runtime template must be reviewed")
+        spec=Template.model_validate(entity.components[CONFIG].data)
+        if spec.owner_id!=player(world) or not (spec.characters or spec.faction or spec.location):
+            raise ValueError("invalid runtime template owner or empty batch")
+        if (spec.organization is not None)!=(spec.faction is not None):
+            raise ValueError("new faction requires reviewed organization policy")
+        profiles=_profiles(spec)
+        for key,values in profiles.items():
+            for p in values:
+                if (not re.fullmatch(r"npl3spawn-[A-Za-z0-9_-]{1,50}",p.id)
+                        or p.id in ids[key] or not p.name.strip() or not p.provenance.note.strip()
+                        or p.provenance.source_kind!="creative_addition"):
+                    raise ValueError("invalid or duplicate runtime native profile")
+                ids[key].add(p.id)
+        local_factions={f.id for f in base["factions"]}|({spec.faction.id} if spec.faction else set())
+        local_locations={p.id for p in base["locations"]}|({spec.location.id} if spec.location else set())
+        child_ids={c.id for c in spec.characters}
+        for actor in spec.characters:
+            if (actor.name in names or actor.name==world.protagonist_name
+                    or not set(actor.faction_ids)<=local_factions or len(set(actor.faction_ids))!=len(actor.faction_ids)
+                    or len({g.id for g in actor.goals})!=len(actor.goals)
+                    or any(s.location_id not in local_locations for s in actor.daily_schedule)):
+                raise ValueError("invalid runtime actor affiliations, schedule or identity")
+            names.add(actor.name)
+        pairs=set()
+        for parent in spec.parents:
+            pair=(parent.parent_id,parent.child_id)
+            if (pair in pairs or parent.parent_id not in {c.id for c in base["characters"]}
+                    or parent.child_id not in child_ids
+                    or len(set(parent.read_attributes))!=len(parent.read_attributes)
+                    or any(a not in package.attributes or package.attributes[a].kind!="integer" for a in parent.read_attributes)):
+                raise ValueError("invalid reviewed new-child parentage")
+            pairs.add(pair)
+        result[entity.ref.id]=(entity,spec,digest(entity.model_dump(mode="json")))
+    if len(ids["characters"])>100 or len(ids["factions"])>50 or len(ids["locations"])>200:
+        raise ValueError("runtime native directory capacity")
+    if sum(len(c.goals) for c in base["characters"])+sum(len(c.goals) for _,s,_ in result.values() for c in s.characters)>100:
+        raise ValueError("runtime goal capacity")
+    return result
+
+
+def _record(state,entry):
+    if state is None:
+        return None
+    entity,spec,fp=entry
+    rows=[r for r in state.entity_states if r.ref==entity.ref]
+    if not rows:
+        return None
+    if (len(rows)!=1 or rows[0].attributes or rows[0].location_ref is not None
+            or set(rows[0].components)!={STATE} or rows[0].components[STATE].schema_version!=1):
+        raise ValueError("invalid runtime activation row")
+    record=Activation.model_validate(rows[0].components[STATE].data)
+    if record.fingerprint!=fp or record.turn>state.turn_index:
+        raise ValueError("runtime template fingerprint or revision changed")
+    return record
+
+
+def _event_id(world,entity,receipt):
+    from app.services.npl3_mechanism import digest
+    return "npl3-spawn-"+digest([world.id,entity.ref.storage_key,receipt])[:40]
+
+
+def project_world(world,state):
+    available=templates(world)
+    if not available:
+        if state is not None and any(r.ref.kind==KIND or STATE in r.components for r in state.entity_states):
+            raise ValueError("unbound runtime activation")
+        return world
+    active=[entry for entry in available.values() if _record(state,entry) is not None]
+    expected={key:{} for key in _native(world)}
+    orgs={}
+    for _,spec,_ in active:
+        for key,values in _profiles(spec).items():
+            expected[key].update({p.id:p for p in values})
+        if spec.faction:
+            orgs[spec.faction.id]=spec.organization.model_dump(mode="json")
+    updates={}
+    for key,values in _native(world).items():
+        current=[p for p in values if p.id.startswith(PREFIX)]
+        if len({p.id for p in current})!=len(current) or any(expected[key].get(p.id)!=p for p in current):
+            raise ValueError("unaccepted or altered runtime native profile")
+        base=[p for p in values if not p.id.startswith(PREFIX)]
+        updates[key]=base+list(expected[key].values())
+    mechanics=dict(world.world_bible.mechanics)
+    existing=mechanics.get(OAE,{"version":1,"organizations":{}})
+    original=existing.get("organizations",{})
+    if any(key.startswith(PREFIX) and orgs.get(key)!=value for key,value in original.items()):
+        raise ValueError("unaccepted runtime organization policy")
+    if orgs:
+        mechanics[OAE]={"version":1,"organizations":{**original,**orgs}}
+    updates["mechanics"]=mechanics
+    projected=world.model_copy(update={"world_bible":world.world_bible.model_copy(update=updates)})
+    from app.services.oae_organization import policies
+    policies(projected)
+    return projected
+
+
+def validate_snapshot(world,state):
+    available=templates(world)
+    if not available:
+        if any(r.ref.kind==KIND or STATE in r.components for r in state.entity_states):
+            raise ValueError("unbound runtime activation")
+        return
+    projected=project_world(world,state)
+    from app.services.world_profile import resolve_world_profile
+    package=resolve_world_profile(projected.world_bible).rule_package
+    refs={entry[0].ref.storage_key:entry for entry in available.values()}
+    active_profiles={key:set() for key in _native(world)}
+    for row in state.entity_states:
+        if row.ref.kind!=KIND and STATE not in row.components:
+            continue
+        if row.ref.storage_key not in refs:
+            raise ValueError("unknown runtime activation")
+        entry=refs[row.ref.storage_key]
+        entity,spec,fp=entry
+        record=_record(state,entry)
+        if record.event_id!=_event_id(world,entity,record.receipt):
+            raise ValueError("runtime event identity mismatch")
+        for key,values in _profiles(spec).items():
+            active_profiles[key].update(p.id for p in values)
+        for event_id,kind in ((record.receipt,"custom_mechanism"),(record.event_id,KIND)):
+            hits=[e for e in state.events if e.id==event_id]
+            if not hits and len(state.events)==200 and record.turn<state.turn_index:
+                continue
+            if (len(hits)!=1 or hits[0].turn_index!=record.turn
+                    or hits[0].actor_ref is None or hits[0].actor_ref.kind!=kind
+                    or hits[0].source_action_id!=event_id):
+                raise ValueError("runtime activation receipt mismatch")
+            if kind==KIND and (hits[0].actor_ref!=entity.ref
+                    or hits[0].known_by_character_ids!=[spec.owner_id,*[c.id for c in spec.characters]]):
+                raise ValueError("runtime native evidence mismatch")
+        for kind,profiles in (("character",spec.characters),("faction",[spec.faction] if spec.faction else [])):
+            for profile in profiles:
+                values=state.entity_attributes.get(kind+":"+profile.id,{})
+                if set(values)!=set(package.attributes):
+                    raise ValueError("missing runtime native accounts")
+                for key,attr in package.attributes.items():
+                    attr.check(values[key])
+        for actor in spec.characters:
+            if any(sum(g.character_id==actor.id and g.goal_id==goal.id for g in state.npc_goals)!=1 for goal in actor.goals):
+                raise ValueError("missing runtime NPC goal")
+        if spec.faction and sum(r.faction_id==spec.faction.id for r in state.faction_states)!=1:
+            raise ValueError("missing runtime faction state")
+    for key in state.entity_attributes:
+        kind,_,ident=key.partition(":")
+        if ident.startswith(PREFIX) and ident not in active_profiles.get({"character":"characters","faction":"factions"}.get(kind),set()):
+            raise ValueError("unaccepted runtime native account")
+    if any(g.character_id.startswith(PREFIX) and g.character_id not in active_profiles["characters"] for g in state.npc_goals):
+        raise ValueError("unaccepted runtime NPC goal")
+    if any(r.faction_id.startswith(PREFIX) and r.faction_id not in active_profiles["factions"] for r in state.faction_states):
+        raise ValueError("unaccepted runtime faction")
+    if any(p.character_id.startswith(PREFIX) and p.character_id not in active_profiles["characters"] for p in state.npc_presence):
+        raise ValueError("unaccepted runtime presence")
+
+
+def lineage_edges(world,state):
+    from app.services.npl3_lineage import ParentChild
+    return tuple(ParentChild(parent_id=p.parent_id,child_id=p.child_id,ancestor_read_attributes=p.read_attributes)
+                 for entry in templates(world).values() if _record(state,entry) is not None
+                 for p in entry[1].parents)
+
+
+def validate_step(world,mechanism,step):
+    entry=templates(world).get(step.template_id)
+    if (entry is None or mechanism.owner_id!=entry[1].owner_id or mechanism.trigger.kind!="manual"
+            or set(step.model_dump(exclude_none=True))!={"kind","template_id","minimum_level"}
+            or mechanism.bundle is None or len(mechanism.bundle.effects)!=1
+            or mechanism.bundle.effects[0].kind!="spawn_group"
+            or mechanism.bundle.rewards is not None or mechanism.bundle.growth is not None):
+        raise ValueError("runtime activation requires isolated reviewed player template")
+
+
+def activate(world,state,owner,step,identity):
+    from app.services.state_transition import _ensure_entity_attributes,resolve_npc_presence
+    from app.services.world_profile import resolve_world_profile
+    from app.services.oae_operations import append_receipt
+    from app.services.oae_organization import policies,organization_roster
+    entity,spec,fp=templates(world)[step.template_id]
+    if owner!=spec.owner_id or _record(state,(entity,spec,fp)) is not None:
+        raise ValueError("runtime activation already used or wrong owner")
+    event_id=_event_id(world,entity,identity)
+    record=Activation(fingerprint=fp,turn=state.turn_index,receipt=identity,event_id=event_id)
+    state.entity_states.append(EntityState(ref=entity.ref,components={STATE:ComponentInstance(
+        type_id=STATE,data=record.model_dump(mode="json"))}))
+    projected=project_world(world,state)
+    _ensure_entity_attributes(state,projected,resolve_world_profile(projected.world_bible).rule_package)
+    if spec.faction:
+        state.faction_states.append(FactionStateRecord(faction_id=spec.faction.id,
+            member_character_ids=[],resource_levels={r:50 for r in spec.faction.resources}))
+    for row in state.faction_states:
+        if row.faction_id in policies(projected):
+            members,_=organization_roster(projected,state,row.faction_id)
+            row.member_character_ids=sorted(members)
+        else:
+            row.member_character_ids=sorted(set(row.member_character_ids)|{
+                c.id for c in spec.characters if row.faction_id in c.faction_ids})
+    for actor in spec.characters:
+        state.npc_goals.extend(NPCGoalRecord(character_id=actor.id,goal_id=g.id,
+            last_event_id=event_id,last_updated_turn=state.turn_index) for g in actor.goals)
+    state.npc_presence=resolve_npc_presence(projected,state.day_index,state.minute_of_day,state.npc_travel)
+    event=WorldEventRecord(id=event_id,turn_index=state.turn_index,event_type="story_event",
+        summary="新实体已实际进入世界："+ "、".join(p.name for values in _profiles(spec).values() for p in values),
+        actor_ref=entity.ref,target_refs=[EntityRef(kind=kind,id=p.id) for key,kind in
+            (("characters","character"),("factions","faction"),("locations","location")) for p in _profiles(spec)[key]],
+        known_by_character_ids=[owner,*[c.id for c in spec.characters]],
+        source_action_id=event_id,location_id=state.current_location_id,
+        day_index=state.day_index,minute_of_day=state.minute_of_day,world_time=state.world_time)
+    append_receipt(state,event)
+    return event.summary

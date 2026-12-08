@@ -56,6 +56,9 @@ def build_legacy_entity_catalog(world: WorldDefinition, state: WorldState | None
     a second persisted source of truth. Legacy character, faction, and location
     records remain authoritative until a separately versioned migration is approved.
     """
+    if state is not None:
+        from app.services.npl3_spawn import project_world
+        world=project_world(world,state)
     attribute_schema = _legacy_attribute_schema(world)
     definitions: list[EntityDefinition] = []
 
