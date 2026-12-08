@@ -16,7 +16,7 @@ export function FullPortrait({ portrait, uploadSrc = null, name, sex, active = t
   const chosen = primaryOK ? source : placeholder;
   const showText = !chosen || failed.includes(chosen);
   return (
-    <div className="scene-layered-portrait"
+    <div className="scene-full-portrait"
       role="img" aria-label={name + "的角色立绘"}
       style={{ opacity: active ? 1 : 0.55 }}>
       {showText || !chosen
