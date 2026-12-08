@@ -46,7 +46,8 @@ class Expression(DomainModel):
 
 
 class Trigger(DomainModel):
-    kind: Literal["manual", "period", "event", "condition"]
+    kind: Literal["manual", "period", "delay", "event", "condition"]
+    delay_minutes: StrictInt | None = Field(default=None, ge=1, le=5256000)
     period_minutes: StrictInt | None = Field(default=None, ge=1, le=525600)
     catch_up: StrictBool = False
     phase_minute: StrictInt = Field(default=0, ge=0, le=525599)
@@ -84,6 +85,9 @@ class Cursor(DomainModel):
     created_minute: StrictInt = Field(default=0, ge=0)
     acquired_turn: StrictInt | None = Field(default=None, ge=1)
     acquired_minute: StrictInt | None = Field(default=None, ge=0)
+    holder_id: StrictStr | None = Field(default=None, min_length=1, max_length=64)
+    transfer_turn: StrictInt | None = Field(default=None, ge=1)
+    transfer_event_id: StrictStr | None = Field(default=None, min_length=1, max_length=96)
 
 
 @dataclass(frozen=True)
@@ -276,7 +280,8 @@ def configs(world, state=None):
                 or spec.attribute_id in _protected(package)):
             raise ValueError("mechanism target is not an authorized bounded integer account")
         tr = spec.trigger
-        if ((tr.kind == "period") != (tr.period_minutes is not None)
+        if ((tr.kind == "delay") != (tr.delay_minutes is not None)
+                or (tr.kind == "period") != (tr.period_minutes is not None)
                 or (tr.kind == "event") != (tr.event_type is not None)
                 or (tr.kind == "condition") != (tr.condition is not None)
                 or (tr.period_minutes is not None and tr.phase_minute >= tr.period_minutes)
@@ -315,7 +320,7 @@ def validate_definitions(world):
 def cursor_for(state, entity, fingerprint):
     rows = [r for r in state.entity_states if r.ref == entity.ref]
     if not rows:
-        return Cursor(fingerprint=fingerprint)
+        return Cursor(fingerprint=fingerprint, created_minute=min(480, clock(state)))
     if (len(rows) != 1 or rows[0].attributes or rows[0].location_ref is not None
             or set(rows[0].components) not in ({STATE}, {STATE, RUNTIME})):
         raise ValueError("invalid mechanism cursor")
@@ -326,7 +331,10 @@ def cursor_for(state, entity, fingerprint):
     if (cursor.fingerprint != fingerprint or cursor.last_turn > state.turn_index or cursor.last_minute > clock(state)
             or cursor.created_minute > clock(state) or (cursor.acquired_turn or 0) > state.turn_index
             or (cursor.acquired_minute or 0) > clock(state)
-            or (cursor.acquired_turn is None) != (cursor.acquired_minute is None)):
+            or (cursor.acquired_turn is None) != (cursor.acquired_minute is None)
+            or (cursor.transfer_turn or 0) > state.turn_index
+            or (cursor.holder_id is None) != (cursor.transfer_turn is None)
+            or (cursor.holder_id is None) != (cursor.transfer_event_id is None)):
         raise ValueError("stale or future mechanism cursor")
     if (cursor.retired and cursor.enabled or (cursor.count == 0) != (cursor.last_turn == 0)
             or bool(cursor.last_event_id) != bool(cursor.count)):
@@ -351,8 +359,29 @@ def validate_snapshot(world, state):
             raise ValueError("mechanism latest receipt mismatch")
         if spec.acquire_event_id is not None and cursor.count and cursor.acquired_turn is None:
             raise ValueError("unacquired mechanism executed")
+        if cursor.acquired_turn is not None:
+            if spec.acquire_event_id is None:
+                raise ValueError("unexpected acquisition record")
+            acquisition = [e for e in state.events if e.id == acquisition_id(world, key, spec, cursor.acquired_turn)]
+            if acquisition and (len(acquisition) != 1 or acquisition[0].actor_ref != entity.ref
+                    or acquisition[0].turn_index != cursor.acquired_turn
+                    or acquisition[0].known_by_character_ids != [spec.owner_id]):
+                raise ValueError("invalid acquisition receipt")
+        if cursor.holder_id is not None:
+            if not spec.transferable or cursor.holder_id == spec.owner_id or sum(c.id == cursor.holder_id for c in world.world_bible.characters) != 1:
+                raise ValueError("invalid transferred holder")
+            if cursor.transfer_event_id != transfer_id(world, key, spec.owner_id, cursor.holder_id, cursor.transfer_turn):
+                raise ValueError("invalid transferred identity")
+            transfer = [e for e in state.events if e.id == cursor.transfer_event_id]
+            if transfer and (len(transfer) != 1 or transfer[0].actor_ref != entity.ref
+                    or transfer[0].turn_index != cursor.transfer_turn
+                    or transfer[0].target_refs != [EntityRef(kind="character", id=cursor.holder_id)]
+                    or set(transfer[0].known_by_character_ids) != {spec.owner_id, cursor.holder_id}):
+                raise ValueError("invalid transfer receipt")
         for event in related:
-            if event.source_action_id != event.id or event.known_by_character_ids != [spec.owner_id] or event.turn_index > cursor.last_turn:
+            owner = cursor.holder_id if cursor.transfer_turn is not None and event.turn_index > cursor.transfer_turn else spec.owner_id
+            if (event.source_action_id != event.id or event.known_by_character_ids != [owner]
+                    or event.target_refs != [EntityRef(kind="character", id=owner)] or event.turn_index > cursor.last_turn):
                 raise ValueError("invalid mechanism receipt")
 
 
@@ -447,6 +476,10 @@ def player(world):
     return players[0] if len(players) == 1 else None
 
 
+def effective_owner(spec, cursor):
+    return cursor.holder_id or spec.owner_id
+
+
 def expires(spec, cursor, state):
     if spec.acquire_event_id is not None and cursor.acquired_turn is None:
         return False
@@ -459,6 +492,7 @@ def _proposal(world, previous, state, key, config, *, manual=None, receipts=()):
     if state.turn_index != previous.turn_index + 1 or not 0 <= clock(state)-clock(previous) <= 720:
         return None
     cursor = cursor_for(state, entity, fingerprint)
+    owner = effective_owner(spec, cursor)
     if (not cursor.enabled or cursor.retired or expires(spec, cursor, state)
             or (spec.acquire_event_id is not None and cursor.acquired_turn is None)
             or cursor.count >= spec.max_executions or cursor.last_turn >= state.turn_index
@@ -470,10 +504,14 @@ def _proposal(world, previous, state, key, config, *, manual=None, receipts=()):
     executions = 1
     receipt = None
     if tr.kind == "manual":
-        if manual != key or spec.owner_id != player(world):
+        if manual != key or owner != player(world):
             return None
     elif manual is not None:
         return None
+    elif tr.kind == "delay":
+        start = cursor.acquired_minute if cursor.acquired_minute is not None else cursor.created_minute
+        if cursor.count or clock(state) < start + tr.delay_minutes or clock(previous) == clock(state):
+            return None
     elif tr.kind == "period":
         period = (clock(state)-tr.phase_minute)//tr.period_minutes
         previous_period = (clock(previous)-tr.phase_minute)//tr.period_minutes
@@ -492,18 +530,18 @@ def _proposal(world, previous, state, key, config, *, manual=None, receipts=()):
         elif period <= cursor.last_period or previous_period >= period:
             return None
     elif tr.kind == "condition":
-        if evaluate(tr.condition, world, previous, spec.owner_id) or not evaluate(tr.condition, world, state, spec.owner_id):
+        if evaluate(tr.condition, world, previous, owner) or not evaluate(tr.condition, world, state, owner):
             return None
     else:
         old = {e.id for e in previous.events}
         fresh = [e for e in state.events if e.id not in old
                  and e.turn_index == state.turn_index and e.event_type == tr.event_type
-                 and e.actor_ref == EntityRef(kind="character", id=spec.owner_id)
-                 and spec.owner_id in e.known_by_character_ids and e.source_action_id]
+                 and e.actor_ref == EntityRef(kind="character", id=owner)
+                 and owner in e.known_by_character_ids and e.source_action_id]
         if tr.event_type == "rule_action":
             from app.services.state_transition import RuleActionAcceptance
             exact = {r.event_id: r for r in receipts if isinstance(r, RuleActionAcceptance)
-                     and r.actor_key == "character:"+spec.owner_id
+                     and r.actor_key == "character:"+owner
                      and (tr.event_rule_id is None or r.rule_id == tr.event_rule_id)
                      and (tr.event_outcome is None or r.outcome == tr.event_outcome)}
             fresh = [e for e in fresh if e.id in exact and e.model_dump_json() == exact[e.id].event_json]
@@ -512,12 +550,12 @@ def _proposal(world, previous, state, key, config, *, manual=None, receipts=()):
         source = min(e.id for e in fresh)
         if tr.event_type == "rule_action":
             receipt = exact[source]
-    delta = evaluate(spec.amount, world, state, spec.owner_id, receipt=receipt)
+    delta = evaluate(spec.amount, world, state, owner, receipt=receipt)
     if not 1 <= delta <= spec.max_delta:
         return None
     if spec.authority == "external_debit":
         delta = -delta
-    balance = state.entity_attributes["character:"+spec.owner_id][spec.attribute_id]
+    balance = state.entity_attributes["character:"+owner][spec.attribute_id]
     if tr.catch_up:
         # Monotone fixed adds/debits: cap to the number of individually legal
         # steps, never claim successful occurrences beyond actual bounds.
@@ -563,7 +601,8 @@ def candidate_state(world, previous, state, proposal, *, manual=None, receipts=(
     entity, spec, attr, fingerprint = configs(world, state)[proposal.mechanism_id]
     cursor = cursor_for(state, entity, fingerprint)
     expected = state.model_copy(deep=True)
-    values = expected.entity_attributes["character:"+spec.owner_id]
+    owner = effective_owner(spec, cursor)
+    values = expected.entity_attributes["character:"+owner]
     values[spec.attribute_id] = checked_integer_add(attr, values[spec.attribute_id], proposal.delta)
     updated = cursor.model_copy(update={"count": cursor.count+proposal.executions, "last_turn": proposal.turn,
         "last_minute": proposal.minute, "last_period": proposal.period, "last_event_id": proposal.identity})
@@ -571,8 +610,8 @@ def candidate_state(world, previous, state, proposal, *, manual=None, receipts=(
     event = WorldEventRecord(id=proposal.identity, turn_index=state.turn_index,
         event_type="story_event", summary=(f"{entity.name}：{attr.label}{proposal.delta:+d}。"
             + (f"（合计{proposal.executions}次）" if proposal.executions > 1 else ""))[:500],
-        actor_ref=entity.ref, target_refs=[EntityRef(kind="character", id=spec.owner_id)],
-        source_action_id=proposal.identity, known_by_character_ids=[spec.owner_id],
+        actor_ref=entity.ref, target_refs=[EntityRef(kind="character", id=owner)],
+        source_action_id=proposal.identity, known_by_character_ids=[owner],
         caused_by_event_ids=[proposal.source] if proposal.source else [],
         day_index=state.day_index, minute_of_day=state.minute_of_day,
         world_time=state.world_time, importance=2)
@@ -670,8 +709,8 @@ def upsert(world, state, command):
         if previous_row is None or RUNTIME not in previous_row.components:
             raise ValueError("reviewed static definitions cannot be replaced")
         cursor = cursor_for(state, old[0], old[3])
-        if cursor.retired:
-            raise ValueError("retired mechanism identity cannot be reused")
+        if cursor.retired or cursor.holder_id is not None or expires(old[1], cursor, state):
+            raise ValueError("retired, transferred or expired mechanism cannot be edited")
         version = RuntimeDefinition.model_validate(previous_row.components[RUNTIME].data).version + 1
     trigger = spec.trigger
     record = RuntimeDefinition(version=version, spec=spec)
@@ -694,9 +733,9 @@ def upsert(world, state, command):
 
 def control(world, state, key, action):
     entity, spec, _, fingerprint = configs(world, state)[key]
-    if spec.owner_id != player(world):
-        raise ValueError("mechanism owner authorization required")
     cursor = cursor_for(state, entity, fingerprint)
+    if effective_owner(spec, cursor) != player(world):
+        raise ValueError("mechanism owner authorization required")
     if (cursor.retired or expires(spec, cursor, state)) and action != "查看":
         raise ValueError("mechanism retired or expired")
     if action == "领取":
@@ -709,6 +748,14 @@ def control(world, state, key, action):
         if spec.trigger.kind == "period":
             cursor = cursor.model_copy(update={"last_period": max(-1, (clock(state)-spec.trigger.phase_minute)//spec.trigger.period_minutes)})
         _put_cursor(state, entity, cursor)
+        event_id = acquisition_id(world, key, spec, state.turn_index)
+        from app.services.oae_operations import append_receipt
+        append_receipt(state, WorldEventRecord(id=event_id, turn_index=state.turn_index,
+            event_type="story_event", summary=f"已领取机制：{entity.name}。",
+            actor_ref=entity.ref, target_refs=[EntityRef(kind="character", id=spec.owner_id)],
+            source_action_id=event_id, known_by_character_ids=[spec.owner_id],
+            caused_by_event_ids=[spec.acquire_event_id], world_time=state.world_time,
+            day_index=state.day_index, minute_of_day=state.minute_of_day))
     if action in {"暂停", "恢复", "删除"}:
         if action == "删除" and not any(r.ref == entity.ref and RUNTIME in r.components for r in state.entity_states):
             raise ValueError("reviewed static definition cannot be deleted")
@@ -723,7 +770,85 @@ def control(world, state, key, action):
               else "待领取" if spec.acquire_event_id and cursor.acquired_turn is None
               else "次数已用尽" if cursor.count >= spec.max_executions
               else "启用" if cursor.enabled else "暂停")
-    return state, f"{entity.name}｜{status}｜已结算 {cursor.count} 次"
+    details = f"{entity.name}｜{status}｜已结算 {cursor.count} 次（上限{spec.max_executions}）"
+    if spec.lifetime_minutes is not None and (spec.acquire_event_id is None or cursor.acquired_minute is not None):
+        origin = cursor.acquired_minute if cursor.acquired_minute is not None else cursor.created_minute
+        details += f"｜剩余{max(0, origin+spec.lifetime_minutes-clock(state))}游戏分钟"
+    return state, details
+
+
+def acquisition_id(world, key, spec, turn):
+    return "npl3-acquire-" + digest([world.id, key, spec.acquire_event_id, turn])[:40]
+
+
+def transfer_id(world, key, giver, target, turn):
+    return "npl3-transfer-" + digest([world.id, key, giver, target, turn])[:40]
+
+
+def parse_transfer(text):
+    match = re.fullmatch(r"机制 ([A-Za-z0-9_-]{1,64}) 赠予 ([A-Za-z0-9_-]{1,64})", text.strip())
+    return match.groups() if match else None
+
+
+def parse_copy(text):
+    match = re.fullmatch(r"机制 ([A-Za-z0-9_-]{1,64}) 复制 ([A-Za-z0-9_-]{1,48})", text.strip())
+    return match.groups() if match else None
+
+
+def copy_definition(world, state, source, new_key):
+    entity, spec, _, fp = configs(world, state)[source]
+    cursor = cursor_for(state, entity, fp)
+    if (effective_owner(spec, cursor) != player(world) or cursor.retired
+            or expires(spec, cursor, state) or spec.acquire_event_id is not None
+            or not any(r.ref == entity.ref and RUNTIME in r.components for r in state.entity_states)):
+        raise ValueError("definition cannot be copied")
+    return upsert(world, state, ConfigurationCommand(action="create", key=new_key, spec=spec))
+
+
+def transfer(world, state, key, target):
+    """One voluntary transfer of an explicitly transferable, positive grant.
+    Independent recipient utility uses existing personality/relationship and
+    actual available accounts, rather than a model's asserted consent.
+    """
+    entity, spec, attr, fp = configs(world, state)[key]
+    cursor = cursor_for(state, entity, fp)
+    giver = effective_owner(spec, cursor)
+    if (giver != player(world) or not spec.transferable or cursor.holder_id is not None
+            or cursor.retired or not cursor.enabled or expires(spec, cursor, state)
+            or cursor.count >= spec.max_executions or target == giver
+            or spec.acquire_event_id is not None and cursor.acquired_turn is None
+            or spec.trigger.kind != "period"):
+        raise ValueError("mechanism transfer not authorized")
+    actor = next(c for c in world.world_bible.characters if c.id == target)
+    if actor.simulation_tier == "background" or not state.current_location_id or not any(
+            p.character_id == target and p.location_id == state.current_location_id for p in state.npc_presence):
+        raise ValueError("recipient unavailable")
+    benefit = evaluate(spec.amount, world, state, target)
+    if not 1 <= benefit <= spec.max_delta:
+        raise ValueError("recipient benefit not established")
+    checked_integer_add(attr, state.entity_attributes["character:"+target][spec.attribute_id], benefit)
+    from app.services.oae_local_decision import _personal
+    relation = next((r for r in state.npc_relationships if r.source_character_id == target
+                     and r.target_character_id == giver), None)
+    trust = (relation.trust - relation.tension)//10 if relation is not None else 0
+    score = min(10, benefit) + _personal(actor, state, "trade") + trust
+    if score <= 0:
+        raise ValueError("recipient independently declined")
+    expected = state.model_copy(deep=True)
+    event_id = transfer_id(world, key, giver, target, state.turn_index)
+    event = WorldEventRecord(id=event_id, turn_index=state.turn_index, event_type="story_event",
+        summary=f"{actor.name}权衡自身利益后接受机制：{entity.name}。", actor_ref=entity.ref,
+        target_refs=[EntityRef(kind="character", id=target)], source_action_id=event_id,
+        participant_character_ids=[giver, target], known_by_character_ids=[giver, target],
+        location_id=state.current_location_id, world_time=state.world_time,
+        day_index=state.day_index, minute_of_day=state.minute_of_day)
+    cursor = cursor.model_copy(update={"holder_id": target, "transfer_turn": state.turn_index,
+        "transfer_event_id": event_id, "last_period": max(-1, (clock(state)-spec.trigger.phase_minute)//spec.trigger.period_minutes)})
+    _put_cursor(expected, entity, cursor)
+    from app.services.oae_operations import append_receipt
+    append_receipt(expected, event)
+    validate_snapshot(world, expected)
+    return expected, event.summary
 
 
 def notices(world, state):

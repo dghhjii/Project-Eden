@@ -1109,13 +1109,18 @@ class StateTransitionService:
 
     @staticmethod
     def apply_npl3_command(world, current_state, player_action, *, scope):
-        from app.services.npl3_mechanism import parse_command, parse_edit, parse_configuration, control, apply_due, upsert
+        from app.services.npl3_mechanism import (
+            parse_command, parse_edit, parse_configuration, parse_transfer, parse_copy,
+            control, apply_due, upsert, transfer, copy_definition,
+        )
         try:
             command = parse_command(player_action)
             edit = parse_configuration(player_action) or parse_edit(player_action)
-            if command is None and edit is None:
+            gift = parse_transfer(player_action)
+            copy = parse_copy(player_action)
+            if command is None and edit is None and gift is None and copy is None:
                 return current_state, None
-            if edit is None:
+            if edit is None and gift is None and copy is None:
                 key, action = command
                 control(world, current_state, key, "查看")
             baseline = StateTransitionService.apply_with_outcome(world, current_state,
@@ -1124,6 +1129,10 @@ class StateTransitionService:
             if baseline.status != "accepted":
                 return current_state, None
             state = baseline.state
+            if gift is not None or copy is not None:
+                state, view = transfer(world, state, *gift) if gift is not None else copy_definition(world, state, *copy)
+                validate_extension_entity_states(world, state)
+                return state, view
             if edit is not None:
                 state, view = upsert(world, state, edit)
                 validate_extension_entity_states(world, state)
