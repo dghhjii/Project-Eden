@@ -202,7 +202,8 @@ def test_dynamic_create_edit_retire_and_restore(offline, saved):
 
 def test_fixed_period_batch_is_bounded_and_no_duplicate():
     world, before = case(period_minutes=2, phase_minute=0, catch_up=True, amount=const(3))
-    end = step(world, before, 20)
+    world.world_bible.entities[0].components[m.CONFIG].data["max_executions"] = 20
+    end = step(world, before, 20
     after = m.apply_due(world, before, end)
     assert balance(after) == 44  # ten crossed boundaries, eight settled, two pending
     entity, _, _, fp = m.configs(world)["bonus"]
@@ -262,3 +263,14 @@ def test_pause_discards_period_backlog_and_resume_is_prospective():
     resumed, _ = StateTransitionService.apply_npl3_command(world, elapsed, "机制 bonus 恢复", scope=SCOPE)
     next_end = step(world, resumed, 2)
     assert balance(m.apply_due(world, resumed, next_end)) == 47
+
+
+def test_period_backlog_respects_total_execution_cap():
+    world, before = case(period_minutes=2, phase_minute=0, catch_up=True, amount=const(3))
+    after = m.apply_due(world, before, step(world, before, 20))
+    after2 = m.apply_due(world, after, step(world, after, 2))
+    assert balance(after2) == 50  # fixture cap: ten executions, not eleven
+    entity, _, _, fp = m.configs(world)["bonus"]
+    assert m.cursor_for(after2, entity, fp).count == 10
+    end = step(world, after2, 20)
+    assert m.apply_due(world, after2, end) == end
