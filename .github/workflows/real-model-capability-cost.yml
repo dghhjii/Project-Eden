@@ -1,89 +1,50 @@
-name: Real model capability and cost diagnostic
+name: Real model 20-turn diagnostic
 
 on:
+  push:
+    branches:
+      - experiment/real-model-capability-cost-20261208
+    paths:
+      - ".github/workflows/real-model-capability-cost.yml"
   workflow_dispatch:
-    inputs:
-      scope:
-        description: "Choose a full DeepSeek + JEV run or a low-cost JEV-only check"
-        required: true
-        type: choice
-        options:
-          - full
-          - jev-only
-        default: full
 
 permissions:
   contents: read
-
 concurrency:
   group: eden-real-model-diagnostic
   cancel-in-progress: false
 
 jobs:
   real-model-diagnostic:
-    name: Isolated DeepSeek + JEV diagnostic
+    if: github.ref == 'refs/heads/experiment/real-model-capability-cost-20261208'
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 40
     steps:
-      - name: Checkout isolated diagnostic branch
-        uses: actions/checkout@v4
-
-      - name: Set up Python
-        uses: actions/setup-python@v5
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
           cache: pip
           cache-dependency-path: apps/api/requirements.txt
-
-      - name: Validate diagnostic script syntax
-        run: python -m py_compile apps/api/scripts/real_model_acceptance.py
-
       - name: Install API dependencies
         working-directory: apps/api
-        run: python -m pip install --upgrade pip && pip install -r requirements.txt
-
-      - name: Run no-network harness self-check
+        run: pip install -r requirements.txt
+      - name: Offline smoke test before paid requests
         working-directory: apps/api
-        run: python scripts/real_model_acceptance.py --self-check
-
-      - name: Require temporary API key
-        env:
-          EDEN_TEST_API_KEY: ${{ secrets.EDEN_TEST_API_KEY }}
-        shell: bash
         run: |
-          if [ -z "$EDEN_TEST_API_KEY" ]; then
-            echo "::error::Missing repository secret EDEN_TEST_API_KEY. Add a newly rotated temporary Command Code key, then rerun this job."
-            exit 1
-          fi
-
-      - name: Run real model capability and cost diagnostic
+          python -m py_compile scripts/real_model_20turn.py
+          python scripts/real_model_20turn.py --self-check
+      - name: Real compile and twenty saved turns
         working-directory: apps/api
         env:
-          LLM_BASE_URL: https://api.commandcode.ai/provider/v1
           LLM_API_KEY: ${{ secrets.EDEN_TEST_API_KEY }}
-          LLM_MODEL: deepseek/deepseek-v4.1-flash
-          LLM_CHAT_COMPLETIONS_PATH: /chat/completions
-          JEV_ENABLED: "true"
-          JEV_MODEL: typesafe/jev-1.14.0
-          JEV_API_KEY: ""
-          EDEN_REAL_TEST_REPORT_PATH: ${{ github.workspace }}/real-model-report.json
-        shell: bash
-        run: |
-          if [ "$GITHUB_REF" != "refs/heads/experiment/real-model-capability-cost-20261208" ]; then
-            echo "::error::This diagnostic is restricted to its isolated experiment branch."
-            exit 1
-          fi
-          if [ "${{ inputs.scope }}" = "jev-only" ]; then
-            python scripts/real_model_acceptance.py --jev-only
-          else
-            python scripts/real_model_acceptance.py
-          fi
-
-      - name: Upload sanitized report
+          EDEN_REAL_TEST_REPORT_PATH: ${{ github.workspace }}/real-model-20turn.json
+        run: python scripts/real_model_20turn.py
+      - name: Upload sanitized incremental report
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: project-eden-real-model-diagnostic
-          path: real-model-report.json
-          if-no-files-found: ignore
+          name: real-model-20turn
+          path: real-model-20turn.json
           retention-days: 7
+          if-no-files-found: ignore
