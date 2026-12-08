@@ -165,7 +165,7 @@ def apply_review_decisions(pack_path, decisions_path):
             raise ValueError("Unknown portrait ID: " + portrait_id)
         if portrait_id in decisions:
             raise ValueError("Duplicate review decision: " + portrait_id)
-        if status not in REVIEW:
+        if not isinstance(status, str) or status not in REVIEW:
             raise ValueError("Review status must be candidate, approved or reserve")
         if not isinstance(note, str) or len(note) > 500:
             raise ValueError("Review note must be text of at most 500 characters")
