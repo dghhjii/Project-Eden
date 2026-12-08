@@ -5,6 +5,7 @@ Source sheets stay local; only final transparent PNGs and JSON metadata belong
 in the repository. Pillow is required only for offline asset production.
 """
 import argparse
+from datetime import datetime, timezone
 import hashlib
 import io
 import json
@@ -17,7 +18,7 @@ ID_RE = re.compile(r"^f11_[fm]_(\d{4})$")
 SAFE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
 SEXES = {"male", "female"}
 AGES = {"young", "middle", "old"}
-REVIEW = {"candidate", "approved"}
+REVIEW = {"candidate", "approved", "reserve"}
 MANIFEST_NAME = "manifest.json"
 PROVENANCE_NAME = "provenance.json"
 
@@ -139,6 +140,69 @@ def atomic_json(path, value):
     temporary = path.with_suffix(path.suffix + ".tmp")
     temporary.write_text(json.dumps(value, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     temporary.replace(path)
+
+
+def apply_review_decisions(pack_path, decisions_path):
+    """Apply an explicit human review batch without changing portrait files or IDs."""
+    pack_path = Path(pack_path)
+    decisions_path = Path(decisions_path)
+    manifest, provenance = load_pack(pack_path)
+    raw = json.loads(decisions_path.read_text(encoding="utf-8"))
+    if not isinstance(raw, dict) or set(raw) != {"decisions"} or not isinstance(raw["decisions"], list):
+        raise ValueError("Review decisions must be an object containing only a decisions array")
+
+    known_ids = {entry["id"] for entry in manifest["portraits"]}
+    decisions = {}
+    for item in raw["decisions"]:
+        if not isinstance(item, dict) or set(item) - {"id", "status", "note"}:
+            raise ValueError("Each review decision must contain only id, status and note")
+        portrait_id = item.get("id")
+        status = item.get("status")
+        note = item.get("note", "")
+        if not isinstance(portrait_id, str) or not SAFE.fullmatch(portrait_id):
+            raise ValueError("Invalid portrait ID in review decisions")
+        if portrait_id not in known_ids:
+            raise ValueError("Unknown portrait ID: " + portrait_id)
+        if portrait_id in decisions:
+            raise ValueError("Duplicate review decision: " + portrait_id)
+        if status not in REVIEW:
+            raise ValueError("Review status must be candidate, approved or reserve")
+        if not isinstance(note, str) or len(note) > 500:
+            raise ValueError("Review note must be text of at most 500 characters")
+        note = note.strip()
+        if status in {"approved", "reserve"} and not note:
+            raise ValueError("Approved and reserve decisions require a review note")
+        decisions[portrait_id] = (status, note)
+
+    if not decisions:
+        raise ValueError("No review decisions supplied")
+
+    updated = {portrait_id: dict(record) for portrait_id, record in provenance.items()}
+    reviewed_at = datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
+    for portrait_id, (status, note) in decisions.items():
+        record = updated.get(portrait_id)
+        if not isinstance(record, dict):
+            raise ValueError("Missing provenance for portrait: " + portrait_id)
+        history = record.get("review_history", [])
+        if not isinstance(history, list):
+            raise ValueError("Invalid review history for portrait: " + portrait_id)
+        record["review_status"] = status
+        record["review_note"] = note or None
+        record["reviewed_at"] = reviewed_at
+        record["review_history"] = [
+            *history,
+            {"status": status, "note": note or None, "reviewed_at": reviewed_at},
+        ]
+
+    # Validate the entire batch before the only write; image bytes and manifest stay untouched.
+    result = validate_pack(pack_path, manifest=manifest, provenance=updated)
+    atomic_json(pack_path / PROVENANCE_NAME, updated)
+    return {
+        "updated": len(decisions),
+        "ids": list(decisions),
+        "review_status": result["review_status"],
+        "reviewed_at": reviewed_at,
+    }
 
 
 def process_sheet(source_path, pack_path, sex, ages, grid, manual_boxes=None,
@@ -356,6 +420,9 @@ def main():
     validate.add_argument("pack", type=Path)
     report = commands.add_parser("report")
     report.add_argument("pack", type=Path)
+    review = commands.add_parser("review")
+    review.add_argument("--pack", required=True, type=Path)
+    review.add_argument("--decisions", required=True, type=Path)
     add = commands.add_parser("add")
     add.add_argument("--source", required=True, type=Path)
     add.add_argument("--pack", required=True, type=Path)
@@ -373,6 +440,9 @@ def main():
     if args.command == "report":
         manifest, _ = load_pack(args.pack)
         print(json.dumps(portrait_target_report(manifest), ensure_ascii=False))
+        return
+    if args.command == "review":
+        print(json.dumps(apply_review_decisions(args.pack, args.decisions), ensure_ascii=False))
         return
     boxes = parse_manual_boxes(args.boxes) if args.boxes else None
     result = process_sheet(args.source, args.pack, args.sex, parse_ages(args.ages),
