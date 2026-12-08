@@ -248,7 +248,8 @@ async def coordinate_turn(
     turn_index = current_state.turn_index + 1
 
     from app.services.oae_management import parse_command, render_view, command_choices, visible_shift_notices
-    command = parse_command(request.player_action) if structured_route is None else None
+    command = (parse_command(request.player_action) if structured_route is None
+               and request.world.world_bible.mechanics.get("eden_oae_organizations") is not None else None)
     if command is not None:
         state, view = StateTransitionService.apply_oae_player_command(
             request.world, current_state, request.player_action,

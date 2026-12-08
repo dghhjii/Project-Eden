@@ -79,6 +79,8 @@ def select_local_governance_consents(world, state, *, local_actions=(), accepted
     actors = {c.id: c for c in world.world_bible.characters}
     presence = {p.character_id: p.location_id for p in resolve_npc_presence(
         world, state.day_index, state.minute_of_day, state.npc_travel)}
+    for player in (c for c in actors.values() if c.name == world.protagonist_name):
+        presence[player.id] = state.current_location_id
     candidates = []
     prefix = f"turn-{state.turn_index}-npc-interaction-"
     for definition, spec, digest, intent in _reviewed_governance(world):
@@ -96,7 +98,6 @@ def select_local_governance_consents(world, state, *, local_actions=(), accepted
             continue
         target, leader = actors.get(spec.target_id), actors.get(spec.actor_id)
         if (target is None or leader is None or target.name == world.protagonist_name
-                or leader.name == world.protagonist_name
                 or not permitted(world, state, spec.faction_id, leader.id, "internal_reform")
                 or not presence.get(target.id) or presence.get(target.id) != presence.get(leader.id)):
             continue

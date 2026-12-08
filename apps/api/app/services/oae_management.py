@@ -10,7 +10,7 @@ from app.services.oae_operations import pause_key, digest, append_receipt
 def parse_command(text):
     if not text.startswith("组织 "):
         return None
-    match = re.fullmatch(r"组织 (\S{1,64}) (查看|会议|暂停|恢复)", text.strip())
+    match = re.fullmatch(r"组织 (\S{1,64}) (查看|会议|暂停|恢复|审批 [A-Za-z0-9_-]{1,64})", text.strip())
     if not match:
         return ("", "")
     return match.groups()
@@ -42,6 +42,54 @@ def organization_view(world, state, faction_id):
             "influence": row.influence if manage else None,
             "paused": state.flags.get(pause_key(faction_id)) == "paused" if manage else None,
             "known_events": [e.summary for e in known[-3:]]}
+
+
+def approval_proposal(world, state, command):
+    """Bind a player approval to an already accepted independent consent.
+    The authored N03 contract still owns the exact effect and receipt.
+    """
+    from app.services import npl_social_information as n03
+    from app.services.state_transition import _safe_id
+    from app.services.actor_evidence import actor_known_events
+    from app.schemas import FactionActionProposal
+    fid, action = command
+    if not action.startswith("审批 ") or fid not in policies(world):
+        return None
+    name = action.split(" ", 1)[1]
+    player = _player(world)
+    if player is None or not permitted(world, state, fid, player, "internal_reform"):
+        return None
+    definitions = [item for item in n03.definitions(world) if item.ref.id == name]
+    if len(definitions) != 1:
+        return None
+    definition, spec, commitment = n03.config_for(world, definitions[0].ref.storage_key)
+    if (spec.faction_id != fid or spec.actor_id != player
+            or spec.operation not in {"membership_change", "authority_change"}
+            or state.turn_index + 1 < spec.not_before_turn
+            or n03._row(world, state, definition, commitment) is not None):
+        return None
+    prefix = f"turn-{state.turn_index + 1}-faction-action-"
+    if not spec.source_event_id.startswith(prefix):
+        return None
+    suffix = spec.source_event_id[len(prefix):]
+    if not 1 <= len(suffix) <= 64 or _safe_id(suffix) != suffix:
+        return None
+    consent = [event for event in actor_known_events(state, player)
+               if event.id == spec.consent_event_id
+               and event.actor_ref == EntityRef(kind="character", id=spec.target_id)
+               and event.source_action_id == event.id
+               and spec.target_id in event.known_by_character_ids
+               and ((event.event_type == "npc_interaction"
+                     and event.target_refs == [EntityRef(kind="character", id=player)]
+                     and {player, spec.target_id}.issubset(event.participant_character_ids))
+                    or (event.event_type in {"rule_action", "npc_action"}
+                        and EntityRef(kind="faction", id=fid) in event.target_refs))]
+    if len(consent) != 1:
+        return None
+    return FactionActionProposal(id=suffix, faction_id=fid,
+        action_type="internal_reform", actor_character_ids=[player],
+        target_character_ids=[spec.target_id], source_event_id=consent[0].id,
+        summary="玩家依据独立同意事件批准已审核的组织成员或职位变更。")
 
 
 def settle_command(world, state, command):
@@ -131,6 +179,12 @@ def command_choices(world, state, *, faction_id=None):
             actions.append("会议")
             if policies(world)[fid].operating_shift is not None:
                 actions.append("恢复" if view["paused"] else "暂停")
+        if view["can_manage"]:
+            from app.services.npl_social_information import definitions
+            for definition in definitions(world):
+                approval = "审批 " + definition.ref.id
+                if approval_proposal(world, state, (fid, approval)) is not None:
+                    actions.insert(0, approval)
         for action in actions:
             choices.append(Choice(id="oae-command-" + digest([fid, action])[:32],
                                   label=f"组织 {fid} {action}", intent="organization"))

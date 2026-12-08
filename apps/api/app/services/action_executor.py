@@ -862,6 +862,9 @@ class GroupOperationHandler:
                 target_resources=target_definition.resources if target_definition else None,
                 target_balances=target.resource_levels if target else None,
             )
+            if actor_id in configured and payload.operation_kind != "trade" and any(
+                    amount > 0 for amount in changes.values()):
+                return blocked("group_oae_unreviewed_resource_creation")
             if payload.operation_kind == "trade" and target_id in configured:
                 from app.services.oae_local_decision import trade_utility
                 # Recompute the counterparty's own decision from validated

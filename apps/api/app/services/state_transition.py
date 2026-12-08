@@ -1056,18 +1056,34 @@ class StateTransitionService:
 
     @staticmethod
     def apply_oae_player_command(world, current_state, player_action, *, scope):
-        from app.services.oae_management import parse_command, settle_command
+        from app.services.oae_management import parse_command, settle_command, approval_proposal, organization_view
         command = parse_command(player_action)
         if command is None:
             return current_state, None
         try:
             # Preserve the existing primary F3 lifecycle and canonical turn revision.
+            approval = approval_proposal(world, current_state, command)
+            if command[1].startswith("审批 ") and approval is None:
+                return current_state, None
+            delta = StateDelta(time_advance_minutes=0, faction_actions=[approval] if approval else [])
             baseline = StateTransitionService.apply_with_outcome(
-                world, current_state, StateDelta(time_advance_minutes=0),
-                current_state.turn_index + 1, player_action=player_action, replay_scope=scope)
+                world, current_state, delta, current_state.turn_index + 1,
+                player_action=player_action, replay_scope=scope)
             if baseline.status != "accepted":
                 return current_state, None
-            settled, view = settle_command(world, baseline.state, command)
+            if approval is not None:
+                from app.services import npl_social_information as n03
+                legal = [p for p in n03.proposals_for(world, baseline.state)
+                         if p.payload.definition_id == command[1].split(" ", 1)[1]]
+                if len(legal) != 1:
+                    return current_state, None
+                settled, receipt = StateTransitionService.apply_reviewed_social_information(
+                    world, baseline.state, legal[0])
+                if receipt is None:
+                    return current_state, None
+                view = organization_view(world, settled, command[0])
+            else:
+                settled, view = settle_command(world, baseline.state, command)
             if _historical_event_rejection(settled) is not None:
                 return current_state, None
             return settled, view
@@ -2461,6 +2477,13 @@ class StateTransitionService:
                 continue
 
             from app.services.oae_organization import permitted as oae_permitted
+            if faction_id in configured_organizations and protagonist_id in actor_ids:
+                from app.services.oae_management import parse_command, approval_proposal
+                command = parse_command(_player_action or "")
+                approved = approval_proposal(world, current_state, command) if command else None
+                if approved != proposal:
+                    warnings.append("组织玩家代表的批准必须来自明确的本地审批命令。")
+                    continue
             if not all(oae_permitted(world, state, faction_id, actor_id, proposal.action_type)
                        for actor_id in actor_ids):
                 warnings.append("组织行动缺少明确职位权限。")

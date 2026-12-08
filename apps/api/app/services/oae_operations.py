@@ -227,6 +227,7 @@ def append_receipt(state, event):
     if len(state.events) >= MAX_WORLD_EVENTS:
         pinned = set(retained_n10_fire_ids(state))
         pinned.update(e.id for e in state.events if e.turn_index >= state.turn_index)
+        pinned.update(key for e in state.events if e.turn_index >= state.turn_index for key in e.caused_by_event_ids)
         pinned.update(event.caused_by_event_ids)
         pinned.update(p.last_event_id for p in state.npc_plans if p.status in {"active", "paused"})
         pinned.update(step.last_event_id for p in state.npc_plans if p.status in {"active", "paused"} for step in p.steps)
@@ -236,8 +237,8 @@ def append_receipt(state, event):
         state.events = [e for e in state.events if e.id != old.id]
         for e in state.events:
             e.caused_by_event_ids = [key for key in e.caused_by_event_ids if key != old.id]
+        _prune_retained_evidence(state, {e.id for e in state.events} | {event.id})
     state.events.append(event)
-    _prune_retained_evidence(state, {e.id for e in state.events})
 
 
 def apply_due(world, previous, state, *, scope):

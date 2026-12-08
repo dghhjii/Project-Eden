@@ -93,8 +93,9 @@ def test_f3_rejects_forged_shift_and_repeated_boundary():
 
 
 @pytest.mark.parametrize("saved", [False, True])
-def test_actual_api_management_and_stock(offline, monkeypatch, saved):
-    world, state = case()
+@pytest.mark.parametrize("genre", ["科技企业", "古代朝堂", "修仙宗门", "校园组织"])
+def test_actual_api_management_and_stock(offline, monkeypatch, saved, genre):
+    world, state = case(genre)
     async def story(*args, **kwargs):
         return OPENING, StateDelta(time_advance_minutes=15), "local-fallback", CacheMetrics()
     monkeypatch.setattr(main_module, "direct_story_turn", story)
@@ -190,3 +191,49 @@ def test_reviewed_failure_consumes_input_without_output():
     assert after.faction_states[0].resource_levels == {"原料": 48, "成果": 20}
     assert after.faction_states[0].cohesion == end.faction_states[0].cohesion - 1
     assert apply_due(world, state, end, scope=scope) == after
+
+
+def test_actual_player_approval_requires_independent_consent_and_exact_command():
+    from app.services.oae_management import approval_proposal, command_choices
+    from app.services.oae_organization import organization_roster
+    from app.services.oae_local_decision import select_local_governance_consents
+    from app.services.social_transition import run_jev_social_simulation
+    from test_npl2_n03_social_information import contract
+    import asyncio
+    world, state = case()
+    # Worker is a member; the player must personally approve their voluntary exit.
+    org = world.world_bible.mechanics[CONFIG]["organizations"]["guild"]
+    org["governance_intents"] = {"leave": {"evidence_event_id": "shared", "target_benefit": 60}}
+    worker = world.world_bible.characters[2]
+    worker.simulation_tier = "supporting"
+    from app.schemas import WorldEventRecord
+    state.events = [WorldEventRecord(id="shared", turn_index=3, summary="员工希望离任",
+        location_id="port", known_by_character_ids=["hero", "worker"], day_index=state.day_index,
+        minute_of_day=500)]
+    definition = contract(world, "leave", "membership_change", "turn-5-faction-action-leave",
+                          actor="hero", target="worker", faction="guild",
+                          consent="turn-4-npc-interaction-consent-leave")
+    from app.services import npl_social_information as n03
+    definition.components[n03.CONFIG].data["membership_mode"] = "leave"
+    command = ("guild", "审批 leave")
+    assert approval_proposal(world, state, command) is None
+    consent, = select_local_governance_consents(world, state)
+    assert consent.actor_character_id == "worker" and consent.target_character_id == "hero"
+    previous = state.model_copy(deep=True, update={"turn_index": 3})
+    class Disabled:
+        configured = False
+    accepted, warnings = asyncio.run(run_jev_social_simulation(world, previous, state, 4, jev_client=Disabled()))
+    assert any(e.id == "turn-4-npc-interaction-consent-leave" for e in accepted.events), warnings
+    assert "worker" in organization_roster(world, accepted, "guild")[0]
+    approval = approval_proposal(world, accepted, command)
+    assert approval is not None
+    assert any(c.label == "组织 guild 审批 leave" for c in command_choices(world, accepted))
+    forged = StateTransitionService.apply_with_outcome(world, accepted,
+        StateDelta(time_advance_minutes=0, faction_actions=[approval]), 5, player_action="看看")
+    assert not any(e.id == "turn-5-faction-action-leave" for e in forged.state.events)
+    result, view = StateTransitionService.apply_oae_player_command(
+        world, accepted, "组织 guild 审批 leave", scope=SCOPE)
+    assert view is not None
+    assert "worker" not in organization_roster(world, result, "guild")[0]
+    assert n03.proposals_for(world, result) == ()
+    assert migrate_world_state(world, result.model_dump(mode="json"))[0] == result
