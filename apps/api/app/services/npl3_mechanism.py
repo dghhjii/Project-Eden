@@ -74,7 +74,7 @@ class EffectStep(DomainModel):
     amount: Expression | None = None
     random_max: Expression | None = None
     duration_minutes: StrictInt | None = Field(default=None, ge=1, le=5256000)
-    capability: Literal["social_information", "environment_task", "constraint_schedule", "item_lifecycle"] | None = None
+    capability: Literal["social_information", "environment_task", "constraint_schedule", "item_lifecycle", "opportunity_open"] | None = None
     operation: StrictStr | None = Field(default=None, max_length=64)
     source_attribute: StrictStr | None = Field(default=None, max_length=64)
     target_id: StrictStr | None = Field(default=None, max_length=64)
@@ -864,15 +864,19 @@ def observe_periods(world, previous, state):
     return result
 
 
-def apply_due(world, previous, state, *, manual=None, receipts=(), scope=("ephemeral","ephemeral")):
+def apply_due(world, previous, state, *, manual=None, receipts=(), scope=("ephemeral","ephemeral"), phase=None):
     from app.services.state_transition import StateTransitionService
-    if manual is None:
+    if manual is None and phase != "reviewed":
         state = StateTransitionService.apply_npl3_period_observations(world, previous, state)
     # Stable order; recompute each candidate after earlier accepted effects.
     # Only conditions already eligible in the original accepted snapshot may run.
     initial = proposals_for(world, previous, state, manual=manual, receipts=receipts, scope=scope)
     for original in initial:
         key = original.mechanism_id
+        from app.services.npl3_effects import has_early_reviewed_consumer
+        early = has_early_reviewed_consumer(configs(world,state)[key][1])
+        if phase=="reviewed" and not early or phase=="regular" and early:
+            continue
         try:
             proposal = _proposal(world, previous, state, key, configs(world, state)[key],
                                  manual=manual, receipts=receipts, scope=scope)

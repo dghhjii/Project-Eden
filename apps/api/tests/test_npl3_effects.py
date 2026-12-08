@@ -153,3 +153,41 @@ def test_real_work_rate_checkpoint_resume():
     state=work(state)
     assert state.entity_attributes["character:hero"]["progress"]==202
     assert state.entity_attributes["character:hero"]["energy"]==96
+
+@pytest.mark.parametrize("approved",[True,False])
+def test_reviewed_social_bundle_precedes_default_only_with_exact_actor_evidence(offline,monkeypatch,approved):
+    from test_npl2_n03_social_information import contract
+    from test_story_patterns import prepare
+    from test_director_opportunities import both,configure_api
+    from test_f6_exit_matrix import seed
+    world,initial,_=prepare()
+    initial.current_location_id="port"
+    base,_=world_case()
+    world.world_bible.mechanics=base.world_bible.mechanics
+    for c in world.world_bible.characters:
+        initial.entity_attributes["character:"+c.id]={"money":20,"skill":0}
+    for faction in world.world_bible.factions:
+        initial.entity_attributes["faction:"+faction.id]={"money":20,"skill":0}
+    contract(world,"meeting","relationship_change","turn-5-npc-interaction-meeting")
+    expr=m.Expression(op="known_event_count",key="npc_interaction")
+    count=m.evaluate(expr,world,initial,"mira")
+    spec={"owner_id":"mira","authority":"bundle","trigger":{"kind":"condition","condition":{
+        "op":"gte","args":[expr.model_dump(mode="json"),const(count+1)]}},
+        "bundle":{"effects":[{"kind":"reviewed_capability","capability":"social_information",
+        "operation":"relationship_change","template_id":"meeting"},credit("money",7)]}}
+    world.world_bible.entities.append(EntityDefinition(ref=EntityRef(kind=m.KIND,id="social-bonus"),
+        name="reviewed social bonus",provenance=EntityProvenance(note="Reviewed synthetic social binding"),
+        components={m.CONFIG:ComponentInstance(type_id=m.CONFIG,data=spec)}))
+    configure_api(monkeypatch,{"time_advance_minutes":0,"npc_interactions":[{
+        "id":"meeting","actor_character_id":"mira" if approved else "worker",
+        "target_character_id":"worker" if approved else "mira","interaction_type":"conversation",
+        "location_id":"port","summary":"自主选择交流"}]})
+    sid=seed(world,initial)
+    result=both(offline,world,initial.model_dump(mode="json"),sid,"观察","npl3-social-"+str(approved))
+    state=WorldState.model_validate(result["world_state"])
+    assert balance(state,"mira")==20+7*int(approved)
+    own=[event for event in state.events if event.actor_ref==EntityRef(kind=m.KIND,id="social-bonus")]
+    assert len(own)==int(approved)
+    if approved:
+        record=next(r for r in state.npc_relationships if r.source_character_id=="mira" and r.target_character_id=="worker")
+        assert record.familiarity>=1

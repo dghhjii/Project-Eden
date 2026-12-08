@@ -211,7 +211,7 @@ def _validate_step(world,package,spec,step,*,cost=False):
         if (step.capability is None or step.template_id is None or step.operation is None
                 or any(v is not None for v in (step.attribute,step.amount,step.random_max,step.target_id,step.source_attribute,step.duration_minutes))):
             raise ValueError("reviewed capability requires exact typed binding")
-        if step.capability in {"item_lifecycle","constraint_schedule"} and spec.trigger.kind!="manual":
+        if step.capability in {"item_lifecycle","constraint_schedule","opportunity_open"} and spec.trigger.kind!="manual":
             raise ValueError("manual reviewed capability required")
         _reviewed_binding(world,spec.owner_id,step)
         return
@@ -292,13 +292,24 @@ def _draw(world,spec,cursor,owner,identity,fp,eligible,scope):
 
 def _reviewed_binding(world,owner,step):
     from app.services import npl_social_information as social, npl_environment_task as env, npl_constraints_scheduling as constraints, npl_entity_capabilities as items
-    modules={"social_information":social,"environment_task":env,"constraint_schedule":constraints,"item_lifecycle":items}
+    from app.services import opportunity_rules as opportunities
+    modules={"social_information":social,"environment_task":env,"constraint_schedule":constraints,
+             "item_lifecycle":items,"opportunity_open":opportunities}
     module=modules[step.capability]
     definitions=[entity for entity in module.definitions(world) if entity.ref.id==step.template_id]
     if len(definitions)!=1:
         raise ValueError("unknown reviewed capability")
     entity=definitions[0]
-    if module is social:
+    from app.services.npl_dsl_compiler import activation_plans
+    if any(key==entity.ref.storage_key and op==step.operation
+           for plan in activation_plans(world) for key,op in plan.reserved):
+        raise ValueError("existing reviewed composition owns this effect")
+    if module is opportunities:
+        from app.services.npl3_mechanism import player
+        module.config_for(world,entity.ref.id)
+        if owner!=player(world) or step.operation!="opportunity_open":
+            raise ValueError("opportunity must be explicitly reviewed and player scoped")
+    elif module is social:
         _,spec,_=module.config_for(world,entity.ref.storage_key)
         if owner not in {spec.actor_id,spec.target_id} or step.operation!=spec.operation:
             raise ValueError("reviewed social authority outside mechanism holder")
@@ -322,6 +333,17 @@ def _reviewed_binding(world,owner,step):
 def _invoke_reviewed(world,state,owner,step):
     from app.services.state_transition import StateTransitionService
     module,entity=_reviewed_binding(world,owner,step)
+    if step.capability=="opportunity_open":
+        from app.domain.actions import ActionProposal, OpportunityOpenPayload
+        _,spec,_=module.config_for(world,entity.ref.id)
+        event_id=module.event_id(entity.ref.id,state.turn_index)
+        proposal=ActionProposal(action_id=event_id,proposal_id=event_id,action_kind="system.opportunity_open",
+            target_refs=[entity.ref],location_ref=EntityRef(kind="location",id=spec.location_id),
+            payload=OpportunityOpenPayload(opportunity_id=entity.ref.id,base_digest=module.snapshot_digest(state)))
+        candidate,event=StateTransitionService.apply_director_opportunity(world,state,proposal)
+        if event is None or owner not in event.known_by_character_ids:
+            raise ValueError("reviewed opportunity rejected or private")
+        return candidate,event.summary
     matches=[p for p in module.proposals_for(world,state)
         if p.target_refs==[entity.ref] and p.payload.operation==step.operation]
     if len(matches)!=1:
@@ -334,6 +356,16 @@ def _invoke_reviewed(world,state,owner,step):
     if event is None or owner not in event.known_by_character_ids:
         raise ValueError("existing consumer rejected or effect not known to holder")
     return candidate,event.summary
+
+
+def has_early_reviewed_consumer(spec):
+    if spec.bundle is None:
+        return False
+    steps=list(spec.bundle.effects)
+    if spec.bundle.rewards:
+        steps.extend(step for option in spec.bundle.rewards.options for step in option.effects)
+    return any(step.kind=="reviewed_capability" and step.capability in {"social_information","environment_task"}
+               for step in steps)
 
 
 def _gift_consent(world,state,owner,target,benefit):

@@ -707,6 +707,14 @@ async def coordinate_turn(
                 else:
                     n13.invalidate_recipe(intent)
 
+    # NPL3 reviewed social/environment legs must see the same just-accepted
+    # actor occurrence before the default N03/N04 fallback consumes it.
+    # Existing authored composition reservations retain priority.
+    if not (planning_only or contest_disengage or dynamic_execution):
+        from app.services.npl3_mechanism import apply_due as apply_reviewed_mechanisms
+        next_state = apply_reviewed_mechanisms(request.world,current_state,next_state,
+            receipts=outcome.receipts,scope=replay_scope or ("ephemeral","ephemeral"),phase="reviewed")
+
     # N03: only derive consequences of independently accepted F6 actor choices.
     # The director cannot manufacture social loyalty, membership or knowledge.
     # F2 and F3 rebind each stage to the new exact accepted snapshot. These
@@ -814,7 +822,7 @@ async def coordinate_turn(
                                scope=replay_scope or ("ephemeral", "ephemeral"))
         from app.services.npl3_mechanism import apply_due as apply_mechanisms
         next_state = apply_mechanisms(request.world, current_state, next_state, receipts=outcome.receipts,
-            scope=replay_scope or ("ephemeral","ephemeral"))
+            scope=replay_scope or ("ephemeral","ephemeral"),phase="regular")
 
     # Derive E02 only from the final post-social primary evidence. A local
     # director may select a legally configured opportunity, never a character

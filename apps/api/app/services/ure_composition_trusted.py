@@ -202,6 +202,9 @@ def _build_requests(world, state, package, spec, *, actor_key, replay_scope,
     built = {}
     for node in spec.nodes:
         rule_id, bound = _bound_rule(package, node, spec_version)
+        from app.services.npl3_effects import ability_rule_available
+        if not ability_rule_available(world,state,actor_key.split(":",1)[1],rule_id):
+            raise ValueError("composition requires owned ability")
         if isinstance(bound, ReviewedAllocationActionRule):
             from app.services.ure_allocation import AllocationClaim, AllocationRequest
             sub = bound.reviewed_allocation

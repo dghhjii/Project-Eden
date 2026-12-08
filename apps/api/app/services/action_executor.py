@@ -295,6 +295,9 @@ class RulePackageActionHandler:
                 package = extend_package(package, binding)
             except (ValueError, TypeError, KeyError):
                 return _blocked_result(context, request, proposal, precondition_result, "composition_blocked")
+        from app.services.npl3_effects import ability_rule_available
+        if not ability_rule_available(context.world,context.state,request.actor_ref.id,proposal.payload.rule_id):
+            return _blocked_result(context,request,proposal,precondition_result,"npl3_ability_required")
         if self._dynamic_recipe is None:
             try:
                 from app.services.npl3_modifiers import project_package
