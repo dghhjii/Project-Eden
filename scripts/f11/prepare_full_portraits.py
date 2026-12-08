@@ -310,6 +310,36 @@ def validate_pack(pack_path, manifest=None, provenance=None):
     }
 
 
+def portrait_target_report(manifest):
+    targets = {
+        ("male", "young"): 100, ("male", "middle"): 70, ("male", "old"): 30,
+        ("female", "young"): 150, ("female", "middle"): 105, ("female", "old"): 45,
+    }
+    current = {key: 0 for key in targets}
+    for portrait in manifest.get("portraits", []):
+        key = (portrait.get("sex"), portrait.get("age"))
+        if key not in current:
+            raise ValueError("Invalid sex/age in portrait manifest: " + str(key))
+        current[key] += 1
+    additions = {key: max(0, target - current[key]) for key, target in targets.items()}
+    reserves = {key: max(0, current[key] - target) for key, target in targets.items()}
+    def flatten(values):
+        return {f"{sex}_{age}": count for (sex, age), count in values.items()}
+    add_total = sum(additions.values())
+    reserve_total = sum(reserves.values())
+    return {
+        "current_total": sum(current.values()),
+        "target_total": sum(targets.values()),
+        "new_portraits_required": add_total,
+        "reserve_portraits_required": reserve_total,
+        "net_additional_to_target": add_total - reserve_total,
+        "current_by_sex_age": flatten(current),
+        "target_by_sex_age": flatten(targets),
+        "add_by_sex_age": flatten(additions),
+        "reserve_by_sex_age": flatten(reserves),
+    }
+
+
 def parse_ages(value):
     labels = {"青年": "young", "中年": "middle", "老年": "old"}
     return [labels.get(part.strip(), part.strip()) for part in value.split(",") if part.strip()]
@@ -324,6 +354,8 @@ def main():
     commands = parser.add_subparsers(dest="command", required=True)
     validate = commands.add_parser("validate")
     validate.add_argument("pack", type=Path)
+    report = commands.add_parser("report")
+    report.add_argument("pack", type=Path)
     add = commands.add_parser("add")
     add.add_argument("--source", required=True, type=Path)
     add.add_argument("--pack", required=True, type=Path)
@@ -337,6 +369,10 @@ def main():
     args = parser.parse_args()
     if args.command == "validate":
         print(json.dumps(validate_pack(args.pack), ensure_ascii=False))
+        return
+    if args.command == "report":
+        manifest, _ = load_pack(args.pack)
+        print(json.dumps(portrait_target_report(manifest), ensure_ascii=False))
         return
     boxes = parse_manual_boxes(args.boxes) if args.boxes else None
     result = process_sheet(args.source, args.pack, args.sex, parse_ages(args.ages),

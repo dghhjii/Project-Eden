@@ -85,3 +85,31 @@ def test_duplicate_cell_content_is_rejected_before_metadata_changes(tmp_path):
         process_sheet(source, pack, "female", ["young"] * 9, "3x3")
     manifest = json.loads((pack / "manifest.json").read_text(encoding="utf-8"))
     assert manifest["portraits"] == []
+
+
+def test_target_report_calculates_sex_age_gaps_and_reserves():
+    from scripts.f11.prepare_full_portraits import portrait_target_report
+
+    counts = {
+        ("female", "young"): 140, ("female", "middle"): 121, ("female", "old"): 57,
+        ("male", "young"): 81, ("male", "middle"): 44, ("male", "old"): 18,
+    }
+    portraits = [
+        {"sex": sex, "age": age}
+        for (sex, age), count in counts.items()
+        for _ in range(count)
+    ]
+    result = portrait_target_report({"portraits": portraits})
+    assert result["current_total"] == 461
+    assert result["target_total"] == 500
+    assert result["new_portraits_required"] == 67
+    assert result["reserve_portraits_required"] == 28
+    assert result["net_additional_to_target"] == 39
+    assert result["add_by_sex_age"] == {
+        "male_young": 19, "male_middle": 26, "male_old": 12,
+        "female_young": 10, "female_middle": 0, "female_old": 0,
+    }
+    assert result["reserve_by_sex_age"] == {
+        "male_young": 0, "male_middle": 0, "male_old": 0,
+        "female_young": 0, "female_middle": 16, "female_old": 12,
+    }

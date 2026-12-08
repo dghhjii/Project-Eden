@@ -81,3 +81,14 @@ py scripts/f11/prepare_full_portraits.py validate "apps/web/public/assets/eden-p
 - `scripts/f11/prepare_full_portraits.py`
 
 不要提交原始矩阵图、boxes 临时文件、审查预览、ZIP 或 7z 源包。
+
+
+## 按性别与年龄计算目标差额
+
+运行：
+
+```powershell
+py scripts/f11/prepare_full_portraits.py report "apps/web/public/assets/eden-pack/full-portraits"
+```
+
+报告会分别计算男性/女性与青年/中年/老年六类的新增缺额和超额备用数量。不能只看总数差，否则可能总数达到500但男女或年龄分布仍不符合目标。
