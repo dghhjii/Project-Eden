@@ -8,7 +8,7 @@ const {outputText} = ts.transpileModule(source,{compilerOptions:{target:ts.Scrip
 const {parseFullPortraitManifest, chooseFullPortrait, resolveFullPortrait, isFullPortraitProfile, visiblePortraitPlans, previewPortrait} =
   await import("data:text/javascript;base64,"+Buffer.from(outputText).toString("base64"));
 
-const entry = (id,sex="female",age="young") => ({id,sex,age,src:"/assets/eden-pack/full-portraits/"+sex+"/"+id+".png",width:512,height:768,sha256:"a".repeat(64)});
+const entry = (id,sex="female",age="young") => ({id,sex,age,src:"/assets/eden-pack/full-portraits/"+sex+"/"+id+".png",width:512,height:768,sha256:createHash("sha256").update(id).digest("hex")});
 const fixture = () => ({version:2,packVersion:"fixture-only",portraits:[entry("a"),entry("b"),entry("c","male"),entry("d","female","old")]});
 
 test("catalogue rejects malformed and duplicated local entries",()=>{
@@ -18,6 +18,10 @@ test("catalogue rejects malformed and duplicated local entries",()=>{
     assert.equal(parseFullPortraitManifest(m),null);
   }
   const m=fixture();m.portraits.push({...m.portraits[0]});assert.equal(parseFullPortraitManifest(m),null);
+  const duplicateHash=fixture();duplicateHash.portraits[1].sha256=duplicateHash.portraits[0].sha256;
+  assert.equal(parseFullPortraitManifest(duplicateHash),null);
+  assert.equal(parseFullPortraitManifest({...fixture(),unexpected:true}),null);
+  assert.equal(parseFullPortraitManifest({...fixture(),portraits:[]}),null);
 });
 
 test("least used choice filters sex and age; stable binding survives reordered and appended catalogue",()=>{
@@ -53,6 +57,29 @@ test("placeholder PNGs are stable, distinct, transparent and excluded from the o
   assert.ok(manifest.portraits.every(p=>!p.src.includes("/placeholders/")));
 });
 
+
+test("all checked-in portrait files match the strict catalogue and provenance hashes",async()=>{
+  const root=new URL("../public/assets/eden-pack/full-portraits/",import.meta.url);
+  const manifest=JSON.parse(await readFile(new URL("manifest.json",root),"utf8"));
+  const provenance=JSON.parse(await readFile(new URL("provenance.json",root),"utf8"));
+  assert.ok(parseFullPortraitManifest(manifest));
+  assert.equal(Object.keys(provenance).length,manifest.portraits.length);
+  const seenHashes=new Set();
+  for(const portrait of manifest.portraits){
+    assert.ok(!seenHashes.has(portrait.sha256),portrait.id+" duplicates a content hash");
+    seenHashes.add(portrait.sha256);
+    const relative=portrait.src.replace("/assets/eden-pack/full-portraits/","");
+    const bytes=await readFile(new URL(relative,root));
+    assert.equal(bytes.subarray(0,8).toString("hex"),"89504e470d0a1a0a",portrait.id+" PNG signature");
+    assert.equal(bytes.readUInt32BE(16),512,portrait.id+" width");
+    assert.equal(bytes.readUInt32BE(20),768,portrait.id+" height");
+    assert.equal(bytes[24],8,portrait.id+" bit depth");
+    assert.equal(bytes[25],6,portrait.id+" RGBA colour type");
+    assert.equal(createHash("sha256").update(bytes).digest("hex"),portrait.sha256,portrait.id+" file hash");
+    assert.equal(provenance[portrait.id]?.sha256,portrait.sha256,portrait.id+" provenance hash");
+    assert.match(provenance[portrait.id]?.source_sha256 ?? "",/^[a-f0-9]{64}$/);
+  }
+});
 
 test("temporary preview uses explicit age and sex, no random face change on the same pack",()=>{
   const m=parseFullPortraitManifest(fixture());

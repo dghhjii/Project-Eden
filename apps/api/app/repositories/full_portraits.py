@@ -35,12 +35,19 @@ class PortraitCatalogue(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     version: Literal[2]
     packVersion: AssetId
-    portraits: list[PortraitEntry] = Field(max_length=10000)
+    portraits: list[PortraitEntry] = Field(min_length=1, max_length=10000)
 
     @model_validator(mode="after")
-    def unique_ids(self):
-        if len({p.id for p in self.portraits}) != len(self.portraits):
+    def unique_entries(self):
+        ids = {p.id for p in self.portraits}
+        paths = {p.src for p in self.portraits}
+        hashes = {p.sha256 for p in self.portraits}
+        if len(ids) != len(self.portraits):
             raise ValueError("Duplicate portrait id")
+        if len(paths) != len(self.portraits):
+            raise ValueError("Duplicate portrait path")
+        if len(hashes) != len(self.portraits):
+            raise ValueError("Duplicate portrait hash")
         return self
 
 

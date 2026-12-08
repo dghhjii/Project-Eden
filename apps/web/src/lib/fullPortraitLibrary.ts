@@ -34,10 +34,12 @@ const ageOK = (v: unknown): v is PortraitAge => v === "young" || v === "middle" 
 export function parseFullPortraitManifest(raw: unknown): FullPortraitManifest | null {
   if (!isObject(raw) || raw.version !== 2 ||
       typeof raw.packVersion !== "string" || !IDENTIFIER.test(raw.packVersion) ||
-      !Array.isArray(raw.portraits) || raw.portraits.length > 10000) return null;
+      Object.keys(raw).some(key => !["version", "packVersion", "portraits"].includes(key)) ||
+      !Array.isArray(raw.portraits) || raw.portraits.length < 1 || raw.portraits.length > 10000) return null;
   const portraits: FullPortrait[] = [];
   const ids = new Set<string>();
   const paths = new Set<string>();
+  const hashes = new Set<string>();
   for (const p of raw.portraits) {
     if (!isObject(p) || typeof p.id !== "string" || !IDENTIFIER.test(p.id) ||
         !sexOK(p.sex) || !ageOK(p.age) || typeof p.src !== "string" ||
@@ -45,9 +47,11 @@ export function parseFullPortraitManifest(raw: unknown): FullPortraitManifest | 
         !p.src.endsWith("/" + p.id + ".png") ||
         p.width !== 512 || p.height !== 768 ||
         typeof p.sha256 !== "string" || !HASH.test(p.sha256) ||
-        ids.has(p.id) || paths.has(p.src)) return null;
+        Object.keys(p).some(key => !["id", "sex", "age", "src", "width", "height", "sha256"].includes(key)) ||
+        ids.has(p.id) || paths.has(p.src) || hashes.has(p.sha256)) return null;
     ids.add(p.id);
     paths.add(p.src);
+    hashes.add(p.sha256);
     portraits.push({id:p.id, sex:p.sex, age:p.age, src:p.src,
       width:512, height:768, sha256:p.sha256});
   }

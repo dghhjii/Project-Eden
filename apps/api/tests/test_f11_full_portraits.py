@@ -1,5 +1,6 @@
 """V2 real HTTP + session-owned SQLite; catalogue is a synthetic test fixture."""
 from concurrent.futures import ThreadPoolExecutor
+import hashlib
 import json
 
 from app.database import create_database_backup, restore_database_backup
@@ -14,7 +15,7 @@ def install_catalogue(tmp_path, monkeypatch):
     entries = [
         {"id": key, "sex": "female", "age": age,
          "src": f"/assets/eden-pack/full-portraits/female/{key}.png",
-         "width": 512, "height": 768, "sha256": "a" * 64}
+         "width": 512, "height": 768, "sha256": hashlib.sha256(key.encode()).hexdigest()}
         for key, age in [("fixture_a", "young"), ("fixture_b", "young"), ("fixture_c", "old")]
     ]
     data = {"version": 2, "packVersion": "test-only", "portraits": entries}
@@ -76,3 +77,14 @@ def test_unknown_identity_and_bad_catalogue(offline, tmp_path, monkeypatch):
     assert assign(offline, session, "fixture_other") is None
     assert offline.put(url + "/full", json={"generation": generation, "portraitId": "evil"}).status_code == 422
     assert offline.put(f"/api/sessions/{session}/appearances/unknown/full", json={"generation": generation}).status_code == 404
+
+
+def test_catalogue_rejects_duplicate_hash_and_empty_manifest(tmp_path, monkeypatch):
+    manifest, data = install_catalogue(tmp_path, monkeypatch)
+    data["portraits"][1]["sha256"] = data["portraits"][0]["sha256"]
+    manifest.write_text(json.dumps(data), encoding="utf-8")
+    assert full_portraits.load_catalogue() is None
+
+    data["portraits"] = []
+    manifest.write_text(json.dumps(data), encoding="utf-8")
+    assert full_portraits.load_catalogue() is None
