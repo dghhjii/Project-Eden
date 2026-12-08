@@ -99,8 +99,10 @@ export function AppearanceEditor({player,sessionId,applied,onApply,onClose}: Pro
             {!pack&&<p>图库暂时不可用，可使用本机自定义图片。</p>}
           </div>
           {sessionId?<><label>自定义图片<input type="file" accept="image/png,image/jpeg,image/webp" disabled={saving} onChange={e=>{
-            const next=e.target.files?.[0];if(!next)return;
-            if(next.size>MAX_BYTES||!["image/png","image/jpeg","image/webp"].includes(next.type)){setError("请选择不超过4 MB的PNG、JPEG或WebP图片。");return;}
+            const next=e.target.files?.[0];
+            e.target.value=""; // Allow selecting the same file again after clearing/rejection.
+            if(!next)return;
+            if(next.size===0||next.size>MAX_BYTES||!["image/png","image/jpeg","image/webp"].includes(next.type)){setFile(null);setError("请选择非空且不超过4 MB的PNG、JPEG或WebP图片。");return;}
             setError("");setFile(next);setDraft(null);
           }}/></label><label>占位图类型<select value={sex} onChange={e=>setSex(e.target.value as PortraitSex)} disabled={saving||!file}><option value="male">男性</option><option value="female">女性</option></select></label></>:<p>自定义图片需先创建本机存档。</p>}
           <button className="button-primary" disabled={saving||(!chosen&&!file)||!!sessionId&&!previous} onClick={()=>void save()}>{saving?"保存中…":"应用完整立绘"}</button>
