@@ -46,6 +46,21 @@ class ReviewedRecipeTemplate(DomainModel):
     edges: list[list[StrictInt]] = Field(default_factory=list, max_length=15)
 
 
+class OperatingShift(DomainModel):
+    """Reviewed recurring conversion using canonical organization stocks."""
+    location_id: StrictStr = Field(min_length=1, max_length=64)
+    start_minute: StrictInt = Field(ge=0, le=1439)
+    minutes: StrictInt = Field(ge=1, le=120)
+    inputs: dict[StrictStr, StrictInt] = Field(min_length=1, max_length=4)
+    outputs: dict[StrictStr, StrictInt] = Field(min_length=1, max_length=4)
+    standard_weight: StrictInt = Field(default=100, ge=1, le=100)
+    failure_weight: StrictInt = Field(default=0, ge=0, le=100)
+    # Reviewed economic benefit determines whether to start; actual output
+    # and cost are independently computed by URE, never by this coefficient.
+    benefit: StrictInt = Field(default=30, ge=-100, le=100)
+    minimum_members: StrictInt = Field(default=1, ge=1, le=100)
+
+
 class OrganizationPolicy(DomainModel):
     kind: Literal["organization", "department", "faction", "alliance"] = "organization"
     parent_id: StrictStr | None = Field(default=None, min_length=1, max_length=64)
@@ -54,6 +69,7 @@ class OrganizationPolicy(DomainModel):
     recipe_templates: dict[StrictStr, list[StrictStr] | ReviewedRecipeTemplate] = Field(default_factory=dict, max_length=8)
     governance_intents: dict[StrictStr, GovernanceIntent] = Field(default_factory=dict, max_length=8)
     creative_recipe_goals: list[StrictStr] = Field(default_factory=list, max_length=8)
+    operating_shift: OperatingShift | None = None
     offices: dict[StrictStr, Office] = Field(default_factory=dict, max_length=16)
     assignments: dict[StrictStr, StrictStr] = Field(default_factory=dict, max_length=100)
     strength_attributes: dict[Action, StrictStr] = Field(default_factory=dict, max_length=8)
@@ -83,6 +99,14 @@ def policies(world):
             raise ValueError("OAE invalid strength attribute")
         if any(key not in faction.resources for key in policy.controlled_resources.values()):
             raise ValueError("OAE resource must belong to the organization")
+        shift = policy.operating_shift
+        if shift is not None and (
+                shift.start_minute + shift.minutes > 1440
+                or sum(l.id == shift.location_id for l in world.world_bible.locations) != 1
+                or not (set(shift.inputs) | set(shift.outputs)).issubset(faction.resources)
+                or set(shift.inputs) & set(shift.outputs)
+                or any(not 1 <= amount <= 20 for amount in (*shift.inputs.values(), *shift.outputs.values()))):
+            raise ValueError("OAE invalid reviewed operating shift")
         if (len(set(policy.creative_recipe_goals)) != len(policy.creative_recipe_goals)
                 or any(not 1 <= len(goal_id) <= 64 for goal_id in policy.creative_recipe_goals)
                 or set(policy.creative_recipe_goals) & set(policy.recipe_templates)):

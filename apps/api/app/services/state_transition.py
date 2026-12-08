@@ -1055,6 +1055,23 @@ class StateTransitionService:
             return current_state, None
 
     @staticmethod
+    def apply_oae_operating_shift(world, previous_state, current_state, proposal, *, scope):
+        """Trusted recurring URE settlement; recompute before accepting facts."""
+        from app.services.oae_operations import candidate_state
+        if _historical_event_rejection(current_state) is not None:
+            return current_state, None
+        try:
+            expected, event = candidate_state(world, previous_state, current_state, proposal, scope=scope)
+            validate_extension_entity_states(world, expected)
+            from app.services.npl_social_information import validate_snapshot
+            validate_snapshot(world, expected)
+            if len(expected.events) > MAX_WORLD_EVENTS or _historical_event_rejection(expected) is not None:
+                return current_state, None
+            return expected, event
+        except (ValueError, TypeError, KeyError, AttributeError):
+            return current_state, None
+
+    @staticmethod
     def apply_reviewed_social_information(world: WorldDefinition, current_state: WorldState, proposal):
         """F3 independently recomputes an accepted actor consequence before append."""
         from app.domain.actions import SocialInformationPayload

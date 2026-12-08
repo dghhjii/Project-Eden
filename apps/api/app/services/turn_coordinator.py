@@ -757,6 +757,17 @@ async def coordinate_turn(
             else:
                 warnings.append("已审核的游戏时间计划暂未结算：当前快照或事件保留条件不满足。")
                 break
+    # Recurring OAE work consumes only the accepted game's elapsed interval,
+    # including provider-budget fallback. No independent clock or model call.
+    if not planning_only:
+        from app.services.oae_operations import proposals_for as operating_shifts
+        scope = replay_scope or ("ephemeral", "ephemeral")
+        for proposal in operating_shifts(request.world, current_state, next_state, scope=scope):
+            updated, occurrence = StateTransitionService.apply_oae_operating_shift(
+                request.world, current_state, next_state, proposal, scope=scope)
+            if occurrence is not None:
+                next_state = updated
+
     # Derive E02 only from the final post-social primary evidence. A local
     # director may select a legally configured opportunity, never a character
     # action. F3 revalidates the exact same-revision proposal before appending.
