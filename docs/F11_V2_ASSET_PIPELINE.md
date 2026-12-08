@@ -85,7 +85,7 @@ py scripts/f11/prepare_full_portraits.py validate "apps/web/public/assets/eden-p
 不要提交原始矩阵图、boxes 临时文件、审查预览、ZIP 或 7z 源包。
 
 
-## 按性别与年龄计算目标差额
+## 素材库存报告（不设固定配额）
 
 运行：
 
@@ -93,7 +93,7 @@ py scripts/f11/prepare_full_portraits.py validate "apps/web/public/assets/eden-p
 py scripts/f11/prepare_full_portraits.py report "apps/web/public/assets/eden-pack/full-portraits"
 ```
 
-报告会分别计算男性/女性与青年/中年/老年六类的新增缺额和超额备用数量。不能只看总数差，否则可能总数达到500但男女或年龄分布仍不符合目标。
+报告会校验并汇总实际素材总数、男女数量、年龄分布和人工审核状态。它不计算“还差多少张”，也不设人物总量、性别或年龄配额；是否补图只依据实际游玩中发现的具体缺口。
 
 
 ## 已入库素材的人工审核与留痕
