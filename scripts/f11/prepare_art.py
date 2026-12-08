@@ -1,4 +1,8 @@
-"""Offline F11 raster preparation. Pillow is needed only for asset production."""
+"""Legacy V1 modular portrait-part pack tooling.
+
+Kept only to validate historical R3 part assets. Do not use for F11 V2
+complete-person portraits; use prepare_full_portraits.py instead.
+"""
 import argparse
 import hashlib
 import json
