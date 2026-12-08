@@ -5602,10 +5602,12 @@ def project_npc_recipe_execution(world, baseline, binding, recomputed, event_id)
         minute_of_day=baseline.minute_of_day, importance=2)][-MAX_WORLD_EVENTS:]
     if plan.last_event_id not in {e.id for e in state.events}:
         raise ValueError("NPC recipe source evidence would be evicted")
+    from app.services.npl3_growth import capture_growth
+    growth_receipts=capture_growth(baseline,state,state.events[-1],binding.actor_key)
     # Shared by F3 and SQLite replay; the accepted recipe interval is not a
     # separate clock. Other eligible organizations may finish during it.
     from app.services.oae_operations import apply_due
     state = apply_due(world, baseline, state, scope=binding.scope)
     from app.services.npl3_mechanism import apply_due as apply_mechanisms
-    state = apply_mechanisms(world, baseline, state, scope=binding.scope)
+    state = apply_mechanisms(world, baseline, state, scope=binding.scope,receipts=growth_receipts)
     return state, warnings

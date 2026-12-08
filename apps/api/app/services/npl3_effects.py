@@ -172,6 +172,8 @@ def _expression(world,package,spec,expr,*,unit=None,receipt_allowed=False):
     actual=expression_unit(expr,package)
     if actual is not None and actual!=unit:
         raise ValueError("effect unit mismatch")
+    if "descendant_delta" in expression_ops(expr):
+        raise ValueError("descendant feedback is a dedicated positive grant")
     if "event_delta" in expression_ops(expr) and not (receipt_allowed and spec.trigger.kind=="event" and spec.trigger.event_type=="rule_action"):
         raise ValueError("unbound numeric event feedback")
 

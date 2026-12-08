@@ -25,3 +25,5 @@
 - 2026-12-08 用户允许在确有必要时新增最小通用系统；优先复用 F3/F4、URE/NPL、OAE。新增经审核常设购买合同、订单/预留货款/交付/取消及真实组织库存和资金结算，待专项验证。保留其余缺口，不提前退出。
 
 - 订单切片冻结 `cfa79acc2a2e9fd61f3e97abc4cf0789dd714ba9`，GitHub CI [48078364237](https://github.com/dghhjii/Project-Eden/actions/runs/48078364237)，158 passed / 0 failed / 1 warning / 8.51s；员工数量动态公式、预留货款、实际商品转移、交付结算、取消退款、双 API 已专项验证。新增独占地点/独立库存/现有 URE 工作规则地点门禁，待新候选专项验证。私有地点当前须经世界审核预定义；不宣称动态空间创建、独立库存直接生产或完整 NPL3-03 退出。
+
+- 私有空间冻结 `9c3a92c9476e77ac770d39c8a4bfc63539e5bf3f`，CI [48079222418](https://github.com/dghhjii/Project-Eden/actions/runs/48079222418)，161 passed / 0 failed / 1 warning / 8.82s。地点进出/库存守恒及真实 URE 生产地点门禁通过。后代成长增量反馈新增接受回执聚合、真实 F6 NPC 数学组合接入、去重及无递归；新候选待专项结果。

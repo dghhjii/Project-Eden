@@ -41,7 +41,7 @@ class ScopeSelector(DomainModel):
 class Expression(DomainModel):
     op: Literal["const", "attribute", "member_count", "add", "sub", "mul", "div",
                 "mod", "min", "max", "gte", "lte", "eq", "and", "or", "not", "if",
-                "pow", "clamp", "member_stat", "faction_resource", "event_delta",
+                "pow", "clamp", "member_stat", "faction_resource", "event_delta", "descendant_delta",
                 "known_event_count", "inventory_quantity", "relationship", "task_progress", "abs", "select"]
     value: StrictInt | None = None
     key: StrictStr | None = Field(default=None, max_length=64)
@@ -60,7 +60,7 @@ class Trigger(DomainModel):
     period_minutes: StrictInt | None = Field(default=None, ge=1, le=525600)
     catch_up: StrictBool = False
     phase_minute: StrictInt = Field(default=0, ge=0, le=525599)
-    event_type: Literal["rule_action", "npc_action"] | None = None
+    event_type: Literal["rule_action", "npc_action", "descendant_growth"] | None = None
     event_rule_id: StrictStr | None = Field(default=None, max_length=64)
     event_outcome: Literal["success", "partial", "failure"] | None = None
     condition: Expression | None = None
@@ -240,7 +240,7 @@ def validate_expr(expr, package, world, *, member_reads=(), depth=0, nodes=None)
     if depth > 6 or nodes[0] > 32:
         raise ValueError("mechanism expression budget exceeded")
     arity = {"const": 0, "attribute": 0, "member_count": 0, "member_stat": 0, "faction_resource": 0,
-             "event_delta": 0, "known_event_count": 0, "inventory_quantity": 0, "relationship": 0,
+             "event_delta": 0, "descendant_delta": 0, "known_event_count": 0, "inventory_quantity": 0, "relationship": 0,
              "task_progress": 0, "select": 0, "abs": 1, "not": 1, "if": 3, "clamp": 3}.get(expr.op, 2)
     if len(expr.args) != arity:
         raise ValueError("invalid expression arity")
@@ -252,6 +252,13 @@ def validate_expr(expr, package, world, *, member_reads=(), depth=0, nodes=None)
         attr = package.attributes.get(expr.key)
         if attr is None or attr.kind != "integer":
             raise ValueError("unknown integer attribute")
+    elif expr.op == "descendant_delta":
+        attr=package.attributes.get(expr.key)
+        if (attr is None or attr.kind!="integer" or expr.key not in member_reads
+                or expr.key in _protected(package) or expr.selector is None
+                or expr.selector.kind not in {"children","descendants"}):
+            raise ValueError("descendant growth requires reviewed attribute and scope")
+        validate_selector(expr.selector,world)
     elif expr.op == "member_count":
         if sum(f.id == expr.key for f in world.world_bible.factions) != 1:
             raise ValueError("unknown organization")
@@ -297,7 +304,7 @@ def validate_expr(expr, package, world, *, member_reads=(), depth=0, nodes=None)
         raise ValueError("unexpected expression scope")
     if expr.op not in {"member_stat", "select"} and expr.aggregate is not None:
         raise ValueError("unexpected expression aggregate")
-    if expr.op != "select" and expr.selector is not None:
+    if expr.op not in {"select","descendant_delta"} and expr.selector is not None:
         raise ValueError("unexpected selector")
     if (expr.filter_key is None) != (expr.filter_minimum is None):
         raise ValueError("incomplete member filter")
@@ -421,7 +428,7 @@ def expression_unit(expr, package):
     """
     if expr.op == "const":
         return expr.unit
-    if expr.op in {"attribute", "event_delta", "member_stat", "select"}:
+    if expr.op in {"attribute", "event_delta", "descendant_delta", "member_stat", "select"}:
         return None if expr.aggregate == "count" else package.attributes[expr.key].unit
     if not expr.args:
         return None
@@ -508,6 +515,11 @@ def configs(world, state=None):
             validate_expr(tr.condition, package, world, member_reads=spec.member_reads)
             if expression_unit(tr.condition, package) is not None or "event_delta" in expression_ops(tr.condition):
                 raise ValueError("condition must be dimensionless and independent of event receipts")
+        has_descendant_delta="descendant_delta" in expression_ops(spec.amount)
+        if has_descendant_delta!=(tr.event_type=="descendant_growth") or (has_descendant_delta and spec.authority!="external_grant"):
+            raise ValueError("descendant growth requires a dedicated positive feedback grant")
+        if tr.condition is not None and "descendant_delta" in expression_ops(tr.condition):
+            raise ValueError("condition cannot consume growth receipts")
         if "event_delta" in expression_ops(spec.amount) and (tr.kind != "event" or tr.event_type != "rule_action"):
             raise ValueError("event delta requires an accepted rule receipt")
         unit = expression_unit(spec.amount, package)
@@ -627,6 +639,11 @@ def evaluate(expr, world, state, owner, *, receipt=None):
         return number(expr.value)
     if op == "attribute":
         return number(state.entity_attributes["character:" + owner][expr.key])
+    if op == "descendant_delta":
+        from app.services.npl3_growth import FeedbackReceipt
+        if not isinstance(receipt,FeedbackReceipt) or receipt.owner!=owner:
+            raise ValueError("accepted descendant growth receipt required")
+        return number(dict(receipt.deltas).get((expr.selector.kind,expr.key),0))
     if op == "event_delta":
         if receipt is None or receipt.actor_key != "character:"+owner:
             raise ValueError("accepted actor receipt required")
@@ -759,6 +776,12 @@ def _proposal(world, previous, state, key, config, *, manual=None, receipts=(), 
     elif tr.kind == "condition":
         if evaluate(tr.condition, world, previous, owner) or not evaluate(tr.condition, world, state, owner):
             return None
+    elif tr.event_type=="descendant_growth":
+        from app.services.npl3_growth import feedback_receipt
+        receipt=feedback_receipt(world,previous,state,owner,spec,receipts)
+        if receipt is None:
+            return None
+        source=receipt.sources[0]
     else:
         old = {e.id for e in previous.events}
         fresh = [e for e in state.events if e.id not in old
@@ -806,9 +829,11 @@ def _proposal(world, previous, state, key, config, *, manual=None, receipts=(), 
     return Occurrence(key, state.turn_index, clock(state), period, source, identity, delta, executions)
 
 
-def proposals_for(world, previous, state, *, manual=None, receipts=(), scope=("ephemeral","ephemeral"), phase=None):
+def proposals_for(world, previous, state, *, manual=None, receipts=(), scope=("ephemeral","ephemeral"), phase=None, feedback=False):
     result = []
     for key, config in sorted(configs(world, state).items()):
+        if (config[1].trigger.event_type=="descendant_growth")!=feedback:
+            continue
         if phase is not None:
             from app.services.npl3_effects import has_early_reviewed_consumer
             early = has_early_reviewed_consumer(config[1])
@@ -860,11 +885,18 @@ def candidate_state(world, previous, state, proposal, *, manual=None, receipts=(
     _put_cursor(expected, entity, updated)
     from app.services.npl3_effects import asset_receipt_fields
     targets, inventory_effects = asset_receipt_fields(state, expected, owner, proposal.identity)
+    causes=[proposal.source] if proposal.source else []
+    if spec.trigger.event_type=="descendant_growth":
+        from app.services.npl3_growth import feedback_receipt
+        growth=feedback_receipt(world,previous,state,owner,spec,receipts)
+        if growth is None:
+            raise ValueError("missing accepted growth sources")
+        causes=list(growth.sources)
     event = WorldEventRecord(id=proposal.identity, turn_index=state.turn_index,
         event_type="story_event", summary=f"{entity.name}：{summary}"[:500],
         actor_ref=entity.ref, target_refs=targets, inventory_effects=inventory_effects,
         source_action_id=proposal.identity, known_by_character_ids=[owner],
-        caused_by_event_ids=[proposal.source] if proposal.source else [],
+        caused_by_event_ids=causes,
         day_index=state.day_index, minute_of_day=state.minute_of_day,
         world_time=state.world_time, importance=2)
     from app.services.oae_operations import append_receipt
@@ -906,6 +938,8 @@ def apply_due(world, previous, state, *, manual=None, receipts=(), scope=("ephem
         state = StateTransitionService.apply_npl3_period_observations(world, previous, state)
     # Stable order; recompute each candidate after earlier accepted effects.
     # Only conditions already eligible in the original accepted snapshot may run.
+    from app.services.npl3_growth import capture_growth
+    accepted_growth=list(receipts)
     initial = proposals_for(world, previous, state, manual=manual, receipts=receipts, scope=scope,phase=phase)
     for original in initial:
         key = original.mechanism_id
@@ -919,7 +953,18 @@ def apply_due(world, previous, state, *, manual=None, receipts=(), scope=("ephem
         updated, event = StateTransitionService.apply_npl3_occurrence(
             world, previous, state, proposal, manual=manual, receipts=receipts, scope=scope)
         if event is not None:
+            entity,spec,_,fp=configs(world,state)[key]
+            if spec.authority=="external_grant" and spec.trigger.event_type!="descendant_growth":
+                owner=effective_owner(spec,cursor_for(state,entity,fp))
+                accepted_growth.extend(capture_growth(state,updated,event,"character:"+owner))
             state = updated
+    # Feedback is a final one-pass consumer, never a producer of more feedback.
+    if manual is None and phase!="reviewed" and accepted_growth:
+        for proposal in proposals_for(world,previous,state,receipts=tuple(accepted_growth),scope=scope,feedback=True):
+            updated,event=StateTransitionService.apply_npl3_occurrence(world,previous,state,proposal,
+                receipts=tuple(accepted_growth),scope=scope)
+            if event is not None:
+                state=updated
     return state
 
 

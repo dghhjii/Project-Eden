@@ -297,9 +297,14 @@ def test_saved_preview_usage_survives_repeat_refusal_and_next_commit(api, monkey
 
 
 @pytest.mark.parametrize("saved_scope", [True, False])
-def test_actual_npc_f6_to_math_and_audit(offline, monkeypatch, saved_scope):
+@pytest.mark.parametrize("growth_feedback",[False,True])
+def test_actual_npc_f6_to_math_and_audit(offline, monkeypatch, saved_scope,growth_feedback):
     world, state = setup()
     configure_npc_recipe(world, state)
+    if growth_feedback:
+        from test_npl3_lineage import edge
+        from test_npl3_growth import feedback
+        world.world_bible.entities.extend([edge("hero","mira",["skill"]),feedback("hero")])
     at_boundary(world, state)
     fake = FakeJev(graph())
     monkeypatch.setattr(jev_simulation, "JevClient", lambda: fake)
@@ -349,7 +354,10 @@ def test_actual_npc_f6_to_math_and_audit(offline, monkeypatch, saved_scope):
     old = accepted.entity_attributes["character:mira"]
     assert after.entity_attributes["character:mira"] == {
         **old, "ore": old["ore"] - 2, "iron": old["iron"] + 10, "skill": old["skill"] + 50}
-    assert after.entity_attributes["character:hero"] == accepted.entity_attributes["character:hero"]
+    hero=dict(accepted.entity_attributes["character:hero"])
+    if growth_feedback:
+        hero["skill"]+=25
+    assert after.entity_attributes["character:hero"] == hero
     assert after.npc_plans[0].status == "completed"
     assert all(s.status == "completed" and s.progress == 100 for s in after.npc_plans[0].steps)
     assert after.npc_goals == accepted.npc_goals
