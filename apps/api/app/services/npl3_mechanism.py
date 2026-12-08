@@ -70,7 +70,7 @@ class Trigger(DomainModel):
 class EffectStep(DomainModel):
     kind: Literal["credit", "debit", "set", "copy_attribute", "transfer", "create_asset", "consume_asset",
                   "copy_asset", "lease_ability", "transfer_asset", "consume_inventory", "reviewed_capability",
-                  "teleport", "inspect_actor", "inspect_event", "forecast_rule", "order_open", "order_deliver", "order_cancel", "space_enter", "space_exit", "space_store", "space_take", "life_restore", "life_extend", "life_protect", "life_revive", "inspect_mind"]
+                  "teleport", "inspect_actor", "inspect_event", "forecast_rule", "order_open", "order_deliver", "order_cancel", "space_enter", "space_exit", "space_store", "space_take", "life_restore", "life_extend", "life_protect", "life_revive", "inspect_mind", "lineage_recognize"]
     attribute: StrictStr | None = Field(default=None, max_length=64)
     amount: Expression | None = None
     random_max: Expression | None = None
@@ -358,7 +358,7 @@ def select_refs(world, state, owner, selector):
         return (EntityRef(kind="character", id=owner),)
     if selector.kind in {"children", "descendants"}:
         from app.services.npl3_lineage import descendant_permissions
-        selected = descendant_permissions(world, owner, depth=1 if selector.kind == "children" else 4)
+        selected = descendant_permissions(world, owner, depth=1 if selector.kind == "children" else 4,state=state)
         return tuple(EntityRef(kind="character", id=key) for key in sorted(selected))
     if selector.kind == "owned_assets":
         from app.services.npl3_effects import owned_assets
@@ -391,7 +391,7 @@ def _scope_values(world, state, owner, selector, *, attribute=None, filter_key=N
     refs = select_refs(world, state, owner, selector)
     if (attribute is not None or filter_key is not None) and selector.kind in {"children", "descendants"}:
         from app.services.npl3_lineage import descendant_permissions
-        grants = descendant_permissions(world, owner, depth=1 if selector.kind == "children" else 4)
+        grants = descendant_permissions(world, owner, depth=1 if selector.kind == "children" else 4,state=state)
         required = {key for key in (attribute, filter_key) if key is not None}
         if any(not required.issubset(grants[ref.id]) for ref in refs):
             raise ValueError("kinship does not itself grant private attribute reads")
@@ -576,8 +576,8 @@ def cursor_for(state, entity, fingerprint):
 
 
 def validate_snapshot(world, state):
-    from app.services.npl3_lineage import reviewed_edges
-    reviewed_edges(world)
+    from app.services.npl3_lineage import validate_snapshot as validate_lineage
+    validate_lineage(world,state)
     from app.services.npl3_effects import validate_assets
     validate_assets(world, state)
     from app.services.npl3_orders import validate_snapshot as validate_orders

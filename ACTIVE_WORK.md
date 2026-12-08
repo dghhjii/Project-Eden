@@ -27,3 +27,5 @@
 - 新增生命切片：审核选定主角的真实生命账户与寿命、保护期、恢复、延寿、死亡后阻止普通回合/新机制、预先配置的原子复活。仅主角、仅显式审核世界；不宣称 NPC 死亡/生育/完整回溯。待专项结果。
 
 - 生命切片冻结 `1c3c6fbf22fb6ce6386314b87eea1b7ccc8ee883`，CI [48081437606](https://github.com/dghhjii/Project-Eden/actions/runs/48081437606)，171 passed / 0 failed / 1 warning / 9.70s。新增按审核权限读取真实心理、秘密、目标、知情事件、回忆的洞察机制，待专项。
+
+- 洞察切片冻结 `4d78f08c66ef889a434ff93d0874294d7c9ce55a`，CI [48081816548](https://github.com/dghhjii/Project-Eden/actions/runs/48081816548)，175 passed / 0 failed / 1 warning / 9.85s。新增已存在人物的审核亲属确认，须已知证据、显式执行、持久回执；更新继承/后代反馈范围且不追溯奖励。不是新生 NPC 实例化，待专项。

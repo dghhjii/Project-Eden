@@ -81,3 +81,28 @@ def test_kinship_does_not_grant_private_read_by_itself():
     state=create_initial_world_state(world)
     denied,view=StateTransitionService.apply_npl3_command(world,state,"机制 reviewed 使用",scope=SCOPE)
     assert denied==state and view is None
+
+
+def test_runtime_reviewed_parentage_activates_real_selectors_and_feedback():
+    from app.schemas import WorldEventRecord
+    from test_npl3_growth import grant,feedback
+    world,_=world_case()
+    pending=edge("hero","mira",["skill"])
+    pending.components[k.CONFIG].data["recognition_event_id"]="parentage-proof"
+    world.world_bible.entities=[pending,grant("mira",8),feedback("hero")]
+    state=create_initial_world_state(world)
+    assert m.evaluate(m.Expression.model_validate(selector("children")),world,state,"hero")==0
+    spec=bundle(effects=[{"kind":"lineage_recognize","template_id":pending.ref.id}])
+    state=configure(world,state,"recognize",spec)
+    assert use(world,state,"recognize")== (state,None)
+    state.events.append(WorldEventRecord(id="parentage-proof",turn_index=0,summary="审核的亲属证明",known_by_character_ids=["worker"]))
+    assert use(world,state,"recognize")== (state,None)
+    state.events[-1].known_by_character_ids=["hero"]
+    recognized,view=use(world,state,"recognize")
+    assert view and m.evaluate(m.Expression.model_validate(selector("children")),world,recognized,"hero")==1
+    assert use(world,recognized,"recognize")== (recognized,None)
+    assert migrate_world_state(world,recognized.model_dump(mode="json"))[0]==recognized
+    after=m.apply_due(world,recognized,step(world,recognized))
+    assert after.entity_attributes["character:mira"]["skill"]==8
+    assert after.entity_attributes["character:hero"]["skill"]==4
+    assert migrate_world_state(world,after.model_dump(mode="json"))[0]==after

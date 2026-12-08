@@ -53,7 +53,8 @@ def feedback_receipt(world,previous,state,owner,spec,receipts):
     reads=set(requested(spec.amount))
     if not reads:
         return None
-    grants={scope:descendant_permissions(world,owner,depth=1 if scope=="children" else 4)
+    # A newly recognized edge cannot retroactively reward earlier growth in the turn.
+    grants={scope:descendant_permissions(world,owner,depth=1 if scope=="children" else 4,state=previous)
             for scope,_ in reads}
     old={ev.id for ev in previous.events}
     events={ev.id:ev for ev in state.events if ev.id not in old and ev.turn_index==state.turn_index}
