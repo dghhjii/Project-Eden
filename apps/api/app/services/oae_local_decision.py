@@ -1,7 +1,7 @@
 """OAE-02 local organization candidates; existing F4/F2/F3 owns acceptance."""
 from hashlib import sha256
 
-from app.schemas import FactionActionProposal
+from app.schemas import FactionActionProposal, NPCInteractionProposal
 from app.services.actor_evidence import actor_known_events
 from app.services.oae_organization import policies, organization_roster, permitted
 from app.services.runtime_scheduler import schedule_candidates, SOCIAL_LIMITS
@@ -25,8 +25,95 @@ def _utility(actor, state, policy, action, benefit, allied=0, risk=0):
             - policy.risk_weight * risk)
 
 
+def _reviewed_governance(world):
+    from app.services import npl_social_information as n03
+    configured = policies(world)
+    for definition in n03.definitions(world):
+        _, spec, digest = n03.config_for(world, definition.ref.storage_key)
+        policy = configured.get(spec.faction_id)
+        if policy is not None and definition.ref.id in policy.governance_intents:
+            yield definition, spec, digest, policy.governance_intents[definition.ref.id]
+
+
+def local_governance_due(world, state):
+    """Bounded exact reviewed turn, not a second clock or persistent queue."""
+    from app.services import npl_social_information as n03
+    for definition, spec, digest, _ in _reviewed_governance(world):
+        if n03._row(world, state, definition, digest) is not None:
+            continue
+        if (spec.consent_event_id.startswith(f"turn-{state.turn_index}-npc-interaction-")
+                or spec.source_event_id.startswith(f"turn-{state.turn_index}-faction-action-")):
+            return True
+    return False
+
+
+def reserved_local_consent(world, event_id):
+    return any(spec.consent_event_id == event_id for _, spec, _, _ in _reviewed_governance(world))
+
+
+def select_local_governance_consents(world, state, *, local_actions=(), accepted_state=None):
+    """The target decides independently. Only shared known evidence, its own
+    goal/personality/relationship and reviewed subjective payoff enter consent.
+    No permission, event or membership is granted here.
+    """
+    from app.services import npl_social_information as n03
+    from app.services.state_transition import resolve_npc_presence, _safe_id
+    configured = policies(world)
+    if not configured:
+        return ()
+    actors = {c.id: c for c in world.world_bible.characters}
+    presence = {p.character_id: p.location_id for p in resolve_npc_presence(
+        world, state.day_index, state.minute_of_day, state.npc_travel)}
+    candidates = []
+    prefix = f"turn-{state.turn_index}-npc-interaction-"
+    for definition, spec, digest, intent in _reviewed_governance(world):
+        if (spec.operation not in {"membership_change", "authority_change"}
+                or not spec.consent_event_id.startswith(prefix)
+                or n03._row(world, state, definition, digest) is not None
+                or any(e.id == spec.consent_event_id for e in state.events)):
+            continue
+        proposal_id = spec.consent_event_id[len(prefix):]
+        # Independent accepted interaction must precede the reviewed reform.
+        if not proposal_id or _safe_id(proposal_id) != proposal_id or len(proposal_id) > 64:
+            continue
+        if not any(spec.source_event_id.startswith(f"turn-{t}-faction-action-")
+                   for t in range(state.turn_index + 1, state.turn_index + 9)):
+            continue
+        target, leader = actors.get(spec.target_id), actors.get(spec.actor_id)
+        if (target is None or leader is None or target.name == world.protagonist_name
+                or leader.name == world.protagonist_name
+                or not permitted(world, state, spec.faction_id, leader.id, "internal_reform")
+                or not presence.get(target.id) or presence.get(target.id) != presence.get(leader.id)):
+            continue
+        members, offices = organization_roster(world, state, spec.faction_id)
+        if spec.operation == "membership_change":
+            if (target.id in members) != (spec.membership_mode == "leave"):
+                continue
+        elif target.id not in members or (spec.revoke_office and target.id not in offices):
+            continue
+        evidence = [e for e in actor_known_events(state, target.id)
+                    if e.id == intent.evidence_event_id and leader.id in e.known_by_character_ids
+                    and e.turn_index < state.turn_index]
+        if len(evidence) != 1:
+            continue
+        relation = next((r for r in state.npc_relationships
+                         if r.source_character_id == target.id and r.target_character_id == leader.id), None)
+        trust = (relation.trust - max(0, relation.tension)) // 10 if relation else 0
+        score = intent.target_benefit - intent.target_cost + _personal(target, state, "trade") + trust
+        if score <= 0:
+            continue
+        candidates.append((-score, definition.ref.id, NPCInteractionProposal(
+            id=proposal_id, actor_character_id=target.id, target_character_id=leader.id,
+            location_id=presence[target.id], interaction_type="cooperation",
+            summary=f"{target.name}权衡自身利益后，同意已审核的组织变更。",
+            caused_by_event_ids=[evidence[0].id])))
+    ordered = [item[2] for item in sorted(candidates, key=lambda item: item[:2])]
+    return schedule_candidates(local_actions, (), ordered, (),
+        accepted_state=accepted_state if accepted_state is not None else state).interactions
+
+
 def select_local_organization_actions(world, state, *, local_actions=(),
-                                      trigger_event_ids=None, accepted_state=None):
+                                      local_consents=(), trigger_event_ids=None, accepted_state=None):
     """Deterministic positive utility or wait. No state mutation or provider.
     Trade needs two authorized representatives, common known evidence and
     positive marginal utility for both sides. Inventory is checked locally;
@@ -39,6 +126,7 @@ def select_local_organization_actions(world, state, *, local_actions=(),
     rows = {row.faction_id: row for row in state.faction_states}
     names = {f.id: f.name for f in world.world_bible.factions}
     reserved = {a.character_id for a in local_actions}
+    reserved.update(key for p in local_consents for key in (p.actor_character_id, p.target_character_id))
     reps = {}
     for faction_id, policy in sorted(configured.items()):
         row = rows.get(faction_id)
@@ -168,7 +256,9 @@ def select_local_organization_actions(world, state, *, local_actions=(),
         policy = configured[spec.faction_id].decision
         # Reviewed, mutually accepted reform has bounded benefit; cost can
         # still make waiting rational. Actual membership is changed only by N03.
-        score = _utility(actor, state, policy, "internal_reform", 30)
+        intent = configured[spec.faction_id].governance_intents.get(definition.ref.id)
+        score = _utility(actor, state, policy, "internal_reform",
+                         intent.leader_benefit if intent is not None else 30)
         add(score, spec.faction_id, actor, consent[0], "internal_reform",
             f"{names[spec.faction_id]}正式审核{target.name}已经同意的成员或职位变更。",
             proposal_id=proposal_id, target_character_ids=[target.id])

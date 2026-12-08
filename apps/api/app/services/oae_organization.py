@@ -32,12 +32,21 @@ class LocalDecisionPolicy(DomainModel):
     influence_target: StrictInt = Field(default=70, ge=0, le=100)
 
 
+class GovernanceIntent(DomainModel):
+    # Reviewed subjective opportunity, NOT advance consent or a state change.
+    evidence_event_id: StrictStr = Field(min_length=1, max_length=96)
+    target_benefit: StrictInt = Field(ge=-100, le=100)
+    target_cost: StrictInt = Field(default=10, ge=1, le=100)
+    leader_benefit: StrictInt = Field(default=30, ge=-100, le=100)
+
+
 class OrganizationPolicy(DomainModel):
     kind: Literal["organization", "department", "faction", "alliance"] = "organization"
     parent_id: StrictStr | None = Field(default=None, min_length=1, max_length=64)
     decision: LocalDecisionPolicy = Field(default_factory=LocalDecisionPolicy)
     # Reviewed goal -> ordered URE capability IDs. Rebound at creation/execution.
     recipe_templates: dict[StrictStr, list[StrictStr]] = Field(default_factory=dict, max_length=8)
+    governance_intents: dict[StrictStr, GovernanceIntent] = Field(default_factory=dict, max_length=8)
     offices: dict[StrictStr, Office] = Field(default_factory=dict, max_length=16)
     assignments: dict[StrictStr, StrictStr] = Field(default_factory=dict, max_length=100)
     strength_attributes: dict[Action, StrictStr] = Field(default_factory=dict, max_length=8)

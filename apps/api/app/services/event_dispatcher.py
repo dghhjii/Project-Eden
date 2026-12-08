@@ -29,7 +29,7 @@ class AcceptedEventSource:
 class SocialDispatchTask:
     kind: Literal["social_simulation"]
     turn_index: int
-    reason: Literal["major_event", "daily_boundary", "both"]
+    reason: Literal["major_event", "daily_boundary", "both", "reviewed_governance"]
     sources: tuple[AcceptedEventSource, ...]
     base_digest: str
 
@@ -145,8 +145,11 @@ class EventDispatcher:
             accepted.last_jev_evaluation_turn == 0
             or turn_index - accepted.last_jev_evaluation_turn >= SOCIAL_LIMITS.major_cooldown_turns
         )
-        if daily or major:
-            reason = "both" if daily and major else "daily_boundary" if daily else "major_event"
+        from app.services.oae_local_decision import local_governance_due
+        governance = local_governance_due(world, accepted)
+        if daily or major or governance:
+            reason = ("both" if daily and major else "daily_boundary" if daily else
+                      "major_event" if major else "reviewed_governance")
             self._task = SocialDispatchTask(
                 "social_simulation", turn_index, reason,
                 tuple(sources) if major else (), social_proposal_base_digest(accepted),

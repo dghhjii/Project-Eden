@@ -24,7 +24,7 @@ from app.services.jev_port import JevDecisionPort, read_choice_answer
 from app.services.local_npc_behavior import select_local_plan_starts
 from app.services.local_opportunity_behavior import select_local_opportunity_claims
 from app.services.local_npc_planner import propose_local_task_plans
-from app.services.oae_local_decision import select_local_organization_actions
+from app.services.oae_local_decision import select_local_organization_actions, select_local_governance_consents
 from app.services.oae_organization import policies as oae_policies
 from app.services.actor_evidence import actor_known_events, fresh_plan_evidence
 from app.services.state_engine import migrate_world_state, resolve_npc_presence
@@ -1070,8 +1070,9 @@ async def propose_jev_social_simulation(
         # Reserve against the original accepted state too: a filtered event
         # must not free an occupied physical-action slot.
         actions = schedule_candidates(actions, (), (), (), accepted_state=next_state).npc_actions
+        consents = select_local_governance_consents(world, evidence, local_actions=actions, accepted_state=next_state)
         groups = select_local_organization_actions(world, evidence, local_actions=actions,
-            trigger_event_ids=triggers, accepted_state=next_state)
+            local_consents=consents, trigger_event_ids=triggers, accepted_state=next_state)
         plans = propose_local_task_plans(world, evidence, trigger_event_ids=triggers)
         local_recipe = select_local_oae_recipe(world, evidence, plans)
         if local_recipe is not None:
@@ -1083,7 +1084,7 @@ async def propose_jev_social_simulation(
         return SocialSimulationProposal(
             evaluated_turn=task.turn_index, evaluated_day=next_state.day_index,
             evaluated_minute=next_state.minute_of_day, base_digest=task.base_digest,
-            npc_actions=actions, faction_actions=groups,
+            npc_actions=actions, faction_actions=groups, npc_interactions=consents,
             npc_plan_creations=plans, npc_recipe_admissions=(local_recipe,) if local_recipe is not None else (),
             npc_opportunity_claims=(select_local_opportunity_claims(world, next_state, evidence=evidence)
                                     if task.reason in {"daily_boundary", "both"} else ()),
@@ -1105,8 +1106,9 @@ async def propose_jev_social_simulation(
         select_local_plan_starts(world, evidence, trigger_event_ids=triggers), (), (), (), accepted_state=next_state,
     ).npc_actions
     local_plans = propose_local_task_plans(world, evidence, trigger_event_ids=triggers)
+    local_consents = select_local_governance_consents(world, evidence, local_actions=local_actions, accepted_state=next_state)
     local_groups = select_local_organization_actions(world, evidence, local_actions=local_actions,
-        trigger_event_ids=triggers, accepted_state=next_state)
+        local_consents=local_consents, trigger_event_ids=triggers, accepted_state=next_state)
     state, _ = migrate_world_state(world, evidence)
     payload, questions, metadata = build_social_decision_batch(world, state, local_actions=local_actions, trigger_event_ids=triggers)
     local_recipe = select_local_oae_recipe(world, state, local_plans)
@@ -1126,10 +1128,15 @@ async def propose_jev_social_simulation(
         "npc_opportunity_claims": (select_local_opportunity_claims(world, next_state, evidence=evidence)
                                    if task.reason in {"daily_boundary", "both"} else ()),
     }
+    if task.reason == 'reviewed_governance':
+        # An exact reviewed local opportunity is not a reason to wake JEV.
+        return SocialSimulationProposal(**evaluation, npc_actions=local_actions,
+            faction_actions=local_groups, npc_interactions=local_consents,
+            npc_plan_creations=local_plans, npc_recipe_admissions=local_recipe_admissions)
     if not questions:
         scheduler.admit_batch(next_state, payload, questions, metadata, budget_allowed=False)
         record("scheduled_candidates", "npc_action", len(local_actions))
-        return SocialSimulationProposal(**evaluation, npc_actions=local_actions, faction_actions=local_groups, npc_plan_creations=local_plans, npc_recipe_admissions=local_recipe_admissions)
+        return SocialSimulationProposal(**evaluation, npc_actions=local_actions, faction_actions=local_groups, npc_interactions=local_consents, npc_plan_creations=local_plans, npc_recipe_admissions=local_recipe_admissions)
 
     runtime = runtime_metadata
     budget_decision = check_runtime_budget(
@@ -1144,7 +1151,7 @@ async def propose_jev_social_simulation(
     )
     if admission.reason == "budget_denied":
         return SocialSimulationProposal(
-            **evaluation, npc_actions=local_actions, faction_actions=local_groups, npc_plan_creations=local_plans, npc_recipe_admissions=local_recipe_admissions,
+            **evaluation, npc_actions=local_actions, faction_actions=local_groups, npc_interactions=local_consents, npc_plan_creations=local_plans, npc_recipe_admissions=local_recipe_admissions,
             warnings=("预算保护已跳过本轮 JEV 后台社会模拟，优先保留预算用于玩家剧情。",)
         )
     if not admission.allowed:
@@ -1168,7 +1175,7 @@ async def propose_jev_social_simulation(
         )
         logger.warning("JEV social simulation skipped (%s)", type(error).__name__)
         return SocialSimulationProposal(
-            **evaluation, npc_actions=local_actions, faction_actions=local_groups, npc_plan_creations=local_plans, npc_recipe_admissions=local_recipe_admissions,
+            **evaluation, npc_actions=local_actions, faction_actions=local_groups, npc_interactions=local_consents, npc_plan_creations=local_plans, npc_recipe_admissions=local_recipe_admissions,
             warnings=("JEV 背景决策暂不可用，本回合剧情和存档不受影响。",)
         )
 
@@ -1192,7 +1199,7 @@ async def propose_jev_social_simulation(
             recipe_admissions = (proposed_plan,)
     decisions: list[SimulationDecisionRecord] = []
     autonomous_actions: list[NPCActionProposal] = list(local_actions)
-    autonomous_interactions: list[NPCInteractionProposal] = []
+    autonomous_interactions: list[NPCInteractionProposal] = list(local_consents)
     autonomous_faction_actions: list[FactionActionProposal] = list(local_groups)
     npc_relationship_changes: list[NPCRelationshipChangeProposal] = []
     simulation_warnings: list[str] = []

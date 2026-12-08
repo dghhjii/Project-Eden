@@ -1256,6 +1256,9 @@ class StateTransitionService:
                                  if p in proposal.npc_plan_creations and validate_recipe_creation(world, state, p))
         if len(approved_recipes) > 1:
             approved_recipes = ()
+        from app.services.oae_local_decision import select_local_governance_consents
+        legal_consents = select_local_governance_consents(world, state, local_actions=proposal.npc_actions)
+        approved_consents = tuple(p for p in proposal.npc_interactions if p in legal_consents)
         if (
             proposal.npc_actions or proposal.faction_actions
             or proposal.npc_interactions or proposal.npc_relationship_changes
@@ -1273,6 +1276,7 @@ class StateTransitionService:
                     npc_relationship_changes=list(proposal.npc_relationship_changes),
                 ), proposal.evaluated_turn, allow_npc_relationship_changes=True,
                 **({"_npc_recipe_admissions": approved_recipes} if approved_recipes else {}),
+                **({"_oae_local_consents": approved_consents} if approved_consents else {}),
             )
             warnings.extend(action_warnings)
         # Recheck original intent, then bind the same action to the actual
@@ -1771,7 +1775,7 @@ class StateTransitionService:
         _contest_review=None, _contest_rule_id: str | None = None,
         _contest_disengage: bool = False,
         _world_review=None, _dynamic_recipe=None,
-        _npc_recipe_admissions=(), _n08_player_plan=None,
+        _npc_recipe_admissions=(), _n08_player_plan=None, _oae_local_consents=(),
     ) -> tuple[WorldState, list[str]]:
         """Validate model-proposed state changes, then apply them deterministically."""
         rejection = _historical_event_rejection(current_state)
@@ -2190,6 +2194,10 @@ class StateTransitionService:
             if not reviewed_consent_interaction_allowed(world, event_id, actor_id, target_id,
                     proposal.interaction_type, protagonist_id):
                 warnings.append("组织同意事件必须由指定人物自主合作并绑定审核对象。")
+                continue
+            from app.services.oae_local_decision import reserved_local_consent
+            if reserved_local_consent(world, event_id) and proposal not in _oae_local_consents:
+                warnings.append("组织意愿必须通过独立本地利益判断，拒绝未经授权的同意事件。")
                 continue
             if event_id in existing_event_ids:
                 warnings.append("忽略了重复的 NPC 互动事件。")
