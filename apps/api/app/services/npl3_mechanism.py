@@ -69,7 +69,8 @@ class Trigger(DomainModel):
 
 class EffectStep(DomainModel):
     kind: Literal["credit", "debit", "set", "copy_attribute", "transfer", "create_asset", "consume_asset",
-                  "copy_asset", "lease_ability", "transfer_asset", "consume_inventory", "reviewed_capability"]
+                  "copy_asset", "lease_ability", "transfer_asset", "consume_inventory", "reviewed_capability",
+                  "teleport", "inspect_actor", "inspect_event", "forecast_rule"]
     attribute: StrictStr | None = Field(default=None, max_length=64)
     amount: Expression | None = None
     random_max: Expression | None = None
