@@ -29,3 +29,5 @@
 - 生命切片冻结 `1c3c6fbf22fb6ce6386314b87eea1b7ccc8ee883`，CI [48081437606](https://github.com/dghhjii/Project-Eden/actions/runs/48081437606)，171 passed / 0 failed / 1 warning / 9.70s。新增按审核权限读取真实心理、秘密、目标、知情事件、回忆的洞察机制，待专项。
 
 - 洞察切片冻结 `4d78f08c66ef889a434ff93d0874294d7c9ce55a`，CI [48081816548](https://github.com/dghhjii/Project-Eden/actions/runs/48081816548)，175 passed / 0 failed / 1 warning / 9.85s。新增已存在人物的审核亲属确认，须已知证据、显式执行、持久回执；更新继承/后代反馈范围且不追溯奖励。不是新生 NPC 实例化，待专项。
+
+- 运行时审核亲属确认冻结 `bf1164245083860f43ce8ff596d626a79ad95bba`，CI [48082343774](https://github.com/dghhjii/Project-Eden/actions/runs/48082343774)，176 passed / 0 failed / 1 warning / 14.30s。新增私有库存实际生产适配：审核周期、储存时长、原料消耗、URE U07 真实计算、产出及容量，待专项。

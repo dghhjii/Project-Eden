@@ -92,3 +92,37 @@ def test_existing_ure_production_only_in_private_location():
     assert produced.status=="accepted",produced.warnings
     assert produced.state.entity_attributes["character:hero"]["progress"]>0
     assert produced.state.entity_attributes["character:hero"]["energy"]<inside.entity_attributes["character:hero"]["energy"]
+
+
+def test_actual_private_stock_production_uses_elapsed_time_and_consumes_inputs():
+    from app.services import npl3_mechanism as m
+    from app.services.npl3_spaces import STATE
+    world,state=case(capacity=10)
+    world.world_bible.entities[0].components[CONFIG].data["production"]={
+        "farm":{"period_minutes":1440,"phase_minute":540,"minutes":30,
+                "inputs":{"seed":2},"outputs":{"fruit":3},"output_names":{"fruit":"果实"}}}
+    state=create_initial_world_state(world)
+    state.inventory.append(InventoryItem(item_id="seed",name="种子",quantity=4))
+    state=add(world,state,"enter","space_enter")
+    state=add(world,state,"store","space_store","seed")
+    state=add(world,state,"exit","space_exit")
+    spec=bundle(effects=[effect("space_produce","farm")])
+    spec["trigger"]={"kind":"period","period_minutes":1440,"phase_minute":540}
+    state=configure(world,state,"farm",spec)
+    inside,_=use(world,state,"enter")
+    stored,_=use(world,inside,"store")
+    outside,_=use(world,stored,"exit")
+    end=turn(world,outside,StateDelta(time_advance_minutes=60)).state
+    produced=m.apply_due(world,outside,end)
+    row=next(r for r in produced.entity_states if STATE in r.components)
+    assert {i["item_id"]:i["quantity"] for i in row.components[STATE].data["items"]}=={"seed":2,"fruit":3}
+    assert not produced.inventory and produced.current_location_id=="port"
+    assert m.apply_due(world,outside,produced)==produced
+    assert migrate_world_state(world,produced.model_dump(mode="json"))[0]==produced
+    assert end.minute_of_day==produced.minute_of_day
+    # On the next day the same real stock can produce again, then it runs out.
+    middle=turn(world,produced,StateDelta(time_advance_minutes=720)).state
+    end=turn(world,middle,StateDelta(time_advance_minutes=720)).state
+    again=m.apply_due(world,middle,end)
+    row=next(r for r in again.entity_states if STATE in r.components)
+    assert {i["item_id"]:i["quantity"] for i in row.components[STATE].data["items"]}=={"fruit":6}

@@ -70,7 +70,7 @@ class Trigger(DomainModel):
 class EffectStep(DomainModel):
     kind: Literal["credit", "debit", "set", "copy_attribute", "transfer", "create_asset", "consume_asset",
                   "copy_asset", "lease_ability", "transfer_asset", "consume_inventory", "reviewed_capability",
-                  "teleport", "inspect_actor", "inspect_event", "forecast_rule", "order_open", "order_deliver", "order_cancel", "space_enter", "space_exit", "space_store", "space_take", "life_restore", "life_extend", "life_protect", "life_revive", "inspect_mind", "lineage_recognize"]
+                  "teleport", "inspect_actor", "inspect_event", "forecast_rule", "order_open", "order_deliver", "order_cancel", "space_enter", "space_exit", "space_store", "space_take", "life_restore", "life_extend", "life_protect", "life_revive", "inspect_mind", "lineage_recognize", "space_produce"]
     attribute: StrictStr | None = Field(default=None, max_length=64)
     amount: Expression | None = None
     random_max: Expression | None = None

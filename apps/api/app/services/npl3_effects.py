@@ -433,7 +433,7 @@ def _apply_step(world,baseline,state,spec,owner,step,receipt,identity,index,leve
         return apply_life_step(world,baseline,state,owner,step,identity,receipt)
     from app.services.npl3_spaces import SPACE_STEPS, apply_step as apply_space_step
     if step.kind in SPACE_STEPS:
-        return apply_space_step(world, state, owner, step, identity)
+        return apply_space_step(world, state, owner, step, identity,scope=scope)
     from app.services.npl3_orders import ORDER_STEPS, apply_step as apply_order_step
     if step.kind in ORDER_STEPS:
         return apply_order_step(world, baseline, state, spec, owner, step, identity, index, receipt)
