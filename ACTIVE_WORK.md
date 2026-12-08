@@ -6,7 +6,7 @@
 
 ### 远端位置
 - 唯一实施分支：`assets/f11-v2-placeholder-fallback-20261208`
-- 当前 HEAD：`81277aaa96a96bb2998c98c293bf72966bba024b`
+- 当前 HEAD：`3f28eac904a4f7eb06fe1e3b07c271fe86e0834e`
 - PR #313：开放 Draft，base `feature/f11-v2-full-portrait-foundation-20261208`，尚未合并。
 - PR #312：V2 基础代码依赖，尚未合并；PR #311 是 V2 权威设计文档，尚未合并。
 - PR #315 背景独立化及旧组合器清理已并入 PR #313 分支，PR #315 已关闭。
@@ -22,9 +22,9 @@
 - V2素材处理支持3×3、5×5、人工裁切框、绿幕去底、512×768 RGBA、稳定追加ID、重复hash拒绝及manifest/provenance生成。
 
 ### 最近定向验证（不是项目全量验收）
-- 当前 HEAD `81277aaa96a96bb2998c98c293bf72966bba024b`，Run [48018884357](https://github.com/dghhjii/Project-Eden/actions/runs/48018884357)：API/Web 两个 job 均 success。
-- API：**35 passed**；包含NPC分配/并发、固定绑定、备份恢复、玩家上传、年龄身份约束、素材流水线、场景导演，以及新增的NPC离开场景再返回仍保持原立绘、不同存档隔离测试。
-- 素材技术验证：461张文件、512×768 RGBA、alpha、SHA-256、provenance、目录一致性通过；当前 review_status 为 candidate 461、approved 0。
+- 当前 HEAD `3f28eac904a4f7eb06fe1e3b07c271fe86e0834e`，Run [48019643270](https://github.com/dghhjii/Project-Eden/actions/runs/48019643270)：API/Web 两个 job 均 success。
+- API：**36 passed**；包含NPC分配/并发、固定绑定、备份恢复、玩家上传、年龄身份约束、素材流水线、目标差额计算、场景导演，以及NPC离开场景再返回仍保持原立绘、不同存档隔离测试。
+- 素材技术验证：461张文件、512×768 RGBA、alpha、SHA-256、provenance、目录一致性通过；目标差额报告为新增67、备用28、净增39；当前 review_status 为 candidate 461、approved 0。
 - Web：typecheck、人物/背景图库单测、真实浏览器（五人、发言高亮、缺图占位、玩家选图/上传、重开游戏）、production build 均通过。
 - 仅执行上述 F11 定向工作流；**开发期间不运行项目全量验收，只有 F11 整体收尾时统一进行一次全量验收。**
 
