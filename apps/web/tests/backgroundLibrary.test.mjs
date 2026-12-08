@@ -46,3 +46,9 @@ test("theme mapping remains deterministic and independent of portrait parts",()=
   assert.equal(visualTheme("企业职场","现代"),"modern");
   assert.equal(visualTheme("未知","未知"),"shared");
 });
+
+test("the checked-in manifest is background-only and parses without V1 parts",async()=>{
+  const raw=JSON.parse(await readFile(new URL("../public/assets/eden-pack/backgrounds/manifest.json",import.meta.url),"utf8"));
+  assert.ok(parseBackgroundManifest(raw));
+  assert.equal("parts" in raw,false);
+});

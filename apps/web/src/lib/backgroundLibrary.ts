@@ -13,7 +13,7 @@ export interface BackgroundManifest {
   backgrounds: Background[];
 }
 const ID = /^[a-z0-9][a-z0-9_-]{0,63}$/;
-const WEBP = /^\\/assets\\/eden-pack\\/backgrounds\\/(?:[a-z0-9_-]+\\/)*[a-z0-9_-]+\\.webp$/;
+const WEBP = /^\/assets\/eden-pack\/backgrounds\/(?:[a-z0-9_-]+\/)*[a-z0-9_-]+\.webp$/;
 const isObject = (v: unknown): v is Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v);
 const tags = (v: unknown): v is string[] =>
