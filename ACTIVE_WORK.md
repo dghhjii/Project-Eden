@@ -1,11 +1,9 @@
 # Project Eden — ACTIVE_WORK
 
-## OAE-03 — IMPLEMENTING（2026-12-08）
-- 唯一开发分支 `oae/organization-autonomy-20261208`；F11后路线基线 `04cd351c243b86594fdead3c4643f70587018717`。最新 HEAD 以实际远端核验为准。
-- OAE-01 专项通过：`33e342dc6ec497d3a4be9c30bc1647b78b0f3967`，[Run 48048000968](https://github.com/dghhjii/Project-Eden/actions/runs/48048000968)，33 passed / 0 failed / 1 warning，2.35s。
-- OAE-02 最终专项候选 `b1e3994e70735b5d3bd9c6ef9c323005984f1c11`，[Run 48052594454](https://github.com/dghhjii/Project-Eden/actions/runs/48052594454)，93 passed / 0 failed / 1 warning，6.59s。工作流只运行 test_oae_local_decision、test_oae_organization、test_npl2_n03_social_information、test_group_operation_handler、test_jev_simulation、test_ure2_u11_recipe_consumers。记录提交只改文档，无需重复验证相同产品树。此前69、89、92项通过是历史证据；85/86项后的单项失败分别由 OAE 配置与严格规则包兼容、测试使用错误回放作用域导致，均已修正并在最终候选验证。
-- 实现：OA05/06 F4 本地有界候选及个人/组织/关联利益、风险、成本、等待，F2 权威重新验证双方贸易权限与效用；OA07 真实独立 N03 同意和后一回合组织审核、URE 已有F6/U11/U10实际数值结算；OA08 审核模板优先、顺序/并行图、明确创造性目标使用主模型一次背景槽及既有预算，fake验证拒绝非法能力，JEV不重复选择组织策略。无新权威账本、时钟、DSL。F5保留人工审核配置，旧世界兼容。
-- 具体边界：治理沿用最多8个预审核一次性定义；共享库存目前用 FactionState/F2 交易，URE组合仅角色自身可审核能力且按现有等待执行，长期经营/共享生产和分层调度由 OAE-03 集成；不宣称任意题材自动配置、任意治理/战略或95/3/2模型比例已完成。
-- 下一动作：读取 OAE 专项 §4/§8，实施 OA09–OA12（真实经营/状态反馈、分层与时间推进、会议/汇报/玩家管理、跨题材真实临时/存档API和恢复）。开发期间只做必要定向检查；OAE-03 整体收尾后才做一次全量验收并正式退出。NPL3/WCS/UI2/F10 等待；禁止 Work/Codex、真实 provider、真实玩家存档。不要重做 OAE-01/02 已通过内容。
-
-- 本批源码：审核经营班次接入现有世界时钟与 URE U07，候选由实际在岗/现任代表及聚合人数、库存、收益决定，F3 重算写回 FactionState 并生成知情事件。未运行专项；继续玩家报告/干预、等待配方时间路径、实际API与存档验证。
+## OAE — FULL_ACCEPTANCE_CANDIDATE（2026-12-08）
+- 唯一开发分支 `oae/organization-autonomy-20261208`，main基线 `04cd351c243b86594fdead3c4643f70587018717`；核对时分支领先21提交、落后0。OAE-01/02/03有界功能已实现，不再重做。冻结产品与测试树 `8a92704958898ad8efdac6d7ceabb9bfd1cf1392`；本次仅封存文档，最终HEAD以远端核实为准。
+- OAE-01 历史专项 `33e342dc6ec497d3a4be9c30bc1647b78b0f3967`，[48048000968](https://github.com/dghhjii/Project-Eden/actions/runs/48048000968)：33 passed；OAE-02 历史专项 `b1e3994e70735b5d3bd9c6ef9c323005984f1c11`，[48052594454](https://github.com/dghhjii/Project-Eden/actions/runs/48052594454)：93 passed。
+- OAE-03及直接消费者最终专项 `8a92704958898ad8efdac6d7ceabb9bfd1cf1392`，[48054897048](https://github.com/dghhjii/Project-Eden/actions/runs/48054897048)：117 passed / 0 failed / 1 warning，7.31s。七个测试文件：test_oae_operations、test_oae_local_decision、test_oae_organization、test_npl2_n03_social_information、test_group_operation_handler、test_jev_simulation、test_ure2_u11_recipe_consumers。之前107/110仅历史证据。最新专项已覆盖四题材各两种实际HTTP路径、真实U07库存/损失、三天生产、事件容量、管理/审批和临时SQLite加载。
+- 实现：F4/F2/F3 组织策略与真实贸易、N03同意及治理、URE角色本地顺序/并行配方，明确新目标才可预算化主模型fake提议；OA09–12以每日审核经营班次、唯一时钟、现任授权/聚合成员、失败损失、有限历史和玩家既有选项实现经营/反馈/汇报/干预。无额外权威账本、数据库、时钟或新UI。
+- 边界：最多8个预审N03合同；组织新增/自由分裂等未支持，预定义组织间成员变更可表达有限演化；共享库存采用单班次U07生产与F2贸易，非任意共享资源URE图。F5配置须审核，WCS自动构筑未完成；未测真实provider/费用比例。详见OAE专项§8/9。
+- 下一动作：在同一分支创建一个 OAE 整体 PR，唯一一次全量CI；核对PR精确head、merge树与API/Web/Windows实测。失败按影响增量修复/复验；通过并合并后才正式退出进入NPL3。禁止Work/Codex、真实provider和真实玩家存档。当前不得宣称OAE正式完成或启动下游。

@@ -2,13 +2,17 @@
 
 2026-12-08 最新用户决定：F11 → OAE → NPL 3.0 → 世界构筑升级（WCS）→ UI 2.0 → F10。四项功能依次开发并正式退出；F10仍为全部功能完成后的最终真实模型验收，不是新增功能开发。此前冲突排期均为历史。
 
-F11 已正式合并 PR #313，main `4987316aea76668374d4c1b9131cf2aee8f3147e`；已验收代码及素材一致。OAE-01/02 已完成有界实现和定向验证，OAE-03 为下一批次；OAE 整体尚未退出。
+F11 已正式合并 PR #313，main `4987316aea76668374d4c1b9131cf2aee8f3147e`；已验收代码及素材一致。OAE-01/02/03 有界实现已提交并通过必要专项；OAE 整体冻结候选待统一全量验收，尚未退出。
 
 # Project Eden 当前进度与聊天交接状态
 
 ## OAE-01 / OAE-02 — TARGETED_PASS（2026-12-08）
 
 开发分支 `oae/organization-autonomy-20261208`，尚未合并 main。OAE-01 冻结候选 `33e342dc6ec497d3a4be9c30bc1647b78b0f3967` [Run 48048000968](https://github.com/dghhjii/Project-Eden/actions/runs/48048000968) 33 passed / 0 failed；OAE-02 冻结候选 `b1e3994e70735b5d3bd9c6ef9c323005984f1c11` [Run 48052594454](https://github.com/dghhjii/Project-Eden/actions/runs/48052594454) 93 passed / 0 failed / 1 warning（6.59s）。实际测试树包含本地组织效用、真实双边贸易、独立意愿与 N03 接受、URE 顺序/并行执行、当前权限重绑定、主模型 fake 创造性路径和旧 F2/F4/U11 兼容。仅为必要专项，不能替代 OAE 整体验收。用户明确仅在 OAE-03 收尾执行全量；当前进入 OAE-03 演化与游戏集成。实际限制、未测范围及下一动作见 [OAE 专项](OAE_ARCHITECTURE.md) 与 [ACTIVE_WORK](../ACTIVE_WORK.md)。
+
+## OAE-03 / OAE 整体 — FULL_ACCEPTANCE_CANDIDATE（2026-12-08）
+
+冻结生产/测试树 `8a92704958898ad8efdac6d7ceabb9bfd1cf1392`，分支 `oae/organization-autonomy-20261208`。[最终专项 Run 48054897048](https://github.com/dghhjii/Project-Eden/actions/runs/48054897048) 117 passed / 0 failed / 1 warning（7.31s），覆盖 OAE三批次及直接F2/F4/N03/U11消费者；四题材各两种实际HTTP路径、临时SQLite恢复、跨日生产、失败损失、事件容量和玩家授权。本次只准备整体CI，尚未取得全量结果，不是正式退出。实际有界范围和限制见 [OAE架构 §9](OAE_ARCHITECTURE.md)；[ACTIVE_WORK](../ACTIVE_WORK.md) 为最新交接。
 
 ## F11 V2.0 — GITHUB_ACCEPTED（2026-12-08）
 
