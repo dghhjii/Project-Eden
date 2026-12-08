@@ -46,6 +46,8 @@ class Activation(DomainModel):
     receipt: StrictStr=Field(pattern=r"^npl3-[0-9a-f]{48}$")
     event_id: StrictStr=Field(pattern=r"^npl3-spawn-[0-9a-f]{40}$")
     source_event_id: StrictStr|None=Field(default=None,min_length=1,max_length=96)
+    source_rule_id: StrictStr|None=Field(default=None,min_length=1,max_length=64)
+    source_mechanism_id: StrictStr|None=Field(default=None,min_length=1,max_length=64)
     source_parent_ids: list[StrictStr]=Field(default_factory=list,max_length=2)
 
 
@@ -220,9 +222,11 @@ def validate_snapshot(world,state):
                 if record.source_event_id is not None and record.source_event_id not in hits[0].caused_by_event_ids:
                     raise ValueError("runtime birth cause mismatch")
         if record.source_event_id is None:
-            if record.source_parent_ids:
+            if record.source_parent_ids or record.source_rule_id is not None or record.source_mechanism_id is not None:
                 raise ValueError("manual activation cannot claim event parents")
         else:
+            if record.source_rule_id is None or record.source_mechanism_id is None:
+                raise ValueError("incomplete event-driven activation identity")
             expected_parents={p.parent_id for p in spec.parents}
             if (expected_parents!=set(record.source_parent_ids) or spec.owner_id not in expected_parents
                     or len(expected_parents)!=2):
@@ -235,9 +239,14 @@ def validate_snapshot(world,state):
             source,=sources
             partner_refs={EntityRef(kind="character",id=p) for p in expected_parents if p!=spec.owner_id}
             activation=next((e for e in state.events if e.id==record.event_id),None)
+            mechanism_receipts=[e for e in state.events if e.id==record.receipt]
+            if mechanism_receipts and (mechanism_receipts[0].actor_ref is None
+                    or mechanism_receipts[0].actor_ref.kind!="custom_mechanism"
+                    or mechanism_receipts[0].actor_ref.id!=record.source_mechanism_id):
+                raise ValueError("runtime birth mechanism receipt mismatch")
             if (source.turn_index!=record.turn or source.event_type!="rule_action"
                     or source.actor_ref!=EntityRef(kind="character",id=spec.owner_id)
-                    or source.source_action_id!=source.id or not partner_refs<=set(source.target_refs)
+                    or source.source_action_id!=record.source_rule_id or not partner_refs<=set(source.target_refs)
                     or activation is None or source.id not in activation.caused_by_event_ids
                     or source.location_id!=activation.location_id):
                 raise ValueError("runtime birth source receipt mismatch")
