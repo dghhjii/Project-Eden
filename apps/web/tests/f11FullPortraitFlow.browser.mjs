@@ -54,7 +54,7 @@ test("F11 real browser: five roles, durable NPCs, image fallback, player selecti
     }
     await page.getByRole("button",{name:"玩家外貌"}).click();
     const editor=()=>page.getByRole("dialog",{name:"玩家外貌编辑"});
-    await editor().getByLabel("选择立绘").selectOption("fixture_c");
+    await editor().getByRole("button",{name:/fixture_c/}).click();
     await editor().getByRole("button",{name:"应用完整立绘"}).click();
     await editor().waitFor({state:"detached"});
     await page.locator('.scene-stage .is-speaking[data-portrait-id="fixture_c"] img').waitFor();

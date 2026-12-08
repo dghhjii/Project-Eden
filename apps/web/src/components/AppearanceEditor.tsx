@@ -32,6 +32,7 @@ export function AppearanceEditor({player,sessionId,applied,onApply,onClose}: Pro
   const [fileUrl,setFileUrl]=useState<string|null>(null);
   const [sex,setSex]=useState<PortraitSex>("female");
   const [filter,setFilter]=useState<PortraitSex|"all">("all");
+  const [ageFilter,setAgeFilter]=useState<keyof typeof ageLabels|"all">("all");
   const [loading,setLoading]=useState(true);
   const [saving,setSaving]=useState(false);
   const [error,setError]=useState("");
@@ -55,6 +56,7 @@ export function AppearanceEditor({player,sessionId,applied,onApply,onClose}: Pro
     return()=>URL.revokeObjectURL(url);
   },[file]);
   const chosen=pack&&draft?resolveFullPortrait(pack,draft):null;
+  const galleryPortraits=pack?.portraits.filter(p=>(filter==="all"||p.sex===filter)&&(ageFilter==="all"||p.age===ageFilter))??[];
   const uploadSrc=fileUrl??(sessionId&&draft?.source==="player-upload"?playerPortraitImageUrl(sessionId,player.id,draft.portraitId):null);
   const save=async()=>{
     if(saving||(!file&&!chosen))return;
@@ -80,12 +82,22 @@ export function AppearanceEditor({player,sessionId,applied,onApply,onClose}: Pro
       {loading?<p>读取图库…</p>:<div className="appearance-editor-grid">
         <div className="appearance-preview"><FullPortrait portrait={chosen} uploadSrc={uploadSrc} name={player.name} sex={file?sex:draft?.sex??null}/></div>
         <div className="appearance-controls">
-          <label>图库筛选<select value={filter} onChange={e=>setFilter(e.target.value as PortraitSex|"all")}><option value="all">全部</option><option value="male">男性</option><option value="female">女性</option></select></label>
-          <label>选择立绘<select value={file?"":chosen?.id??""} disabled={saving} onChange={e=>{
-            const p=pack?.portraits.find(p=>p.id===e.target.value);
-            if(p&&pack){setFile(null);setDraft({version:2,source:"catalog",portraitId:p.id,packVersion:pack.packVersion,sex:p.sex});}
-          }}><option value="">请选择</option>{pack?.portraits.filter(p=>filter==="all"||p.sex===filter).map(p=><option key={p.id} value={p.id}>{p.id} · {sexLabels[p.sex]} · {ageLabels[p.age]}</option>)}</select></label>
-          {!pack?.portraits.length&&<p>正式图库尚无人物，可使用本机自定义图片。</p>}
+          <label>性别筛选<select value={filter} onChange={e=>setFilter(e.target.value as PortraitSex|"all")}><option value="all">全部</option><option value="male">男性</option><option value="female">女性</option></select></label>
+          <label>年龄筛选<select value={ageFilter} onChange={e=>setAgeFilter(e.target.value as keyof typeof ageLabels|"all")}><option value="all">全部年龄</option><option value="young">青年</option><option value="middle">中年</option><option value="old">老年</option></select></label>
+          <div className="portrait-gallery-section">
+            <div className="portrait-gallery-heading"><strong>完整人物图库</strong><span>{galleryPortraits.length} 张</span></div>
+            <div className="portrait-gallery" role="group" aria-label="完整人物图库">
+              {galleryPortraits.map(p=><button key={p.id} type="button" className="portrait-gallery-item"
+                aria-label={p.id+" · "+sexLabels[p.sex]+" · "+ageLabels[p.age]}
+                aria-pressed={!file&&chosen?.id===p.id} disabled={saving}
+                onClick={()=>{if(pack){setFile(null);setSex(p.sex);setDraft({version:2,source:"catalog",portraitId:p.id,packVersion:pack.packVersion,sex:p.sex});}}}>
+                <img src={p.src} alt="" aria-hidden="true" loading="lazy" decoding="async" draggable={false}/>
+                <span>{ageLabels[p.age]} · {p.id}</span>
+              </button>)}
+            </div>
+            {pack&&galleryPortraits.length===0&&<p>当前筛选条件下没有人物。</p>}
+            {!pack&&<p>图库暂时不可用，可使用本机自定义图片。</p>}
+          </div>}
           {sessionId?<><label>自定义图片<input type="file" accept="image/png,image/jpeg,image/webp" disabled={saving} onChange={e=>{
             const next=e.target.files?.[0];if(!next)return;
             if(next.size>MAX_BYTES||!["image/png","image/jpeg","image/webp"].includes(next.type)){setError("请选择不超过4 MB的PNG、JPEG或WebP图片。");return;}
