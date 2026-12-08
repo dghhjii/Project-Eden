@@ -118,7 +118,8 @@ export function previewPortrait(manifest: FullPortraitManifest, worldId: string,
   if(sexes.length!==1 || stages.some(s=>s==="儿童"||s==="少年") || (years.length===1&&years[0]<18))return null;
   const stageMap:Record<string,PortraitAge>={青年:"young",中年:"middle",老年:"old"};
   const age=stages.length===1?stageMap[stages[0]]:stages.length>1?undefined:years.length===1&&years[0]<=150?(years[0]<40?"young":years[0]<65?"middle":"old"):undefined;
-  const candidates=manifest.portraits.filter(p=>p.sex===sexes[0]&&(!age||p.age===age)).sort((a,b)=>a.id.localeCompare(b.id));
+  if(!age)return null;
+  const candidates=manifest.portraits.filter(p=>p.sex===sexes[0]&&p.age===age).sort((a,b)=>a.id.localeCompare(b.id));
   let hash=2166136261;
   for(const ch of JSON.stringify([worldId,characterId]))hash=Math.imul(hash^ch.charCodeAt(0),16777619);
   return candidates[(hash>>>0)%candidates.length]??null;

@@ -87,5 +87,6 @@ test("temporary preview uses explicit age and sex, no random face change on the 
   assert.equal(a.id,"d");
   assert.equal(previewPortrait(m,"world","npc","性别：女；年龄段：老年；").id,a.id);
   assert.equal(previewPortrait(m,"world","npc","性别：女；年龄：12岁"),null);
+  assert.equal(previewPortrait(m,"world","npc","性别：女"),null);
   assert.equal(previewPortrait(m,"world","npc","无明确资料"),null);
 });

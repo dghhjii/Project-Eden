@@ -140,9 +140,8 @@ def initialize_full_appearance(session_id, character_id, request: FullPortraitIn
             return _record(current, sex)
         if character.get("name") == world.get("protagonist_name"):
             return _record(None, sex)
-        catalogue = load_catalogue() if sex else None
-        candidates = [p for p in catalogue.portraits if p.sex == sex and
-                      (age is None or p.age == age)] if catalogue else []
+        catalogue = load_catalogue() if sex and age else None
+        candidates = [p for p in catalogue.portraits if p.sex == sex and p.age == age] if catalogue else []
         if not candidates:
             return _record(None, sex)
         usage = Counter()

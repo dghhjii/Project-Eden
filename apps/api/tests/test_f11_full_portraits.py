@@ -88,3 +88,11 @@ def test_catalogue_rejects_duplicate_hash_and_empty_manifest(tmp_path, monkeypat
     data["portraits"] = []
     manifest.write_text(json.dumps(data), encoding="utf-8")
     assert full_portraits.load_catalogue() is None
+
+
+def test_known_sex_without_age_does_not_guess_an_age_group(offline, tmp_path, monkeypatch):
+    install_catalogue(tmp_path, monkeypatch)
+    world = world_fixture()
+    world.world_bible.characters[1].appearance = "性别：女"
+    session = create_session(world, NEUTRAL)["session_id"]
+    assert assign(offline, session, "mira") is None

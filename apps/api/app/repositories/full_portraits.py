@@ -64,8 +64,7 @@ def load_catalogue() -> PortraitCatalogue | None:
 
 # Existing CharacterProfile has no typed sex/age. Only explicit labels in its
 # authoritative appearance description are used. No name/role inference or
-# writes to world facts. Unknown age permits same-sex selection; unknown sex
-# does not permit assigning a catalogue image.
+# writes to world facts. Both sex and age stage must be known before assignment.
 _SEX = re.compile(r"(?:^|[；;，,。\s])性别\s*[:：]\s*(男(?:性)?|女(?:性)?)(?=$|[；;，,。\s])")
 _AGE = re.compile(r"(?:^|[；;，,。\s])年龄\s*[:：]\s*(\d{1,3})\s*岁?(?=$|[；;，,。\s])")
 _STAGE = re.compile(r"(?:^|[；;，,。\s])(?:外观)?年龄段\s*[:：]\s*(青年|中年|老年|儿童|少年)(?=$|[；;，,。\s])")
