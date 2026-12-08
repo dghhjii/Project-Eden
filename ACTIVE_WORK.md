@@ -1,59 +1,17 @@
 # Project Eden — ACTIVE_WORK
 
-## 当前 F11 V2.0 实施状态（2026-12-08，轻量收尾方案）
+## F11 V2.0 技术验收与视觉总览通过（2026-12-08）
 
-**状态：持续开发；PR #313 开放 Draft；未合并 main，未完成 F11 正式验收。** 当前唯一范围：[F11 V2.0 轻量收尾方案](docs/F11_V2_LIGHTWEIGHT_SCOPE.md)。旧版176模块、四表情、60背景、500人物配额已降为历史提案，不再是交付条件。最新用户决定：停止题材适配和背景图片开发，不以其作为F11退出条件；保留现有背景实现。用户确认没有正式旧存档；不做 V1 外貌迁移，不运行双轨，不删除真实数据。
+**状态：GITHUB_ACCEPTED（冻结候选技术验收通过，素材总览完成）；MERGE_BLOCKED（主分支整合待核查），未正式退出。**
 
-### 远端位置
-- 唯一实施分支：`assets/f11-v2-placeholder-fallback-20261208`
-- 最新人物修复提交：`be8561e18e37bf887cac844834c79dfc013c5b4a`；对应前后端测试截至 `0a3b4c466925f8c2a97e62fc2f196d572327ca54`。
-- 定向CI改为手动触发，移除重复的素材扫描：`12f389af124f6622b96a721d609064f7603d2730`。
-- 背景主题回退/库存报告功能提交：`d7c3f4a166b3c7e643100997ff448da26dba1793`；联系表测试提交：`3ab4cea33dbd830a55fa842bcf69ab9125f5b7a4`；最新范围文档同步提交：`85e5d784acdcdeb638c0ce3b9556583c8637acf9`。
-- 当前分支精确 HEAD：以 [PR #313](https://github.com/dghhjii/Project-Eden/pull/313) 页面实时显示为准；后续仅状态文档同步提交不改变上述功能代码。
-- PR #313：[F11 V2.0 Lightweight Complete Portrait and Scene Integration](https://github.com/dghhjii/Project-Eden/pull/313)，开放 Draft，base `feature/f11-v2-full-portrait-foundation-20261208`，尚未合并。
-- PR #312 是 V2 基础代码依赖，仍开放且未合并；保留 stacked PR 关系，不擅自改 base。
-- PR #315 背景独立化及旧组合器清理已并入本分支，PR #315 已关闭并合并到本分支。
-- 普通ChatGPT聊天是唯一代码/资产写入者；不使用Work/Codex，不并发写入。
-
-### 已实现（仍属候选，未正式验收）
-- 461张完整人物PNG：女性318、男性143；青年221、中年165、老年75；全部512×768 RGBA。
-- V2 manifest/provenance、唯一ID/路径/hash、PNG实际文件及来源一致性验证。
-- NPC按明确性别/年龄和当前存档最少使用次数分配；身份不完整时保守回退；同一NPC绑定ID持久固定。
-- 玩家图库筛选、预览、选图及安全自定义上传；五人舞台、当前发言者高亮、其余人物变暗。
-- 独立背景图库；V1人物拼装/换装/叠层运行时已清理，旧R3资源仅保留历史。
-- 背景覆盖收尾：唯一静态背景 `campus_spring.webp` 重新标注为 campus 题材；SceneStage 输出 visual theme / background state；无匹配图片时使用共享、现代、校园、中式古代、西式古代、修仙、科幻七类 CSS 场景回退。回退只负责不留空场景，不冒充真实静态美术素材。
-- 美术流水线 report 已从旧500张/六类配额差额改为实际库存报告，只汇总总数、性别、年龄和审核状态；不再计算还差多少张。
-- V2素材处理支持3×3、5×5、人工裁切框、绿幕去底、512×768 RGBA、稳定追加ID、重复hash拒绝及manifest/provenance生成。
-- 批量人工审核留痕工具：仅在真实视觉检查后允许将具体ID标为approved/reserve；保留审核理由、UTC时间和历史；不自动批准。
-
-- 人物匹配收尾：重复冲突年龄不分配成人图，任何明确未成年年龄优先回退；前端绑定ID与性别不一致时回退，不重新分配。
-
-- 玩家自定义图片收尾：无效/空文件清除待提交草稿，避免误保存此前选中的图片；允许再次选择相同文件。代码 `33d401fc688474a65ace91bf817e55108d406b05`，浏览器回归 `e418220e53160723df8cd9474dc4e99d347a7e43`，新增测试尚未执行。
-
-### 既有定向验证（不是项目全量验收）
-- 功能代码 SHA：`69804607a3d5e9d30111af99ff6977b9ea3d776b`；Run [48021619454](https://github.com/dghhjii/Project-Eden/actions/runs/48021619454)：API/Web两个job均success。
-- API：**38 passed**；覆盖素材流水线、批量审核成功路径、无效ID/状态/理由整批拒绝及无部分写入。
-- 461张PNG：512×768 RGBA、alpha、SHA-256、provenance、目录一致性通过；review_status为candidate 461、approved 0、reserve 0。
-- Web：typecheck、人物/背景图库单测、真实浏览器流程、production build通过。
-- 前次背景回退、库存报告、contact-sheet及本轮人物身份冲突测试已写入，但**尚未执行**；遵守“F11整体完成后统一验收”，不在开发中反复运行全量套件。
-- 新增 `contact-sheet` 命令：默认每页80张、8列，输出到素材包外的只读JPEG页；不修改原图、manifest或provenance。尚未在Windows项目目录实际生成/检查完整461张总览。
-
-### 视觉抽查现状
-- 已查看男女 × 青年/中年/老年各1张代表立绘（共6张），头顶至腰部构图、人物完整度及年龄区分未见明显阻断问题。
-- 已查看校园春日背景原图；为无人物的完整场景图。
-- 这只是代表性抽查，不等于461张逐张人工批准。当前461张全部仍为candidate；后续做一次整体缩略图总览及实际游戏显示抽查，发现具体问题才处理具体ID。
-
-### 下一步
-1. 在Windows项目目录运行素材流水线 `contact-sheet` 命令，生成一次461张缩略图总览；只处理可明确指出的异常，不批量自动批准。
-2. 复核NPC稳定分配/跨场景/读档、玩家选图上传、五人舞台及人物缺图回退；不再安排背景/题材专项。
-3. F11所有功能完成后统一执行一次F11完整专项和一次项目全量验收，记录精确SHA与真实结果；通过后再按正式路线推进后续阶段。
-
-### 现行文档
-- [F11 V2.0轻量收尾方案](docs/F11_V2_LIGHTWEIGHT_SCOPE.md)：当前唯一产品范围与完成定义。
-- [F11 V2素材流水线](docs/F11_V2_ASSET_PIPELINE.md)：图片追加、库存报告和人工审核留痕工具说明。
-- [总方案 §0.17](docs/PROJECT_MASTER_PLAN.md)：当前正式范围修订。
-- [路线图](docs/ROADMAP.md)：当前F11交付摘要。
-- [旧版模块化立绘方案](docs/VISUAL_SYSTEM_MODULAR_PORTRAIT_PLAN.md)：历史决策记录，不作为当前开发要求。
+- 候选 SHA：`db79b829db20976e5b1b26699c50a6f28d1cc923`；唯一开发分支：`assets/f11-v2-placeholder-fallback-20261208`。
+- [PR #313](https://github.com/dghhjii/Project-Eden/pull/313)；依赖 #312，尚未合并 main。
+- [统一验收 Run 48033509671](https://github.com/dghhjii/Project-Eden/actions/runs/48033509671)：三个 job 全部成功。后端 4931 passed、3 skipped、81 warnings、850.03s；Web 单元 37 passed，浏览器集成 8 passed，typecheck/build 成功；Windows 启动、保存、恢复和关闭成功。
+- 素材 461 张技术校验通过；[总览 artifact 16156911553](https://github.com/dghhjii/Project-Eden/actions/runs/48033509671/artifacts/16156911553) 生成6页。助手已查看六页全部缩略图，未发现空白、多人物混入或严重裁切等明显阻断问题；存在画风相似、年龄分类视觉偏差等非阻断限制。未逐张精细人工审核，provenance 状态不变。
+- 人物立绘功能范围以 [F11 V2 轻量方案](docs/F11_V2_LIGHTWEIGHT_SCOPE.md) 为准；停止题材/背景开发，不补图，不新增架构。
+- 合并前核查：main `e4696d13aef502731d638d902fb6756ca865c4ef` 与冻结候选 diverged（ahead 1287 / behind 28），共同祖先 `bd5ad64897b352af1787c8cd0b9a12b96e68d1e4`。不可将当前候选通过结果直接套用到未经核实的整合树。
+- 下一步：检查 main 独有变更与候选差异及前置分支链，保护所有已确认变更，按正式合并策略整合；仅按实际影响复验，不能确定影响时扩大范围。保留冻结候选验收证据，不重复无变化验收。未合并前不得标记 COMPLETED。
+- 不使用 Work/Codex、不访问真实存档或 provider。唯一普通聊天负责写入。
 
 
 ---
