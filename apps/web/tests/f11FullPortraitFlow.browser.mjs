@@ -49,7 +49,9 @@ test("F11 real browser: five roles, durable NPCs, image fallback, player selecti
     await page.waitForFunction(()=>document.querySelectorAll(".scene-stage [data-portrait-id]").length===4);
     const npcIds=await stage().evaluateAll(nodes=>nodes.map(n=>n.getAttribute("data-portrait-id")).filter(Boolean).sort());
     assert.deepEqual(npcIds,["fixture_a","fixture_b","fixture_c","fixture_missing"]);
-    for(const actor of await page.locator(".scene-stage .scene-character:not(.is-speaking) .scene-layered-portrait").all()){
+    const dimmed=page.locator(".scene-stage .scene-character:not(.is-speaking) .scene-full-portrait");
+    assert.equal(await dimmed.count(),4);
+    for(const actor of await dimmed.all()){
       assert.equal(await actor.evaluate(el=>getComputedStyle(el).opacity),"0.55");
     }
     await page.getByRole("button",{name:"玩家外貌"}).click();

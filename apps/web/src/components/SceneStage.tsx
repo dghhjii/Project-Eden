@@ -77,7 +77,7 @@ export function SceneStage({
       if (active) setSavedAppearances({session: sessionId, worldId: world.id, profiles: new Map(rows)});
     });
     return () => { active = false; };
-  }, [sessionId, visibleIds, world, playerAppearance]);
+  }, [sessionId, visibleIds, world]);
 
   const mood = scene?.mood || "mystery";
   const transition = scene?.transition || "fade";
@@ -109,7 +109,7 @@ export function SceneStage({
           const portrait = fullPack && fullProfile ? resolveFullPortrait(fullPack, fullProfile) : fullPack && previewPortraits && !sessionId && character ? previewPortrait(fullPack,world.id,character.id,character.appearance) : null;
           const uploadSrc = fullProfile?.source === "player-upload" && sessionId && character
             ? playerPortraitImageUrl(sessionId, character.id, fullProfile.portraitId) : null;
-          const isSpeaker = name === speakerName;
+          const isSpeaker = speaker ? plan.character_id === speaker.id : name === speakerName;
           return (
             <div
               className={
