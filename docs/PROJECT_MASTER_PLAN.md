@@ -82,13 +82,13 @@
 - 发现方案与现有代码不一致时，先报告差异并提出最小修复方案，不得直接推倒重写。
 - 新增抽象必须有明确消费者、契约和测试；不得为追求“架构完整”而无目的地增加层、服务或 Agent。
 
-### 0.8 模块化立绘生产模式（2026-12-01，用户已确认）
+### 0.8 模块化立绘生产模式（2026-12-01，历史提案；2026-12-08已被轻量V2范围取代）
 
-- 用户明确选择角色立绘采用**模块化、分层素材组合**生产方式：身体 / 姿势、脸型、五官、前后发、服装、饰品和表情作为可复用部件，由确定性组合流程生成静态立绘。
+- 历史记录：用户曾选择角色立绘采用**模块化、分层素材组合**生产方式。该方案于2026-12-08被当前完整人物立绘V2轻量方案明确取代；不得继续将176个模块零件、四套表情图、60张背景或独立组合器作为F11交付要求。
 - 初始原创美术部件优先通过 ChatGPT 当前聊天中的图像生成能力分批制作；程序负责裁切 / 清理辅助、透明图层、锚点对齐、兼容性校验、确定性组合和资产索引。代码生成 SVG 适用于简单矢量元素与组合逻辑，不能替代高质量二次元美术创作。
-- 该生产方向在 F11 正式验收；冻结接口下独立前置工作可按 §0.12 领取，不打断正式依赖；F11 完成并验收后才进入 F10。当前确认的是生产方法，不表示正式素材、组合器或编辑器已经实现。
-- 精确画布、姿势模板、部件粒度、初始目录规模仍需原型验证（资产分发规则已按用户最新决定冻结）。核心角色是否可使用定制立绘覆盖仍为 PROPOSED / OPEN。
-- 详细规范：[VISUAL_SYSTEM_MODULAR_PORTRAIT_PLAN.md](VISUAL_SYSTEM_MODULAR_PORTRAIT_PLAN.md)；正式任务入口见 F11-VIS-01。
+- 以上模块化生产方向仅为历史决策。当前F11范围与完成定义以§0.17及 [F11_V2_LIGHTWEIGHT_SCOPE.md](F11_V2_LIGHTWEIGHT_SCOPE.md) 为准。
+- 历史模块化画布、姿势、部件粒度及规模不再约束当前V2完整人物立绘方案。
+- 历史设计：[VISUAL_SYSTEM_MODULAR_PORTRAIT_PLAN.md](VISUAL_SYSTEM_MODULAR_PORTRAIT_PLAN.md)。当前规范：[F11_V2_LIGHTWEIGHT_SCOPE.md](F11_V2_LIGHTWEIGHT_SCOPE.md)。
 - 2026-12-07 用户修订第32轮：经校验的 F11 原创正式 PNG/WebP 允许直接提交 GitHub，存放于 `apps/web/public/assets/eden-pack/`，与 JSON 清单、哈希、来源/授权记录、处理脚本一同版本化并随项目分发；独立本地资产包不再强制。普通聊天内生成、裁剪、透明处理、压缩、校验、分批提交。禁止中间生成图、无关生成二进制、私密材料、真实存档和凭证；V1 不引入 Git LFS、资产服务器、运行时美术模型或未经授权收费 API。
 
 ---
@@ -210,6 +210,22 @@ Ready 仅表示该小任务真实前置和接口已满足；登记正式合同�
 - 2026-12-05 baseline snapshot (historical): URE2-U10 exact candidate `52018a9b100d494e85e72d8d2555a30b26743722` was reported LOCAL_ACCEPTED; at that time URE2-U11 was next. This feature-order snapshot is superseded by the dated current status in `docs/PROJECT_STATUS.md` and `ACTIVE_WORK.md`. Current module and phase progress must be read from those live status records and exact GitHub evidence, not inferred from this historical paragraph. The approved formal route F8 → URE2 → NPL2 → F9 → F11 → F10 remains unchanged; no real provider or real player save before F10.
 
 详细执行见 [工作流](OPENCODE_WORKFLOW.md) 与 [工程规则](../AGENTS.md)。
+
+
+### 0.17 F11 V2 轻量收尾与单次最终验收（2026-12-08，用户明确确认）
+
+本节是当前F11范围的权威修订，优先于§0.8历史模块化提案及其他文档中与之冲突的F11素材数量、生产方式和开发任务。它不改变正式阶段顺序，也不把F11扩展为新的美术平台。
+
+- **产品目标：** 以已提交的完整人物立绘V2和现有静态背景图库为基础，完成可实际游玩的视觉资源与场景集成。复用现有React、PixiJS、SceneStage、API、存档和本地静态资源；美术资源不拥有世界事实、人物身份、剧情或规则结算权威。
+- **必须保留：** 完整人物图库与本地manifest；NPC依据明确性别/年龄分配并跨场景/读档保持稳定；玩家选图/安全上传；最多五人同屏、发言者高亮；人物与背景独立管理；缺图/缺背景安全回退；素材路径、格式、尺寸、哈希与provenance可验证。
+- **素材数量不设硬门槛：** 已提交461张512×768 RGBA人物立绘作为第一版基础；不再强制达到500张，不要求额外新增67张，也不要求将28张女性中/老年超额素材转为备用。现有素材目前为candidate状态，不能伪称全部经过人工批准；采用一次缩略图总览和实际游戏抽查，只有发现具体问题才处理具体ID。背景复用现有资源，不强制达到60张。
+- **明确不开发：** 176个模块化身体/五官/头发/服装零件、运行时五官组合器、每个NPC四套独立表情图、复杂换装/衣柜经济、年龄覆盖层、独立美术编辑器、运行时AI生图、资源服务器或新资源数据库。静态立绘、现有场景表现和安全占位足以满足第一版。
+- **最小收尾：** 只完成素材与清单收束、NPC/玩家/五人场景/背景/回退链路核对，以及实际缺陷修复。不得为满足旧方案数字扩大工期，不重复开发已经实现的功能。
+- **验收规则：** 开发期间只做新增或受影响功能的必要定向检查，复用未变化且有效的既有证据；不做阶段性项目全量验收。F11所有功能完成后，统一进行一次F11完整专项和一次项目全量验收，记录精确SHA、真实结果及限制。F11未最终验收前不得称为正式完成。
+- **后续边界：** OAE组织自治和NPL 3.0金手指系统属于F11之后的独立工作，不得混入F11。本节不自动改变它们与F10之间的排期；后续按用户确认的正式路线单独安排。
+
+当前唯一F11产品范围：[F11 V2.0轻量收尾方案](F11_V2_LIGHTWEIGHT_SCOPE.md)。旧模块化设计保留为历史：[VISUAL_SYSTEM_MODULAR_PORTRAIT_PLAN.md](VISUAL_SYSTEM_MODULAR_PORTRAIT_PLAN.md)。
+
 
 ---
 
