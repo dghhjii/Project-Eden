@@ -84,7 +84,9 @@ export function SceneStage({
 
   return (
     <section
-      className={"scene-stage scene-mood-" + mood + " scene-transition-" + transition}
+      className={"scene-stage scene-theme-" + theme + " scene-mood-" + mood + " scene-transition-" + transition}
+      data-visual-theme={theme}
+      data-background-state={background && brokenBackground !== background.src ? "asset" : "fallback"}
       aria-label="当前剧情场景"
     >
       <div className="scene-background" />
