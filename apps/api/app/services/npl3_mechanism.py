@@ -34,7 +34,7 @@ class ScopeSelector(DomainModel):
     """Shared typed read-side binding for later effect consumers. It grants
     neither write authority nor knowledge outside the chosen actor's scope.
     """
-    kind: Literal["self", "organization", "organization_members", "co_present", "known_event_participants", "owned_assets"]
+    kind: Literal["self", "organization", "organization_members", "co_present", "known_event_participants", "owned_assets", "children", "descendants"]
     id: StrictStr | None = Field(default=None, min_length=1, max_length=96)
 
 
@@ -273,9 +273,9 @@ def validate_expr(expr, package, world, *, member_reads=(), depth=0, nodes=None)
             attr = package.attributes.get(expr.key)
             if attr is None or attr.kind != "integer":
                 raise ValueError("selector requires actual integer attribute")
-            if expr.selector.kind not in {"self", "organization", "organization_members"}:
+            if expr.selector.kind not in {"self", "organization", "organization_members", "children", "descendants"}:
                 raise ValueError("presence or event knowledge is not private attribute authority")
-            if expr.selector.kind == "organization_members" and expr.key not in member_reads:
+            if expr.selector.kind in {"organization_members", "children", "descendants"} and expr.key not in member_reads:
                 raise ValueError("member attribute requires explicit read grant")
         elif expr.key is not None:
             raise ValueError("count selector does not need an attribute")
@@ -303,7 +303,7 @@ def validate_expr(expr, package, world, *, member_reads=(), depth=0, nodes=None)
         raise ValueError("incomplete member filter")
     if expr.filter_key is not None:
         attr = package.attributes.get(expr.filter_key)
-        member_filter = expr.op == "member_stat" or (expr.op == "select" and expr.selector.kind == "organization_members")
+        member_filter = expr.op == "member_stat" or (expr.op == "select" and expr.selector.kind in {"organization_members", "children", "descendants"})
         own_filter = expr.op == "select" and expr.selector.kind in {"self", "organization"}
         if (not (member_filter or own_filter) or (member_filter and expr.filter_key not in member_reads)
                 or attr is None or attr.kind != "integer"):
@@ -326,6 +326,11 @@ def validate_selector(selector, world):
     elif selector.kind == "co_present":
         if selector.id is not None and sum(l.id == selector.id for l in world.world_bible.locations) != 1:
             raise ValueError("unknown location selector")
+    elif selector.kind in {"children", "descendants"}:
+        if selector.id is not None:
+            raise ValueError("kinship scope is bound to the mechanism holder")
+        from app.services.npl3_lineage import reviewed_edges
+        reviewed_edges(world)
     elif selector.kind == "owned_assets":
         from app.services.npl3_effects import templates
         if selector.id is not None and selector.id not in templates(world):
@@ -344,6 +349,10 @@ def select_refs(world, state, owner, selector):
         raise ValueError("unknown selector owner")
     if selector.kind == "self":
         return (EntityRef(kind="character", id=owner),)
+    if selector.kind in {"children", "descendants"}:
+        from app.services.npl3_lineage import descendant_permissions
+        selected = descendant_permissions(world, owner, depth=1 if selector.kind == "children" else 4)
+        return tuple(EntityRef(kind="character", id=key) for key in sorted(selected))
     if selector.kind == "owned_assets":
         from app.services.npl3_effects import owned_assets
         return tuple(row.ref for row, _ in owned_assets(world,state,owner,selector.id))
@@ -373,7 +382,13 @@ def select_refs(world, state, owner, selector):
 
 def _scope_values(world, state, owner, selector, *, attribute=None, filter_key=None, filter_minimum=None):
     refs = select_refs(world, state, owner, selector)
-    if (attribute is not None or filter_key is not None) and selector.kind != "self":
+    if (attribute is not None or filter_key is not None) and selector.kind in {"children", "descendants"}:
+        from app.services.npl3_lineage import descendant_permissions
+        grants = descendant_permissions(world, owner, depth=1 if selector.kind == "children" else 4)
+        required = {key for key in (attribute, filter_key) if key is not None}
+        if any(not required.issubset(grants[ref.id]) for ref in refs):
+            raise ValueError("kinship does not itself grant private attribute reads")
+    elif (attribute is not None or filter_key is not None) and selector.kind != "self":
         from app.services.oae_organization import policies
         if selector.kind not in {"organization", "organization_members"} or selector.id not in policies(world) or not permitted(
                 world, state, selector.id, owner, "internal_reform"):
@@ -510,6 +525,8 @@ def configs(world, state=None):
 def validate_definitions(world):
     from app.services.npl3_effects import templates
     templates(world)
+    from app.services.npl3_lineage import reviewed_edges
+    reviewed_edges(world)
     configs(world)
 
 
@@ -539,6 +556,8 @@ def cursor_for(state, entity, fingerprint):
 
 
 def validate_snapshot(world, state):
+    from app.services.npl3_lineage import reviewed_edges
+    reviewed_edges(world)
     from app.services.npl3_effects import validate_assets
     validate_assets(world, state)
     conf = configs(world, state)
