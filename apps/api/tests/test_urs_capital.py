@@ -198,3 +198,16 @@ def test_charter_financing_needs_actual_investor_consent_even_with_majority():
     assert u.direct_fraction(world,state,M,G,"vote")==Fraction(7,10)
     assert amount(state,G)==amount(start,G)+10
     assert amount(state,M)==amount(start,M)-10
+
+
+def test_default_r05_policy_keeps_r04_governance_commitment():
+    from test_urs_integration import governance_world
+    from app.services import urs_governance as ug, oae2_governance as gov
+    from app.services.oae_operations import digest
+    world,state=governance_world()
+    key,s=ug.binding(world,"guild")
+    rule=gov._config(world,"guild","director")
+    legacy=s.model_dump(mode="json")
+    legacy.pop("standing_distribution")
+    legacy.pop("financial_approval")
+    assert ug.commitment(world,"guild","director",rule)==digest([rule.model_dump(mode="json"),key,"director",legacy])
