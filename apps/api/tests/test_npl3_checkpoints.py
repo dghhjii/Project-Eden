@@ -72,3 +72,64 @@ def test_no_unreviewed_or_ephemeral_checkpoint_and_forged_anchor(offline):
     before=get_session(sid)["world_state"]
     assert call("机制 rewind 回溯").status_code!=200
     assert get_session(sid)["world_state"]==before
+
+
+def test_rewind_preserves_billed_calls_original_commitment_and_replayed_turn_ids(offline):
+    from app.repositories.sessions import append_turn
+    from app.repositories.npl3_checkpoints import execute
+    from app.services.usage_tracking import append_runtime_usage
+    from app.services.state_transition import StateTransitionService
+    from app.compat.legacy_runtime import project_runtime_metadata_to_legacy_state
+    from app.schemas import StateDelta
+
+    world=world_case()
+    sid=create_session(world,OPENING)["session_id"]
+
+    def advance(*,bill=False):
+        old=get_session(sid)
+        index=old["turn_count"]+1
+        transition=StateTransitionService.apply_with_outcome(world,old["world_state"],
+            StateDelta(time_advance_minutes=15),index,player_action="等待")
+        assert transition.status=="accepted",transition.warnings
+        runtime=old["runtime_metadata"].model_copy(deep=True)
+        if bill:
+            runtime.budget.enabled=True
+            runtime.budget.limit_usd=1.0
+            if runtime.budget.tracking_started_turn is None:
+                runtime.budget.tracking_started_turn=index
+            append_runtime_usage(runtime,turn_index=index,provider="primary",task_type="story_turn",
+                model="synthetic",usage=None,estimated_cost_usd=.125)
+            append_runtime_usage(runtime,turn_index=index,provider="jev",task_type="action_routing",
+                model="synthetic",usage=None)
+        assert append_turn(sid,"等待",OPENING,old["history"]+["等待"],transition.state,
+            old["turn_count"],runtime_metadata=runtime,
+            expected_runtime_metadata=old["runtime_metadata"])==index
+        return get_session(sid)
+
+    anchor=advance()
+    execute(sid,"rewind","锚定",request_id="fee-anchor")
+    with get_connection() as db:
+        original=db.execute("SELECT accepted_state_commitment FROM session_turns WHERE session_id=? AND turn_index=1",(sid,)).fetchone()[0]
+    advance()
+    billed=advance(bill=True)
+    assert billed["runtime_metadata"].total_calls==2
+    assert billed["runtime_metadata"].budget.spent_usd==.125
+    assert billed["runtime_metadata"].budget.tracking_started_turn==3
+    restored=execute(sid,"rewind","回溯",request_id="fee-rewind")
+    runtime=restored["runtime_metadata"]
+    assert restored["turn_count"]==1
+    assert runtime.total_calls==2 and runtime.unpriced_calls==1
+    assert runtime.total_estimated_cost_usd==.125 and runtime.budget.spent_usd==.125
+    assert runtime.budget.unpriced_calls==1 and runtime.budget.tracking_started_turn==2
+    assert runtime.usage_ledger==billed["runtime_metadata"].usage_ledger
+    assert restored["world_state"]==project_runtime_metadata_to_legacy_state(anchor["world_state"],runtime)
+    with get_connection() as db:
+        assert db.execute("SELECT accepted_state_commitment FROM session_turns WHERE session_id=? AND turn_index=1",(sid,)).fetchone()[0]==original
+        assert db.execute("SELECT COUNT(*) FROM npl3_rewind_runtime WHERE session_id=?",(sid,)).fetchone()[0]==1
+    assert restore_database_backup(create_database_backup())==1
+    advance(bill=True)
+    repeated=advance(bill=True)["runtime_metadata"]
+    assert repeated.total_calls==6 and repeated.total_estimated_cost_usd==.375
+    assert repeated.budget.spent_usd==.375 and repeated.budget.unpriced_calls==3
+    assert len({entry.id for entry in repeated.usage_ledger})==6
+    assert restore_database_backup(create_database_backup())==1
