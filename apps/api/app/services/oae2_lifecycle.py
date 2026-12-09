@@ -305,6 +305,7 @@ def project(world,state):
         raw[key]=OrganizationPolicy(kind=g["kind"],parent_id=g["parent"],
             politics=root_policy.politics,
             governance=(root_policy.governance.model_copy(update={"offices":["leader"],"operating_decisions":False}) if root_policy.governance else None),
+            campaign=(root_policy.campaign.model_copy(update={"resource":None,"minimum_resource":0}) if root_policy.campaign else None),
             decision=root_policy.decision if root_policy.politics else OrganizationPolicy().decision,
             strength_attributes=root_policy.strength_attributes if root_policy.politics else {},
             controlled_resources=root_policy.controlled_resources if root_policy.politics else {},
@@ -514,7 +515,8 @@ def settle(world,state,actor,command,*,autonomous=False):
     spec=roots.get(rootid)
     from app.services.oae2_membership import records as social_records
     from app.services.oae2_governance import records as governance_records
-    if (spec is None or source in closed or actor is None or dead(world,state,actor)
+    if (any(e.turn_index==state.turn_index and e.id.startswith("oae2-campaign-") for e in state.events)
+            or spec is None or source in closed or actor is None or dead(world,state,actor)
             or len(records(state))>=MAX_RECEIPTS or any(r.turn==state.turn_index for r in [*records(state),*social_records(state),*governance_records(state)])
             or autonomous and (actor==_player(world) or not spec.autonomous)
             or not autonomous and actor!=_player(world)):
