@@ -142,6 +142,8 @@ export interface WorldBible {
   story_hooks: StoryHook[];
   story_result_rules?: StoryResultRule[];
   story_anchor_links?: StoryAnchorLink[];
+  mechanics?: Record<string, unknown>;
+  entities?: unknown[];
   unresolved_questions: string[];
 }
 
@@ -156,6 +158,7 @@ export interface WorldDefinition {
   opening_location_id?: string | null;
   opening_speaker_id?: string | null;
   opening_present_ids?: string[];
+  initial_relations?: { kind: "player" | "npc" | "faction"; source_id: string; target_id: string; label: string; score: number; note: string }[];
   title: string;
   tagline: string;
   premise: string;
