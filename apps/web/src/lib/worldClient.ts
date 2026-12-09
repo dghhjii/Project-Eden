@@ -53,7 +53,7 @@ export async function requestNextTurn(
         method: "POST", headers: { "Content-Type": "application/json" }, body
       });
     } catch (error) {
-      if (!allowOffline || state || !(error instanceof TypeError)) throw error;
+      if (!allowOffline || state || playerAction.trim().startsWith("机制 ") || !(error instanceof TypeError)) throw error;
       console.warn("Local API unavailable; using local turn.", error);
     }
     if (response) {
@@ -61,6 +61,7 @@ export async function requestNextTurn(
       return readAuthoritativeTurn(response);
     }
   }
+  if (playerAction.trim().startsWith("机制 ")) throw new Error("机制必须由本机 API 验证，离线不会执行。");
   return { turn: advanceLocally(world, playerAction, history.length + 1), world_state: null };
 }
 
@@ -71,6 +72,67 @@ export async function requestActionOptions(world: WorldDefinition, state: WorldS
   if (!signal?.aborted) onServerContact?.();
   if (!response.ok) throw savedTurnHttpError(response.status, (await response.json().catch(() => ({})))?.detail);
   return parseActionOptions(await response.json());
+}
+
+export interface MechanismPanelData {
+  revision: number;
+  available: boolean;
+  items: { key: string; name: string; details: string; commands: string[]; editable: boolean;
+    configuration: Record<string, unknown>; count: number; experience: number; last_reward: string | null }[];
+  family: { template_id: string; remaining_minutes: number }[];
+}
+
+export interface MechanismDesign {
+  revision: number;
+  status: "exact" | "approximate" | "unsupported";
+  explanation: string;
+  differences: string[];
+  offer: { command: string; key: string; action: "create" | "edit"; configuration: Record<string, unknown> } | null;
+  model: string;
+  world_state?: WorldState;
+  usage?: { pending_calls: number; total_estimated_cost_usd: number };
+}
+
+function mechanismPath(sessionId: string | null) {
+  return sessionId ? "/api/sessions/" + encodeURIComponent(sessionId) + "/mechanisms" : "/api/game/mechanisms";
+}
+
+export async function requestMechanismPanel(world: WorldDefinition, state: WorldState | null, sessionId: string | null, signal?: AbortSignal): Promise<MechanismPanelData> {
+  if (!USE_LOCAL_API) throw new Error("机制需要本机 API。");
+  const response = await fetch(apiUrl(mechanismPath(sessionId)), sessionId ? {signal} : {
+    signal, method: "POST", headers: {"Content-Type":"application/json"},
+    body: JSON.stringify({world, world_state: state ?? undefined})
+  });
+  if (!response.ok) throw savedTurnHttpError(response.status,(await response.json().catch(()=>({})))?.detail);
+  const data = await response.json() as MechanismPanelData;
+  if (!Number.isSafeInteger(data.revision) || data.revision < 0 || typeof data.available !== "boolean" ||
+      !Array.isArray(data.items) || data.items.length > 16 || !Array.isArray(data.family) ||
+      data.items.some(item => !/^[A-Za-z0-9_-]{1,64}$/.test(item.key) || typeof item.details !== "string" ||
+        !Array.isArray(item.commands) || item.commands.some(command => !["使用","暂停","恢复","删除","领取"].includes(command)))) {
+    throw new Error("本机 API 返回的机制面板无效。");
+  }
+  return data;
+}
+
+export async function requestMechanismDesign(world: WorldDefinition, state: WorldState | null, sessionId: string | null,
+  action: "create" | "edit", key: string, text: string): Promise<MechanismDesign> {
+  if (!USE_LOCAL_API) throw new Error("机制配置需要本机 API。");
+  const body={action,key,text,request_id:globalThis.crypto?.randomUUID?.() ?? ("mechanism-"+Date.now()+"-"+Math.random().toString(36).slice(2)),
+    ...(!sessionId ? {world,world_state:state ?? undefined} : {})};
+  const response=await fetch(apiUrl(mechanismPath(sessionId)+"/design"),{
+    method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)
+  });
+  if (!response.ok) throw savedTurnHttpError(response.status,(await response.json().catch(()=>({})))?.detail);
+  const result=await response.json() as MechanismDesign;
+  if (!Number.isSafeInteger(result.revision) || !["exact","approximate","unsupported"].includes(result.status) ||
+      typeof result.explanation !== "string" || !Array.isArray(result.differences) ||
+      (result.status === "unsupported") !== (result.offer === null) ||
+      (result.offer !== null && (!/^机制 确认 [a-f0-9]{64}$/.test(result.offer.command) ||
+         result.offer.key !== key || result.offer.action !== action)) ||
+      (!sessionId && result.world_state?.turn_index !== result.revision)) {
+    throw new Error("机制配置预览响应无效。");
+  }
+  return result;
 }
 
 export async function requestEphemeralStructuredTurn(world: WorldDefinition, state: WorldState | null, history: string[], selection: StructuredActionSelection, directorStyle: DirectorStyle = "balanced"): Promise<{ turn: StoryTurn; world_state: WorldState } & RecipeTurnMetadata> {
