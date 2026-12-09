@@ -152,3 +152,54 @@ def autonomous_candidates(world,state,fid,members,offices,*,player,people,workin
                 except (ValueError,TypeError,KeyError,AttributeError,StopIteration):
                     continue
     return options
+
+
+def validate_continuation(world,before,after):
+    """Rebind new URS motions and ballots against actual prior office facts.
+
+    The shared D04 journal already checks sequence and mathematical outcomes.
+    This additionally prevents a fabricated representative/board electorate
+    from being accepted by the saved-state CAS consumer.
+    """
+    from app.services import oae2_governance as gov
+    from app.services.npl3_spawn import project_world
+    old,new=gov.records(before),gov.records(after)
+    if not new[len(old):]:
+        return
+    projected=project_world(world,after)
+    motions,_,_=gov.history(after)
+    for receipt in new[len(old):]:
+        original=receipt if receipt.kind=="motion" else motions[receipt.proposal]
+        if binding(projected,original.faction) is None:
+            continue
+        candidate=after.model_copy(deep=True)
+        candidate.entity_states=[x for x in candidate.entity_states if not (
+            x.ref.kind==gov.KIND and x.ref.id==gov.identity(receipt))]
+        candidate.events=[e for e in candidate.events if e.id!=gov.identity(receipt)]
+        projected_before=project_world(world,candidate)
+        valid=gov._binding(projected_before,candidate,original.faction,original.motion,original.actor)
+        if receipt.kind=="resolution":
+            if (receipt.status=="stale") != (not valid):
+                raise ValueError("rights governance resolution no longer bound")
+        elif not valid:
+            raise ValueError("rights governance electorate no longer bound")
+
+
+def player_view(world,state):
+    """Player's own direct rights only; no other holders' private balances."""
+    from app.services.oae2_lifecycle import _player
+    player=_player(world)
+    if not player:
+        return []
+    holder=EntityRef(kind="character",id=player)
+    labels={"ownership":"所有者权益","revenue":"收益权","vote":"表决权",
+            "root_authority":"最高制度权力","use":"使用资格"}
+    out=[]
+    for key,(entity,spec) in sorted(u.current_entries(world,state).items()):
+        units=next((h.units for h in spec.holders if h.holder==holder),0)
+        if not units:
+            continue
+        rights="、".join(labels[r] for r in spec.rights)
+        fraction=f"{units}/{spec.issued_units}" if spec.mode=="share" else "具备"
+        out.append(f"{entity.name}（{key}）：{rights}，{fraction}。")
+    return out
