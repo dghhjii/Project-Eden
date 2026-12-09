@@ -10,7 +10,7 @@ concurrency:
   group: oae2-targeted-${{ github.ref }}
   cancel-in-progress: false
 jobs:
-  d03:
+  d04:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     defaults:
@@ -27,8 +27,8 @@ jobs:
           cache: pip
           cache-dependency-path: apps/api/requirements.txt
       - run: python -m pip install -r requirements.txt
-      - name: D03 final political intelligence and directly affected behaviors
+      - name: D04 governance and direct organization regressions
         run: |
           git rev-parse HEAD
-          export EDEN_DATABASE_PATH="$RUNNER_TEMP/eden-oae2-d03.sqlite3"
-          python -m pytest tests/test_oae2_politics.py -q -ra --durations=5
+          export EDEN_DATABASE_PATH="$RUNNER_TEMP/eden-oae2-d04.sqlite3"
+          python -m pytest tests/test_oae2_governance.py tests/test_oae2_politics.py tests/test_oae2_membership.py tests/test_oae2_lifecycle.py tests/test_oae_organization.py tests/test_oae_operations.py -q -ra --durations=5
