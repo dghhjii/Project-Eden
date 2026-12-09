@@ -1141,6 +1141,47 @@ class StateTransitionService:
             return current_state,None
 
     @staticmethod
+    def apply_urs_capital(world,previous_state,current_state):
+        from app.services.urs_capital import apply_due,validate_continuation
+        from app.services.rule_engine import RuleError
+        try:
+            out,event=apply_due(world,previous_state,current_state)
+            if event is not None:
+                validate_extension_entity_states(world,out)
+                validate_continuation(world,previous_state,out)
+                if _historical_event_rejection(out) is not None:
+                    return current_state,None
+            return out,event
+        except (ValueError,TypeError,KeyError,AttributeError,StopIteration,RuleError):
+            return current_state,None
+
+    @staticmethod
+    def apply_urs_rights(world,previous_state,current_state,*,player_action=None):
+        from app.services.urs_transactions import autonomous_candidate,parse_command,settle,validate_continuation
+        from app.services.oae2_lifecycle import _player
+        from app.services.rule_engine import RuleError
+        if current_state.turn_index != previous_state.turn_index+1 or _historical_event_rejection(current_state) is not None:
+            return current_state,None
+        try:
+            if player_action is None:
+                candidate=autonomous_candidate(world,previous_state,current_state)
+                if candidate is None:
+                    return current_state,None
+                actor,command=candidate
+            else:
+                actor,command=_player(world),parse_command(player_action)
+                if command is None or actor is None:
+                    return current_state,None
+            expected,event=settle(world,current_state,actor,command,autonomous=player_action is None)
+            validate_extension_entity_states(world,expected)
+            validate_continuation(world,previous_state,expected)
+            if _historical_event_rejection(expected) is not None:
+                return current_state,None
+            return expected,event
+        except (ValueError,TypeError,KeyError,AttributeError,StopIteration,RuleError):
+            return current_state,None
+
+    @staticmethod
     def apply_oae2_governance(world,previous_state,current_state,*,scope,player_action=None):
         from app.services.oae2_governance import autonomous_candidate,parse_command,settle
         from app.services.oae2_lifecycle import _player
@@ -1163,6 +1204,8 @@ class StateTransitionService:
                     return current_state,None
             expected,event=settle(world,current_state,actor,command,scope=scope,autonomous=player_action is None)
             validate_extension_entity_states(world,expected)
+            from app.services.urs_governance import validate_continuation as validate_rights_governance
+            validate_rights_governance(world,previous_state,expected)
             if _historical_event_rejection(expected) is not None:
                 return current_state,None
             return expected,event
@@ -1225,6 +1268,8 @@ class StateTransitionService:
                 actor=_player(world)
             expected,event=settle(world,current_state,actor,command,autonomous=player_action is None)
             validate_extension_entity_states(world,expected)
+            from app.services.urs_foundation import validate_continuation as validate_formation
+            validate_formation(world,previous_state,expected)
             if _historical_event_rejection(expected) is not None:
                 return current_state,None
             return expected,event

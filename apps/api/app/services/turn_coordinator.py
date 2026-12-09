@@ -314,7 +314,33 @@ async def coordinate_turn(
         turn=turn.model_copy(update={"story_result":StateTransitionService.project_story_result(request.world,state)})
         turn=normalize_scene_plan(request.world,state,turn)
         return CandidateTurn(turn,state,[],"local-rule-engine",CacheMetrics(),runtime,final_route="local")
-    if structured_route is None and (request.player_action.strip()=="组织治理" or request.player_action.strip().startswith("组织治理 ")):
+    if structured_route is None and (request.player_action.strip()=="权益" or request.player_action.strip().startswith("权益 ")):
+        baseline=StateTransitionService.apply_with_outcome(request.world,current_state,
+            StateDelta(time_advance_minutes=0),turn_index,player_action=request.player_action,
+            replay_scope=replay_scope)
+        if baseline.status!="accepted":
+            raise TurnRejected("primary_rejected")
+        if request.player_action.strip()=="权益 查看":
+            from app.services.urs_governance import player_view
+            state=baseline.state
+            lines=player_view(request.world,state)
+            narration="\n".join(lines) if lines else "当前没有直接持有的权益。"
+        else:
+            state,event=StateTransitionService.apply_urs_rights(request.world,current_state,baseline.state,
+                player_action=request.player_action)
+            if event is None:
+                raise TurnRejected("primary_rejected")
+            narration=event.summary
+        if runtime is not None:
+            state=project_runtime_metadata_to_legacy_state(state,runtime)
+        from app.services.urs_transactions import player_choices as rights_choices
+        turn=StoryTurn(chapter="权益",narration=narration,
+            speaker_name=request.world.protagonist_name,speaker_role=request.world.protagonist_role,
+            dialogue="权益事项已处理。",choices=command_choices(request.world,state)+rights_choices(request.world,state))
+        turn=turn.model_copy(update={"story_result":StateTransitionService.project_story_result(request.world,state)})
+        turn=normalize_scene_plan(request.world,state,turn)
+        return CandidateTurn(turn,state,[],"local-rule-engine",CacheMetrics(),runtime,final_route="local")
+    if structured_route is None and (request.player_action.strip()=="组织治理" or request.player_action.strip().startswith("组织治理 ")): 
         baseline=StateTransitionService.apply_with_outcome(request.world,current_state,
             StateDelta(time_advance_minutes=0),turn_index,player_action=request.player_action,
             replay_scope=replay_scope)
@@ -1171,7 +1197,18 @@ async def coordinate_turn(
                     "\n".join(dict.fromkeys(notices))).strip()})
     # AME is the last canonical world-state consumer on a normal accepted turn.
     if not planning_only:
+        before_market=next_state
         next_state=StateTransitionService.apply_ame_market_periods(request.world,current_state,next_state)
+        # AME remains the last cash writer on its settlement turns. Rights
+        # transactions use a separate turn if any market period changed.
+        if before_market==next_state:
+            next_state,rights_event=StateTransitionService.apply_urs_capital(request.world,current_state,next_state)
+            if rights_event is None:
+                next_state,rights_event=StateTransitionService.apply_urs_rights(request.world,current_state,next_state)
+            if rights_event is not None:
+                from app.services.oae2_lifecycle import _player
+                if _player(request.world) in rights_event.known_by_character_ids:
+                    turn=turn.model_copy(update={"narration":turn.narration+"\n\n"+rights_event.summary})
     # Replace any model-supplied result with the authoritative F3 projection.
     turn = turn.model_copy(update={"story_result": StateTransitionService.project_story_result(
         request.world, next_state,
@@ -1184,7 +1221,9 @@ async def coordinate_turn(
     # Present only actually claimable, player-scoped configured choices.
     # Never expose private goal/pattern IDs or replace ordinary player choices.
     opportunity_entities = definitions(request.world)
-    choices = list(turn.choices)
+    choices = [choice for choice in turn.choices if not choice.label.strip().startswith("权益 ")]
+    from app.services.urs_transactions import player_choices as rights_choices
+    choices.extend(rights_choices(request.world,next_state))
     if opportunity_entities:
         package = resolve_world_profile(request.world.world_bible).rule_package
         reserved_labels = ({rule.label.strip().casefold() for key, rule in package.actions.items()

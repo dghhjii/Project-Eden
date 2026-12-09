@@ -1,5 +1,34 @@
 # Project Eden — ACTIVE_WORK
 
+## 2026-12-09 — URS R01–R05E READY_FOR_ACCEPTANCE
+- 用户要求全部完成；本次按已冻结通用 URS 范围进入统一正式全量验收。唯一开发分支 `urs/rights-governance-20261209`，main 基线 `1a844ff6a1a0578efad891e0f3671ec21bba159d`；compare 确认开发分支无落后。最近生产/测试候选 `4d03fedbc9de1e09b5904f0db96ad5afe59f6e34`，[专项 CI 48291956939](https://github.com/dghhjii/Project-Eden/actions/runs/48291956939) job 148261469834，144 passed / 0 failed / 1 warning，27.90s。后续为文档修改，统一入口已登记 AME→URS→WCS→UI2→F10。
+- 冻结契约见 [URS_ARCHITECTURE](docs/URS_ARCHITECTURE.md)：权益与资源结算、通用动态机会、跨题材多主体初始权益、多层治理、跨组织委派、实际 NPC 利益决策、监督及存档恢复。共同持有不强制共同出资；动态权益机会有界；委派责任不是无条件服从、不覆盖全部剧情行为、不新增自动奖惩；不接真实 provider/玩家存档。WCS 自动构筑及 UI2 展示下游，不在本阶段提前实施。
+- 下一动作：以本提交后的准确 PR head 启动现有 CI 全量（API 全套 pytest、Web typecheck/unit/review/product-flow/build、Windows 启动与恢复），核对实际 PR 测试树、三个 job 的结论与日志；失败先修复真实问题，按 G06 复验。通过且树一致后合并 main、更新正式状态，再进入 WCS。当前尚无全量通过结论，不得预先标记 COMPLETED。
+
+
+## 2026-12-09 — URS R05 GENERAL INSTITUTION AUTONOMY / TARGETED_PASS
+- 用户要求恢复通用抽象原则，R05 改为动态权益与制度自治。继续唯一分支 `urs/rights-governance-20261209`，不改 main、不全量验收、不提前 WCS/UI2。
+- R05A/B：AME 变成可选收益信号；任意审核资源账户及额度、时钟与通用操作权限驱动周期分配；章程批准与独立同意分离。R05B 初验 109 passed / 2 failed，EntityRef 哈希回归修复，后续 CI 已绿。
+- R05C：通用制度信号、候选资格、周期、成本、行动效用，支持零成本非产权资格发行，保留 AME 投资适配。R05D：D01 真实成立组织，明确制度授予初始权益、可选真实资源转移、D04 动态治理绑定、CAS/恢复；不把负责人和权益归属混同。四题材已测。新组织初始权益静态绑定，暂不支持自由融资及任意动态市场接入；现有动态机会主要为发行，不宣称完整多维定价。
+- 已确认 [CI 48288127127](https://github.com/dghhjii/Project-Eden/actions/runs/48288127127) 113 passed / 0 failed；[CI 48288774965](https://github.com/dghhjii/Project-Eden/actions/runs/48288774965) 133 passed / 0 failed / 1 warning，12.95s，源码/测试候选 `cefedd3bfb201fd4ccdd4ec3c7337507a2709215`。
+- 最新生产/测试候选 `1205bac3fecb2d2fa3e1eab95367fb7a17f41553`，[CI 48289074613](https://github.com/dghhjii/Project-Eden/actions/runs/48289074613) job 148251448416：137 passed / 0 failed / 1 warning，20.56s，已确认通过。新增资源操作分类及新组织账户检查、NPC 非市场自主资格、市场适配动态发行、实际双 HTTP 非商业组织自治测试。后续仅文档提交。下一动作：依据已明确的有界通用 R05 范围进行最终范围核查；用户批准后统一全量验收并正式退出。不得宣称全量验收或自由融资、任意动态市场已实现。详见 [URS_ARCHITECTURE](docs/URS_ARCHITECTURE.md) 最新修订节。
+
+## 2026-12-09 — URS R05 CAPITAL AUTONOMY / IN_PROGRESS
+- 用户批准 R05；继续唯一分支 `urs/rights-governance-20261209`，不重复 R01–R04。R04 最后候选 `33d9242b035b48f2a52eba2fcbae746b6039fc38`，[CI 48282142624](https://github.com/dghhjii/Project-Eden/actions/runs/48282142624) 99 passed / 0 failed / 1 warning，15.37s，已核实；无全量、main 未合并。
+- R05A 已提交：AME 实际成交贡献、实际支出扣减、审核常设分配、现金储备及比例/金额限制、现任代表及 D09 权限、真实股东现金转移、周期去重、既有权益行有界游标、SQLite CAS 复算。[CI 48283286606](https://github.com/dghhjii/Project-Eden/actions/runs/48283286606) candidate `1138764f361479fdbb6c61444c638bd33632a39a` 106 passed / 0 failed / 1 warning，16.34s。
+- R05B 已提交：可选章程票权比例及法定人数复用 D04 加权判定，增发仍需投资人和公司独立同意，分红仍按所有人权益，默认维持全体同意。旧治理承诺兼容。当前源码/测试候选 `55b437fe4a3962d66de5700a89873c87f042d98e`，需核实该 SHA 的 push CI。仅相关专项，不全量、不提前 WCS/UI2。
+- 下一动作：确认 R05B 实际测试结果，修复真实失败；继续 R05C 有界动态投资机会与实际融资、R05D D01 新组织权益登记及资金/治理联动。R05A 是单个审核经营市场的真实贡献分配，不是完整会计净利润；错过周期不追补，不宣称跨市场利润、动态投资或新公司自动登记已完成。R05B 只支持票权合并在同一权益池的章程金融决策；不伪造表决。详细边界见 [URS_ARCHITECTURE](docs/URS_ARCHITECTURE.md)。
+
+## 2026-12-09 — URS R04 CONTINUATION / TARGETED_PENDING
+- 唯一开发分支 `urs/rights-governance-20261209`，基线 `1a844ff6a1a0578efad891e0f3671ec21bba159d`。最新源码/测试候选 `33d9242b035b48f2a52eba2fcbae746b6039fc38`，后续仅文档。main 未合并，未全量验收。
+- 已核实 [CI 48281059595](https://github.com/dghhjii/Project-Eden/actions/runs/48281059595) 91 passed / 0 failed / 1 warning，9.13s；[CI 48281719317](https://github.com/dghhjii/Project-Eden/actions/runs/48281719317) 95 passed / 0 failed / 1 warning，13.06s，候选 `e9b95ca97135d7f804045fc1d779fb66ebb3cc57`。实际寿命继承、集团逐层分红、48回合、撤回、超时、代表更换、实际存档回溯验证通过。
+- 本轮新增待签撤回/过期/失效重签（不改变资金及权益，保留独立同意）、饱和事件裁剪时脱离快照重放修复、真实 F3 200事件、董事会任命经理、持股变更使旧议案失效及64池配置边界测试。最新候选尚无最终测试结果；下一动作读取其 push run，修复真实失败，核对完整 URS V1 范围后冻结。不得启动全量直至用户同意；不提前 WCS/UI2。V1 仍限定审核一次性条款、配置可分配预算、全体同意、静态权益池绑定；不宣称连续自主融资、自动周期分红、无限规模或真实模型验收完成。见 [URS_ARCHITECTURE](docs/URS_ARCHITECTURE.md)。
+
+## 2026-12-09 — URS R01 IMPLEMENTED / TARGETED_PENDING
+- 用户明确要求开始开发通用权益与治理机制 URS；本次远端查询未找到现有 URS/rights 分支或提交，AME 已正式退出。基线 `1a844ff6a1a0578efad891e0f3671ec21bba159d`，唯一新开发分支 `urs/rights-governance-20261209`；不触及 main 或其他开发分支。源码/测试最近提交 `7a0e3bc461b6dfee6cfd69a0e69b305dbe6ecf4c`，后续专项工作流候选以实际远端 HEAD 为准。
+- R01：权益池的审核定义、EntityState 初始状态、独立所有/收益/票权/根授权/资格、非成员及组织持有、精确 DAG 间接所有权、世界审核及读档校验；拒绝重叠、循环、未知对象、对人物产权、未授权修改。初始状态只读，不能授予实际管理权限；不复制资金、职位或成员账本。已增加正负例、跨题材及保存/临时 HTTP 测试，结果待定向 CI。
+- 下一动作：确认 R01 定向 CI，修复真实失败；再做 R02 动态权益事务和 R03 多治理机关、代表授权与权益消费者，R04 统一集成。详见 [URS 专项](docs/URS_ARCHITECTURE.md)。不启动全量、不合并、不使用真实模型/玩家存档。不得宣称动态股权或董事任免已实现；WCS/UI2 不提前实施。
+
 ## 2026-12-09 — AME GITHUB_ACCEPTED / COMPLETED / WCS READY
 - AME E01–E04 正式有界退出：PR #323 已合并，实际合并提交 `9b65b49c8ccc200130c8e91455a07ead054e8504`；冻结 head `58354ebe83103d563b216f5e0ab34654d2d49904`，原 main `2a71479b8e68a34096e98e99f413d8fbeca024ad`，三个 job 实际 checkout `ae7e711a3fc04d75b79614d854313fe4e7c6050a`。[CI 48274050662](https://github.com/dghhjii/Project-Eden/actions/runs/48274050662) 全部 success。API job 148199043474：5279 passed / 0 failed / 3 skipped / 81 warnings，1039.79s；既有 U05 opt-in benchmark 1、未声明 effect flag evidence 2 跳过。Web job 148199044003：typecheck、请求身份、Review browser、F8 synthetic product flow、生产构建通过。Windows job 148199043979：PowerShell 兼容、进程身份、启动、SQLite、备份恢复、重启、幂等及关闭通过。compare 核实冻结 head→测试快照、head→实际合并均无文件差异，测试与合并 tree SHA 同为 `90154e6d673aa1f01bb0ba41aafee908f96b6d81`。合并及文档交接 [skip ci] 避免重复全量，不宣称再次 main CI 通过。既有专项 53 passed（CI 48271589080，旧候选 282657ab，非累加）。边界：32市场满载未实测，已实测单市场48期/8市场28期；宏观聚合近似不包含实际资本投资、银行债务、自动破产或任意自由合同，WCS 自动构筑及 UI2 专门面板未实施；未使用真实 provider 或真实玩家存档。下一唯一阶段 WCS，尚未开始。
 - 下一动作：读取 `docs/WORLD_CONSTRUCTION_STUDIO.md`、当前 main 入口及相关消费者，按现行规则开始 WCS；不重复 AME 全量，不进入 UI2/F10 之前阶段门槛。历史候选见下方。

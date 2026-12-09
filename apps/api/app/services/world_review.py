@@ -171,6 +171,9 @@ class ReviewWorkspace:
                 from app.services.oae2_lifecycle import CONFIG as LIFECYCLE_CONFIG
                 if origin!="manual_edit" and LIFECYCLE_CONFIG in world.world_bible.mechanics:
                     raise ValueError("organization lifecycle requires explicit review")
+                from app.services.urs_rights import configurations as rights
+                if origin != "manual_edit" and rights(world):
+                    raise ValueError("rights pools require explicit manual review")
                 validate_npl3_definitions(world)
             except (ValueError, TypeError, KeyError) as error:
                 raise ReviewConflict("自定义机制须绑定合法的审核对象、触发与整数效果。") from error

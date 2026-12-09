@@ -33,6 +33,8 @@ class GroupBase(DomainModel):
     leader: StrictStr | None = None
     members: list[StrictStr] = Field(default_factory=list, max_length=100)
     created: StrictInt = Field(ge=1)
+    additional_offices: dict[StrictStr,StrictStr] = Field(default_factory=dict,max_length=16)
+    delegates: dict[StrictStr,StrictStr] = Field(default_factory=dict,max_length=16)
 
 
 class RosterBase(DomainModel):
@@ -138,7 +140,10 @@ def validate_snapshot(world, state):
             g = r.group
             if (not key.startswith("oae2-org-") or g.root not in factions or g.parent not in factions
                     or g.created > r.through_turn or g.members != sorted(set(g.members))
-                    or not set(g.members) <= people or (r.closed and (g.members or g.leader))
+                    or not set(g.members) <= people or not set(g.additional_offices)<=set(g.members)
+                    or g.leader in g.additional_offices or len(set(g.additional_offices.values()))!=len(g.additional_offices)
+                    or not set(g.delegates)<=({g.leader}|set(g.additional_offices)) or not set(g.delegates.values())<=factions
+                    or (r.closed and (g.members or g.leader or g.additional_offices or g.delegates))
                     or (not r.closed and g.leader not in g.members)):
                 raise ValueError("invalid compacted dynamic organization")
         elif (r.closed or key.startswith("oae2-org-") or key not in configs

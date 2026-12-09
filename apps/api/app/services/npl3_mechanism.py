@@ -580,6 +580,8 @@ def validate_definitions(world):
     contracts(world)
     from app.services.ame_market import configurations as markets
     markets(world)
+    from app.services.urs_rights import configurations as rights
+    rights(world)
     from app.services.npl3_spaces import spaces
     spaces(world)
     from app.services.npl3_life import policy
