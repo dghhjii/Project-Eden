@@ -21,3 +21,6 @@
 
 ### WSI01/02 定向通过（2026-12-09）
 冻结源码/测试 SHA `61015318130339f23ae108e1f40fa4933ec51ca7`，实际 checkout 匹配，[CI 48322063043](https://github.com/dghhjii/Project-Eden/actions/runs/48322063043) 201 passed / 0 failed / 1 warning（25.17s）。真实 saved/ephemeral API、市场与收益同回合、饱和历史、知情及防伪造、NPL 条件跨零时间命令、U11 NPC 等待与审计、F7 线程均在专项范围内。WSI01/02 有界实现完成；整个 WSI 尚未退出。下一步 WSI03，再 WSI04 集中验收。未进行全量、真实 provider、真实玩家存档访问。
+
+## WSI03 — 动态市场接入切片
+新增可选 AME formation_traders：使用现有 Trader 规则作为已审核正式组织根模板，仅绑定实际 D01/URS 权益成立记录；具名非玩家候选、实际任职/知情/前后快照授权、有限真实库存资金和已有市场容量共同约束。根上限预留容量，不建新市场账本，原有 world JSON 不改。成立同回合的 AME 最后写入由独立反演分离，再验证 URS 成立出资；新组织只能从后续回合交易。

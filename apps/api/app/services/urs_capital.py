@@ -67,7 +67,7 @@ def _payment(state,key):
 
 def _source(world,state,s):
     from app.services import ame_market as ame
-    e,m,_,fp=ame.configurations(world)[s.standing_distribution.market]
+    e,m,_,fp=ame.configurations(world,state)[s.standing_distribution.market]
     p=ame._pool(state,e,m,fp)
     return p
 

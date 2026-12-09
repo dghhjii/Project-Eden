@@ -154,6 +154,9 @@ class Market(DomainModel):
     external_cash: StrictInt = Field(default=0, ge=0, le=MAX_AMOUNT)
     external_stock: StrictInt = Field(default=0, ge=0, le=MAX_AMOUNT)
     traders: list[Trader] = Field(default_factory=list, max_length=MAX_PARTIES)
+    # Root templates bind only reviewed rights-bearing D01 formations.
+    # Actor/alternates remain named, finite and independently authorized.
+    formation_traders: list[Trader] = Field(default_factory=list, max_length=4)
     cash_flows: list[CashFlow] = Field(default_factory=list, max_length=MAX_PARTIES)
     background: Background | None = None
     macro: MacroPolicy | None = None
@@ -164,8 +167,10 @@ class Market(DomainModel):
         if (not self.min_price <= self.base_price <= self.max_price
                 or self.initial_cash > self.cash_capacity or self.initial_stock > self.stock_capacity
                 or self.market_type == "internal" and (self.external_cash or self.external_stock)
-                or (self.traders or self.cash_flows) and self.cash_attribute is None
+                or (self.traders or self.formation_traders or self.cash_flows) and self.cash_attribute is None
                 or len({x.faction for x in self.traders}) != len(self.traders)
+                or len({x.faction for x in self.formation_traders})!=len(self.formation_traders)
+                or any(t.unit_value is None for t in self.formation_traders)
                 or len({x.faction for x in self.cash_flows}) != len(self.cash_flows)
                 or len({x.source for x in self.imports})!=len(self.imports)
                 or any(x.target_stock>self.stock_capacity for x in self.imports)
@@ -283,7 +288,7 @@ def _account(world, spec):
     return account
 
 
-def configurations(world):
+def configurations(world,state=None):
     entities = [e for e in world.world_bible.entities if e.ref.kind == KIND or CONFIG in e.components or STATE in e.components]
     if not entities:
         return {}
@@ -303,7 +308,7 @@ def configurations(world):
         spec = Market.model_validate(e.components[CONFIG].data)
         account = _account(world, spec)
         tax = spec.background.tax if spec.background else None
-        bindings = [*spec.traders, *spec.cash_flows, *([tax] if tax else [])]
+        bindings = [*spec.traders, *spec.formation_traders, *spec.cash_flows, *([tax] if tax else [])]
         for b in bindings:
             if b.faction not in factions or b.faction not in orgs or b.actor not in people:
                 raise ValueError("unknown reviewed market participant")
@@ -322,6 +327,30 @@ def configurations(world):
                 raise ValueError("market resource not in canonical faction inventory")
         # The account schema participates in the binding, just as in NPL3 orders.
         fp = digest([e.model_dump(mode="json"), account.model_dump(mode="json") if account else None])
+        if spec.formation_traders:
+            from app.services import oae2_lifecycle as life
+            roots=life.configured(world)
+            for t in spec.formation_traders:
+                policy=roots.get(t.faction)
+                mandate=policy.formation_rights if policy else None
+                if mandate is None or mandate.kind not in {"organization","department"}:
+                    raise ValueError("market formation template requires reviewed formal rights mandate")
+            if len(spec.traders)+sum(roots[t.faction].max_children for t in spec.formation_traders)>MAX_PARTIES:
+                raise ValueError("reviewed formation market participant capacity")
+            if state is not None:
+                groups,_,closed=life._replay(world,state)
+                templates={t.faction:t for t in spec.formation_traders}
+                dynamic=[]
+                for fid,g in sorted(groups.items()):
+                    t=templates.get(g["root"])
+                    if t is None or g["kind"]!=roots[g["root"]].formation_rights.kind:
+                        continue
+                    if fid in closed:
+                        raise ValueError("retired market formation still has reviewed rights")
+                    dynamic.append(t.model_copy(update={"faction":fid}))
+                spec=spec.model_copy(update={"traders":[*spec.traders,*dynamic]})
+                if len(spec.traders)>MAX_PARTIES:
+                    raise ValueError("runtime market formation participant capacity")
         result[e.ref.id] = (e, spec, account, fp)
     for key,(_,spec,_,_) in result.items():
         if spec.macro and any(dep not in result or dep==key for dep in spec.macro.dependencies):
@@ -422,13 +451,14 @@ def _pool(state,e,spec,fp):
 
 
 def validate_snapshot(world,state):
-    entries=configurations(world)
+    entries=configurations(world,state)
     rows=[r for r in state.entity_states if r.ref.kind==KIND or CONFIG in r.components or STATE in r.components]
     if len(rows)!=len(entries) or any(r.ref.kind!=KIND or r.ref.id not in entries for r in rows):
         raise ValueError("unbound market pool")
     pools={key:_pool(state,e,spec,fp) for key,(e,spec,_,fp) in entries.items()}
     from app.services.oae_organization import policies
-    orgs=policies(world) if entries else {}
+    from app.services.npl3_spawn import project_world
+    orgs=policies(project_world(world,state)) if any(s.formation_traders for _,s,_,_ in entries.values()) else (policies(world) if entries else {})
     for key,(e,spec,_,fp) in entries.items():
         p=pools[key]
         if p.last is not None:
@@ -477,10 +507,16 @@ def _eligible(world,previous,state,entity,binding,debits):
     # D09 may name the exact reviewed market identity as a trade target.
     # Never bypass an explicit counterparty restriction by omitting it.
     target=entity.ref.storage_key
-    people={c.id:c for c in world.world_bible.characters}
+    from app.services.npl3_spawn import project_world
+    from app.services.oae2_lifecycle import PREFIX as FORMATION_PREFIX
+    # Check prior existence before projecting authority for newly formed parties.
+    if _row(previous,binding.faction) is None or _row(state,binding.faction) is None:
+        return False
+    projected=project_world(world,state) if binding.faction.startswith(FORMATION_PREFIX) else world
+    people={c.id:c for c in projected.world_bible.characters}
     person=people.get(binding.actor)
     return (person is not None and person.name!=world.protagonist_name
-            and person.simulation_tier!="background" and binding.faction in policies(world)
+            and person.simulation_tier!="background" and binding.faction in policies(projected)
             and not retired(state,binding.faction) and not dead(world,state,binding.actor)
             and state.flags.get(pause_key(binding.faction))!="paused"
             and _row(previous,binding.faction) is not None and _row(state,binding.faction) is not None
@@ -568,7 +604,7 @@ def metric(world,state,owner,market,key,*,before=False):
     from app.services.oae_organization import permitted,organization_roster
     if key not in METRICS:
         raise ValueError("unknown market metric")
-    entry=configurations(world).get(market)
+    entry=configurations(world,state).get(market)
     if entry is None:
         raise ValueError("unknown market")
     e,s,_,fp=entry
@@ -788,7 +824,10 @@ def _choose(world,previous,state,e,candidates,maximum,key,price,side,*,legacy=Fa
         if net<=0:
             continue
         person=next(c for c in world.world_bible.characters if c.id==b.actor)
-        score=_utility(person,state,policies(world)[b.faction].decision,"trade",net)
+        from app.services.oae2_lifecycle import PREFIX as FORMATION_PREFIX
+        from app.services.npl3_spawn import project_world
+        projected=project_world(world,state) if b.faction.startswith(FORMATION_PREFIX) else world
+        score=_utility(person,state,policies(projected)[b.faction].decision,"trade",net)
         if not legacy:
             from app.services.urs_foundation import delegated_utility
             score+=delegated_utility(world,state,b.faction,b.actor,net)
@@ -804,7 +843,10 @@ def _credit_trade(world,state,p,r,t,quantity):
     from app.services.oae_organization import policies, organization_roster
     from app.services.npl3_life import dead
     net=quantity*(p.price-t.unit_value if t.side=="sell" else t.unit_value-p.price) if t.unit_value is not None else 0
-    rule=policies(world)[t.faction].merit
+    from app.services.oae2_lifecycle import PREFIX as FORMATION_PREFIX
+    from app.services.npl3_spawn import project_world
+    projected=project_world(world,state) if t.faction.startswith(FORMATION_PREFIX) else world
+    rule=policies(projected)[t.faction].merit
     audience={t.actor}
     if t.unit_value is not None and rule and rule.report_to_members:
         members,_=organization_roster(world,state,t.faction)
@@ -980,7 +1022,7 @@ def candidate_state(world,previous,state,*,emit=True,legacy=False):
     # elapsed years: if multiple boundaries were crossed settle the latest once.
     if state.turn_index!=previous.turn_index+1 or clock(state)<=clock(previous):
         return state
-    entries=configurations(world)
+    entries=configurations(world,state)
     if not entries or not any(_period(s,state)>_period(s,previous) for _,s,_,_ in entries.values()):
         return state
     prior={key:_pool(state,e,s,fp) for key,(e,s,_,fp) in entries.items()}
@@ -1007,7 +1049,7 @@ def candidate_state(world,previous,state,*,emit=True,legacy=False):
 def _reverse_settlement(world,before,after):
     """Recover the detached pre-market accounts and pools from exact receipts."""
 
-    entries=configurations(world)
+    entries=configurations(world,after)
     if not entries:
         return after, {}, {}, []
     old={k:_pool(before,e,s,fp) for k,(e,s,_,fp) in entries.items()}
@@ -1056,8 +1098,13 @@ def before_market_for_rights(world,before,after):
     verified current receipts. Restore genuine prior events for detached
     replay only; the scheduler requires equality with the actual intermediate.
     """
-    if not any(e.turn_index==after.turn_index and e.id.startswith("urs-")
-               for e in after.events):
+    from app.services.urs_foundation import entries as formations
+    has_rights_event=any(e.turn_index==after.turn_index and e.id.startswith("urs-")
+                         for e in after.events)
+    # A founding transfer is also an institutional cash writer, even if
+    # its actual receipt belongs to D01 rather than the URS namespace.
+    has_formation=set(formations(world,before))!=set(formations(world,after))
+    if not has_rights_event and not has_formation:
         return after
     reconstructed,entries,new,changed=_reverse_settlement(world,before,after)
     if not changed:
@@ -1090,7 +1137,7 @@ def known_trade_reports(world,state,viewer=None):
     from app.services.actor_evidence import eligible_retained_events
     retained={e.id:e for e in eligible_retained_events(state)}
     rows=[]
-    for key,(e,s,_,fp) in sorted(configurations(world).items()):
+    for key,(e,s,_,fp) in sorted(configurations(world,state).items()):
         try:
             p=_pool(state,e,s,fp)
         except (ValueError,TypeError,KeyError,AttributeError):
@@ -1119,7 +1166,7 @@ def organization_markets(world,state,faction,viewer):
     if viewer not in members or not permitted(world,state,faction,viewer,"internal_reform"):
         return []
     out=[]
-    for e,s,_,fp in configurations(world).values():
+    for e,s,_,fp in configurations(world,state).values():
         if faction not in {t.faction for t in s.traders}|{f.faction for f in s.cash_flows}|(
                 {s.background.tax.faction} if s.background and s.background.tax else set()):
             continue

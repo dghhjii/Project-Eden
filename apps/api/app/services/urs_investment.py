@@ -69,7 +69,7 @@ def terms(s,q):
 
 def source(world,state,s):
     from app.services import ame_market as ame
-    e,m,_,fp=ame.configurations(world)[s.investment_policy.market]
+    e,m,_,fp=ame.configurations(world,state)[s.investment_policy.market]
     return ame._pool(state,e,m,fp)
 
 

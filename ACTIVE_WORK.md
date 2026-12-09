@@ -1,6 +1,6 @@
 # Project Eden — ACTIVE_WORK
 
-## 2026-12-09 — WSI01/02 IMPLEMENTED / TARGETED_PASS; WSI03 READY
+## 2026-12-09 — WSI03 IN_PROGRESS / reviewed formation market admission
 
 - 用户要求完成 WSI01/02，已完成有界实现。唯一分支 `wsi/world-system-integration-20261209`，WCS 已验收基线 `6510b20a2e983ef05a3474ec2e8844756dbe21bc`。源码/测试冻结候选 `61015318130339f23ae108e1f40fa4933ec51ca7`，[CI 48322063043](https://github.com/dghhjii/Project-Eden/actions/runs/48322063043) API job 148366985145 精确 checkout，201 passed / 0 failed / 1 warning（25.17s）。先前 80/82/198 项专项仅历史证据，不累加。
 - WSI01：普通回合与 NPC 数学等待共用 OAE2 结算，NPC 等待补 N03/N04/N05/N10、F7/N09；七类专用零时间命令接入已接受事实的派生收束；URS 与 AME 同回合有序结算、CAS 分离复算、饱和事件回执有界恢复；NPC composition audit 新 v5，旧 v4 保持原投影。WSI02：真实市场交易知情投影进入 F7 与 OAE2 政治情报；URS 委派效用进入交易与政治评分；市场→权益收益真实共同知情因果边；NPL3 市场条件跨零时间命令有界消费。全部仍使用同一世界状态/时钟/事务，不新增 provider 或 SQLite 表。
