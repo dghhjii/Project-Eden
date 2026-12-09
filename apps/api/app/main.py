@@ -996,6 +996,15 @@ async def _create_session_turn(session_id, request):
     # append_turn returned a committed revision; candidate-ready is not commit.
     clear_committed(session_id, pending_journal)
     record("turn_end", "saved_committed")
+    if turn_index==0:
+        restored=get_session(session_id)
+        if restored is None or restored["turn_count"]!=0:
+            raise HTTPException(status_code=409,detail="存档已更新，请重新载入。")
+        # Return the actual opening, not the abandoned candidate's narrative.
+        # No player-facing notice identifying the hidden NPC or its memories.
+        return SessionTurnResponse(turn=restored["current_turn"],world_state=restored["world_state"],
+            session_id=session_id,turn_index=0,model=candidate.model,cache=candidate.cache,
+            rewind_history=restored["history"])
     return SessionTurnResponse(
         turn=candidate.turn,
         world_state=candidate.world_state,
