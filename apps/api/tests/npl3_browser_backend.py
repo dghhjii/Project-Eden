@@ -1,0 +1,42 @@
+"""NPL3 browser fixture: isolated real SQLite/F3; external network forbidden."""
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import socket
+import pytest
+import uvicorn
+
+
+def main():
+    with TemporaryDirectory(prefix="eden-npl3-browser-") as directory:
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setenv("EDEN_DATABASE_PATH",str(Path(directory)/"fixture.db"))
+            patch.setenv("EDEN_BUDGET_ENABLED","false")
+            patch.setenv("JEV_ENABLED","false")
+            from app import main as api
+            from app.repositories.sessions import create_session
+            from app.services import llm_client,jev_simulation
+            from test_npl3_configuration import OfflineJev
+            from test_npl3_presentation import case
+            from test_npl3_mechanism import OPENING
+
+            def no_http(*args,**kwargs):
+                raise AssertionError("NPL3 fixture forbids external HTTP")
+
+            async def no_story(*args,**kwargs):
+                raise AssertionError("explicit mechanism and auto-action must not call prose")
+
+            patch.setattr(llm_client.httpx,"AsyncClient",no_http)
+            patch.setattr(api,"direct_story_turn",no_story)
+            patch.setattr(api,"JevClient",OfflineJev)
+            patch.setattr(jev_simulation,"JevClient",OfflineJev)
+            world,_=case()
+            create_session(world,OPENING)
+            with socket.socket() as listener:
+                listener.bind(("127.0.0.1",0))
+                listener.listen(128)
+                print(f"NPL3_BROWSER_PORT={listener.getsockname()[1]}",flush=True)
+                uvicorn.Server(uvicorn.Config(api.app,log_level="warning",access_log=False)).run(sockets=[listener])
+
+
+if __name__=="__main__":
+    main()
