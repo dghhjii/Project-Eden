@@ -3,7 +3,7 @@
 ## 2026-12-09 — WCS02/03 IMPLEMENTED / TARGETED_PENDING
 
 - 用户要求开发 S2、S3（WCS02、WCS03）。唯一分支 `wcs/world-construction-20261209`，base main `40840caa0912ed26d683221bce2f36004613f9ef`；URS 已正式退出，不重开。WCS01 [CI 48298191764](https://github.com/dghhjii/Project-Eden/actions/runs/48298191764) 6 passed。七阶段执行、0.50 应用侧预算与部分成果保护、一次结构化审查修复、实际开局和已有审核 CAS，工作台轮询/恢复/地图/关系及费用界面已接通。现有候选规则和关系必须玩家明确审核，确认和任务消费同一 SQLite 事务。
-- 第一轮 WCS02/03 [CI 48304027540](https://github.com/dghhjii/Project-Eden/actions/runs/48304027540)，`d596aca74960893e8207aef3705ca098153843b8`：API 8 passed / 0 failed / 1 warning，2.27s；Web typecheck/build success。后续加固关系选择及初始化、实际开场在场、OAE/AME/URS 配置提示、浏览器失败恢复。最新生产/测试候选 `2153938150dd58237d9b2b082589e7d63c88bb0c`，[CI 48304946934](https://github.com/dghhjii/Project-Eden/actions/runs/48304946934) 已触发，待核实。后续仅文档。未全量，未合并 main，无真实 provider、真实存档。
+- 第一轮 WCS02/03 [CI 48304027540](https://github.com/dghhjii/Project-Eden/actions/runs/48304027540)，`d596aca74960893e8207aef3705ca098153843b8`：API 8 passed / 0 failed / 1 warning，2.27s；Web typecheck/build success。后续加固关系选择及初始化、实际开场在场、OAE/AME/URS 配置提示、浏览器失败恢复。CI 48304946934：API 8 passed / 0 failed / 1 warning，1.43s；Web 初验发现既有 NPC 轮回审核面板的实体数组类型交叉冲突，已将候选实体 JSON 类型限制在工作台编辑器内修复。最新生产/测试候选 `3fa97dae4762699c3914765b9356daa1d6a826fe`，[CI 48305250122](https://github.com/dghhjii/Project-Eden/actions/runs/48305250122) 已触发，待核实。后续仅文档。未全量，未合并 main，无真实 provider、真实存档。
 - 下一动作：核实最新专项日志，修复真实失败；WCS04 五题材实际浏览器、旧存档及 v14 迁移恢复、预算中断和重连、候选修订/确认/丢弃闭环，整体功能就绪且获授权后统一全量。详见 [WCS](docs/WORLD_CONSTRUCTION_STUDIO.md) §9。现有 F5 内存审核在 API 进程重启/TTL 后可能丢失未确认手动修订，完成的构筑产物仍可恢复；不伪造模型调用、成本或真实浏览器验收。UI2/F10 不提前。
 
 ## 2026-12-09 — URS COMPLETED / WCS READY
