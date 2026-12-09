@@ -911,6 +911,8 @@ async def coordinate_turn(
             scope=replay_scope or ("ephemeral","ephemeral"),phase="regular")
         next_state,_=StateTransitionService.apply_oae2_governance(request.world,current_state,next_state,
             scope=replay_scope or ("ephemeral","ephemeral"))
+        next_state,_=StateTransitionService.apply_oae2_campaign(request.world,current_state,next_state,
+            scope=replay_scope or ("ephemeral","ephemeral"))
         next_state,_=StateTransitionService.apply_oae2_lifecycle(request.world,current_state,next_state)
         next_state,_=StateTransitionService.apply_oae2_membership(request.world,current_state,next_state)
         from app.services.oae2_politics import apply_due as apply_politics
