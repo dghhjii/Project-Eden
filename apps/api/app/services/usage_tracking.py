@@ -39,8 +39,15 @@ def append_runtime_usage(
         else "unavailable"
     )
 
+    base_id=f"usage-{turn_index}-{task_type}"
+    # Replaying a fictional turn may incur a distinct real call. Preserve
+    # historical IDs and allocate a new identity when the index is reused.
+    used={entry.id for entry in metadata.usage_ledger}
+    entry_id=base_id if base_id not in used else f"{base_id}-{metadata.total_calls+1}"
+    while entry_id in used:
+        entry_id += "x"
     entry = UsageLedgerEntry(
-        id=f"usage-{turn_index}-{task_type}",
+        id=entry_id,
         turn_index=turn_index,
         provider=provider,
         task_type=task_type,
