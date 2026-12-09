@@ -10,7 +10,7 @@ const apiDir=fileURLToPath(new URL("../../api/",import.meta.url));
 const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 const clock=state=>(state.day_index-1)*1440+state.minute_of_day;
 
-test("NPL3 live browser: design, decline, confirm, auto-action, persona visibility, pause and reload",{timeout:120000},async()=>{
+test("NPL3 live browser: design, auto-action, scoped persona, pause, reload and actual rewind",{timeout:120000},async()=>{
   let backend,server,browser,output="";
   const previousBase=process.env.VITE_API_BASE_URL,previousUse=process.env.VITE_USE_LOCAL_API;
   process.env.VITE_API_BASE_URL="";
@@ -90,6 +90,12 @@ test("NPL3 live browser: design, decline, confirm, auto-action, persona visibili
     const confirmed=await turn(p.getByRole("button",{name:"确认配置",exact:true}));
     assert.equal(confirmed.world_state.turn_index,before.world_state.turn_index+1);
     assert.deepEqual(confirmed.world_state.entity_attributes,before.world_state.entity_attributes);
+    await p.getByRole("button",{name:"设置回档锚点",exact:true}).waitFor();
+    const anchorBefore=await read(path);
+    const anchored=await turn(p.getByRole("button",{name:"设置回档锚点",exact:true}));
+    assert.deepEqual(anchored.world_state,anchorBefore.world_state);
+    assert.deepEqual(anchored.rewind_history,anchorBefore.history);
+    await p.getByText(/锚点：第 1 回合/).waitFor();
     await p.getByRole("button",{name:"使用",exact:true}).waitFor();
     const result=await turn(p.getByRole("button",{name:"使用",exact:true}));
     assert.equal(result.world_state.turn_index,confirmed.world_state.turn_index+1);
@@ -113,6 +119,25 @@ test("NPL3 live browser: design, decline, confirm, auto-action, persona visibili
     await panel().getByRole("button",{name:"恢复",exact:true}).waitFor();
     assert.equal(await panel().getByRole("button",{name:"使用",exact:true}).count(),0);
     assert.deepEqual((await read(path)).world_state,paused.world_state);
+    await panel().getByRole("button",{name:"回溯至锚点",exact:true}).waitFor();
+    // Rewind is destructive, so declining must not submit any saved change.
+    page.once("dialog",dialog=>dialog.dismiss());
+    await panel().getByRole("button",{name:"回溯至锚点",exact:true}).click();
+    assert.deepEqual((await read(path)).world_state,paused.world_state);
+    page.once("dialog",dialog=>dialog.accept());
+    const restored=await turn(panel().getByRole("button",{name:"回溯至锚点",exact:true}));
+    assert.deepEqual(restored.world_state,anchorBefore.world_state);
+    assert.deepEqual(restored.rewind_history,anchorBefore.history);
+    const stored=await read(path);
+    assert.deepEqual(stored.history,anchorBefore.history);
+    assert.deepEqual(stored.current_turn,anchorBefore.current_turn);
+    await panel().getByRole("button",{name:"使用",exact:true}).waitFor();
+    await panel().getByText(/剩余回档 0 次/).waitFor();
+    assert.equal(await panel().getByRole("button",{name:"回溯至锚点",exact:true}).count(),0);
+    const replayed=await turn(panel().getByRole("button",{name:"使用",exact:true}));
+    assert.equal(replayed.world_state.turn_index,anchorBefore.world_state.turn_index+1);
+    assert.equal(replayed.world_state.entity_attributes["character:hero"].skill,1);
+    assert.deepEqual((await read(path)).world_state,replayed.world_state);
   }catch(error){
     throw new Error("NPL3 browser flow failed: "+error.stack+"\nBackend output:\n"+output);
   }finally{
