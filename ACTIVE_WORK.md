@@ -1,5 +1,10 @@
 # Project Eden — ACTIVE_WORK
 
+## 2026-12-09 — NPL3 COMPLETED / OAE2 READY
+- NPL3 正常 PR #320 已合并，main 产品冻结 `c18ae52a8aca772458e6567535d54400f80e5f18`；比较修复验收候选及文档 `962b1667f79d542bc6b04115ac35c5f0ee3925a7` 与 merge，文件差异为空，合并基线精确一致。后续仅文档。
+- 全量 CI 48225691369（API 5098 passed/17 failed/11 errors/3 skipped，Web/Windows PASS）+ 定向修复 CI 48231315102（132 passed/0 failed/1 warning，29.91s，覆盖全部原失败/错误及直接消费者）按 G06/G09 完成阶段退出。不再复跑全量，真实模型质量留 F10；不使用真实玩家存档。
+- 下一唯一动作：从实际 main HEAD 读取 docs/OAE_2_ARCHITECTURE.md，按既定 OAE2 开发顺序启动，复用已完成 NPL3/OAE1，完整 OAE2 才统一验收。尚未编写 OAE2 源码。不得重复开发 NPL3。
+
 ## 2026-12-09 — NPL3 GITHUB_ACCEPTED / MERGE_PENDING
 - 全量基线 PR #320、原候选 `cecb14bc607d18549efc0dec82c3c264a6de58e0`、main `caf4fe6ac442d7310368847fc6b1756a244b5908`、合并测试树 d1246c5。[CI 48225691369](https://github.com/dghhjii/Project-Eden/actions/runs/48225691369)：API 5098 passed /17 failed /11 errors /3 skipped，827.69s；Web 与 Windows PASS。
 - 隔离修复精确 `84452937f73388d5b2bfd7bd5979e94fe7ef8456`，[CI 48231315102](https://github.com/dghhjii/Project-Eden/actions/runs/48231315102)，job 148055578136，**132 passed /0 failed /1 warning，29.91s**，checkout 与 git rev-parse 精确匹配。实际命令为 test_database_migrations、test_f3_save_lifecycle、test_f11_appearances、test_retrieval_quality、test_ure2_u10_composition_audit_storage、test_ure2_u10_legacy_history_restore、test_ure2_u10_repair_closures、test_ure_check_audit_storage、test_ure_contest_v8_storage、test_npl3_checkpoints、test_npl3_loop_memory 共11文件；覆盖全部原失败/错误及直接消费者，全部通过。仅 IF NOT EXISTS 与原结构/外键校验、迁移断言/新增验证、专项工作流、文档变化；main 未变化，原候选是修复分支祖先。按 G06/G09 复用未受影响的原通过证据，不累加5098和132，不称新 SHA 实测全量绿。
