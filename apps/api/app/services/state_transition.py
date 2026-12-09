@@ -381,7 +381,7 @@ def migrate_world_state(
             ):
                 migrated = True
                 break
-    if source_version < 20 and any(row.ref.kind == "custom_mechanism" or
+    if source_version < 20 and any(row.ref.kind in {"custom_mechanism", "abstract_market"} or
             {"eden_npl3_mechanism_state", "eden_npl3_runtime_definition"} & set(row.components)
             for row in state.entity_states):
         raise ValueError("legacy snapshot cannot supply NPL3 authority")
@@ -1360,6 +1360,23 @@ class StateTransitionService:
             return state, view
         except (ValueError, TypeError, KeyError, StopIteration):
             return current_state, None
+
+    @staticmethod
+    def apply_ame_market_periods(world,previous_state,current_state):
+        from app.services.ame_market import candidate_state,validate_continuation
+        if _historical_event_rejection(current_state) is not None:
+            return current_state
+        try:
+            expected=candidate_state(world,previous_state,current_state)
+            if expected is current_state or expected==current_state:
+                return current_state
+            validate_extension_entity_states(world,expected)
+            validate_continuation(world,previous_state,expected)
+            if _historical_event_rejection(expected) is not None:
+                return current_state
+            return expected
+        except (ValueError,TypeError,KeyError,AttributeError,StopIteration):
+            return current_state
 
     @staticmethod
     def apply_oae_operating_shift(world, previous_state, current_state, proposal, *, scope):

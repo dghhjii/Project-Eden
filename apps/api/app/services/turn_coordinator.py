@@ -1168,6 +1168,9 @@ async def coordinate_turn(
             if notices:
                 turn = turn.model_copy(update={"narration": (turn.narration + "\n\n" +
                     "\n".join(dict.fromkeys(notices))).strip()})
+    # AME is the last canonical world-state consumer on a normal accepted turn.
+    if not planning_only:
+        next_state=StateTransitionService.apply_ame_market_periods(request.world,current_state,next_state)
     # Replace any model-supplied result with the authoritative F3 projection.
     turn = turn.model_copy(update={"story_result": StateTransitionService.project_story_result(
         request.world, next_state,
