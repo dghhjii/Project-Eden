@@ -469,6 +469,8 @@ def append_turn(
         validate_opportunity_continuation(previous_state,projected_state,scope=("saved",session_id))
         from app.services.oae2_order_opportunity import validate_continuation as validate_order_opportunity_continuation
         validate_order_opportunity_continuation(previous_state,projected_state)
+        from app.services.oae2_authority import validate_continuation as validate_authority_continuation
+        validate_authority_continuation(previous_state,projected_state)
         automatic_loop=any(p.reset_trigger is not None for p in rewind_policies(world_for_state).values())
         if automatic_loop:
             validate_loop_binding(connection,session_id,world_for_state,previous_state)
