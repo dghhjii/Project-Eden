@@ -1,6 +1,6 @@
 # Project Eden — UI 2.0 玩家交互系统（用户30轮冻结方案）
-生效决策：2026-12-08。状态：DESIGN_FROZEN / BLOCKED_BY_F11；未开始功能实施、未验收。
-正式顺序：F11 → OAE 1.0 → NPL 3.0 → OAE 2.0 → 世界构筑升级（WCS）→ UI 2.0 → F10。WCS 正式退出后才启动 UI01；UI07 正式退出后启动 F10。UI2 复用已验收的 OAE1/OAE2、NPL3、WCS 真实能力及共享组件，不重复实现。
+生效决策：2026-12-08。状态：UI01–UI02 IMPLEMENTING；NPL3.1 已正式退出，未正式验收 UI2。
+正式顺序：F11 → OAE 1.0 → NPL 3.0 → OAE 2.0 → 世界构筑升级（WCS）→ UI 2.0 → F10。NPL3.1 正式退出后才启动 UI01；UI07 正式退出后启动 F10。UI2 复用已验收的 OAE1/OAE2、NPL3、WCS 真实能力及共享组件，不重复实现。
 
 ## 1. 用户目标与约束
 实际游玩反馈：主界面太暗、缺少好用的综合设置、游戏内入口和信息不足，体验近似仅聊天的 Galgame。目标：明亮的 Galgame 演出 + RPG/人生/经营模拟交互。以减少开发任务为核心；30项需求合并成7个模块，不拆成30个独立项目。保持现有 React/TypeScript/Vite/PixiJS/FastAPI/SQLite，优先复用 WorldBible/WorldState、F2/F3/F4、URE2、NPL2、F11、现有 API/组件。共用组件和题材无关数据驱动，默认简体中文、Windows本地，保留现有兼容。避免重新开发底层、过度抽象和重复测试；普通查看、布局切换、地图绘制与统计不调用模型、不消耗世界时间、不改变状态。

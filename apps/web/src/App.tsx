@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
+import { DisplaySettings, RevealText, useUiPreferences, type UiPreferences } from "./components/UiPreferences";
+import { visualTheme } from "./lib/backgroundLibrary";
 import { SceneStage } from "./components/SceneStage";
 import { ConstructionStudio, rememberedConstruction, forgetConstruction, startConstruction } from "./components/ConstructionStudio";
 import { AppearanceEditor } from "./components/AppearanceEditor";
@@ -21,6 +23,7 @@ type Screen = "landing" | "setup" | "construction" | "preview" | "settings" | "g
 type SourceMode = "premise" | "novel";
 
 export default function App() {
+  const [preferences,setPreferences]=useUiPreferences();
   const [constructionId,setConstructionId]=useState<string|null>(rememberedConstruction);
   const [screen, setScreen] = useState<Screen>(()=>rememberedConstruction()?"construction":"landing");
   const [sourceMode, setSourceMode] = useState<SourceMode>("premise");
@@ -503,7 +506,7 @@ export default function App() {
   }
 
   if (screen === "settings") {
-    return <SettingsView onBack={() => setScreen("landing")} onRestored={refreshSavedSessions} />;
+    return <SettingsView preferences={preferences} setPreferences={setPreferences} onBack={() => setScreen("landing")} onRestored={refreshSavedSessions} />;
   }
 
   if (screen === "preview" && pendingWorld) {
@@ -525,6 +528,7 @@ export default function App() {
   if (screen === "game" && world && turn) {
     return (
       <GameView
+        preferences={preferences} setPreferences={setPreferences} onRefreshSaves={refreshSavedSessions}
         world={world}
         worldState={worldState}
         sourceIndex={sourceIndex}
@@ -603,90 +607,35 @@ interface LandingProps {
 }
 
 function Landing({ onPlayDemo, onCreate, savedSessions, loadingSaves, error, onContinue, onDelete, onSettings }: LandingProps) {
-  return (
-    <main className="landing-page">
-      <div className="landing-glow landing-glow-one" />
-      <div className="landing-glow landing-glow-two" />
-      <header className="site-header">
-        <a className="brand-lockup" href="#top" aria-label="Project Eden 首页">
-          <span className="brand-symbol">E</span>
-          <span className="brand-copy"><strong>PROJECT EDEN</strong><small>世界叙事引擎</small></span>
-        </a>
-        <nav className="site-nav" aria-label="主导航">
-          <a href="#experience">体验</a>
-          <a href="#principles">设计理念</a>
-          <button className="button-quiet settings-nav-button" onClick={onSettings}>模型设置</button>
-          <button className="nav-cta" onClick={onCreate}>构筑世界 <span>↗</span></button>
+  const [showSaves,setShowSaves]=useState(true);
+  const [exitNotice,setExitNotice]=useState(false);
+  const latest=[...savedSessions].sort((a,b)=>b.updated_at.localeCompare(a.updated_at))[0];
+  return <main className="landing-page eden-main-menu">
+    <header className="site-header"><a className="brand-lockup" href="#top"><span className="brand-symbol">E</span><strong>PROJECT EDEN</strong></a><span>本机游戏</span></header>
+    <section className="menu-layout" id="top">
+      <div className="menu-copy"><span className="section-kicker">PROJECT EDEN</span><h1>伊甸</h1><p>你的人生，由你书写。</p>
+        <nav className="main-menu-buttons" aria-label="主导航">
+          <button className="nav-cta ui-menu-action" onClick={onCreate}>新游戏 · 构筑世界</button>
+          <button className="ui-menu-action" disabled={!latest||loadingSaves} onClick={()=>latest&&onContinue(latest.session_id)}>继续游戏</button>
+          <button className="ui-menu-action" aria-expanded={showSaves} onClick={()=>setShowSaves(!showSaves)}>读取存档</button>
+          <button className="ui-menu-action settings-nav-button" onClick={onSettings}>模型设置</button>
+          <button className="ui-menu-action" onClick={()=>setExitNotice(true)}>退出游戏</button>
+          <button className="button-quiet" onClick={onPlayDemo}>进入序章试玩</button>
         </nav>
-      </header>
-
-      <section className="hero-section" id="top">
-        <div className="hero-copy">
-          <div className="eyebrow"><span className="eyebrow-line" /> 一段无限延展、由你亲历的故事</div>
-          <h1>把你想象的世界，<br /><em>变成可以亲历的故事。</em></h1>
-          <p className="hero-description">从一句设定，或一本小说开始。让世界拥有规则，让角色拥有记忆，让每一次选择都成为故事的一部分。</p>
-          <div className="hero-actions">
-            <button className="button-primary" onClick={onCreate}>构筑我的世界 <span>↗</span></button>
-            <button className="button-quiet" onClick={onPlayDemo}><span className="play-mark">▶</span> 进入序章试玩</button>
-          </div>
-          <div className="hero-footnote"><span className="status-dot" /> 世界引擎 / 早期体验 <span className="footnote-divider">·</span> 版本 0.1</div>
-        </div>
-        <div className="hero-art" aria-label="星海档案馆角色概念图">
-          <div className="hero-orbit orbit-large" />
-          <div className="hero-orbit orbit-small" />
-          <div className="hero-star star-one">✦</div>
-          <div className="hero-star star-two">✧</div>
-          <div className="hero-art-glow" />
-          <img src="/assets/lyra.svg" alt="莉雅，星海档案馆的见习馆员" />
-          <div className="art-index"><span>角色 001</span><strong>LYRA</strong><small>档案馆见习馆员</small></div>
-        </div>
-      </section>
-
-      {(loadingSaves || savedSessions.length > 0 || error) && (
-        <section className="saved-section" aria-label="本地存档">
-          <div className="saved-section-heading">
-            <span className="section-kicker">本机存档</span>
-            <h2>继续你的故事</h2>
-          </div>
-          {error && <p className="form-error" role="alert">{error}</p>}
-          {loadingSaves ? (
-            <p className="saved-empty">正在读取本机存档……</p>
-          ) : savedSessions.length > 0 ? (
-            <div className="saved-list">
-              {savedSessions.slice(0, 5).map((session) => (
-                <article className="saved-card" key={session.session_id}>
-                  <div className="saved-card-copy">
-                    <strong>{session.title}</strong>
-                    <span>{session.world_title} · 已推进 {session.turn_count} 次</span>
-                    <small>最近游玩：{new Date(session.updated_at).toLocaleString("zh-CN")}</small>
-                  </div>
-                  <div className="saved-card-actions">
-                    <button className="saved-continue" onClick={() => onContinue(session.session_id)}>继续故事</button>
-                    <button className="saved-delete" onClick={() => onDelete(session.session_id)} aria-label={"删除 " + session.title + " 存档"}>删除</button>
-                  </div>
-                </article>
-              ))}
-            </div>
-          ) : (
-            <p className="saved-empty">还没有存档。开始一段故事后，Eden 会自动保存在这台电脑上。</p>
-          )}
-        </section>
-      )}
-
-      <section className="experience-strip" id="experience">
-        <div className="strip-heading"><span>01 / 游戏体验</span><strong>不是生成一段文字，而是进入一个世界。</strong></div>
-        <div className="experience-item"><span className="item-number">01</span><strong>世界构筑</strong><small>由设定或小说构筑世界</small></div>
-        <div className="experience-item"><span className="item-number">02</span><strong>演出导演</strong><small>角色、场景与对白共同演出</small></div>
-        <div className="experience-item"><span className="item-number">03</span><strong>玩家自主行动</strong><small>选项与自由行动改变故事</small></div>
-      </section>
-
-      <section className="principles-section" id="principles">
-        <div><span className="section-kicker">以想象力为起点</span><h2>世界由你定义。<br /><em>故事由你推动。</em></h2></div>
-        <p>Project Eden 正在构建一套由大模型驱动的世界编译与演出系统。第一阶段专注于精致的 Galgame 体验：静态立绘、电影感构图、结构化演出，以及真正可参与的叙事。</p>
-      </section>
-      <footer className="landing-footer"><span>PROJECT EDEN</span><span>AI 原生叙事体验</span><span>© 2026</span></footer>
-    </main>
-  );
+        {exitNotice&&<p role="status">关闭游戏窗口即可退出界面。如需停止本机服务，请运行 stop-eden.ps1。</p>}
+      </div>
+      <div className="menu-art"><img src="/assets/lyra.svg" alt="伊甸角色立绘"/></div>
+    </section>
+    {error&&<p className="form-error" role="alert">{error}</p>}
+    {showSaves&&<section className="saved-section" aria-label="本地存档"><div className="saved-section-heading"><h2>本机存档</h2></div>
+      {loadingSaves?<p>正在读取本机存档……</p>:savedSessions.length===0?<p>还没有存档。</p>:
+      <div className="saved-list">{savedSessions.map(session=><article className="saved-card" key={session.session_id}>
+        <div className="saved-card-copy"><strong>{session.title}</strong><span>{session.world_title} · 已推进 {session.turn_count} 次</span><small>{new Date(session.updated_at).toLocaleString("zh-CN")}</small></div>
+        <div className="saved-card-actions"><button className="saved-continue" onClick={()=>onContinue(session.session_id)}>继续故事</button><button className="saved-delete" onClick={()=>onDelete(session.session_id)} aria-label={"删除 "+session.title+" 存档"}>删除</button></div>
+      </article>)}</div>}
+    </section>}
+    <footer className="landing-footer"><span>PROJECT EDEN</span><span>本地运行 · 自动存档</span></footer>
+  </main>;
 }
 
 interface WorldSetupProps {
@@ -771,11 +720,14 @@ function toBudgetSettingsInput(settings: BudgetSettings): BudgetSettingsInput {
 
 
 interface SettingsViewProps {
+  preferences:UiPreferences;
+  setPreferences:(v:UiPreferences)=>void;
+  inGame?:boolean;
   onBack: () => void;
   onRestored: () => Promise<void>;
 }
 
-function SettingsView({ onBack, onRestored }: SettingsViewProps) {
+function SettingsView({ onBack, onRestored, preferences,setPreferences,inGame=false }: SettingsViewProps) {
   const [settings, setSettings] = useState<ProviderSettings | null>(null);
   const [baseUrl, setBaseUrl] = useState("");
   const [model, setModel] = useState("");
@@ -1003,7 +955,7 @@ function SettingsView({ onBack, onRestored }: SettingsViewProps) {
   const handleRestore = async (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.currentTarget.files?.[0];
     event.currentTarget.value = "";
-    if (!file) return;
+    if (!file||inGame) return;
     if (!window.confirm("恢复会完整替换这台电脑当前的全部游戏存档和小说索引。此操作不可撤销。模型配置和 API Key 不受影响。确定继续吗？")) return;
 
     setRestoreBusy(true);
@@ -1023,11 +975,12 @@ function SettingsView({ onBack, onRestored }: SettingsViewProps) {
   return (
     <main className="settings-page">
       <header className="setup-header">
-        <button className="back-link" onClick={onBack}>← 返回首页</button>
+        <button className="back-link" disabled={restoreBusy||backupBusy||saving||testing||jevSaving||jevTesting||budgetSaving} onClick={onBack}>{inGame?"← 返回游戏":"← 返回首页"}</button>
         <div className="brand-mini"><span className="brand-symbol">E</span><strong>PROJECT EDEN</strong></div>
-        <span className="setup-step">本机设置 / 模型连接</span>
+        <span className="setup-step">本机综合设置</span>
       </header>
       <section className="settings-content">
+        <DisplaySettings value={preferences} onChange={setPreferences}/>
         <div className="settings-intro">
           <span className="section-kicker">本机模型网关</span>
           <h1>连接你的<br /><em>AI 模型服务。</em></h1>
@@ -1285,11 +1238,12 @@ function SettingsView({ onBack, onRestored }: SettingsViewProps) {
                 className="backup-file-input"
                 type="file"
                 accept=".sqlite3,.db,application/vnd.sqlite3,application/octet-stream"
-                disabled={restoreBusy || backupBusy}
+                disabled={inGame || restoreBusy || backupBusy}
                 onChange={(event) => void handleRestore(event)}
               />
             </label>
           </div>
+          {inGame&&<p>请返回主菜单后恢复备份，避免当前游戏引用过期存档。</p>}
           <p className="settings-footnote">支持 Eden 数据库备份文件，最大 100 MB。恢复前会验证 SQLite 完整性、存档关联和数据库版本；无效文件不会替换当前数据。</p>
         </section>
       </section>
@@ -1580,6 +1534,9 @@ function WorldPreview({ world, review, busy, error, onBack, onEdit, onAbandon, o
 }
 
 interface GameViewProps {
+  preferences:UiPreferences;
+  setPreferences:(v:UiPreferences)=>void;
+  onRefreshSaves:()=>Promise<void>;
   world: WorldDefinition;
   worldState: WorldState | null;
   sourceIndex: SourceIndexSummary | null;
@@ -1614,6 +1571,10 @@ interface GameViewProps {
 }
 
 function GameView(props: GameViewProps) {
+  const [settingsOpen,setSettingsOpen]=useState(false);
+  const [navCollapsed,setNavCollapsed]=useState(false);
+  const [panelOpen,setPanelOpen]=useState(true);
+  const [panelWide,setPanelWide]=useState(false);
   const [editingAppearance,setEditingAppearance] = useState(false);
   const [appliedAppearance,setAppliedAppearance] = useState<{scope:string;characterId:string;profile:FullPortraitProfile} | null>(null);
   const players=props.world.world_bible.characters.filter(c=>c.name===props.world.protagonist_name);
@@ -1666,8 +1627,9 @@ function GameView(props: GameViewProps) {
     (item) => props.world.world_bible.characters.some((character) => character.id === item.character_id && character.name === props.turn.speaker_name)
   );
   return (
-    <main className="game-page">
-      <div className="game-shell">
+    <main className={"game-page eden-game theme-"+visualTheme(props.world.world_bible.genre,props.world.world_bible.era)}>
+      <div className={"game-shell ui-layout-"+props.preferences.layout+(navCollapsed?" ui-nav-collapsed":"")+(panelOpen?"":" ui-panel-closed")+(panelWide&&panelOpen?" ui-panel-wide":"")}>
+        <div className="ui-scene">
         <SceneStage
           key={props.worldState?.turn_index ?? props.turn.chapter}
           world={props.world}
@@ -1679,9 +1641,13 @@ function GameView(props: GameViewProps) {
           currentLocationId={props.worldState?.current_location_id ?? null}
         />
         <div className="game-vignette" />
+        <div className="scene-caption"><span>场景演出</span><i /> <strong>{props.turn.chapter}</strong></div>
+        </div>
         <header className="game-topbar">
           <button className="game-brand" disabled={props.busy} onClick={props.onExit}><span className="brand-symbol">E</span><span><strong>PROJECT EDEN</strong><small>世界与故事</small></span></button>
-          <div className="game-world-label"><span>世界 001</span><strong>{props.world.title}</strong></div>
+          <div className="game-world-label"><strong>{props.world.title}</strong><span>{props.world.protagonist_name} · {props.world.protagonist_role}</span></div>
+          <div className="ui-top-metrics"><WorldClock worldState={props.worldState}/><span>{currentLocation?.name||"位置未记录"}</span></div>
+          <button className="button-quiet" disabled={props.busy||props.preferenceLocked} onClick={()=>setSettingsOpen(true)}>游戏设置</button>
           {player && <button className="button-quiet" disabled={props.busy} onClick={()=>setEditingAppearance(true)}>玩家外貌</button>}
           <div className="game-status"><span className="status-dot" /> {props.sessionSaved ? "本机自动存档已开启" : apiConfigured ? "本地 AI 服务 · 未保存" : "本地剧情预览 · 未保存"}</div>
         </header>
@@ -1689,8 +1655,8 @@ function GameView(props: GameViewProps) {
           player={player} sessionId={props.sessionId} applied={currentAppearance?.profile}
           onApply={profile=>setAppliedAppearance({scope:appearanceScope,characterId:player.id,profile})}
           onClose={()=>setEditingAppearance(false)} />}
-        <div className="scene-caption"><span>场景演出</span><i /> <strong>{props.turn.chapter}</strong></div>
-        <aside className="world-side-note world-state-note">
+        <nav className="ui-game-nav" aria-label="游戏导航"><button title="折叠导航" aria-label="折叠导航" aria-expanded={!navCollapsed} onClick={()=>setNavCollapsed(!navCollapsed)}>☰ {!navCollapsed&&"菜单"}</button><button title="世界总览" aria-pressed={panelOpen} onClick={()=>{setPanelOpen(!panelOpen);setPanelWide(false)}}>▤ {!navCollapsed&&"总览"}</button><button title="游戏设置" disabled={props.busy||props.preferenceLocked} onClick={()=>setSettingsOpen(true)}>⚙ {!navCollapsed&&"设置"}</button></nav>
+        <aside className="world-side-note world-state-note" hidden={!panelOpen}><div className="ui-panel-tools"><b>世界总览</b><button aria-label="全屏展开面板" onClick={()=>setPanelWide(!panelWide)}>{panelWide?"还原":"展开"}</button><button aria-label="关闭面板" onClick={()=>{setPanelOpen(false);setPanelWide(false)}}>×</button></div>
           <span>世界档案</span>
           <strong>{props.world.title}</strong>
           <p>{props.world.tagline}</p>
@@ -1964,9 +1930,9 @@ function GameView(props: GameViewProps) {
               </div>
             )}
             <div className="narration-label"><span /> 旁白</div>
-            <p className="narration-text">{props.turn.narration}</p>
+            <p className="narration-text"><RevealText text={props.turn.narration} speed={props.preferences.textSpeed}/></p>
             <div className="speaker-line"><strong>{props.turn.speaker_name}</strong><span>{props.turn.speaker_role}</span></div>
-            <p className="character-dialogue">{props.turn.dialogue}</p>
+            <p className="character-dialogue"><RevealText text={props.turn.dialogue} speed={props.preferences.textSpeed}/></p>
           </div>
           <div className="player-actions">
             <div className="choice-heading"><span>接下来，你要怎么做？</span><small>选择行动，或写下自己的决定</small></div>
@@ -2032,6 +1998,7 @@ function GameView(props: GameViewProps) {
         </section>
         <div className="game-bottomline"><span>静态立绘 / AI 剧情演出</span><span>{props.busy ? "剧情导演正在思考" : "你的选择将决定接下来的故事"}</span><span>伊甸原型 0.1</span></div>
       </div>
+      {settingsOpen&&<div className="ui-settings-overlay" role="dialog" aria-modal="true" aria-label="游戏设置"><SettingsView inGame preferences={props.preferences} setPreferences={props.setPreferences} onBack={()=>setSettingsOpen(false)} onRestored={props.onRefreshSaves}/></div>}
       <p className="runtime-disclaimer">{apiConfigured ? "游戏通过本机服务推进；仅在首次尚未取得权威状态且连接失败时，允许进入隔离的本地预览。服务端拒绝不会被替换为离线成功。" : "当前已关闭本机 AI 服务，使用本地剧情预览。可在本机配置中重新启用 AI 服务。"}</p>
     </main>
   );

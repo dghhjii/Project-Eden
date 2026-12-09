@@ -1,5 +1,9 @@
 # Project Eden — ACTIVE_WORK
 
+## 2026-12-09 — UI01 FOUNDATION / UI02 IN PROGRESS
+
+- 用户批准 UI01–UI02；唯一分支 `ui2/player-interface-20261209`，基线 `c1fd0fc4356a28b9ce698b9618dc8c6da1925cb7`。UI01 源码候选浅色菜单、共享设置、导航与面板、字体缩放及动画；UI02 替换旧侧栏。未验收；UI07 统一全量。退出仅提供浏览器关闭和本机脚本提示。
+
 ## 2026-12-09 — NPL3.1 COMPLETED / UI2 READY
 
 - NPL3.1 P01–P05 正式有界退出：[PR #327](https://github.com/dghhjii/Project-Eden/pull/327) 已合并，实际合并提交 `12623155d47da2e8ff8a00e7a9df4b5b3fd8cdd0`；冻结 head `8dafa7e47528033e640f78dbadf2512d86048c1d`，原 main `303fbacc984878ca9199ff30439c7bffcfacf866`，实际测试合并快照 `1d8c756aa614993c1872cc1350dfea6f57a7d6d8`；compare 核实冻结 head→测试快照与 head→实际合并均无文件差异。[CI 48337139070](https://github.com/dghhjii/Project-Eden/actions/runs/48337139070) 三项 success：API job 148421191195，5403 passed / 0 failed / 3 skipped / 81 warnings，832.94s；Web job 148421191343，43 passed / 0 failed，类型检查及生产构建通过；Windows job 148421190300，启动与存档恢复通过。初验 218 passed / 8 setup errors（CI 48336321827），仅补 offline fixture 导入；[定向复验 48337063811](https://github.com/dghhjii/Project-Eden/actions/runs/48337063811) 8 passed / 7 deselected，2.69s，精确冻结 head，非累加。边界：本人权益与可知组织状态、八类已接受事件、每机制每回合至多一次、玩家显式制度操作及有界主观效用，不是任意动态规则或强制 NPC 行动。无真实 provider、真实玩家存档；真实模型质量留 F10。合并与纯文档交接 [skip ci]，不冒充重复 main CI。下一唯一阶段 UI2，尚未开始。
