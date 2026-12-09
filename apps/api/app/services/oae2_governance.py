@@ -11,7 +11,8 @@ MAX_RECEIPTS=256
 MAX_PENDING=4
 MAX_VOTERS=32
 Mode=Literal["vote","appointment","strength"]
-Operation=Literal["appoint","revoke","transfer"]
+Operation=Literal["appoint","revoke","transfer","pause","resume"]
+OPERATING={"pause","resume"}
 Ballot=Literal["yes","no","abstain"]
 
 
@@ -25,6 +26,7 @@ class GovernancePolicy(DomainModel):
     approval_bp: StrictInt=Field(default=5001,ge=1,le=10000)
     quorum_bp: StrictInt=Field(default=5000,ge=1,le=10000)
     secret_ballot: StrictBool=True
+    operating_decisions: StrictBool=False
     strength_attribute: StrictStr|None=Field(default=None,min_length=1,max_length=64)
     strength_exponent: StrictInt=Field(default=1,ge=1,le=4)
     offices: list[StrictStr]=Field(default_factory=list,max_length=16)
@@ -122,8 +124,11 @@ def history(state):
             if (m is None or r.actor is None or r.proposal is not None or r.vote is not None
                     or r.status is not None or r.powers or r.scope or r.proof is not None
                     or not r.minute<m.deadline<=r.minute+1440
-                    or (m.operation=="appoint")!=(m.incumbent is None)
-                    or (m.operation=="revoke")!=(m.candidate is None)
+                    or (m.operation not in OPERATING and (
+                        (m.operation=="appoint")!=(m.incumbent is None)
+                        or (m.operation=="revoke")!=(m.candidate is None)))
+                    or (m.operation in OPERATING and (m.office!="operating_shift"
+                        or m.incumbent is not None or m.candidate is not None or m.prior_office is not None))
                     or m.candidate is not None and m.candidate==m.incumbent
                     or any(not 1<=w<=100 for w in m.electorate.values())
                     or (m.mode=="vote")!=bool(m.electorate)
@@ -170,13 +175,15 @@ def history(state):
 def office_changes(state):
     motions,_,closed=history(state)
     return [(r.turn,motions[key].faction,motions[key].motion)
-            for key,r in closed.items() if r.status=="passed"]
+            for key,r in closed.items() if r.status=="passed" and motions[key].motion.operation not in OPERATING]
 
 
-def validate_continuation(before,after):
+def validate_continuation(before,after,*,scope=None):
     old,new=records(before),records(after)
     if new[:len(old)]!=old or len(new)-len(old)>1 or any(r.turn!=after.turn_index for r in new[len(old):]):
         raise ValueError("governance history cannot be rewritten")
+    if scope is not None and any(r.proof and r.scope!=list(scope) for r in new[len(old):]):
+        raise ValueError("governance contest replay scope mismatch")
 
 
 def _config(world,fid):
@@ -205,6 +212,17 @@ def _binding(world,state,fid,m,proposer):
     row=next((r for r in state.faction_states if r.faction_id==fid),None)
     if row is None or set(row.member_character_ids)!=members or proposer not in members or dead(world,state,proposer):
         return False
+    if m.operation in OPERATING:
+        from app.services.oae_operations import pause_key
+        key=pause_key(fid)
+        paused=state.flags.get(key)=="paused"
+        if (not rule.operating_decisions or p.operating_shift is None or rule.mode=="strength"
+                or paused!=(m.operation=="resume")
+                or m.operation=="pause" and key not in state.flags and len(state.flags)>=200):
+            return False
+        if rule.mode=="vote":
+            return proposer in m.electorate and m.electorate==_electorate(world,state,members,rule)
+        return permitted(world,state,fid,proposer,"internal_reform")
     if m.office not in p.offices or rule.offices and m.office not in rule.offices:
         return False
     if m.incumbent is not None and (m.incumbent not in members or offices.get(m.incumbent)!=m.office):
@@ -249,6 +267,8 @@ def parse_command(text):
     if not parts or parts[0]!="组织治理":
         return None
     args=parts[1:]
+    if len(args)==2 and args[0] in {"暂停经营","恢复经营"}:
+        return ("pause" if args[0]=="暂停经营" else "resume"),(args[1],)
     if len(args)==4 and args[0]=="任命":
         return "appoint",tuple(args[1:])
     if len(args)==3 and args[0]=="罢免":
@@ -270,7 +290,10 @@ def _motion(world,state,actor,op,args):
     if rule is None:
         raise ValueError("governance is not reviewed")
     members,offices=organization_roster(world,state,fid)
-    if op=="appoint":
+    if op in OPERATING:
+        incumbent=candidate=None
+        office="operating_shift"
+    elif op=="appoint":
         incumbent=None
         office,candidate=args[1:]
     else:
@@ -308,14 +331,21 @@ def _event(world,state,r,original):
     name=next(f.name for f in world.world_bible.factions if f.id==r.faction)
     people=audience(original,m)
     if r.kind=="motion":
-        label={"appoint":"任命","revoke":"罢免","transfer":"职位交接"}[m.operation]
-        summary=f"{name}提出{label}议案：{m.office}，"
-        summary+="、".join(names[x] for x in (m.incumbent,m.candidate) if x)+"。"
+        label={"appoint":"任命","revoke":"罢免","transfer":"职位交接","pause":"暂停经营","resume":"恢复经营"}[m.operation]
+        if m.operation in OPERATING:
+            summary=f"{name}提出{label}议案。"
+        else:
+            summary=f"{name}提出{label}议案：{m.office}，"
+            summary+="、".join(names[x] for x in (m.incumbent,m.candidate) if x)+"。"
     elif r.kind=="ballot":
         people=[r.actor] if m.secret else people
         summary="已提交独立表决："+{"yes":"赞成","no":"反对","abstain":"弃权"}[r.vote]+"。"
     else:
-        summary=f"{name}治理议案"+{"passed":"通过，职位权限已实际变更。","rejected":"未通过，原职位不变。","stale":"因资格或职位发生变化而失效。"}[r.status]
+        if m.operation in OPERATING:
+            summary=f"{name}经营议案"+{"passed":"通过，经营班次已实际"+("暂停" if m.operation=="pause" else "恢复")+"。",
+                "rejected":"未通过，原经营状态不变。","stale":"因资格或经营状态变化而失效。"}[r.status]
+        else:
+            summary=f"{name}治理议案"+{"passed":"通过，职位权限已实际变更。","rejected":"未通过，原职位不变。","stale":"因资格或职位发生变化而失效。"}[r.status]
     return WorldEventRecord(id=identity(r),turn_index=r.turn,summary=summary,
         event_type="faction_action",actor_ref=EntityRef(kind="character",id=r.actor) if r.actor else EntityRef(kind="faction",id=r.faction),
         target_refs=_refs(original),source_action_id=identity(r),location_id=r.location,
@@ -337,7 +367,7 @@ def settle(world,state,actor,command,*,scope,autonomous=False):
     op,args=command
     now=clock(state)
     motions,ballots,closed=history(state)
-    if op in {"appoint","revoke","transfer"}:
+    if op in {"appoint","revoke","transfer",*OPERATING}:
         if actor is None:
             raise ValueError("governance motion requires actor")
         fid=args[0]
@@ -391,6 +421,13 @@ def settle(world,state,actor,command,*,scope,autonomous=False):
     event=_event(world,state,r,original)
     append_receipt(result,event)
     if r.kind=="resolution" and r.status=="passed":
+        if m.operation in OPERATING:
+            from app.services.oae_operations import pause_key
+            key=pause_key(r.faction)
+            if m.operation=="pause":
+                result.flags[key]="paused"
+            else:
+                result.flags.pop(key,None)
         row=next(x for x in result.faction_states if x.faction_id==r.faction)
         row.last_event_id=event.id
         row.last_updated_turn=state.turn_index
@@ -404,6 +441,11 @@ def _npc_vote(world,state,original,actor):
     from app.services.oae_organization import policies
     m=original.motion
     person=next(c for c in world.world_bible.characters if c.id==actor)
+    if m.operation in OPERATING:
+        from app.services.oae_local_decision import _utility
+        p=policies(world)[original.faction]
+        score=_utility(person,state,p.decision,"other",p.operating_shift.benefit)
+        return "abstain" if not score else "yes" if (score<0)==(m.operation=="pause") else "no"
     if actor==m.incumbent:
         return "no"
     if actor==m.candidate:
@@ -422,7 +464,7 @@ def autonomous_candidate(world,previous,state):
     from app.services.oae2_lifecycle import _player,_location,retired
     from app.services.oae2_membership import _trust
     from app.services.oae_organization import policies,organization_roster
-    from app.services.oae_local_decision import _personal
+    from app.services.oae_local_decision import _personal, _utility
     from app.services.npl3_life import dead
     from app.services.oae_operations import clock
     if clock(state)<=clock(previous):
@@ -458,6 +500,43 @@ def autonomous_candidate(world,previous,state):
             continue
         members,offices=organization_roster(world,state,fid)
         candidates=[]
+        if rule.operating_decisions and p.operating_shift is not None and rule.mode!="strength":
+            from app.services.oae_operations import pause_key
+            paused=state.flags.get(pause_key(fid))=="paused"
+            op="resume" if paused else "pause"
+            for actor in sorted(members)[:16]:
+                if actor==player or dead(world,state,actor) or people[actor].simulation_tier=="background":
+                    continue
+                score=_utility(people[actor],state,p.decision,"other",p.operating_shift.benefit)
+                if not score or (score>0)!=paused:
+                    continue
+                try:
+                    _motion(world,state,actor,op,(fid,))
+                    candidates.append((-abs(score),actor,(op,(fid,))))
+                except (ValueError,TypeError,KeyError,AttributeError,StopIteration):
+                    continue
+        if rule.mode=="appointment":
+            # The actual authorized officer chooses their own allies or
+            # removal of a rival. Do not impersonate the incumbent.
+            for proposer in sorted(offices)[:8]:
+                if proposer==player or dead(world,state,proposer) or people[proposer].simulation_tier=="background":
+                    continue
+                for target in sorted(members)[:16]:
+                    if target==proposer or dead(world,state,target):
+                        continue
+                    trust=_trust(state,proposer,target)
+                    options=[]
+                    if target in offices and trust<-40:
+                        options=[("revoke",(fid,target))]
+                    elif target not in offices and trust>=60:
+                        options=[("appoint",(fid,office,target)) for office in sorted(p.offices)
+                                 if office not in offices.values()]
+                    for op,args in options[:4]:
+                        try:
+                            _motion(world,state,proposer,op,args)
+                            candidates.append((-abs(trust),proposer,(op,args)))
+                        except (ValueError,TypeError,KeyError,AttributeError,StopIteration):
+                            continue
         for incumbent,office in sorted(offices.items())[:8]:
             for actor in sorted(members)[:16]:
                 if (actor==player or actor==incumbent or offices.get(actor)==office
@@ -531,6 +610,8 @@ def validate_snapshot(world,state):
                 or rule.mode!=m.mode or rule.approval_bp!=m.approval_bp or rule.quorum_bp!=m.quorum_bp
                 or rule.secret_ballot!=m.secret or rule.strength_exponent!=m.exponent
                 or m.deadline!=o.minute+rule.voting_minutes
+                or m.mode=="vote" and o.actor not in m.electorate
+                or m.operation in OPERATING and not rule.operating_decisions
                 or not set(audience(o,m))<=people
                 or any(w!=rule.weights.get(x,rule.default_weight) for x,w in m.electorate.items())):
             raise ValueError("unreviewed governance motion")
