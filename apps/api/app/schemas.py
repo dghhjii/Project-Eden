@@ -1433,6 +1433,7 @@ class SessionTurnRequest(PlayerIntentInput):
 class SessionTurnResponse(GameTurnResponse):
     session_id: str
     turn_index: int
+    rewind_history: list[str] | None = None
 
 
 class SessionDeleteResponse(BaseModel):
