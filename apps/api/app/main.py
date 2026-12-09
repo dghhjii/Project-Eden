@@ -83,6 +83,7 @@ from app.services.state_engine import create_initial_world_state
 from app.services.ure_initialization import InitializationReviewRequired, has_initialization_record
 from app.services.ure_cohort_initialization import has_cohort_record
 from app.services.structured_actions import action_option_groups, resolve_selection
+from app.services import npl3_configuration
 
 logger = logging.getLogger(__name__)
 
@@ -565,6 +566,78 @@ def saved_action_options_endpoint(session_id: str) -> ActionOptionsResponse:
     )
     return ActionOptionsResponse(revision=state.turn_index,
         options=list(options), cohort_promotions=list(cohort_promotions))
+
+
+@app.post("/api/game/mechanisms")
+def ephemeral_mechanisms(request: ActionOptionsRequest):
+    state=_ephemeral_snapshot(request.world,request.world_state)
+    try:
+        return npl3_configuration.panel(request.world,state)
+    except (ValueError,TypeError,KeyError):
+        raise HTTPException(status_code=409,detail="机制面板当前不可用。") from None
+
+
+@app.get("/api/sessions/{session_id}/mechanisms")
+def saved_mechanisms(session_id: str):
+    try:
+        session=get_session(session_id,read_only=True)
+        if session is None:
+            raise HTTPException(status_code=404,detail="存档不存在。")
+        return npl3_configuration.panel(session["world"],session["world_state"])
+    except (ValueError,TypeError,KeyError):
+        raise HTTPException(status_code=409,detail="机制面板当前不可用。") from None
+
+
+@app.post("/api/game/mechanisms/design")
+async def design_ephemeral_mechanism(request: npl3_configuration.EphemeralDesignInput):
+    state=_ephemeral_snapshot(request.world,request.world_state)
+    try:
+        npl3_configuration.panel(request.world,state)
+        prior=runtime_metadata_from_legacy_state(state)
+        runtime=prepare_runtime_budget(prior,state.turn_index)
+        result=await npl3_configuration.propose(request.world,state,request,runtime,JevClient())
+        if result.usage is not None or result.estimated_cost_usd is not None:
+            append_runtime_usage(runtime,turn_index=state.turn_index+1,provider="jev",
+                task_type="action_routing",model=result.model,usage=result.usage,
+                estimated_cost_usd=result.estimated_cost_usd)
+        projected=project_runtime_metadata_to_legacy_state(state,runtime)
+        return {**npl3_configuration.issue(request.world,projected,result,("ephemeral","ephemeral")),
+                "world_state":projected.model_dump(mode="json"),"usage":usage_summary(runtime,prior)}
+    except (ValueError,TypeError,KeyError,StopIteration):
+        raise HTTPException(status_code=409,detail="机制配置预览无效。") from None
+
+
+@app.post("/api/sessions/{session_id}/mechanisms/design")
+async def design_saved_mechanism(session_id: str, request: npl3_configuration.DesignInput):
+    # Exactly the existing read-only planning lease and technical usage journal.
+    # The fictional snapshot, turn history and SQLite state remain unchanged.
+    try:
+        with saved_turn_lease(session_id,exclusive=True):
+            session=get_session(session_id,read_only=True)
+            if session is None:
+                raise HTTPException(status_code=404,detail="存档不存在。")
+            world,state=session["world"],session["world_state"]
+            npl3_configuration.panel(world,state)
+            if request.request_id is not None and not check_turn_request(
+                    session_id,request.request_id,"机制设计 "+request.key,
+                    expected_database_generation=session["database_generation"],read_only=True):
+                raise ValueError("stale configuration preview")
+            pending,journal=load_pending(session_id,session)
+            check_preview_capacity(session,pending,journal,request.request_id)
+            result=await npl3_configuration.propose(world,state,request,
+                prepare_runtime_budget(pending,state.turn_index),JevClient())
+            runtime=store_preview_usage(session_id,session,pending,journal,request.request_id,result)
+            fresh=get_session(session_id,read_only=True)
+            if (fresh is None or fresh["database_generation"]!=session["database_generation"]
+                    or fresh["world"]!=world or fresh["world_state"]!=state
+                    or fresh["runtime_metadata"]!=session["runtime_metadata"]):
+                raise ValueError("stale configuration preview")
+            return {**npl3_configuration.issue(world,state,result,("saved",session_id)),
+                    "usage":usage_summary(runtime,session["runtime_metadata"])}
+    except TurnRequestIdentityError as exc:
+        raise _turn_identity_http_error(exc) from exc
+    except (ValueError,TypeError,KeyError,StopIteration,OSError):
+        raise HTTPException(status_code=409,detail="机制配置预览不可用，存档未提交。") from None
 
 
 def _preview_turn(request, route):
