@@ -169,6 +169,10 @@ def _replay(world,state):
                 groups[r.target]["members"].update(src["members"])
             elif r.target!=src["parent"]:
                 raise ValueError("dissolution recipient must be parent")
+            elif r.target in groups:
+                groups[r.target]["members"].update(src["members"])
+            else:
+                removed.setdefault(r.target,set()).difference_update(src["members"])
             src["members"].clear()
             src["leader"]=None
             closed.add(r.source)
@@ -246,7 +250,8 @@ def retired(state,faction_id):
 
 def validate_snapshot(world,state):
     if not records(state):
-        if any(r.faction_id.startswith(PREFIX) for r in state.faction_states):
+        if (any(r.faction_id.startswith(PREFIX) for r in state.faction_states)
+                or any(k.startswith("faction:"+PREFIX) for k in state.entity_attributes)):
             raise ValueError("unaccepted organization account")
         return
     groups,removed,closed=_replay(world,state)
@@ -265,6 +270,19 @@ def validate_snapshot(world,state):
             raise ValueError("invalid lifecycle stock")
         if key in closed and any(row.resource_levels.values()):
             raise ValueError("retired organization holds stock")
+    from app.services.world_profile import resolve_world_profile
+    package=resolve_world_profile(projected.world_bible).rule_package
+    if {k.partition(":")[2] for k in state.entity_attributes if k.startswith("faction:"+PREFIX)} != (set(groups) if package and package.attributes else set()):
+        raise ValueError("unaccepted organization mechanics account")
+    for key,g in groups.items():
+        values=state.entity_attributes.get("faction:"+key,{})
+        if package:
+            if set(values)!=set(package.attributes):
+                raise ValueError("missing dynamic organization attributes")
+            for attr,definition in package.attributes.items():
+                definition.check(values[attr])
+        if key in closed and values!=_neutral_accounts(projected,configured(projected)[g["root"]]):
+            raise ValueError("retired organization retains unsettled accounts")
     events={e.id:e for e in state.events}
     for r in records(state):
         ev=events.get(_event_id(r))
@@ -307,7 +325,7 @@ def _willing(world,state,actor,leader,root,*,explicit_actor):
     if actor==leader:
         return True
     relation=next((r for r in state.npc_relationships if r.source_character_id==actor and r.target_character_id==leader),None)
-    return relation is not None and relation.trust>=root.min_trust and relation.trust+relation.respect-relation.fear>=root.min_trust
+    return relation is not None and relation.trust>=root.min_trust and relation.trust+relation.respect-relation.tension>=root.min_trust
 
 
 def _referenced(world,state,ident):
@@ -332,7 +350,11 @@ def _neutral_accounts(world,root):
     package=resolve_world_profile(world.world_bible).rule_package
     if package is None:
         return {}
-    return {key:0 if key in root.transferable_attributes else a.default for key,a in package.attributes.items()}
+    from app.services.npl_resource_capabilities import _protected
+    protected=_protected(package)
+    return {key:(0 if a.kind=="integer" and key not in protected and (a.minimum is None or a.minimum<=0)
+                   and (a.maximum is None or a.maximum>=0) else a.default)
+            for key,a in package.attributes.items()}
 
 
 def _transfer(world,state,source,target,root,*,numerator,denominator):
@@ -371,8 +393,8 @@ def parse_command(text):
     if len(parts)<3:
         raise ValueError("invalid lifecycle command")
     op={"创建":"create","分裂":"split","合并":"merge","解散":"dissolve","继承":"inherit"}.get(parts[1])
-    if op=="create" and len(parts)==5:
-        return op,parts[2],parts[3],parts[4],()
+    if op=="create" and len(parts) in {5,6}:
+        return op,parts[2],parts[3],parts[4],tuple(parts[5].split(",")) if len(parts)==6 else ()
     if op=="split" and len(parts)==6:
         return op,parts[2],parts[3],parts[4],tuple(parts[5].split(","))
     if op in {"merge","inherit"} and len(parts)==4:
@@ -419,7 +441,10 @@ def settle(world,state,actor,command,*,autonomous=False):
         if (op=="split" or kind in {"organization","department"}) and not permitted(world,state,source,actor,"internal_reform"):
             raise ValueError("formal organization changes require current authority")
         target=_new_id(world,state.turn_index,source,actor,name)
-        moved=[actor] if op=="create" else list(selected)
+        moved=[actor,*selected] if op=="create" else list(selected)
+        if op=="create" and (len(set(moved))!=len(moved) or not set(moved)<=members
+                or any(not _willing(world,state,x,actor,spec,explicit_actor=actor) for x in moved)):
+            raise ValueError("founding partner refused or absent")
         if autonomous and op=="create":
             moved.extend(x for x in sorted(members) if x!=actor and x!=_player(world)
                          and _willing(world,state,x,actor,spec,explicit_actor=None))
@@ -441,14 +466,16 @@ def settle(world,state,actor,command,*,autonomous=False):
             stock,accounts=_transfer(world,result,source,target,spec,numerator=len(moved),denominator=len(members))
             _row(result,source).member_character_ids=sorted(members-set(moved))
     elif op=="inherit":
-        if source not in groups or groups[source]["leader"]!=actor or arg not in members or arg==actor:
+        if (source not in groups or groups[source]["leader"]!=actor or arg not in members or arg==actor
+                or not permitted(world,state,source,actor,"internal_reform")):
             raise ValueError("succession requires current leader and member successor")
         if not _willing(world,state,arg,actor,spec,explicit_actor=actor):
             raise ValueError("successor refused")
         leader=arg
         moved=[arg]
     elif op in {"merge","dissolve"}:
-        if (source not in groups or groups[source]["leader"]!=actor or _referenced(world,state,source)
+        if (source not in groups or groups[source]["leader"]!=actor or not permitted(world,state,source,actor,"internal_reform")
+                or _referenced(world,state,source)
                 or any(g["parent"]==source and key not in closed for key,g in groups.items())):
             raise ValueError("retirement requires leader and settled obligations/children")
         target=arg if op=="merge" else groups[source]["parent"]
@@ -464,12 +491,24 @@ def settle(world,state,actor,command,*,autonomous=False):
         else:
             leader=actor
             if not members<=dest:
-                raise ValueError("dissolution requires members already affiliated with recipient")
+                # Return former members only, with the recipient's independently
+                # consenting manager. Never force a third-party organization to join.
+                if target in groups:
+                    eligible=groups[target]["leader"]
+                else:
+                    _,dest_offices=organization_roster(world,state,target)
+                    eligible=next((x for x in sorted(dest_offices)
+                        if permitted(world,state,target,x,"internal_reform")),None)
+                    if not members-dest<=removed.get(target,set()):
+                        raise ValueError("cannot create new parent memberships on dissolution")
+                if eligible is None or not _willing(world,state,eligible,actor,spec,explicit_actor=actor):
+                    raise ValueError("recipient manager refused")
+                leader=eligible
         if any(not _willing(world,state,x,leader,spec,explicit_actor=actor) for x in members):
             raise ValueError("member refused")
         moved=sorted(members)
         stock,accounts=_transfer(world,result,source,target,spec,numerator=1,denominator=1)
-        if op=="merge":
+        if op in {"merge","dissolve"}:
             _row(result,target).member_character_ids=sorted(dest|members)
         _row(result,source).member_character_ids=[]
         _row(result,source).influence=0
@@ -536,3 +575,9 @@ def autonomous_candidate(world,previous,state):
         return None
     _,root,actor,name=min(candidates)
     return actor,("create",root,"faction",name,())
+
+
+def visible_notices(world,state):
+    player=_player(world)
+    return [e.summary for e in state.events if e.id.startswith(EVENT_PREFIX)
+            and e.turn_index==state.turn_index and player in e.known_by_character_ids]
