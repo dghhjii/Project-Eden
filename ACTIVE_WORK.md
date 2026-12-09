@@ -1,5 +1,8 @@
 # Project Eden — ACTIVE_WORK
 
+## 2026-12-09 — AME UNIFIED_ACCEPTANCE_RUNNING
+- 用户已明确要求全量验收；PR #323，基线 main `2a71479b8e68a34096e98e99f413d8fbeca024ad`，唯一分支 `ame/abstract-market-20261209`。原候选 `aff8c8bcc68792f8e23b3b562b5e16046a041bfb` 最后一提交带 [skip ci]，PR 打开未产生 CI；本次仅文档更新触发既有 PR CI，生产/测试树不变，实际冻结 head 及合并测试 SHA 以 PR/CI 核验。执行后端、Web、Windows 三项，不重复启动全量，不提前合并或启动 WCS。旧 53 passed 仅定向证据。新聊天先读取 PR #323 与其 CI 实际结果，修复真实失败或通过后核验合并树及正式退出。禁止真实 provider 与玩家存档。
+
 ## 2026-12-09 — AME E01–E04 TARGETED_ACCEPTED / UNIFIED_ACCEPTANCE_READY
 - 用户要求一次完成 E03/E04、不得全量。唯一开发分支 `ame/abstract-market-20261209`，本轮接续 `e884c83ddcc1160c7845e743933929e036535a59`；最终生产/测试候选 `282657abbd10c50af04d6a1155c91da57b57ab05`，后续仅文档，实际 HEAD 以远端为准。main 尚未合并。
 - E03：可选宏观策略，延迟单项产能承诺、真实积压/供需缺口/工资未付驱动就业、需求、扩缩产、过剩与衰退/复苏分类；审核供给冲击与上游实际消费缺口滞后影响生产；同商品同货币、两端周期到期的有限区域贸易，真实市场商品和现金双向转移及互证。E04：审核非玩家候选、权限/额度/活动任务/效用/位置判断与真实成交，按既有 MeritPolicy 累计并分报告对象保存功绩，OAE 晋升读取；组织查看关联市场，NPL3 typed DSL 只读市场指标及下一接受回合条件边沿触发。全部本地计算，复用 F3/F4、URE U08、OAE、NPL3、EntityState、SQLite 原子提交与复算。
