@@ -257,6 +257,23 @@ async def coordinate_turn(
     if dead(request.world,current_state) and (structured_route is not None or not revival_command(request.world,current_state,request.player_action)):
         raise TurnRejected("primary_rejected")
     from app.services.npl3_mechanism import definitions as mechanism_definitions, notices as mechanism_notices
+    # Explicit auto-action commands are player opt-in for one real turn, not
+    # a background clock or an extra action layered on ordinary player intent.
+    automation_key=None
+    if structured_route is None and request.player_action.strip().startswith("机制 "):
+        from app.services.npl3_mechanism import parse_command,configs
+        from app.services.npl3_automation import select
+        command=parse_command(request.player_action)
+        try:
+            if command is not None and command[1]=="使用":
+                item=configs(request.world,current_state).get(command[0])
+                if item is not None and item[1].authority=="automation":
+                    automation_key=command[0]
+                    structured_route=select(request.world,current_state,automation_key,
+                        replay_scope or ("ephemeral","ephemeral"))
+                    request=request.model_copy(update={"player_action":structured_route.action_label})
+        except (ValueError,TypeError,KeyError,StopIteration):
+            raise TurnRejected("primary_rejected") from None
     # Exact reserved namespace: malformed configuration must never fall
     # through to narrative/model execution.
     if structured_route is None and request.player_action.strip().startswith("机制 "):
@@ -522,6 +539,13 @@ async def coordinate_turn(
         raise TurnRejected("primary_rejected")
     next_state, warnings = outcome.state, list(outcome.warnings)
     accepted_proposal_event_ids = newly_accepted_event_ids(current_state, next_state)
+    if automation_key is not None:
+        from app.services.npl3_automation import settle
+        try:
+            next_state=settle(request.world,current_state,next_state,automation_key,
+                outcome.receipts,replay_scope or ("ephemeral","ephemeral"))
+        except (ValueError,TypeError,KeyError,StopIteration):
+            raise TurnRejected("primary_rejected") from None
     composed_director_step = None
     n08_receipts = {}
     n08_observations = []
@@ -1107,6 +1131,15 @@ async def coordinate_turn(
                            if notice not in turn.narration]
         if private_notices:
             turn = turn.model_copy(update={"narration": turn.narration + "\n\n" + "\n".join(private_notices)})
+    if automation_key is not None:
+        # Offer another explicit automatic turn only while a current legal
+        # candidate exists; do not queue hidden work or overwrite player input.
+        from app.services.npl3_automation import select
+        try:
+            select(request.world,next_state,automation_key,replay_scope or ("ephemeral","ephemeral"))
+            choices.insert(0,Choice(id="npl3-auto-continue",label="机制 "+automation_key+" 使用",intent="continue"))
+        except (ValueError,TypeError,KeyError,StopIteration):
+            pass
     if choices != turn.choices:
         turn = turn.model_copy(update={"choices": choices})
     final_route: RouteMode = (
