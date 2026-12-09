@@ -1397,7 +1397,12 @@ class StateTransitionService:
                 validate_extension_entity_states(world, state)
                 return state, view
             if action == "使用":
-                state = apply_due(world, current_state, state, manual=key, scope=scope)
+                from app.services.npl3_mechanism import configs
+                if configs(world,current_state)[key][1].authority=="system_action":
+                    from app.services.npl31_actions import execute
+                    state=execute(world,current_state,state,key,scope=scope)
+                else:
+                    state = apply_due(world, current_state, state, manual=key, scope=scope)
                 if not any(e.id.startswith("npl3-") and e.turn_index == state.turn_index
                            and e.actor_ref == EntityRef(kind="custom_mechanism", id=key) for e in state.events):
                     return current_state, None

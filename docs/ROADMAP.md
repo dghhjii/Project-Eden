@@ -8,13 +8,13 @@
 | --- | --- |
 | F0–F4 | 基础契约 → 领域数据 → 行动规则 → 状态与持久化 → 回合协调与决策路由 |
 | F5–F7 | 世界构筑 → 人物与有限组织 → 剧情图谱与叙事一致性 |
-| F7、URE 1.0、NPL 1.0、F8 已正式退出 | URE 2.0 → NPL 2.0 → 两项各自正式退出 → F9 跨题材与长回合 → F11 视觉 → OAE 1.0 → NPL3 → OAE 2.0 → OAE 2.1 → AME → URS → WCS → UI2 → F10 真实模型 |
+| F7、URE 1.0、NPL 1.0、F8 已正式退出 | URE 2.0 → NPL 2.0 → 两项各自正式退出 → F9 跨题材与长回合 → F11 视觉 → OAE 1.0 → NPL3 → OAE 2.0 → OAE 2.1 → AME → URS → WCS → WSI → NPL3.1 → UI2 → F10 真实模型 |
 
 已验收的有限版本见 [URE 1.0](UNIVERSAL_RESOLUTION_ENGINE_PLAN.md)、[NPL 1.0](NARRATIVE_PRIMITIVE_LIBRARY_PLAN.md) 及 #264/#265 正式记录。2026-12-03 用户新增强制阶段，见 [F8 后交接](POST_F8_ENGINE_EXPANSION.md)、[URE 2.0](URE_2_ARCHITECTURE.md)、[NPL 2.0](NPL_2_ARCHITECTURE.md)。F8 已 [正式有限退出](https://github.com/dghhjii/Project-Eden/pull/266#issuecomment-7364637799)。当前按串行路线推进 URE 2.0，之后推进 NPL 2.0；两者各自正式退出后才能进入 F9。旧并行 PR / 分支保留为历史候选，不再作为实时派工依据，是否复用由唯一开发聊天根据当前代码和依赖逐项判断。
 
 ### UI 2.0（2026-12-08 用户冻结）
 
-[完整30轮方案与7模块](UI_2_ARCHITECTURE.md)：WCS 正式退出 → UI01基础框架 → UI02信息 → UI03行动 → UI04地图/图谱 → UI05剧情/动态 → UI06世界/存档 → UI07集成退出 → F10。依赖就绪的 UI2 内部切片可按现行制度推进，F11 未退出禁止开始 UI2；以减少开发任务为核心，不拆30个独立任务。旧 F11→F10 直接衔接规定被此次决定覆盖，历史证据保留。
+[完整30轮方案与7模块](UI_2_ARCHITECTURE.md)：WCS → WSI → NPL3.1 正式退出 → UI01基础框架 → UI02信息 → UI03行动 → UI04地图/图谱 → UI05剧情/动态 → UI06世界/存档 → UI07集成退出 → F10。依赖就绪的 UI2 内部切片可按现行制度推进，F11 未退出禁止开始 UI2；以减少开发任务为核心，不拆30个独立任务。旧 F11→F10 直接衔接规定被此次决定覆盖，历史证据保留。
 
 ### 本体完成后的扩展索引（2026-12-07）
 
@@ -282,7 +282,7 @@ V1 不依赖 Live2D、语音、音乐或视频动画，除非用户另行决定�
 
 OAE 1.0 已正式退出；依次完成 [金手指系统](NPL_3_ARCHITECTURE.md)、[OAE 2.0 动态组织与权力演化](OAE_2_ARCHITECTURE.md)（D01–D09 已正式退出，复用 NPL3 共享底层）、[OAE2.1](OAE_21_LONG_RUN.md)（已退出）、[AME 抽象市场经济](AME_ARCHITECTURE.md)（E01–E04 已正式退出，PR #323）、[URS 通用权益与制度自治](URS_ARCHITECTURE.md)（R01–R05E，统一验收与正式合并后退出）、[独立世界构筑升级](WORLD_CONSTRUCTION_STUDIO.md)，各自正式退出后进入下一项。
 
-### UI 2.0 — 玩家交互系统（WCS 正式验收后）
+### UI 2.0 — 玩家交互系统（NPL 3.1 正式验收后）
 
 按 [UI 2.0 专项](UI_2_ARCHITECTURE.md) 完成 UI01–UI07，UI07 正式退出后才开始 F10。
 
@@ -758,3 +758,6 @@ Current scope: [adopted execution plan](UNIVERSAL_RESOLUTION_ENGINE_PLAN.md), de
 ### E11 3–5 NPC requirement reconciliation
 
 The PR #241 four-NPC 2×2×2 synthetic matrix satisfies the finite §10 E11 obligations: distinct goals/profiles, cooperation and capacity-one competition, two accepted action types, existing opportunity lifecycle, refusal/player-first/NPC claim/expiry/no-action, actor knowledge isolation, saved/ephemeral API, reload, duplicate 409 and temporary SQLite rollback/retry. The matrix was rerun in #253 main CI's 600-pass F7 suite after WorldState v14 durable threads landed. No specific E11-row criterion remains uncovered; arbitrary multi-NPC allocation is not required. Mark the finite E11 matrix accepted, reuse #241 evidence, and do not duplicate it. Historical E11-only finding; subsequent #257/#258 closed remaining finite F7 obligations. See the formal exit matrix.
+
+
+2026-12-09 新增前置阶段：[NPL 3.1（P01–P05）](NPL_31_ARCHITECTURE.md)，WSI 后、UI2 前。正式证据见 ACTIVE_WORK 和 PROJECT_STATUS。

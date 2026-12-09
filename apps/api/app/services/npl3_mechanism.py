@@ -43,7 +43,7 @@ class Expression(DomainModel):
     op: Literal["const", "attribute", "member_count", "add", "sub", "mul", "div",
                 "mod", "min", "max", "gte", "lte", "eq", "and", "or", "not", "if",
                 "pow", "clamp", "member_stat", "faction_resource", "event_delta", "descendant_delta", "member_delta",
-                "known_event_count", "inventory_quantity", "relationship", "task_progress", "abs", "select", "market_metric"]
+                "known_event_count", "inventory_quantity", "relationship", "task_progress", "abs", "select", "market_metric", "right_metric", "organization_metric", "system_event_value"]
     value: StrictInt | None = None
     key: StrictStr | None = Field(default=None, max_length=64)
     scope: StrictStr | None = Field(default=None, max_length=64)
@@ -61,8 +61,11 @@ class Trigger(DomainModel):
     period_minutes: StrictInt | None = Field(default=None, ge=1, le=525600)
     catch_up: StrictBool = False
     phase_minute: StrictInt = Field(default=0, ge=0, le=525599)
-    event_type: Literal["rule_action", "npc_action", "descendant_growth", "member_growth"] | None = None
+    event_type: Literal["rule_action", "npc_action", "descendant_growth", "member_growth",
+                        "organization_lifecycle", "governance_resolution", "rights_settlement", "market_trade",
+                        "authority_change", "organization_achievement", "rights_distribution", "political_campaign_result"] | None = None
     event_rule_id: StrictStr | None = Field(default=None, max_length=64)
+    event_scope: StrictStr | None = Field(default=None, min_length=1, max_length=64)
     event_outcome: Literal["success", "partial", "failure"] | None = None
     condition: Expression | None = None
     cooldown_minutes: StrictInt = Field(default=0, ge=0, le=525600)
@@ -126,15 +129,21 @@ class ParameterModifier(DomainModel):
     exclusive_group: StrictStr | None = Field(default=None, max_length=64)
 
 
+class SystemAction(DomainModel):
+    family: Literal["rights", "governance", "authority", "organization"]
+    command: StrictStr = Field(min_length=3, max_length=256)
+
+
 class Mechanism(DomainModel):
     owner_id: StrictStr = Field(min_length=1, max_length=64)
     attribute_id: StrictStr | None = Field(default=None, min_length=1, max_length=64)
-    authority: Literal["external_grant", "external_debit", "bundle", "modifier", "automation"]
+    authority: Literal["external_grant", "external_debit", "bundle", "modifier", "automation", "system_action"]
     max_delta: StrictInt = Field(default=1, ge=1, le=10**9)
     amount: Expression = Field(default_factory=lambda: Expression(op="const", value=1))
     bundle: EffectBundle | None = None
     modifiers: list[ParameterModifier] | None = Field(default=None, min_length=1, max_length=8)
     auto_rule_ids: list[StrictStr] | None = Field(default=None,min_length=1,max_length=8)
+    system_action: SystemAction | None = None
     presentation: Presentation | None = None
     # Explicit authored read authority; player-created simple mechanisms do not acquire it.
     member_reads: list[StrictStr] = Field(default_factory=list, max_length=8)
@@ -221,7 +230,7 @@ def runtime_definitions(world, state):
 def canonical_spec(spec):
     data = spec.model_dump(mode="json")
     # Preserve the exact 01 configuration fingerprint for old simple saves.
-    for key in ("bundle", "modifiers", "auto_rule_ids", "presentation"):
+    for key in ("bundle", "modifiers", "auto_rule_ids", "presentation", "system_action"):
         if data[key] is None:
             data.pop(key)
     # Keep historical fingerprints byte-for-byte stable: absent optional
@@ -237,6 +246,8 @@ def canonical_spec(spec):
             for child in value:
                 strip_absent_checkpoint_fields(child)
     strip_absent_checkpoint_fields(data)
+    if data["trigger"].get("event_scope") is None:
+        data["trigger"].pop("event_scope",None)
     return data
 
 
@@ -259,7 +270,7 @@ def validate_expr(expr, package, world, *, member_reads=(), depth=0, nodes=None)
         raise ValueError("mechanism expression budget exceeded")
     arity = {"const": 0, "attribute": 0, "member_count": 0, "member_stat": 0, "faction_resource": 0,
              "event_delta": 0, "descendant_delta": 0, "member_delta": 0, "known_event_count": 0, "inventory_quantity": 0, "relationship": 0,
-             "task_progress": 0, "select": 0, "market_metric": 0, "abs": 1, "not": 1, "if": 3, "clamp": 3}.get(expr.op, 2)
+             "task_progress": 0, "select": 0, "market_metric": 0, "right_metric": 0, "organization_metric": 0, "system_event_value": 0, "abs": 1, "not": 1, "if": 3, "clamp": 3}.get(expr.op, 2)
     if len(expr.args) != arity:
         raise ValueError("invalid expression arity")
     if expr.op == "const":
@@ -311,6 +322,16 @@ def validate_expr(expr, package, world, *, member_reads=(), depth=0, nodes=None)
             raise ValueError("unknown event kind")
         if expr.scope is not None and sum(l.id == expr.scope for l in world.world_bible.locations) != 1:
             raise ValueError("unknown event location")
+    elif expr.op == "system_event_value":
+        from app.services.npl31_bridge import VALUE_KEYS
+        if expr.key not in VALUE_KEYS:
+            raise ValueError("unknown accepted system event value")
+    elif expr.op == "organization_metric":
+        from app.services.npl31_bridge import validate_organization_metric
+        validate_organization_metric(world, expr.scope, expr.key)
+    elif expr.op == "right_metric":
+        from app.services.npl31_bridge import validate_right_metric
+        validate_right_metric(world, expr.scope, expr.key)
     elif expr.op == "market_metric":
         from app.services.ame_market import METRICS,configurations as markets
         if expr.key not in METRICS or expr.scope not in markets(world):
@@ -323,7 +344,7 @@ def validate_expr(expr, package, world, *, member_reads=(), depth=0, nodes=None)
             raise ValueError("missing query reference")
     elif expr.key is not None:
         raise ValueError("unexpected expression reference")
-    if expr.op not in {"member_stat", "faction_resource", "known_event_count", "market_metric"} and expr.scope is not None:
+    if expr.op not in {"member_stat", "faction_resource", "known_event_count", "market_metric", "right_metric", "organization_metric"} and expr.scope is not None:
         raise ValueError("unexpected expression scope")
     if expr.op not in {"member_stat", "select"} and expr.aggregate is not None:
         raise ValueError("unexpected expression aggregate")
@@ -516,6 +537,8 @@ def configs(world, state=None):
                 not set(spec.member_reads).issubset(authored_reads.get(spec.owner_id, set()))):
             raise ValueError("runtime definition has unauthorized reviewed read or acquisition grant")
         attr = package.attributes.get(spec.attribute_id)
+        if (spec.authority=="system_action") != (spec.system_action is not None):
+            raise ValueError("system action requires its dedicated authority")
         if spec.authority!="automation" and spec.auto_rule_ids is not None:
             raise ValueError("automatic rule candidates require automation authority")
         if sum(c.id == spec.owner_id for c in world.world_bible.characters) != 1:
@@ -527,10 +550,21 @@ def configs(world, state=None):
         elif spec.authority=="automation":
             from app.services.npl3_automation import validate_spec
             validate_spec(world,package,spec)
+        elif spec.authority=="system_action":
+            from app.services.npl31_actions import validate_spec
+            validate_spec(world,spec)
         else:
             from app.services.npl3_effects import validate_extended_spec
             validate_extended_spec(world, package, spec)
         tr = spec.trigger
+        from app.services.npl31_bridge import EVENT_TYPES, validate_event_scope, VALUE_EVENTS
+        validate_event_scope(world,tr)
+        if "system_event_value" in expression_ops(spec.amount) and tr.event_type not in VALUE_EVENTS:
+            raise ValueError("system event value requires matching accepted event type")
+        if tr.condition is not None and "system_event_value" in expression_ops(tr.condition):
+            raise ValueError("system event value cannot be a condition")
+        if tr.event_type in EVENT_TYPES and spec.authority not in {"external_grant", "external_debit"}:
+            raise ValueError("system event listeners currently require bounded resource effects")
         if ((tr.kind == "delay") != (tr.delay_minutes is not None)
                 or (tr.kind == "period") != (tr.period_minutes is not None)
                 or (tr.kind == "event") != (tr.event_type is not None)
@@ -701,6 +735,17 @@ def evaluate(expr, world, state, owner, *, receipt=None, market_before=False):
         return number(expr.value)
     if op == "attribute":
         return number(state.entity_attributes["character:" + owner][expr.key])
+    if op == "system_event_value":
+        from app.services.npl31_bridge import EventValue
+        if not isinstance(receipt,EventValue) or receipt.owner!=owner or expr.key not in receipt.values:
+            raise ValueError("accepted own system event value required")
+        return number(receipt.values[expr.key])
+    if op == "organization_metric":
+        from app.services.npl31_bridge import organization_metric
+        return number(organization_metric(world,state,owner,expr.scope,expr.key))
+    if op == "right_metric":
+        from app.services.npl31_bridge import right_metric
+        return number(right_metric(world,state,owner,expr.scope,expr.key))
     if op == "market_metric":
         from app.services.ame_market import metric
         return number(metric(world,state,owner,expr.scope,expr.key,before=market_before))
@@ -808,7 +853,7 @@ def _proposal(world, previous, state, key, config, *, manual=None, receipts=(), 
             or cursor.count >= spec.max_executions or cursor.last_turn >= state.turn_index
             or cursor.count and clock(state)-cursor.last_minute < spec.trigger.cooldown_minutes):
         return None
-    if spec.authority in {"modifier","automation"}:
+    if spec.authority in {"modifier","automation","system_action"}:
         return None
     tr = spec.trigger
     period = -1
@@ -856,6 +901,14 @@ def _proposal(world, previous, state, key, config, *, manual=None, receipts=(), 
         if receipt is None:
             return None
         source=receipt.sources[0]
+    elif tr.event_type in {"organization_lifecycle", "governance_resolution", "rights_settlement", "market_trade",
+                          "authority_change", "organization_achievement", "rights_distribution", "political_campaign_result"}:
+        from app.services.npl31_bridge import accepted_source, event_value
+        source=accepted_source(world,previous,state,owner,tr.event_type,cursor,scope=tr.event_scope)
+        if source is None:
+            return None
+        if "system_event_value" in expression_ops(spec.amount):
+            receipt=event_value(world,previous,state,owner,tr.event_type,source)
     else:
         old = {e.id for e in previous.events}
         fresh = [e for e in state.events if e.id not in old
@@ -1191,6 +1244,8 @@ def control(world, state, key, action):
     details = f"{name(entity,spec)}｜{status}｜已结算 {cursor.count} 次（上限{spec.max_executions}）"
     if spec.authority=="automation":
         details+="｜按优先顺序自动选择合法普通行动（每次一个）"
+    if spec.authority=="system_action":
+        details+="｜主动确认执行："+spec.system_action.command
     if spec.bundle and spec.bundle.growth:
         from app.services.npl3_effects import level_for
         details += f"｜等级{level_for(spec.bundle.growth, cursor.experience)}｜经验{cursor.experience}"

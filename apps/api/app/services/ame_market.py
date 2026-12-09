@@ -820,6 +820,11 @@ def _choose(world,previous,state,e,candidates,maximum,key,price,side,*,legacy=Fa
             continue
         if b.unit_value is None:
             return b,qty
+        if not legacy:
+            from app.services.npl31_incentives import scaled
+            qty=scaled(world,state,b.actor,e.ref.id,"system.market.quantity_bp",qty)
+        if not qty:
+            continue
         net=qty*(price-b.unit_value if side=="sell" else b.unit_value-price)
         if net<=0:
             continue
@@ -827,7 +832,10 @@ def _choose(world,previous,state,e,candidates,maximum,key,price,side,*,legacy=Fa
         from app.services.oae2_lifecycle import PREFIX as FORMATION_PREFIX
         from app.services.npl3_spawn import project_world
         projected=project_world(world,state) if b.faction.startswith(FORMATION_PREFIX) else world
-        score=_utility(person,state,policies(projected)[b.faction].decision,"trade",net)
+        perceived=net
+        if not legacy:
+            perceived=scaled(world,state,b.actor,e.ref.id,"system.market.gain_bp",net)
+        score=_utility(person,state,policies(projected)[b.faction].decision,"trade",perceived)
         if not legacy:
             from app.services.urs_foundation import delegated_utility
             score+=delegated_utility(world,state,b.faction,b.actor,net)

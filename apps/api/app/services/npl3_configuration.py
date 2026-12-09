@@ -145,7 +145,9 @@ def catalogue(world,state):
     present=m.select_refs(world,state,owner,m.ScopeSelector(kind="co_present")) if state.current_location_id else ()
     present_ids={r.id for r in present}
     known_events=[{"id":e.id,"type":e.event_type} for e in actor_known_events(state,owner)[-12:]]
+    from app.services.npl31_bridge import catalogue as system_catalogue
     return {"owner_id":owner,"attributes":attrs,"rules":rules,
+            "system_capabilities":system_catalogue(world,state,owner),
             "reviewed_templates":reviewed[:48],"member_reads":grants,
             "organizations":organizations[:16],
             "present_actors":[{"id":c.id,"name":c.name} for c in world.world_bible.characters
@@ -248,6 +250,13 @@ def _admit(world,state,command):
 
 
 def _local(request,cat):
+    system=re.fullmatch(r"系统行动[:：]\s*(.+)",request.text.strip())
+    if system:
+        hits=[x for x in cat["system_capabilities"]["commands"] if x["command"]==system.group(1)]
+        if len(hits)==1:
+            return m.ConfigurationCommand(action=request.action,key=request.key,
+                spec=m.Mechanism(owner_id=cat["owner_id"],authority="system_action",
+                    trigger=m.Trigger(kind="manual"),system_action=m.SystemAction.model_validate(hits[0])))
     auto=re.fullmatch(r"自动(?:选择)?[:：]?\s*(.+?)\s*[。]?",request.text.strip())
     if auto:
         labels=[label.strip() for label in re.split(r"[、，,]",auto.group(1))]
@@ -321,7 +330,7 @@ async def propose(world,state,request,runtime,port):
         return DesignResult(explanation="无法用明确本地语法解析；复杂配置需启用 JEV。")
     context={"request":request.text,"catalogue":cat,"schema":m.Mechanism.model_json_schema()}
     questions={QUESTION:{"type":"recipe","instructions":
-        "为玩家提议一个 Mechanism JSON。只用目录中真实属性、规则槽、审核模板和读取授权；不得编造消费者或权限。"
+        "为玩家提议一个 Mechanism JSON。只用目录中真实属性、规则槽、审核模板和读取授权；不得编造消费者或权限。system_action 只可使用目录中的真实制度命令；必须由玩家主动使用，不能代替其他人同意或投票。"
         "spec_json 为符合提供 schema 的 JSON 字符串；不能准确实现时列出具体差异并标 approximate，无法实现标 unsupported。"
         "组织成长反馈只使用 member_growth + member_delta，需已审核 member_reads 和当前组织权限；不得用总余额冒充实际增量。"
         "这是待玩家确认的配置，不执行、不写世界、不保证效果；不要返回任意代码。",
@@ -364,7 +373,7 @@ async def propose(world,state,request,runtime,port):
 
 def _detached_trial(world,state,command):
     spec=command.spec
-    if spec.trigger.kind!="manual" or spec.authority in {"modifier","automation"}:
+    if spec.trigger.kind!="manual" or spec.authority in {"modifier","automation","system_action"}:
         return {"status":"not_tested","message":"自动触发或被动修正需在实际触发时结算。"}
     if spec.bundle is not None:
         steps=[*spec.bundle.costs,*spec.bundle.effects]
