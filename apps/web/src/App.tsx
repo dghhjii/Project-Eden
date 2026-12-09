@@ -1345,7 +1345,7 @@ function WorldPreview({ world, review, busy, error, onBack, onEdit, onAbandon, o
   const supported=(e:typeof edges[number])=>e.status==="pending_review"&&((e.source_kind===e.target_kind&&(e.source_kind==="faction"||e.target_id!==playerId))||(e.source_kind==="character"&&e.target_kind==="faction"&&["成员","member","membership"].includes(e.relation_type.toLowerCase())));
   const prepareRevision=()=>{
     const next=structuredClone(world);
-    if(includeMechanics&&proposals){next.world_bible.mechanics={...next.world_bible.mechanics,...(proposals.mechanics as Record<string,unknown>||{})};next.world_bible.entities=[...(next.world_bible.entities||[]),...(Array.isArray(proposals.entities)?proposals.entities:[])];}
+    if(includeMechanics&&proposals){const target=next.world_bible as typeof next.world_bible & {entities?:unknown[]};target.mechanics={...target.mechanics,...(proposals.mechanics as Record<string,unknown>||{})};target.entities=[...(target.entities||[]),...(Array.isArray(proposals.entities)?proposals.entities:[])];}
     next.initial_relations=[...(next.initial_relations||[])];
     for(const i of selectedEdges){const e=edges[i];if(!e||!supported(e))continue;
       if(e.source_kind!==e.target_kind){const c=next.world_bible.characters.find(c=>c.id===e.source_id);if(c)c.faction_ids=[...new Set([...(c.faction_ids||[]),e.target_id])];continue;}
