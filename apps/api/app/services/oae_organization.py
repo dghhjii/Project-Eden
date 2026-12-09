@@ -13,6 +13,7 @@ from app.domain.entities import DomainModel
 from app.services.oae2_governance import GovernancePolicy
 from app.services.oae2_campaign import CampaignPolicy
 from app.services.oae2_opportunity import OpportunityPolicy, MeritPolicy
+from app.services.oae2_order_opportunity import OrderOpportunityPolicy
 
 CONFIG = "eden_oae_organizations"
 Action = Literal["diplomacy", "trade", "intelligence", "sabotage",
@@ -93,6 +94,7 @@ class OrganizationPolicy(DomainModel):
     governance: GovernancePolicy | None = None
     campaign: CampaignPolicy | None = None
     opportunities: dict[StrictStr, OpportunityPolicy] = Field(default_factory=dict,max_length=8)
+    order_opportunities: dict[StrictStr, OrderOpportunityPolicy] = Field(default_factory=dict,max_length=8)
     merit: MeritPolicy | None = None
     # Reviewed goal -> ordered URE capability IDs. Rebound at creation/execution.
     recipe_templates: dict[StrictStr, list[StrictStr] | ReviewedRecipeTemplate] = Field(default_factory=dict, max_length=8)
@@ -156,6 +158,10 @@ def policies(world):
                     or any(not opportunity.outputs[k]<=v<=100 for k,v in opportunity.demand.items())
                     or opportunity.ability_attribute is None and opportunity.minimum_ability!=0):
                 raise ValueError("invalid reviewed organization opportunity")
+        for key,rule in policy.order_opportunities.items():
+            if (not 1<=len(key)<=64 or sum(l.id==rule.location_id for l in world.world_bible.locations)!=1
+                    or sum(e.ref.kind=="purchase_contract" and e.ref.id==key for e in world.world_bible.entities)!=1):
+                raise ValueError("invalid reviewed standing purchase opportunity")
         shift = policy.operating_shift
         if shift is not None and (
                 shift.start_minute + shift.minutes > 1440
