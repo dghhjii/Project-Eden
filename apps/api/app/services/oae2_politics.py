@@ -63,7 +63,9 @@ def _policy_power(world, state, fid, actor, *, against=None, viewer=None, exclud
     dims = {
         "reputation": reputation,
         "intelligence": _intelligence(state,actor,against),
-        "authority": profile["office_rank"] or 0,
+        "authority": (profile["office_rank"] or 0) if not policy.institution else
+            ((profile["office_rank"] or 0)+profile["subordinate_count"]*10
+             if profile["effective_authority"] else 0),
         "strength": max(0, min(MAX_POWER, profile["strength"] or 0)),
         "support": len(pledges)*10,
         "support_strength": min(MAX_POWER, support_strength),
@@ -93,7 +95,7 @@ def proposals_for(world, previous, state):
     from app.services.npl3_life import dead_ids
     if state.turn_index != previous.turn_index+1 or not 0 < clock(state)-clock(previous) <= 720:
         return ()
-    if any(e.turn_index==state.turn_index and e.id.startswith(("oae2-life-","oae2-social-","oae2-gov-","oae2-campaign-",PREFIX))
+    if any(e.turn_index==state.turn_index and e.id.startswith(("oae2-life-","oae2-social-","oae2-gov-","oae2-campaign-","oae2-authority-",PREFIX))
            for e in state.events):
         return ()
     # Avoid projecting old/unconfigured worlds merely for an optional consumer.
@@ -155,8 +157,12 @@ def proposals_for(world, previous, state):
             if (rows[target].influence<stake or rows[fid].influence>100-stake
                     or rows[fid].cohesion<stake-loss):
                 continue
+            from app.services.oae2_authority import operation_allowed
             for actor in eligible[fid]:
                 for opponent in eligible[target]:
+                    if (not operation_allowed(world,state,fid,actor,rule.action,target=target,debits={})
+                            or not operation_allowed(world,state,target,opponent,q.action,target=fid,debits={})):
+                        continue
                     if actor==opponent or _relation(state,actor,opponent) is None:
                         continue
                     location=_location(world,state,actor)
