@@ -346,3 +346,103 @@ def _remember_request(con,sid,rid,index):
     if con.execute("SELECT COUNT(*) FROM npl3_rewound_requests WHERE session_id=?",(sid,)).fetchone()[0]>=MAX_TOMBSTONES:
         raise ValueError("rewind request capacity")
     con.execute("INSERT INTO npl3_rewound_requests VALUES(?,?,?)",(sid,rid,index))
+
+
+def initialize_opening_loop(connection,world,sid,state,turn,runtime):
+    """Freeze the actual accepted opening, including reviewed initialization."""
+    for key,spec in policies(world).items():
+        if spec.reset_trigger is None:
+            continue
+        if state.turn_index!=0:
+            raise ValueError("loop anchor requires actual opening")
+        raw=_encode({"state":state.model_dump(mode="json"),"turn":turn.model_dump(mode="json"),
+            "history":[],"runtime":runtime.model_dump(mode="json"),
+            "commitment":build_state_commitment(world.id,sid,0,state)})
+        _read_snapshot(connection,world,sid,0,raw)
+        fp=_fingerprint(world,sid,key,0,0,raw)
+        connection.execute("INSERT INTO npl3_checkpoints VALUES(?,?,?,?,?,?)",(sid,key,0,raw,fp,0))
+
+
+def validate_loop_binding(connection,sid,world,state):
+    from app.services.npl3_loop_memory import _rows,_read
+    for key,spec in policies(world).items():
+        if spec.reset_trigger is None:
+            continue
+        row=connection.execute("SELECT turn_index,snapshot_json,fingerprint,uses FROM npl3_checkpoints WHERE session_id=? AND policy_id=?",(sid,key)).fetchone()
+        if row is None:
+            raise ValueError("missing opening loop anchor")
+        index,raw,fp,uses=row
+        if (index!=0 or not 0<=uses<=spec.max_restores
+                or (raw is None)!=(uses==spec.max_restores)
+                or fp!=_fingerprint(world,sid,key,index,uses,raw)):
+            raise ValueError("invalid opening loop anchor")
+        rows=_rows(state)
+        if (not uses and rows or uses and (len(rows)!=1 or _read(rows[0]).completed_loops!=uses)):
+            raise ValueError("loop memory and committed reset count mismatch")
+
+
+def maybe_reset_after_accepted_turn(connection,sid,world,previous,accepted,runtime,now,review):
+    """Atomically commit reset and the retained technical ledger after audits."""
+    from app.services.npl3_loop_memory import inherit
+    from app.services.npl3_life import dead
+    from app.services.npl3_mechanism import player
+    from app.services.opportunity_rules import clock
+    from app.compat.legacy_runtime import project_runtime_metadata_to_legacy_state
+    for key,spec in policies(world).items():
+        if spec.reset_trigger is None:
+            continue
+        if spec.reset_trigger=="elapsed":
+            deadline=480+spec.loop_after_minutes
+            due=clock(previous)<deadline<=clock(accepted)
+        else:
+            subject=spec.owner_id if spec.reset_trigger=="owner_death" else player(world)
+            due=not dead(world,previous,subject) and dead(world,accepted,subject)
+        if not due:
+            continue
+        validate_loop_binding(connection,sid,world,accepted)
+        index,raw,fp,uses=connection.execute(
+            "SELECT turn_index,snapshot_json,fingerprint,uses FROM npl3_checkpoints WHERE session_id=? AND policy_id=?",
+            (sid,key)).fetchone()
+        if uses>=spec.max_restores or accepted.turn_index>spec.max_turn_distance:
+            return False
+        discarded=connection.execute("SELECT request_id,turn_index FROM session_turns WHERE session_id=? AND request_id IS NOT NULL",(sid,)).fetchall()
+        tombstones=connection.execute("SELECT COUNT(*) FROM npl3_rewound_requests WHERE session_id=?",(sid,)).fetchone()[0]
+        if tombstones+len(discarded)>MAX_TOMBSTONES:
+            return False
+        obj,opening,old_runtime=_validate_row(connection,world,sid,key,index,raw,fp,uses,accepted.turn_index)
+        _runtime_not_erased(old_runtime,runtime)
+        retained=runtime.model_copy(deep=True)
+        if retained.budget.tracking_started_turn is not None:
+            retained.budget.tracking_started_turn=min(retained.budget.tracking_started_turn,1)
+        restored=inherit(world,accepted,opening,key,spec,uses+1)
+        restored=project_runtime_metadata_to_legacy_state(restored,retained)
+        from app.services.state_transition import migrate_world_state
+        canonical,_=migrate_world_state(world,restored.model_dump(mode="json"))
+        if canonical!=restored:
+            raise ValueError("noncanonical loop restoration")
+        for rid,revision in discarded:
+            _remember_request(connection,sid,rid,revision)
+        connection.execute("DELETE FROM session_turns WHERE session_id=?",(sid,))
+        connection.execute("DELETE FROM npl3_rewind_runtime WHERE session_id=?",(sid,))
+        for other,other_uses in connection.execute(
+                "SELECT policy_id,uses FROM npl3_checkpoints WHERE session_id=? AND policy_id<>?",(sid,key)).fetchall():
+            other_fp=_fingerprint(world,sid,other,0,other_uses,None)
+            connection.execute("UPDATE npl3_checkpoints SET turn_index=0,snapshot_json=NULL,fingerprint=? WHERE session_id=? AND policy_id=?",
+                (other_fp,sid,other))
+        uses+=1
+        kept_raw=raw if uses<spec.max_restores else None
+        connection.execute("UPDATE npl3_checkpoints SET snapshot_json=?,fingerprint=?,uses=? WHERE session_id=? AND policy_id=?",
+            (kept_raw,_fingerprint(world,sid,key,0,uses,kept_raw),uses,sid,key))
+        changed=connection.execute(
+            "UPDATE game_sessions SET turn_count=0,world_state_json=?,current_turn_json=?,history_json=?,runtime_metadata_json=?,updated_at=? WHERE id=? AND turn_count=?",
+            (_encode(restored.model_dump(mode="json")),_encode(obj["turn"]),_encode(obj["history"]),
+             _encode(retained.model_dump(mode="json")),now,sid,accepted.turn_index))
+        if changed.rowcount!=1:
+            raise ValueError("automatic reset CAS failed")
+        from app.repositories.contest_audits import validate_contest_history
+        from app.repositories.composition_audits import validate_composition_history
+        validate_contest_history(connection,sid,world,review,restored,0)
+        validate_composition_history(connection,sid,world,review,restored,0,full=True)
+        validate_loop_binding(connection,sid,world,restored)
+        return True
+    return False
