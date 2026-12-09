@@ -6,7 +6,7 @@ from typing import Literal
 from pydantic import Field
 from app.domain.entities import DomainModel, EntityRef, ComponentInstance, EntityState
 from app.schemas import WorldEventRecord, Choice
-from app.services import urs_rights as u
+from app.services import urs_rights as u, urs_investment as investment
 
 MAX_SIGNATURES = 64
 CONSENT_TTL_MINUTES = 1440
@@ -20,6 +20,7 @@ class Signature(DomainModel):
     minute: int = Field(ge=0)
     settled: bool
     reset: Literal["stale", "expired", "withdrawn"] | None = None
+    quote: investment.Quote | None = None
 
 
 def _signature_data(r):
@@ -43,6 +44,7 @@ def validate_terms(world, entries, people, organizations):
                                  for _, s in entries.values()) else {}
     from app.services.urs_capital import validate_policies
     validate_policies(world,entries)
+    investment.validate_policies(world,entries,people,organizations)
     bound = set()
     for _, s in entries.values():
         for fid, office in s.representatives.items():
@@ -240,7 +242,7 @@ def _event_id(pool, r):
 
 
 def _event(state, e, s, r):
-    term = s.terms[r.term]
+    term = investment.terms(s,r.quote) if r.quote else s.terms[r.term]
     audience = sorted({r.actor, *(x.id for x in _required(s,term).values() if x.kind=="character")})
     message = ("旧同意已失效，须重新独立确认。" if r.reset in {"stale","expired"} else
                "已撤回待签事项，未发生权益或资金转移。" if r.reset=="withdrawn" else
@@ -261,6 +263,7 @@ def replay(world,state,*,through_turn=None):
     current = dict(entries)
     snapshot = None
     seen, started, completed, used_turns = {}, {}, set(), set()
+    quotes, completed_periods = {}, set()
     people = {c.id for c in world.world_bible.characters}
     timeline = sorted((r.turn,key,r) for key, rs in journals.items() for r in rs)
     events = {ev.id:ev for ev in state.events}
@@ -271,8 +274,16 @@ def replay(world,state,*,through_turn=None):
             raise ValueError("invalid rights signature chronology")
         used_turns.add(turn)
         e,s = current[key]
-        t = s.terms.get(r.term)
         pair = (key,r.term)
+        if r.quote is not None:
+            if r.term!=investment.identity(r.quote) or r.term in s.terms or (key,r.quote.period) in completed_periods:
+                raise ValueError("invalid or repeated investment quote")
+            t=investment.validate_quote(world,state,s,r.quote,turn)
+        else:
+            t=s.terms.get(r.term)
+        if pair in quotes and quotes[pair]!=r.quote:
+            raise ValueError("pending investment quote changed")
+        quotes[pair]=r.quote
         if t is None or pair in completed:
             raise ValueError("invalid or repeated reviewed term")
         required = _required(s,t)
@@ -310,10 +321,13 @@ def replay(world,state,*,through_turn=None):
         if r.reset:
             seen.pop(pair)
             started.pop(pair)
+            quotes.pop(pair)
         elif r.settled:
             current[key]=(e,_units(s,t))
             u._reject_cycles(u._ownership_edges(current))
             completed.add(pair)
+            if r.quote:
+                completed_periods.add((key,r.quote.period))
     for key,(e,s) in current.items():
         if _canonical(rows[key]) != _canonical(_row(e,s,journals[key],_capital(state,key))):
             raise ValueError("rights changed without an accepted transition")
@@ -375,9 +389,9 @@ def _check(world,state,key,term,principal,actor,*,autonomous):
     from app.services.npl3_life import dead
     from app.services.oae_operations import clock
     e,s=replay(world,state)[key]
-    t=s.terms[term]
     _,_,journals=_read(world,state)
     journal=journals[key]
+    t,quote=investment.resolve(world,state,s,journal,term)
     if not _turn_available(state,journals,journal):
         raise ValueError("rights turn or journal unavailable")
     active=_active(journal)
@@ -393,12 +407,15 @@ def _check(world,state,key,term,principal,actor,*,autonomous):
         or not actor or autonomous!=(actor!=_player(world))
         or _signer(world,state,s,t,principal)!=actor):
         raise ValueError("current independent rights consent required")
-    if autonomous and (t.npc_values.get(actor,0)<=0 or next(c for c in world.world_bible.characters if c.id==actor).simulation_tier=="background"):
+    if autonomous and (not investment.interest(world,state,s,t,principal,actor,quote) or next(c for c in world.world_bible.characters if c.id==actor).simulation_tier=="background"):
         raise ValueError("NPC has no positive reviewed interest")
     if t.operation=="inherit" and not dead(world,state,t.source.id):
         raise ValueError("succession requires actual death")
     if any(r.principal.storage_key not in required or _signer(world,state,s,t,r.principal)!=r.actor for r in old):
         raise ValueError("earlier consent no longer authorized")
+    if quote and (state.entity_attributes[t.recipient.storage_key][s.cash_attribute]-t.cash<s.investment_policy.investor_reserve
+        or state.entity_attributes[s.target.storage_key][s.cash_attribute]+t.cash>s.investment_policy.cash_target):
+        raise ValueError("investment budget no longer valid")
     complete=_ready(world,s,t,{r.principal.storage_key for r in old}|{principal.storage_key})
     if not complete and len(journal)>=MAX_SIGNATURES-1:
         raise ValueError("reserve final journal slot for completion or reset")
@@ -412,7 +429,7 @@ def _check(world,state,key,term,principal,actor,*,autonomous):
     for (p,k),v in changes.items():
         checked_integer_add(_account(world,k),state.entity_attributes[p][k],v)
     return e,s,t,journal,updated,changes,Signature(term=term,principal=principal,actor=actor,
-        turn=state.turn_index,minute=clock(state),settled=complete)
+        turn=state.turn_index,minute=clock(state),settled=complete,quote=quote)
 
 
 def parse_command(text):
@@ -449,16 +466,16 @@ def _reset(world,state,actor,command,*,autonomous):
     from app.services.oae_operations import clock, append_receipt
     key,term,principal,reason=command
     e,s=replay(world,state)[key]
-    t=s.terms[term]
     _,_,journals=_read(world,state)
     journal=journals[key]
+    t,quote=investment.resolve(world,state,s,journal,term)
     old=_active(journal).get(term,[])
     if not old or not _turn_available(state,journals,journal):
         raise ValueError("no resettable pending term")
     if reason=="withdrawn":
         if (autonomous or actor!=_player(world) or principal.storage_key not in _required(s,t)
             or _signer(world,state,s,t,principal)!=actor
-            or principal not in {r.principal for r in old}):
+            or principal.storage_key not in {r.principal.storage_key for r in old}):
             raise ValueError("withdrawal requires current signing principal")
     else:
         # System expiry/invalidation records the prior signer as evidence,
@@ -468,7 +485,7 @@ def _reset(world,state,actor,command,*,autonomous):
             raise ValueError("no objective stale or expired consent")
         actor=old[0].actor
     r=Signature(term=term,principal=principal,actor=actor,turn=state.turn_index,
-        minute=clock(state),settled=False,reset=reason)
+        minute=clock(state),settled=False,reset=reason,quote=quote)
     out=state.model_copy(deep=True)
     out.entity_states=[x for x in out.entity_states if x.ref!=e.ref]+[_row(e,s,[*journal,r],_capital(state,key))]
     event=_event(state,e,s,r)
@@ -490,14 +507,15 @@ def autonomous_candidate(world,previous,state):
         if not _turn_available(state,journals,journals[key]):
             continue
         for term,old in _active(journals[key]).items():
-            reason=_reset_reason(world,state,s,s.terms[term],old)
+            t,_=investment.resolve(world,state,s,journals[key],term)
+            reason=_reset_reason(world,state,s,t,old)
             if reason:
                 return None,(key,term,old[0].principal,reason)
     keys=sorted(entries)
     offset=state.turn_index%len(keys)
     for key in (keys[offset:]+keys[:offset])[:4]:
         _,s=entries[key]
-        for term,t in sorted(s.terms.items()):
+        for term,(t,quote) in sorted(investment.choices(world,state,s,journals[key]).items()):
             for principal in _required(s,t).values():
                 try:
                     actor=_signer(world,state,s,t,principal)
@@ -521,15 +539,17 @@ def player_choices(world,state):
     _,_,journals=_read(world,state)
     for key,(_,s) in replay(world,state).items():
         for term in _active(journals[key]):
-            for principal in _required(s,s.terms[term]).values():
-                if (player and _signer(world,state,s,s.terms[term],principal)==player
-                    and principal in {r.principal for r in _active(journals[key])[term]}):
+            t,_=investment.resolve(world,state,s,journals[key],term)
+            for principal in _required(s,t).values():
+                if (player and _signer(world,state,s,t,principal)==player
+                    and principal.storage_key in {r.principal.storage_key for r in _active(journals[key])[term]}):
                     from app.services.oae_operations import digest
                     label=f"权益 撤回 {key} {term} {principal.storage_key}"
                     out.append(Choice(id="urs-"+digest(label)[:32],label=label,intent="organization"))
                     if len(out)>=3:
                         return out
-        for term,t in s.terms.items():
+        probe=state.model_copy(update={"turn_index":state.turn_index+1})
+        for term,(t,quote) in investment.choices(world,probe,s,journals[key]).items():
             for principal in _required(s,t).values():
                 try:
                     # Next explicit turn has a new accepted revision.
@@ -576,7 +596,7 @@ def validate_continuation(world,before,after):
     key,r=additions[0]
     # Recompute exact economic effect against authoritative previous balances.
     _,s=replay(world,before)[key]
-    t=s.terms[r.term]
+    t=investment.terms(s,r.quote) if r.quote else s.terms[r.term]
     if r.settled:
         for (p,k),v in _cash_deltas(s,t).items():
             if after.entity_attributes[p][k]!=before.entity_attributes[p][k]+v:
