@@ -57,7 +57,7 @@ export function NpcLoopReviewPanel({world,busy,onEdit}:{world:WorldDefinition;bu
     <div>记忆继承者（最多8名，能力持有人必须选中）</div>
     {npcs.map(c=><label key={c.id} style={{display:"block"}}><input type="checkbox" checked={keepers.includes(c.id)}
       disabled={busy || c.id===owner || (!keepers.includes(c.id)&&keepers.length>=8)}
-      onChange={event=>setKeepers(old=>event.currentTarget.checked?[...old,c.id]:old.filter(id=>id!==c.id))}/>{c.name}</label>)}
+      onChange={event=>{const checked=event.currentTarget.checked;setKeepers(old=>checked?[...old,c.id]:old.filter(id=>id!==c.id));}}/>{c.name}</label>)}
     <label>自动重置条件 <select aria-label="自动重置条件" value={trigger} disabled={busy} onChange={event=>setTrigger(event.currentTarget.value as Trigger)}>
       <option value="elapsed">游戏时间到期</option>
       <option value="owner_death">持有人死亡</option>
