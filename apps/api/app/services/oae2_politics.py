@@ -90,7 +90,7 @@ def proposals_for(world, previous, state):
     from app.services.npl3_life import dead_ids
     if state.turn_index != previous.turn_index+1 or not 0 < clock(state)-clock(previous) <= 720:
         return ()
-    if any(e.turn_index==state.turn_index and e.id.startswith(("oae2-life-","oae2-social-","oae2-gov-",PREFIX))
+    if any(e.turn_index==state.turn_index and e.id.startswith(("oae2-life-","oae2-social-","oae2-gov-","oae2-campaign-",PREFIX))
            for e in state.events):
         return ()
     # Avoid projecting old/unconfigured worlds merely for an optional consumer.
