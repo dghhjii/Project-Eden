@@ -181,3 +181,20 @@ def test_zero_influence_dynamic_faction_can_risk_cohesion_and_win_or_lose():
         if len(outcomes)==2:
             break
     assert outcomes=={"win","loss"}
+
+
+def test_accepted_rivalry_creates_bounded_personally_known_intelligence():
+    from app.services.oae2_politics import _intelligence
+    world,state=case()
+    for p in world.world_bible.mechanics[CONFIG]["organizations"].values():
+        p["politics"]["weights"]={"influence":10,"intelligence":1}
+    assert _intelligence(state,"mira","rival")==0
+    _,_,after,event=settle(world,state)
+    assert _intelligence(after,"mira","rival")==5
+    assert _intelligence(after,"advisor","guild")==5
+    assert _intelligence(after,"hero","rival")==0
+    baseline=primary(world,after,15)
+    p,=proposals_for(world,after,baseline)
+    assert actual_power(world,baseline,p)==(
+        1+10*row(baseline,"guild").influence+5,
+        1+10*row(baseline,"rival").influence+5)
