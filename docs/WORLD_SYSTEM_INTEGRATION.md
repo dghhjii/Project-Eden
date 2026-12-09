@@ -18,3 +18,6 @@
 - 第二切片 [CI 48319794401](https://github.com/dghhjii/Project-Eden/actions/runs/48319794401) 82 passed。第三切片 2053283 [CI 48321172678](https://github.com/dghhjii/Project-Eden/actions/runs/48321172678) 198 passed：普通及 NPC 数学等待复用 OAE2 调度，后者覆盖有界 N03/N04/N05/N10、NPL3、AME/URS、F7/N09；新 NPC composition audit v5 绑定集成重放，旧 v4 独立保留原有投影及市场评分，不迁移 SQLite 表。
 - 第四切片：UR​​S 常设分配回执仅在真实共同知情且市场来源可核验时引用实际前期 AME 事件；F7 直接因果图消费，不扩张知情范围，旧无因果回执兼容。NPL3 市场边缘在同一游戏分钟的零时间命令后仍可消费；机制自身 last_turn / acquisition / transfer / creation 约束禁止重复及回溯授予。
 - 验收范围：正常/专用/等待回合、真实 F7/NPL/OAE/AME/URS 消费、保存复算；不保证任意动态配置/任意战斗与市场效果自动相连。复杂历史裁剪无法精确复算时继续安全排他；全局跨回合性能、动态实体/时间循环及五题材组合由 WSI03/04 验证。
+
+### WSI01/02 定向通过（2026-12-09）
+冻结源码/测试 SHA `61015318130339f23ae108e1f40fa4933ec51ca7`，实际 checkout 匹配，[CI 48322063043](https://github.com/dghhjii/Project-Eden/actions/runs/48322063043) 201 passed / 0 failed / 1 warning（25.17s）。真实 saved/ephemeral API、市场与收益同回合、饱和历史、知情及防伪造、NPL 条件跨零时间命令、U11 NPC 等待与审计、F7 线程均在专项范围内。WSI01/02 有界实现完成；整个 WSI 尚未退出。下一步 WSI03，再 WSI04 集中验收。未进行全量、真实 provider、真实玩家存档访问。

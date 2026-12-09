@@ -1,11 +1,12 @@
 # Project Eden — ACTIVE_WORK
 
-## 2026-12-09 — WSI01/02 CANDIDATE / targeted regression pending
+## 2026-12-09 — WSI01/02 IMPLEMENTED / TARGETED_PASS; WSI03 READY
 
-- 用户明确要求启动全系统集成；WCS 已正式退出。独立分支 `wsi/world-system-integration-20261209`，基线 `6510b20a2e983ef05a3474ec2e8844756dbe21bc`；实际远端 HEAD 为准。UI2 与 F10 暂不启动，先完成 WSI。详见 [WSI](docs/WORLD_SYSTEM_INTEGRATION.md)。
-- 首次切片：正常回合有序尝试 URS 后 AME、保留全部市场周期及 F3/CAS 精确逆向重放；无法安全联合结算时保持旧排他行为。新增 saved/ephemeral HTTP、资金守恒和伪造拒绝测试候选；初验 [CI 48317839729](https://github.com/dghhjii/Project-Eden/actions/runs/48317839729) 77 passed / 3 failed，三项新增联动断言均未取得权益回执。候选修复：逆向市场数量重放不能复原 AME 库存写入附带的 last_updated_turn；仅对真实市场回执涉及方规范化该非经济时间戳，保留其他状态精确比较；新增直接中间态断言以定位后续失败。未宣称修复通过。下一动作：核实精确 SHA 的 WSI 专项，之后继续 WSI01 专用命令及跨回合调度。不得全量验收或合并尚未完成的 WSI。
+- 用户要求完成 WSI01/02，已完成有界实现。唯一分支 `wsi/world-system-integration-20261209`，WCS 已验收基线 `6510b20a2e983ef05a3474ec2e8844756dbe21bc`。源码/测试冻结候选 `61015318130339f23ae108e1f40fa4933ec51ca7`，[CI 48322063043](https://github.com/dghhjii/Project-Eden/actions/runs/48322063043) API job 148366985145 精确 checkout，201 passed / 0 failed / 1 warning（25.17s）。先前 80/82/198 项专项仅历史证据，不累加。
+- WSI01：普通回合与 NPC 数学等待共用 OAE2 结算，NPC 等待补 N03/N04/N05/N10、F7/N09；七类专用零时间命令接入已接受事实的派生收束；URS 与 AME 同回合有序结算、CAS 分离复算、饱和事件回执有界恢复；NPC composition audit 新 v5，旧 v4 保持原投影。WSI02：真实市场交易知情投影进入 F7 与 OAE2 政治情报；URS 委派效用进入交易与政治评分；市场→权益收益真实共同知情因果边；NPL3 市场条件跨零时间命令有界消费。全部仍使用同一世界状态/时钟/事务，不新增 provider 或 SQLite 表。
+- 边界：复杂历史剪裁无法精确逆向时保留原安全排他；不保证任意动态配置、任意战斗和市场均有因果闭环；没有运行全量、Web、Windows 或真实 provider。WSI03 接续动态实体、组织、市场、权益、特殊机制/回档及存档兼容；WSI04 五题材真实组合、长程/性能和整体统一验收；之后才 UI2/F10。详见 [WSI](docs/WORLD_SYSTEM_INTEGRATION.md)。不得重开已通过的 WSI01/02，若后续组合发现真实缺陷则定向修复。当前交接纯文档 [skip ci]，不冒充新的测试树。
 
-## 2026-12-09 — WCS COMPLETED / UI2 READY
+## 历史 2026-12-09 — WCS COMPLETED / 原 UI2 READY（已由 WSI 插入决定替代）
 
 - WCS01–04 已正式有界退出：[PR #325](https://github.com/dghhjii/Project-Eden/pull/325) 合并提交 `1bc837c80a8ee6d4a23c1749409e8be22fd2ecd1`；冻结 head `1e28bd6eb98718bb2fdbc246efef5cfb1a64c912`，原 main `40840caa0912ed26d683221bce2f36004613f9ef`，实际测试快照 `91767050a138e535c39746967674b7acb1b0c958`。compare 核实 head→测试快照及 head→实际合并无文件差异。[CI 48313911255](https://github.com/dghhjii/Project-Eden/actions/runs/48313911255) 三任务 success；API job 148338075720：5365 passed / 0 failed / 3 skipped / 81 warnings，693.89s；Web job 148338075457：43 passed / 0 failed，含五题材真实浏览器构筑确认；Windows job 148338074798 success。初验 CI 48309390086 的 10 项失败均已修复：v14 版本断言和新增空字段破坏旧世界审计摘要，修复保留非空字段完整性绑定与原历史审计验证；专项 CI 48313896689 56 passed（不累加）。合并与后续纯文档使用 [skip ci]，不重复全量。边界：真实 provider 质量/实际账单留 F10，API 重启后未确认手动修订受 F5 内存工作区限制；没有真实玩家存档或真实 provider。下一唯一阶段 UI2，尚未开始。
 - 下一动作：读取 main 最新统一入口与 [UI2 专项](docs/UI_2_ARCHITECTURE.md)，创建唯一 UI2 分支，直接实施 UI01–UI07，不重复 WCS 已验收功能；F10 不提前。以下为历史交接，不再执行。
@@ -239,6 +240,4 @@
 
 - 最新事件出生复验 CI 48101200743：219 passed / 1 failed，根因是验证父母引用时将不可哈希 EntityRef 放入 set；已改为按列表逐项比较。此前直接候选/F3扩展目录/历史因果诊断均已执行，修复版待专项复验。
 
-WSI01 首次修复候选 5f645eb [CI 48318330497](https://github.com/dghhjii/Project-Eden/actions/runs/48318330497) 80 passed / 0 failed。第二切片：经济尾部前移到 F7/N09，专用命令派生收束，饱和历史有界复算、真实知情交易报告及 URS 委派效用消费。待专项结果，不宣称 WSI01/02 正式退出。下一动作核实精确 SHA，修复真实缺陷。
 
-WSI01/02 第二切片 1a6bf08 [CI 48319794401](https://github.com/dghhjii/Project-Eden/actions/runs/48319794401) 82 passed；第三切片 205328351a535d2511618444336db567faed8044 [CI 48321172678](https://github.com/dghhjii/Project-Eden/actions/runs/48321172678) 198 passed / 0 failed / 1 warning（20.02s）。本候选增加 URS→AME 精确知情因果、NPL3 市场边缘跨零时间命令、真实组合/API测试；待专项复验，不提前 WSI03 或全量验收。
