@@ -583,7 +583,10 @@ def saved_mechanisms(session_id: str):
         session=get_session(session_id,read_only=True)
         if session is None:
             raise HTTPException(status_code=404,detail="存档不存在。")
-        return npl3_configuration.panel(session["world"],session["world_state"])
+        from app.repositories.npl3_checkpoints import panel as rewind_panel
+        data=npl3_configuration.panel(session["world"],session["world_state"])
+        data["rewinds"]=rewind_panel(session)
+        return data
     except (ValueError,TypeError,KeyError):
         raise HTTPException(status_code=409,detail="机制面板当前不可用。") from None
 
@@ -834,7 +837,8 @@ async def create_session_turn_endpoint(
             if rewind is not None:
                 session=execute_rewind(session_id,*rewind,request_id=request.request_id)
                 return SessionTurnResponse(turn=session['current_turn'],world_state=session['world_state'],
-                    session_id=session_id,turn_index=session['turn_count'],model='local-rule-engine',cache=CacheMetrics())
+                    session_id=session_id,turn_index=session['turn_count'],model='local-rule-engine',cache=CacheMetrics(),
+                    rewind_history=session['history'])
             return await _create_session_turn(session_id, request)
     except TurnRequestIdentityError as exc:
         raise _turn_identity_http_error(exc) from exc
