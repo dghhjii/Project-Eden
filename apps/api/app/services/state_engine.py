@@ -93,6 +93,8 @@ def create_initial_world_state(
     initialize_markets(world,state)
     from app.services.urs_rights import initialize as initialize_rights
     initialize_rights(world, state)
+    from app.services.wcs_pipeline import apply_initial_relations
+    apply_initial_relations(world,state)
 
     if opening_turn is None:
         return state
