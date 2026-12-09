@@ -234,14 +234,20 @@ def prepare_graded_runtime(
     channels, gates, details = [], [], []
     seen_spaces = set()
     for item in ordered:
-        rule = package.actions.get(item.source_rule_id)
+        # The reviewed grade binding and settlements remain immutable. Each
+        # source independently projects authorized outer check parameters;
+        # source replay identities bind the exact effective configuration.
+        from app.services.npl3_modifiers import project_package
+        effective_package=project_package(context.world,context.state,package,
+            request.actor_ref.id,item.source_rule_id,graded_source=True)
+        rule = effective_package.actions.get(item.source_rule_id)
         check = None if rule is None else rule.objective_check
         if (not isinstance(check, ObjectiveCheckV2Spec) or rule.requires_target or rule.same_location
                 or rule.success_percent != 100):
             raise ValueError("channel requires real reviewed actor-only v2 source rule")
         if item.partial_difficulty_ticks > check.difficulty:
             raise ValueError("inverted reviewed difficulty")
-        values = v2_check_inputs(package, rule, raw)
+        values = v2_check_inputs(effective_package, rule, raw)
         space = resolve_attribute_space(package, check.capability_attribute, world.id)
         # Distinct mandatory channels, not duplicate aliases of one scale.
         scale_id = (space.world_id, space.definition.identity)
@@ -252,7 +258,7 @@ def prepare_graded_runtime(
         scale_digest = _hash([space.world_id, space.attribute_key, space.unit, scale_data,
                               space.minimum, space.maximum])
         source_identity = check_replay_identity(
-            package, item.source_rule_id, raw, location, world_id=world.id,
+            effective_package, item.source_rule_id, raw, location, world_id=world.id,
             scope=scope, attempt_id=attempt_id, actor_key=actor_key,
         )
         # Thresholds are not stored attribute values: may exceed base
@@ -265,12 +271,12 @@ def prepare_graded_runtime(
         post_cap = effective = None
         if passed:
             if isinstance(check, LayeredObjectiveCheckSpec):
-                projection = resolve_layered_projection(package, check, raw, location_id=location)
+                projection = resolve_layered_projection(effective_package, check, raw, location_id=location)
                 post_cap = projection.effective
                 if post_cap != space.definition.quantity(projection.capability, space.unit):
                     raise ValueError("layered projection scale mismatch")
             elif isinstance(check, MixedObjectiveCheckSpec):
-                projection = resolve_objective_check(package, rule, raw, location_id=location)
+                projection = resolve_objective_check(effective_package, rule, raw, location_id=location)
                 post_cap = space.definition.quantity(projection.capability, space.unit)
             else:
                 post_cap = space.quantity(values[check.capability_attribute])
