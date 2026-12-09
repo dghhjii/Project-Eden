@@ -125,3 +125,65 @@ def evolve(policy, cursor, *, consumed, research_used):
     receipt = EvolutionReceipt(opening=cursor, household_need=demand,
         research_used=research_used, births=born, deaths=deaths, moved=moved)
     return result, receipt
+
+
+class CreditPolicy(DomainModel):
+    """One explicitly reviewed standing advance; never creates market cash."""
+    faction: StrictStr = Field(pattern=r"^[A-Za-z0-9_-]{1,54}$")
+    actor: StrictStr = Field(min_length=1, max_length=64)
+    principal: StrictInt = Field(ge=1, le=10**8)
+    draw_below_cash: StrictInt = Field(ge=1, le=10**9)
+    interest_bp: StrictInt = Field(default=0, ge=0, le=BP)
+    delay_periods: StrictInt = Field(default=1, ge=1, le=120)
+    installment: StrictInt = Field(ge=1, le=10**9)
+
+    @property
+    def total(self):
+        return self.principal + self.principal * self.interest_bp // BP
+
+
+class CreditState(DomainModel):
+    draw_period: StrictInt | None = Field(default=None, ge=1)
+    balance: StrictInt = Field(default=0, ge=0, le=2*10**8)
+    repaid: StrictInt = Field(default=0, ge=0, le=2*10**8)
+    missed_periods: StrictInt = Field(default=0, ge=0, le=10**12)
+
+
+class CreditReceipt(DomainModel):
+    opening: CreditState
+    draw: StrictInt = Field(default=0, ge=0, le=10**8)
+    due: StrictInt = Field(default=0, ge=0, le=2*10**8)
+    paid: StrictInt = Field(default=0, ge=0, le=2*10**8)
+
+
+def validate_credit(policy, cursor, period):
+    if cursor is None:
+        raise ValueError("missing credit cursor")
+    if cursor.draw_period is None:
+        if cursor != CreditState():
+            raise ValueError("unfunded credit")
+    elif (cursor.draw_period > period or cursor.balance + cursor.repaid != policy.total
+          or cursor.missed_periods > max(0, period - cursor.draw_period - policy.delay_periods + 1)):
+        raise ValueError("invalid credit balance")
+
+
+def credit_due(policy, cursor, period):
+    if cursor.draw_period is None or period < cursor.draw_period + policy.delay_periods:
+        return 0
+    return min(cursor.balance, policy.installment)
+
+
+def credit_result(policy, cursor, period, *, draw=0, paid=0):
+    validate_credit(policy, cursor, period)
+    due = credit_due(policy, cursor, period)
+    if (draw not in (0, policy.principal) or draw and cursor.draw_period is not None
+            or not 0 <= paid <= due or draw and paid):
+        raise ValueError("invalid credit settlement")
+    result = cursor.model_copy(update={
+        "draw_period": period if draw else cursor.draw_period,
+        "balance": policy.total if draw else cursor.balance - paid,
+        "repaid": cursor.repaid + paid,
+        "missed_periods": cursor.missed_periods + int(paid < due),
+    })
+    validate_credit(policy, result, period)
+    return result, CreditReceipt(opening=cursor, draw=draw, due=due, paid=paid)
