@@ -1,5 +1,12 @@
 # Project Eden — ACTIVE_WORK
 
+## 2026-12-09 — NPL3-04 IN_PROGRESS / E19 AND G10 TARGETED_ACCEPTED
+- 用户继续开发，仍仅 NPL3 整体完成时全量。唯一分支 `npl3/custom-mechanisms-20261208`。本次完成 E19 普通行动自动候选与 G10 玩家可见表现/知情范围；最后生产/类型/专项候选 `ef2863f2e8e5922f509005f73399968640612879`，新增浏览器候选 `7c0f10cf67f3b551efa659a94ccff77522d2ac32`，后续仅文档。以实际远端 HEAD 为准。
+- E19：`automation`、`auto_rule_ids` 1–8个有序普通规则，明确使用时选择当前 F8 合法行动（含实际能力门禁），经过普通 F2/F3 回合真实时间/成本/效果/回执/保存；首选不可用按顺序换项，实际失败也按一次已结算行动记账。禁止目标、高影响、专用晋升/剧情组合/对抗，暂停、无候选、耗尽次数拒绝。每次自动行动均由玩家显式触发，不后台无限挂机。首验8通过1失败因测试夹具超既有20总效果门槛，修正夹具不放松生产门槛；[CI 48206337469](https://github.com/dghhjii/Project-Eden/actions/runs/48206337469) `8cf41edc48cd215837ad8739574f77b045a1610d` 10通过0失败1警告2.70s。
+- G10：可选名称、系统/自然叙事/人格化及三语气；默认私人收据不改，公开只产生实际接受的泛化事件、仅实际活着的在场/选定见证者获知，不泄露私有属性/鉴定/预知。模型不得擅自公开，后续编辑不追改旧事实。React 统一面板设置，旧指纹兼容。最终 [CI 48206933342](https://github.com/dghhjii/Project-Eden/actions/runs/48206933342) `ef2863f2e8e5922f509005f73399968640612879` 14 passed/0 failed/1 warning/4.22s，job 147973072756；Web typecheck job 147973073224 通过。独立 SHA 不累加。
+- 已新增真实浏览器用例（设计/拒绝/确认/自动行动/人格与选定知情/暂停/重载），隔离真实 SQLite，外部网络禁止。对应 [CI 48207188082](https://github.com/dghhjii/Project-Eden/actions/runs/48207188082) `7c0f10cf67f3b551efa659a94ccff77522d2ac32`；截至交接时浏览器依赖安装中，尚未确认结果。先读取此精确运行结果，不重复已通过专项。
+- 后续继续04，按原 §6 E01–E20 真实配置/执行/呈现/保存恢复覆盖矩阵收口，核对剩余跨题材、长程及性能证据；仅全部 NPL3 功能收口后统一全量验收与正式退出，才进 OAE2。当前无全量、无真实 provider/真实玩家存档、无 main 合并。已通过能力不重做。
+
 ## 2026-12-09 — NPL3-04 IN_PROGRESS / FAMILY LIFECYCLE AND DESIGN PANEL TARGETED_ACCEPTED
 - 延续上一聊天的唯一开发分支 `npl3/custom-mechanisms-20261208`。用户要求继续开发、NPL3 整体完成才全量；本次实作家庭延迟出生及04配置/面板。最后代码/测试/定向工作流冻结 `009cfa9c4cee4f70ee532c8ecfa9dbc410ab9703`；之后仅文档提交。以远端 HEAD 为准。
 - 重复生育：审核 `gestation_minutes`（默认0、最大5256000）复用已接受家庭行动、时钟、原生模板槽；正值先保存待结算、到期才创建真实子女及亲属边，拒绝重叠计划，按 repeat_limit 重复，已审核父母死亡时终止且不返还槽。即时/延迟重复、迁移、重叠、终止均专项通过。[CI 48203934326](https://github.com/dghhjii/Project-Eden/actions/runs/48203934326)，SHA `2057a8da0efe58ef0ff9e0e45bb4d00a4993a797`，50 passed / 0 failed / 1 warning，5.28s；后续空计划快路径优化随04专项回归通过。不含医学模拟。
