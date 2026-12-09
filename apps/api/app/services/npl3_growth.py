@@ -73,6 +73,9 @@ def feedback_receipt(world,previous,state,owner,spec,receipts):
     for scope in {scope for scope,_ in reads}:
         if scope.startswith("organization_members:"):
             selector=ScopeSelector(kind="organization_members",id=scope.split(":",1)[1])
+            from app.services.oae_organization import policies
+            if selector.id not in policies(world):
+                raise ValueError("growth feedback requires reviewed organization office authority")
             before={r.id for r in select_refs(world,previous,owner,selector)}
             after={r.id for r in select_refs(world,state,owner,selector)}
             grants[scope]={actor:set(spec.member_reads) for actor in before&after
