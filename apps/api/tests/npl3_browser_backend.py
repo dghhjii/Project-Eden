@@ -1,4 +1,5 @@
 """NPL3 browser fixture: isolated real SQLite/F3; external network forbidden."""
+from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import socket
@@ -14,7 +15,7 @@ def main():
             patch.setenv("JEV_ENABLED","false")
             from app import main as api
             from app.repositories.sessions import create_session
-            from app.services import llm_client,jev_simulation
+            from app.services import llm_client,jev_simulation,world_compiler
             from test_npl3_configuration import OfflineJev
             from test_npl3_presentation import case
             from test_npl3_mechanism import OPENING
@@ -29,6 +30,18 @@ def main():
             patch.setattr(api,"direct_story_turn",no_story)
             patch.setattr(api,"JevClient",OfflineJev)
             patch.setattr(jev_simulation,"JevClient",OfflineJev)
+            # Only the compiler output is a deterministic synthetic fixture.
+            # The review revision, confirmation, save and reset stay real.
+            compile_candidate=world_compiler.compile_world_candidate
+            class Disabled:
+                configured=False
+            patch.setattr(world_compiler,"OpenAICompatibleClient",Disabled)
+            async def synthetic_compile(request):
+                candidate=await compile_candidate(request)
+                fixture,_=case()
+                fixture.id=candidate.world.id
+                return replace(candidate,world=fixture)
+            patch.setattr(world_compiler,"compile_world_candidate",synthetic_compile)
             world,_=case()
             from app.domain.entities import EntityDefinition,EntityRef,EntityProvenance,ComponentInstance
             from app.repositories.npl3_checkpoints import KIND,CONFIG
