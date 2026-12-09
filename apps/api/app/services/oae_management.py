@@ -46,6 +46,8 @@ def organization_view(world, state, faction_id):
         for profile in authority_view["own_authority"].values():
             if profile["exclusive_controller"]!=player:
                 profile.pop("exclusive_controller")
+            # Incoming private trust is not necessarily known by its target.
+            profile.pop("subordinate_count",None)
     return {**authority_view,**({"known_merit":{x:merit(state,faction_id,x,viewer=player) for x in sorted(members)}}
                if configured[faction_id].merit else {}),
             "known_supporters":list(active_support(world,state,faction_id,viewer=player)),
