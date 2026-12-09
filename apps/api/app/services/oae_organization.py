@@ -10,6 +10,7 @@ from typing import Literal
 from pydantic import Field, StrictInt, StrictStr, StrictBool
 
 from app.domain.entities import DomainModel
+from app.services.oae2_governance import GovernancePolicy
 
 CONFIG = "eden_oae_organizations"
 Action = Literal["diplomacy", "trade", "intelligence", "sabotage",
@@ -87,6 +88,7 @@ class OrganizationPolicy(DomainModel):
     parent_id: StrictStr | None = Field(default=None, min_length=1, max_length=64)
     decision: LocalDecisionPolicy = Field(default_factory=LocalDecisionPolicy)
     politics: PoliticalPolicy | None = None
+    governance: GovernancePolicy | None = None
     # Reviewed goal -> ordered URE capability IDs. Rebound at creation/execution.
     recipe_templates: dict[StrictStr, list[StrictStr] | ReviewedRecipeTemplate] = Field(default_factory=dict, max_length=8)
     governance_intents: dict[StrictStr, GovernanceIntent] = Field(default_factory=dict, max_length=8)
@@ -124,6 +126,13 @@ def policies(world):
         if policy.politics is not None and (not any(policy.politics.weights.values())
                 or any(not 0 <= weight <= 10 for weight in policy.politics.weights.values())):
             raise ValueError("OAE invalid reviewed political weights")
+        gov=policy.governance
+        if gov is not None and (
+                any(not 0<=weight<=100 or characters[actor]!=1 for actor,weight in gov.weights.items())
+                or len(set(gov.offices))!=len(gov.offices)
+                or not set(gov.offices)<=set(policy.offices)
+                or gov.mode=="strength" and gov.strength_attribute is None):
+            raise ValueError("invalid reviewed governance policy")
         shift = policy.operating_shift
         if shift is not None and (
                 shift.start_minute + shift.minutes > 1440
