@@ -148,13 +148,23 @@ def autonomous_candidates(world,state,fid,members,offices,*,player,people,workin
         for proposer in sorted(electorate_now or {})[:16]:
             if proposer==player or proposer not in people or people[proposer].simulation_tier=="background":
                 continue
-            for target in sorted(members)[:16]:
+            from app.services.urs_foundation import mandate_for,nomination_source,delegated_interest
+            bound=mandate_for(world,state,fid)
+            available=set(members)
+            if bound and bound[1].delegation and office not in s.managed_offices:
+                from app.services.oae_organization import organization_roster
+                from app.services.urs_transactions import actor_for
+                for h in s.holders:
+                    if h.holder.kind=="faction" and actor_for(world,state,s,h.holder,target=fid)==proposer:
+                        available.update(organization_roster(world,state,h.holder.id)[0])
+            for target in sorted(available)[:16]:
                 if target==incumbent or target in working or dead(world,state,target):
                     continue
                 old=p.offices.get(offices.get(target,""))
                 if old and old.rank>=p.offices[office].rank:
                     continue
                 score=_trust(state,proposer,target)
+                score+=delegated_interest(world,state,fid,proposer,target,incumbent)
                 if p.merit:
                     score+=merit_bonus(state,fid,target,proposer,p.merit.appointment_weight)
                 if incumbent:
@@ -192,6 +202,13 @@ def validate_continuation(world,before,after):
         candidate.entity_states=[x for x in candidate.entity_states if not (
             x.ref.kind==gov.KIND and x.ref.id==gov.identity(receipt))]
         candidate.events=[e for e in candidate.events if e.id!=gov.identity(receipt)]
+        if receipt.kind=="resolution" and receipt.status=="passed" and original.motion.sponsor:
+            prior=next(r for r in before.faction_states if r.faction_id==original.faction)
+            row=next(r for r in candidate.faction_states if r.faction_id==original.faction)
+            expected=sorted(set(prior.member_character_ids)|{original.motion.candidate})
+            if sorted(row.member_character_ids)!=expected:
+                raise ValueError("delegated appointment membership not conserved")
+            row.member_character_ids=list(prior.member_character_ids)
         from app.services.urs_transactions import restore_replay_event_pressure
         restore_replay_event_pressure(before,after,candidate)
         projected_before=project_world(world,candidate)
