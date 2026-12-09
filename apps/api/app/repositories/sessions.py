@@ -68,6 +68,7 @@ def create_session(
     source_name: str = "",
     *, review_receipt: WorldReviewReceipt | None = None,
     expected_database_generation: int | None = None,
+    construction_task_id: str | None = None,
 ) -> dict[str, Any]:
     now = _now()
     session_id = "session-" + uuid.uuid4().hex[:16]
@@ -156,6 +157,9 @@ def create_session(
         )
         if review_receipt is not None and source_text and source_index is None:
             raise ValueError("Reviewed source indexing failed")
+        if construction_task_id:
+            from app.services.wcs_tasks import consume
+            consume(connection,construction_task_id,world,review_receipt)
 
     return {
         "session_id": session_id,
