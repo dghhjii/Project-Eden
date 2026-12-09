@@ -266,8 +266,9 @@ def project(world,state):
             a for a in spec.formal_actions if a in {"diplomacy","intelligence","internal_reform","other"}]
         root_policy=OrganizationPolicy.model_validate(raw[g["root"]])
         raw[key]=OrganizationPolicy(kind=g["kind"],parent_id=g["parent"],
-            politics=root_policy.politics, strength_attributes=root_policy.strength_attributes,
-            controlled_resources=root_policy.controlled_resources,
+            politics=root_policy.politics,
+            strength_attributes=root_policy.strength_attributes if root_policy.politics else {},
+            controlled_resources=root_policy.controlled_resources if root_policy.politics else {},
             offices={"leader":Office(title="负责人",actions=actions,rank=60)},
             assignments={g["leader"]:"leader"} if g["leader"] else {}).model_dump(mode="json")
     chars=[c.model_copy(update={"faction_ids":[*c.faction_ids,
