@@ -79,4 +79,4 @@ R04 latest [CI 48282142624](https://github.com/dghhjii/Project-Eden/actions/runs
 - 委派方的利益加入实际 D04 候选偏好及 OAE 本地工作/交易效用。依据现时代表关系、信任、已知功绩及制度份额估计边际效用；不保证绝对忠诚。当前代表可通过现有组织查询读到本方派驻席位及已有权限可知的功绩，不披露私人忠诚度和未知账本。可依法定游戏制度更换或罢免；不新增自动奖金或惩罚、真实政治强制交接引擎，不宣称派驻责任覆盖所有 NPL 行为类型。
 - 当前席位和委派来源随原 D01/D04 回放与 D10 组织基线保存。旧 motion identity 对默认无委派来源继续兼容。新任命在 F3 及 SQLite CAS 重核主体、候选、独立表决和成员变化。
 - [CI 48291632724](https://github.com/dghhjii/Project-Eden/actions/runs/48291632724) job 148260367300，候选 `b4dd96a7b406ca51832a9f94e990fa5ffce10d9e`：142 passed / 0 failed / 1 warning，30.08s；企业70/30、朝堂及宗门非产权根权力，实际外部提名与候选同意/拒绝、实际董事会任命执行负责人、撤任、信任影响效用。
-- 最新候选 `4d03fedbc9de1e09b5904f0db96ad5afe59f6e34` 增加授权监督查询、实际保存/临时 HTTP 以及真实 D10 compactor 恢复验证；[CI 48291956939](https://github.com/dghhjii/Project-Eden/actions/runs/48291956939) 尚待最终结果。未启动全量、未合并 main。
+- 最新候选 `4d03fedbc9de1e09b5904f0db96ad5afe59f6e34` 增加授权监督查询、实际保存/临时 HTTP 以及真实 D10 compactor 恢复验证；[CI 48291956939](https://github.com/dghhjii/Project-Eden/actions/runs/48291956939) job 148261469834：**144 passed / 0 failed / 1 warning，27.90s**，已核实通过。R05E 有界范围冻结；未启动全量、未合并 main。
