@@ -482,6 +482,8 @@ def append_turn(
         validate_rights_continuation(world_for_state,previous_state,projected_state)
         from app.services.urs_governance import validate_continuation as validate_rights_governance
         validate_rights_governance(world_for_state,previous_state,projected_state)
+        from app.services.urs_capital import validate_continuation as validate_capital_continuation
+        validate_capital_continuation(world_for_state,previous_state,projected_state)
         automatic_loop=any(p.reset_trigger is not None for p in rewind_policies(world_for_state).values())
         if automatic_loop:
             validate_loop_binding(connection,session_id,world_for_state,previous_state)
