@@ -1,10 +1,10 @@
 # Project Eden — OAE 2.0 动态组织与权力演化扩展
 
-**V1.7｜2026-12-09｜D01–D09 有界功能开发完成，专项通过；本轮禁止全量验收，等待用户指令**
+**V1.8｜2026-12-09｜D01–D09 GITHUB_ACCEPTED / COMPLETED**
 
 ## 1. 定位与顺序
 
-OAE1 已正式通过 PR #319（API 4975 passed，Web/Windows 通过），其有界组织经营、权限、效用和玩家管理继续使用。主要缺口是静态组织目录、N03 最多8个一次性预审核定义、有限治理及竞争，不将已验收的有界能力冒充自由演化。正式路线：F11 → OAE1 → NPL3 → OAE2 → WCS → UI2 → F10。NPL3 已正式退出（PR #320）；OAE2 正在实施，完整 OAE2 结束后才统一验收。不得重做 OAE1 或抢先开发 WCS/UI2。
+OAE1 已正式通过 PR #319（API 4975 passed，Web/Windows 通过），其有界组织经营、权限、效用和玩家管理继续使用。主要缺口是静态组织目录、N03 最多8个一次性预审核定义、有限治理及竞争，不将已验收的有界能力冒充自由演化。正式路线：F11 → OAE1 → NPL3 → OAE2 → WCS → UI2 → F10。NPL3 已正式退出（PR #320）；OAE2 已正式有界退出，下一阶段 WCS；不得重做已验收功能或提前开发 UI2。
 
 目标：在故事相关的有界世界中，让 NPC 自发创建正式组织/非正式派系，逐步招募、拉拢、倒戈、竞争、改革、分裂、兼并、继承、衰亡；不是预写固定事件，不建设无界宏观模拟器。NPC 在其真实知识、人格、目标、权限、资源及风险约束下自主选择，也可等待、失败、退出。题材差异通过审核规则表达。
 
@@ -143,3 +143,7 @@ OAE1 已正式通过 PR #319（API 4975 passed，Web/Windows 通过），其有�
 - [Run 48251764127](https://github.com/dghhjii/Project-Eden/actions/runs/48251764127)，最终生产树 `d619ac80113fb3e76a8b60bb5507864d0fed6972`：152 passed / 1 failed / 1 warning（30.07s）；剩余同一自主委托用例的夹具仅提高原始信任，原 `_trust` 还包含尊重及紧张，另一 NPC 的综合评价更高，实际委托行为成功但对象非期望。明确夹具综合态度后保留原断言。比较确认后续只改测试与定向工作流，无生产代码差异。
 - 最终源码/测试候选 `a549cb03f45a18371f5e57772a18062108e4f540`，[Run 48251969351](https://github.com/dghhjii/Project-Eden/actions/runs/48251969351)，job 148124299629，实际 checkout 和 rev-parse 精确匹配：**20 passed / 0 failed / 1 warning（6.73s）**，完整 D08/D09 专项；前一生产树直接回归除上述已修正夹具外全绿，不把两个不同 SHA 的数字累加为一个全量结果。验证四题材八条真实 saved/ephemeral HTTP 名义与实权分离、真实生产权限、功绩、撤销，授权到期、越权拒绝、直属及三层审批、上游失效、NPC 自主委托/审批/撤销、实际订单资金与资源限额、F2 直接消费者、旧授权不复活、固定合同及不可改写回执。
 - D01–D09 有界功能开发完成，D08/D09 TARGETED_ACCEPTED；本轮未执行项目全量/API、Web/Windows、真实 provider、真实玩家存档、规模长跑。等待用户明确统一验收指令，不重新开启 PR 或擅自合并/开始 WCS。
+
+## 13. 正式退出（2026-12-09）
+
+OAE 2.0 D01–D09 正式有界退出：PR #321 已合并，实际合并提交 `a828ee6c954cc73a43a55e1cfc1e1091d39b4a1e`；冻结 PR head `dffd666f2e361d2eae37702faae564fd0d5959bb`，基线 `03f8cec44981abdf40ebacc38630d72f97451a73`，三项工作实际 checkout 合并快照 `a0190383f14923f88e76a2f741671757918da165`。[CI 48252664035](https://github.com/dghhjii/Project-Eden/actions/runs/48252664035) 三任务 success；API job 148126751674：5240 passed / 0 failed / 3 skipped / 81 warnings，1068.64s；Web job 148126752781：typecheck、request identity、review browser、F8 synthetic product flow、production build 通过；Windows job 148126752189：启动、进程身份、SQLite、备份恢复、重启、幂等及关闭通过。三个 skip 为既有 U05 opt-in benchmark 1、未声明 effect 的 flag evidence 2。compare 核实 head→实际 merge 和 head→测试快照均无文件差异。合并提交 [skip ci] 避免重复全量，不宣称另一次 main CI 已通过。真实 provider、真实玩家存档未使用；OAE2 专门超长规模压力测试及无限自由行政模拟不在已实测范围。下一唯一阶段 WCS，尚未开始编码。
