@@ -38,9 +38,14 @@ def _policy_power(world, state, fid, actor, *, viewer=None, excluded=()):
     # Count unique actual supporters once. Support carries no institutional vote.
     strength_key = policy.strength_attributes.get(rule.action)
     support_strength = sum(max(0, min(MAX_POWER, v)) for supporter in pledges
-        if type(v := state.entity_attributes.get("character:"+supporter, {}).get(strength_key)) is int)
+        if type(v := state.entity_attributes.get("character:"+supporter, {}).get(strength_key)) is int) if viewer is None else 0
     row = next(r for r in state.faction_states if r.faction_id == fid)
+    # Personal reputation is distinct from committed backing: it is not
+    # a second count of pledged supporter strength. Incoming private attitudes
+    # are not available to the actor when estimating the odds.
+    reputation = profile["support"] if viewer is None else 0
     dims = {
+        "reputation": reputation,
         "authority": profile["office_rank"] or 0,
         "strength": max(0, min(MAX_POWER, profile["strength"] or 0)),
         "support": len(pledges)*10,
@@ -73,6 +78,11 @@ def proposals_for(world, previous, state):
         return ()
     if any(e.turn_index==state.turn_index and e.id.startswith(("oae2-life-","oae2-social-",PREFIX))
            for e in state.events):
+        return ()
+    # Avoid projecting old/unconfigured worlds merely for an optional consumer.
+    raw=world.world_bible.mechanics.get("eden_oae_organizations",{})
+    if not isinstance(raw,dict) or not any(isinstance(p,dict) and p.get("politics")
+            for p in raw.get("organizations",{}).values()):
         return ()
     world = project_world(world,state)
     configured = {fid:p for fid,p in policies(world).items() if p.politics and not retired(state,fid)}
@@ -140,12 +150,13 @@ def proposals_for(world, previous, state):
                     own=_policy_power(world,state,fid,actor,viewer=actor,excluded={opponent})
                     estimate=1+rule.opponent_prior+max(0,-attitude)
                     chance=_chance(own,estimate,rule.exponent)
-                    expected=(chance.numerator*rule.personal_reward
+                    expected_personal=(chance.numerator*rule.personal_reward
                         -(chance.denominator-chance.numerator)*rule.failure_loss)//chance.denominator
+                    expected_organization=(2*chance.numerator-chance.denominator)*rule.organization_reward//chance.denominator
                     ambition=_personal(people[actor],state,rule.action)
                     score=_utility(people[actor],state,p.decision,rule.action,
-                        expected+rule.organization_reward, allied=max(0,attitude)//10,
-                        risk=max(0,-attitude)//10)+rule.ambition_weight*ambition
+                        expected_organization, allied=max(0,attitude)//10,
+                        risk=max(0,-attitude)//10)+p.decision.personal_weight*expected_personal+rule.ambition_weight*ambition
                     if score<=0:
                         continue
                     key=PREFIX+digest([world.id,state.turn_index,fid,target,actor,opponent])[:40]
