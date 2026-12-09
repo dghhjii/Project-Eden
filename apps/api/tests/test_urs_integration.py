@@ -218,3 +218,76 @@ def test_real_http_external_shareholder_vote_and_own_view(offline,monkeypatch,sa
     if saved:
         restored=get_session(sid)["world_state"]
         assert restored==state
+
+
+def test_inherit_root_only_after_actual_life_expiry():
+    from app.domain.entities import EntityDefinition,EntityProvenance,ComponentInstance
+    from app.services import npl3_life as life
+    world=individual_world("古代王朝")
+    world.world_bible.mechanics["attributes"]["hp"]={"label":"生命","kind":"integer","default":10,"minimum":0,"maximum":10}
+    world.world_bible.entities=[
+        EntityDefinition(ref=ref(life.KIND,"life"),name="君主寿命",provenance=EntityProvenance(note="Synthetic reviewed life"),
+            components={life.CONFIG:ComponentInstance(type_id=life.CONFIG,data={
+                "owner_id":"mira","health_attribute":"hp","initial_age_years":79,"lifespan_years":80})}),
+        pool("throne",G,[(M,1)],["root_authority"],mode="exclusive",succession_rule="approved",
+            terms={"succession":term("inherit",M,H,1)})]
+    state=create_initial_world_state(world,OPENING)
+    state.day_index=366
+    state.minute_of_day=479
+    state.world_time="第 366 天 07:59"
+    assert not life.dead(world,state,"mira")
+    candidate=primary(world,state,0)
+    rejected,event=F3.apply_urs_rights(world,state,candidate,player_action="权益 同意 throne succession character:hero")
+    assert event is None and rejected==candidate
+    state=primary(world,state,1)
+    assert life.dead(world,state,"mira")
+    state=consent(world,state,"throne","succession",H)
+    assert u.has_right(world,state,H,G,"root_authority")
+    assert not u.has_right(world,state,M,G,"root_authority")
+    assert not u.has_right(world,state,H,G,"ownership")
+
+
+def test_group_distributions_move_cash_once_per_level_and_keep_entities_separate():
+    world=individual_world()
+    org=world.world_bible.mechanics[CONFIG]["organizations"]["guild"]
+    org["assignments"]={"worker":"manager"}
+    world.world_bible.mechanics["attributes"]["surplus"]={"label":"批准可分配额","kind":"integer","default":12,"minimum":0,"maximum":1000}
+    world.world_bible.entities=[
+        pool("subsidiary",G,[(B,100)],["ownership","vote","revenue"],cash_attribute="money",
+            distribution_budget_attribute="surplus",representatives={"guild":"manager","buyer":"manager"},
+            terms={"div":term("distribute",cash=9,npc={"worker":30,"mira":30})}),
+        pool("parent",B,[(H,100)],["ownership","vote","revenue"],cash_attribute="money",
+            distribution_budget_attribute="surplus",representatives={"buyer":"manager"},
+            terms={"div":term("distribute",cash=6,npc={"mira":30})})]
+    start=create_initial_world_state(world,OPENING)
+    state=consent(world,start,"subsidiary","div",B,"mira")
+    state=consent(world,state,"subsidiary","div",G,"worker")
+    assert amount(state,G)==amount(start,G)-9
+    assert amount(state,B)==amount(start,B)+9
+    assert amount(state,H)==amount(start,H)
+    state=consent(world,state,"parent","div",B,"mira")
+    state=consent(world,state,"parent","div",H)
+    assert amount(state,G)==amount(start,G)-9
+    assert amount(state,B)==amount(start,B)+3
+    assert amount(state,H)==amount(start,H)+6
+    assert sum(amount(state,x) for x in (G,B,H))==sum(amount(start,x) for x in (G,B,H))
+    assert u.indirect_ownership(world,state,H,G)==1
+
+
+def test_completed_rights_journal_stays_bounded_over_48_real_clock_turns():
+    world=individual_world()
+    world.world_bible.entities=[pool("equity",G,[(M,100)],["ownership","vote"],transfer_rule="consent",
+        cash_attribute="money",terms={"sale":term("transfer",M,H,60,8,{"mira":20})})]
+    state=create_initial_world_state(world,OPENING)
+    state=consent(world,state,"equity","sale",H)
+    state=consent(world,state,"equity","sale",M)
+    rows=[x.model_dump(mode="json") for x in state.entity_states if x.ref.kind==u.KIND]
+    for _ in range(48):
+        before=state
+        state=primary(world,state,15)
+        state,event=F3.apply_urs_rights(world,before,state)
+        assert event is None
+        tx.validate_continuation(world,before,state)
+    assert [x.model_dump(mode="json") for x in state.entity_states if x.ref.kind==u.KIND]==rows
+    assert migrate_world_state(world,state.model_dump(mode="json"))[0]==state
+    assert u.direct_fraction(world,state,H,G,"ownership")==Fraction(3,5)
