@@ -74,12 +74,20 @@ export async function requestActionOptions(world: WorldDefinition, state: WorldS
   return parseActionOptions(await response.json());
 }
 
+export interface MechanismPresentation {
+  name: string | null;
+  style: "system" | "narrative" | "persona";
+  tone: "neutral" | "warm" | "formal";
+  visibility: "private" | "co_present" | "selected";
+  recipients: string[];
+}
 export interface MechanismPanelData {
   revision: number;
   available: boolean;
   items: { key: string; name: string; details: string; commands: string[]; editable: boolean;
     configuration: Record<string, unknown>; count: number; experience: number; last_reward: string | null }[];
   family: { template_id: string; remaining_minutes: number }[];
+  disclosure_recipients: { id: string; name: string }[];
 }
 
 export interface MechanismDesign {
@@ -108,6 +116,7 @@ export async function requestMechanismPanel(world: WorldDefinition, state: World
   const data = await response.json() as MechanismPanelData;
   if (!Number.isSafeInteger(data.revision) || data.revision < 0 || typeof data.available !== "boolean" ||
       !Array.isArray(data.items) || data.items.length > 16 || !Array.isArray(data.family) ||
+      !Array.isArray(data.disclosure_recipients) || data.disclosure_recipients.some(item=>typeof item.id!=="string" || typeof item.name!=="string") ||
       data.items.some(item => !/^[A-Za-z0-9_-]{1,64}$/.test(item.key) || typeof item.details !== "string" ||
         !Array.isArray(item.commands) || item.commands.some(command => !["使用","暂停","恢复","删除","领取"].includes(command)))) {
     throw new Error("本机 API 返回的机制面板无效。");
@@ -116,9 +125,9 @@ export async function requestMechanismPanel(world: WorldDefinition, state: World
 }
 
 export async function requestMechanismDesign(world: WorldDefinition, state: WorldState | null, sessionId: string | null,
-  action: "create" | "edit", key: string, text: string): Promise<MechanismDesign> {
+  action: "create" | "edit", key: string, text: string, presentation?: MechanismPresentation): Promise<MechanismDesign> {
   if (!USE_LOCAL_API) throw new Error("机制配置需要本机 API。");
-  const body={action,key,text,request_id:globalThis.crypto?.randomUUID?.() ?? ("mechanism-"+Date.now()+"-"+Math.random().toString(36).slice(2)),
+  const body={action,key,text,presentation,request_id:globalThis.crypto?.randomUUID?.() ?? ("mechanism-"+Date.now()+"-"+Math.random().toString(36).slice(2)),
     ...(!sessionId ? {world,world_state:state ?? undefined} : {})};
   const response=await fetch(apiUrl(mechanismPath(sessionId)+"/design"),{
     method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)
