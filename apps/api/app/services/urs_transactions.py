@@ -93,6 +93,8 @@ def validate_terms(world, entries, people, organizations):
                 if s.target.kind != "faction":
                     raise ValueError("approved operation needs organizational issuer")
                 parties.append(s.target)
+            if t.operation in {"issue", "distribute"}:
+                parties.extend(h.holder for h in s.holders)
             if any(r.kind == "faction" and r.id not in s.representatives for r in parties):
                 raise ValueError("missing organization representative binding")
 
@@ -225,11 +227,15 @@ def replay(world,state,*,through_turn=None):
         if t is None or pair in completed:
             raise ValueError("invalid or repeated reviewed term")
         required = _required(s,t)
+        if any(k[0]==key and k!=pair and k not in completed for k in seen):
+            raise ValueError("overlapping pending rights terms")
         prior = seen.setdefault(pair,{})
         if r.principal.storage_key not in required or r.principal.storage_key in prior:
             raise ValueError("duplicate or unbound consent")
         if r.principal.kind=="character" and r.actor!=r.principal.id:
             raise ValueError("person cannot be impersonated")
+        if r.principal.kind=="faction" and r.principal.id not in s.representatives:
+            raise ValueError("unbound organizational consent")
         prior[r.principal.storage_key] = r.actor
         if not set(prior)<=set(required) or r.settled != (set(prior)==set(required)):
             raise ValueError("invalid consent completion")
@@ -286,6 +292,10 @@ def _check(world,state,key,term,principal,actor,*,autonomous):
     if len(journal)>=MAX_SIGNATURES or any(r.turn==state.turn_index for rs in journals.values() for r in rs):
         raise ValueError("rights turn or journal unavailable")
     old=[r for r in journal if r.term==term]
+    # A different partially signed term may not race the current cap table.
+    done={r.term for r in journal if r.settled}
+    if any(r.term!=term and r.term not in done for r in journal):
+        raise ValueError("another rights term is pending")
     required=_required(s,t)
     if (principal.storage_key not in required or any(r.settled or r.principal==principal for r in old)
         or not actor or autonomous!=(actor!=_player(world))
@@ -416,5 +426,5 @@ def validate_continuation(world,before,after):
             candidate.entity_attributes[p][k]-=v
     from app.services.oae2_lifecycle import _player
     check,event=settle(world,candidate,r.actor,(key,r.term,r.principal),autonomous=r.actor!=_player(world))
-    if [x for x in check.entity_states if x.ref.kind==u.KIND]!=[x for x in after.entity_states if x.ref.kind==u.KIND] or check.entity_attributes!=after.entity_attributes:
+    if {x.ref.id:x for x in check.entity_states if x.ref.kind==u.KIND}!={x.ref.id:x for x in after.entity_states if x.ref.kind==u.KIND} or check.entity_attributes!=after.entity_attributes:
         raise ValueError("rights continuation fails replay")
