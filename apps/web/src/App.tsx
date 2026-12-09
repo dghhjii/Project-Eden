@@ -326,8 +326,8 @@ export default function App() {
         nextTurn = result.turn;
         receivedState = result.world_state;
         metadata = result;
-        if (/^机制 [A-Za-z0-9_-]{1,64} (锚定|回溯)$/.test(action)) {
-          rewindHistory=result.rewind_history ?? null;
+        if (Array.isArray(result.rewind_history)) {
+          rewindHistory=result.rewind_history;
         }
         setWorldState(receivedState);
         pendingSavedTurnRef.current = null;
