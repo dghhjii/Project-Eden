@@ -452,6 +452,16 @@ def get_construction(task_id: str):
         raise HTTPException(status_code=404,detail="构筑任务不存在。") from None
 
 
+@app.post("/api/worlds/construction/{task_id}/review")
+def review_construction(task_id: str):
+    try:
+        return wcs_tasks.review(task_id)
+    except KeyError:
+        raise HTTPException(status_code=404,detail="构筑任务不存在。") from None
+    except (wcs_tasks.TaskConflict, ReviewConflict) as error:
+        raise HTTPException(status_code=409,detail=str(error)) from None
+
+
 @app.post("/api/worlds/construction/{task_id}/discard")
 def discard_construction(task_id: str):
     try:
