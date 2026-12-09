@@ -369,3 +369,23 @@ async def run_pipeline(task_id,generation):
     for stage in range(1,8):
         if not await run_stage(task_id,generation,stage):
             break
+
+
+def review(task_id):
+    from app.services.world_review import review_workspace as ws, _report, _preview
+    from app.services.wcs_pipeline import candidate
+    # Same lock order as WorldReview confirmation: workspace then database.
+    with ws.lock:
+        generation=ws._prune()
+        with get_connection() as db:
+            t=_recover(db,_load(db,task_id))
+            if t.status!="completed":
+                raise TaskConflict("七阶段尚未完整完成，不能确认世界。")
+            if db.execute("SELECT 1 FROM worlds WHERE id=?",("wcs-"+task_id,)).fetchone():
+                raise TaskConflict("该构筑已创建存档，请返回存档列表。")
+        prior=next((d for d in ws.drafts.values() if d.world.id=="wcs-"+task_id),None)
+        if prior:
+            return _preview(prior)
+        compiled,proposals=candidate(t)
+        return ws._install(t.request,compiled.world,{**_report(compiled),"wcs_proposals":proposals},
+                           generation,None,None,"compile")
