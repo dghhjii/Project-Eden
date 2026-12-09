@@ -1,0 +1,61 @@
+"""WSI01: ordered, bounded market and institutional settlement.
+
+No new clock, balances, event store or model calls. Keep AME the last writer
+and preserve each subsystem's existing F3/CAS exact-replay boundary.
+"""
+from app.services import ame_market
+
+
+def _rights(world,before,state):
+    from app.services.state_transition import StateTransitionService as F3
+    out,event=F3.apply_urs_capital(world,before,state)
+    return (out,event) if event is not None else F3.apply_urs_rights(world,before,state)
+
+
+def _canonical(state):
+    # AME's existing _store moves a replaced row to the end of the list.
+    return state.model_copy(update={"entity_states":sorted(
+        state.entity_states,key=lambda row:row.ref.storage_key)})
+
+
+def validate_economic_tail(world,before,after):
+    from app.services.urs_transactions import validate_continuation as rights
+    from app.services.urs_capital import validate_continuation as capital
+    ame_market.validate_continuation(world,before,after)
+    candidate=ame_market.before_market_for_rights(world,before,after)
+    rights(world,before,candidate)
+    capital(world,before,candidate)
+
+
+def settle_economic_tail(world,before,state):
+    from app.services.state_transition import StateTransitionService as F3, MAX_WORLD_EVENTS
+    from app.services.rule_engine import RuleError
+
+    # Preserve the old exact result if no legal joint settlement exists.
+    market=F3.apply_ame_market_periods(world,before,state)
+    if market==state:
+        return _rights(world,before,state)
+    if len(market.events)+1>=MAX_WORLD_EVENTS:
+        return market,None
+    institutional,event=_rights(world,before,state)
+    if event is None:
+        return market,None
+    try:
+        combined=F3.apply_ame_market_periods(world,before,institutional)
+        if combined==institutional or len(combined.events)>=MAX_WORLD_EVENTS:
+            return market,None
+        # All markets that settled on the original path must still settle.
+        # Balances/quantities can differ because the earlier legal transfer
+        # changed purchasing power, but no due market may be dropped.
+        _,_,original_pools,original_keys=ame_market._reverse_settlement(world,before,market)
+        _,_,combined_pools,combined_keys=ame_market._reverse_settlement(world,before,combined)
+        if original_keys!=combined_keys or any(
+            original_pools[k].last.period!=combined_pools[k].last.period for k in original_keys):
+            return market,None
+        reconstructed=ame_market.before_market_for_rights(world,before,combined)
+        if _canonical(reconstructed)!=_canonical(institutional):
+            return market,None
+        validate_economic_tail(world,before,combined)
+        return combined,event
+    except (ValueError,TypeError,KeyError,AttributeError,StopIteration,RuleError):
+        return market,None

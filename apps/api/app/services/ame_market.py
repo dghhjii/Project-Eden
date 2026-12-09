@@ -987,21 +987,17 @@ def candidate_state(world,previous,state,*,emit=True):
     return result
 
 
-def validate_continuation(world,before,after):
-    """CAS replay from prior pools plus the final canonical party balances.
+def _reverse_settlement(world,before,after):
+    """Recover the detached pre-market accounts and pools from exact receipts."""
 
-    AME runs after the other world-state consumers. Reverse its exact latest
-    party changes to recover the pre-market candidate; recompute all due
-    markets in stable order and compare actual pool and account effects.
-    """
     entries=configurations(world)
     if not entries:
-        return
+        return after, {}, {}, []
     old={k:_pool(before,e,s,fp) for k,(e,s,_,fp) in entries.items()}
     new={k:_pool(after,e,s,fp) for k,(e,s,_,fp) in entries.items()}
     changed=[k for k in sorted(entries) if old[k]!=new[k]]
     if not changed:
-        return
+        return after, entries, new, []
     reconstructed=after.model_copy(deep=True)
     for k in reversed(changed):
         e,s,account,fp=entries[k]
@@ -1020,12 +1016,44 @@ def validate_continuation(world,before,after):
                 reconstructed.entity_attributes["faction:"+fid][s.cash_attribute]=checked_integer_add(
                     account,_cash(reconstructed,fid,s,account),-delta.cash)
         _store(reconstructed,e,old[k])
+    return reconstructed, entries, new, changed
+
+
+def validate_continuation(world,before,after):
+    """Recompute every changed market against its actual pre-market accounts."""
+    reconstructed,entries,new,changed=_reverse_settlement(world,before,after)
+    if not changed:
+        return
     replay=candidate_state(world,before,reconstructed,emit=False)
     if (any(_pool(replay,e,s,fp)!=new[k] for k,(e,s,_,fp) in entries.items())
             or replay.entity_attributes!=after.entity_attributes
             or {r.faction_id:r.resource_levels for r in replay.faction_states}
                 !={r.faction_id:r.resource_levels for r in after.faction_states}):
         raise ValueError("market continuation fails exact settlement replay")
+
+
+def before_market_for_rights(world,before,after):
+    """WSI01: URS may settle before AME on a normal accepted turn.
+
+    The caller must independently validate AME continuation. Remove only its
+    verified current receipts; at the event retention boundary, fall back to
+    the legacy exclusive schedule rather than guessing evicted evidence.
+    """
+    if not any(e.turn_index==after.turn_index and e.id.startswith("urs-")
+               for e in after.events):
+        return after
+    reconstructed,entries,new,changed=_reverse_settlement(world,before,after)
+    if not changed:
+        return after
+    from app.services.state_transition import MAX_WORLD_EVENTS
+    if len(after.events)>=MAX_WORLD_EVENTS:
+        raise ValueError("joint market/rights settlement exceeds replay capacity")
+    ids={_event_id(world,entries[k][0],new[k].last.period) for k in changed}
+    present={e.id for e in reconstructed.events if e.turn_index==after.turn_index}
+    if not ids<=present:
+        raise ValueError("joint settlement lacks current market receipts")
+    reconstructed.events=[e for e in reconstructed.events if e.id not in ids]
+    return reconstructed
 
 
 def organization_markets(world,state,faction,viewer):

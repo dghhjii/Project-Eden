@@ -1,5 +1,10 @@
 # Project Eden — ACTIVE_WORK
 
+## 2026-12-09 — WSI01 IN_PROGRESS / economic tail candidate
+
+- 用户明确要求启动全系统集成；WCS 已正式退出。独立分支 `wsi/world-system-integration-20261209`，基线 `6510b20a2e983ef05a3474ec2e8844756dbe21bc`；实际远端 HEAD 为准。UI2 与 F10 暂不启动，先完成 WSI。详见 [WSI](docs/WORLD_SYSTEM_INTEGRATION.md)。
+- 首次切片：正常回合有序尝试 URS 后 AME、保留全部市场周期及 F3/CAS 精确逆向重放；无法安全联合结算时保持旧排他行为。新增 saved/ephemeral HTTP、资金守恒和伪造拒绝测试候选；等待针对性 CI，未宣称通过。下一动作：核实精确 SHA 的 WSI 专项并修复真实缺陷，之后继续 WSI01 专用命令及跨回合调度。不得全量验收或合并尚未完成的 WSI。
+
 ## 2026-12-09 — WCS COMPLETED / UI2 READY
 
 - WCS01–04 已正式有界退出：[PR #325](https://github.com/dghhjii/Project-Eden/pull/325) 合并提交 `1bc837c80a8ee6d4a23c1749409e8be22fd2ecd1`；冻结 head `1e28bd6eb98718bb2fdbc246efef5cfb1a64c912`，原 main `40840caa0912ed26d683221bce2f36004613f9ef`，实际测试快照 `91767050a138e535c39746967674b7acb1b0c958`。compare 核实 head→测试快照及 head→实际合并无文件差异。[CI 48313911255](https://github.com/dghhjii/Project-Eden/actions/runs/48313911255) 三任务 success；API job 148338075720：5365 passed / 0 failed / 3 skipped / 81 warnings，693.89s；Web job 148338075457：43 passed / 0 failed，含五题材真实浏览器构筑确认；Windows job 148338074798 success。初验 CI 48309390086 的 10 项失败均已修复：v14 版本断言和新增空字段破坏旧世界审计摘要，修复保留非空字段完整性绑定与原历史审计验证；专项 CI 48313896689 56 passed（不累加）。合并与后续纯文档使用 [skip ci]，不重复全量。边界：真实 provider 质量/实际账单留 F10，API 重启后未确认手动修订受 F5 内存工作区限制；没有真实玩家存档或真实 provider。下一唯一阶段 UI2，尚未开始。
