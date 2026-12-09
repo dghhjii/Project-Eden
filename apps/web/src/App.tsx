@@ -1338,6 +1338,23 @@ function WorldPreview({ world, review, busy, error, onBack, onEdit, onAbandon, o
   const bible = world.world_bible;
   const report = review?.candidates.review_candidates;
   const proposals=review?.candidates.wcs_proposals;
+  const [selectedEdges,setSelectedEdges]=useState<number[]>([]);
+  const [includeMechanics,setIncludeMechanics]=useState(false);
+  const edges=(Array.isArray(proposals?.relationships)?proposals.relationships:[]) as {source_kind:string;source_id:string;target_kind:string;target_id:string;relation_type:string;evidence:string;status:string}[];
+  const playerId=bible.characters.find(c=>c.name===world.protagonist_name)?.id;
+  const supported=(e:typeof edges[number])=>e.status==="pending_review"&&((e.source_kind===e.target_kind&&(e.source_kind==="faction"||e.target_id!==playerId))||(e.source_kind==="character"&&e.target_kind==="faction"&&["成员","member","membership"].includes(e.relation_type.toLowerCase())));
+  const prepareRevision=()=>{
+    const next=structuredClone(world);
+    if(includeMechanics&&proposals){next.world_bible.mechanics={...next.world_bible.mechanics,...(proposals.mechanics as Record<string,unknown>||{})};next.world_bible.entities=[...(next.world_bible.entities||[]),...(Array.isArray(proposals.entities)?proposals.entities:[])];}
+    next.initial_relations=[...(next.initial_relations||[])];
+    for(const i of selectedEdges){const e=edges[i];if(!e||!supported(e))continue;
+      if(e.source_kind!==e.target_kind){const c=next.world_bible.characters.find(c=>c.id===e.source_id);if(c)c.faction_ids=[...new Set([...(c.faction_ids||[]),e.target_id])];continue;}
+      const kind=e.source_kind==="faction"?"faction":e.source_id===playerId?"player":"npc";
+      const exists=next.initial_relations.some(r=>r.kind===kind&&((r.source_id===e.source_id&&r.target_id===e.target_id)||(kind==="faction"&&r.source_id===e.target_id&&r.target_id===e.source_id)));
+      if(!exists)next.initial_relations.push({kind,source_id:e.source_id,target_id:e.target_id,label:e.relation_type.slice(0,40),score:0,note:(e.evidence||"审核选择的关系候选").slice(0,240)});
+    }
+    setEditJson(JSON.stringify(next,null,2));setEditError("");setEditing(true);
+  };
   const stats = [
     { label: "人物", count: bible.characters.length },
     { label: "地点", count: bible.locations.length },
@@ -1366,7 +1383,7 @@ function WorldPreview({ world, review, busy, error, onBack, onEdit, onAbandon, o
         </div>
       </section>
 
-      {proposals&&<section className="preview-card"><h2>待审核制度与关系建议</h2><p>以下建议没有自动写入世界规则。可复制经审核的配置到下方手动修订 JSON，生成新版本后确认；无效关系端点不得启用。</p><pre style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere",maxHeight:420,overflow:"auto"}}>{JSON.stringify(proposals,null,2)}</pre></section>}
+      {proposals&&<section className="preview-card"><h2>待审核制度与关系建议</h2><p>选择需要纳入修订的候选。关系数值默认中性，可在 JSON 中修改。候选没有自动获得权限，须经过后端校验、生成修订版及最终确认。</p>{edges.map((e,i)=><p key={i}><label><input type="checkbox" disabled={busy||!supported(e)} checked={selectedEdges.includes(i)} onChange={v=>setSelectedEdges(old=>v.target.checked?[...old,i]:old.filter(x=>x!==i))}/>{e.source_id} → {e.target_id} · {e.relation_type} {supported(e)?"":"（不可直接导入）"}</label></p>)}<label><input type="checkbox" checked={includeMechanics} disabled={busy} onChange={e=>setIncludeMechanics(e.target.checked)}/>将候选制度及实体配置载入编辑器（仍需审查）</label><p><button className="button-quiet" disabled={busy||editing||(!includeMechanics&&!selectedEdges.length)} onClick={prepareRevision}>将选中建议载入修订</button></p><details><summary>查看候选原始数据</summary><pre style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere",maxHeight:420,overflow:"auto"}}>{JSON.stringify(proposals,null,2)}</pre></details></section>}
       <section className="preview-stats" aria-label="世界档案统计">
         {stats.map((item) => (
           <div className="preview-stat" key={item.label}>
@@ -1388,7 +1405,7 @@ function WorldPreview({ world, review, busy, error, onBack, onEdit, onAbandon, o
             <p>{world.setting}</p>
           </article>
           <article className="preview-card">
-            <span className="preview-card-kicker">玩家引路人</span>
+            <span className="preview-card-kicker">玩家身份</span>
             <h3>{world.protagonist_name}</h3>
             <p>{world.protagonist_role}</p>
           </article>
