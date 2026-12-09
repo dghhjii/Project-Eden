@@ -68,4 +68,4 @@ R04 latest [CI 48282142624](https://github.com/dghhjii/Project-Eden/actions/runs
 - R05B 初始 CI 48283796537：109 passed / 2 failed；两项均因 EntityRef 集合不可哈希，已改用 storage_key。
 - [CI 48288127127](https://github.com/dghhjii/Project-Eden/actions/runs/48288127127)，候选 `5c89820b4263ec6d0beaae1b8e621d75af313c68`：113 passed / 0 failed / 1 warning，17.53s。含非市场资源周期分配、校园零成本资格发行。
 - [CI 48288774965](https://github.com/dghhjii/Project-Eden/actions/runs/48288774965)，候选 `cefedd3bfb201fd4ccdd4ec3c7337507a2709215`：133 passed / 0 failed / 1 warning，12.95s。含企业、朝堂、宗门、校园四类 D01 初始权益与资金、非财产根权力在真实 D04 负责人更换中保持。
-- 最新源码/测试候选 `1205bac3fecb2d2fa3e1eab95367fb7a17f41553`，新增通用资源授权、初始账户核对、实际 NPC 自主非市场资格机会、AME 动态机会、非商业组织自治的保存/临时 HTTP 用例。[CI 48289074613](https://github.com/dghhjii/Project-Eden/actions/runs/48289074613) 最近核查尚在运行，结果待核实；不提前标记正式验收完成。
+- 最新源码/测试候选 `1205bac3fecb2d2fa3e1eab95367fb7a17f41553`，新增通用资源授权、初始账户核对、实际 NPC 自主非市场资格机会、AME 动态机会、非商业组织自治的保存/临时 HTTP 用例。[CI 48289074613](https://github.com/dghhjii/Project-Eden/actions/runs/48289074613) API job 148251448416 已确认 **137 passed / 0 failed / 1 warning，20.56s**；含 NPC 自主非市场资格机会、市场适配发行、保存与临时 HTTP 非商业组织自治。通用 R05 有界实现专项通过，未启动全量、未合并 main。
