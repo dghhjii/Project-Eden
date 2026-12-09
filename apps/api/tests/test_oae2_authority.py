@@ -294,7 +294,13 @@ def test_npc_can_delegate_control_without_transferring_title():
     p["assignments"].update(hero="manager",mira="sovereign")
     p["institution"]["interval_minutes"]=15
     p["institution"]["controls"]["other"].update(autonomous=True,trust_threshold=50)
-    next(r for r in state.npc_relationships if r.source_character_id=="mira" and r.target_character_id=="worker").trust=80
+    # Trust helper includes half respect minus tension. Give the intended
+    # delegate an unambiguous subjective advantage, not just raw trust.
+    for rel in state.npc_relationships:
+        if rel.source_character_id=="mira":
+            rel.trust=90 if rel.target_character_id=="worker" else -40
+            rel.respect=90 if rel.target_character_id=="worker" else 0
+            rel.tension=0
     baseline=primary(world,state,15)
     state,event=StateTransitionService.apply_oae2_authority(world,state,baseline)
     assert event and records(state)[-1].kind=="delegate"
