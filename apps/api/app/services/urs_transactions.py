@@ -289,7 +289,9 @@ def _check(world,state,key,term,principal,actor,*,autonomous):
     t=s.terms[term]
     _,_,journals=_read(world,state)
     journal=journals[key]
-    if len(journal)>=MAX_SIGNATURES or any(r.turn==state.turn_index for rs in journals.values() for r in rs):
+    from app.services.oae2_governance import records as governance_records
+    if (len(journal)>=MAX_SIGNATURES or any(r.turn==state.turn_index for rs in journals.values() for r in rs)
+        or any(r.turn==state.turn_index for r in governance_records(state))):
         raise ValueError("rights turn or journal unavailable")
     old=[r for r in journal if r.term==term]
     # A different partially signed term may not race the current cap table.
