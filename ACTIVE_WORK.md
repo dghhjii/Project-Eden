@@ -1,5 +1,12 @@
 # Project Eden — ACTIVE_WORK
 
+## 2026-12-09 — NPL3-04 IN_PROGRESS / FAMILY LIFECYCLE AND DESIGN PANEL TARGETED_ACCEPTED
+- 延续上一聊天的唯一开发分支 `npl3/custom-mechanisms-20261208`。用户要求继续开发、NPL3 整体完成才全量；本次实作家庭延迟出生及04配置/面板。最后代码/测试/定向工作流冻结 `009cfa9c4cee4f70ee532c8ecfa9dbc410ab9703`；之后仅文档提交。以远端 HEAD 为准。
+- 重复生育：审核 `gestation_minutes`（默认0、最大5256000）复用已接受家庭行动、时钟、原生模板槽；正值先保存待结算、到期才创建真实子女及亲属边，拒绝重叠计划，按 repeat_limit 重复，已审核父母死亡时终止且不返还槽。即时/延迟重复、迁移、重叠、终止均专项通过。[CI 48203934326](https://github.com/dghhjii/Project-Eden/actions/runs/48203934326)，SHA `2057a8da0efe58ef0ff9e0e45bb4d00a4993a797`，50 passed / 0 failed / 1 warning，5.28s；后续空计划快路径优化随04专项回归通过。不含医学模拟。
+- 04 已实施：本地明确中文与一次 JEV 结构化配置、真实目录/typed 权限检查、依赖快照缓存、近似差异/拒绝、显式确认令牌及陈旧/跨存档拒绝、原有 F3 upsert、saved/ephemeral 真实 API、既有 preview usage 记账、玩家折叠面板与创建/修改/查看/使用/控制，离线拒绝。追加确定性主动账户效果脱离 F3 试算（不抽随机、不发奖励）；面板跨存档隔离。详见专项 §12.6/§13。
+- [CI 48204947234](https://github.com/dghhjii/Project-Eden/actions/runs/48204947234)，SHA `a4afb49d0b12474fe15e927c48e1086799688c8b`，54 passed / 0 failed / 1 warning，7.37s；Web typecheck 通过。最终追加试算 [CI 48205274240](https://github.com/dghhjii/Project-Eden/actions/runs/48205274240)，精确 `009cfa9c4cee4f70ee532c8ecfa9dbc410ab9703`，5 passed / 0 failed / 1 warning，2.10s，job 147967510080，Web typecheck 通过 job 147967509587。各自绑定精确 checkout SHA，不累加。仅必要定向及类型检查，不做全量，不调用真实 provider、不访问真实玩家存档、不合并 main。
+- 下一动作：继续04。优先补 E19 真实自动修炼/合法普通规则候选消费者（不能用周期白送属性冒充），然后收口 G10 知情/人格化与 E01–E20 逐项真实执行证据、浏览器实际操作与必要跨题材集成。NPL3 全部功能完成才统一全量验收、正式退出，再进入 OAE2。不要重复开发已完成的回溯、倍率、重复实体、家庭时钟或基础配置/面板；正式进度尚未退出。
+
 ## 2026-12-09 — NPL3-03 THREE REQUESTED ADVANCED SLICES / TARGETED_ACCEPTED
 - 用户指令：继续开发费用账本兼容回溯、部分高级求解器参数、可重复动态实体生成；仅在 NPL3 整体完成后全量验收。本次三个有界切片源码与测试已实施并通过一次最终相关专项，唯一活动分支 `npl3/custom-mechanisms-20261208`。
 - 精确冻结代码/测试/专项工作流 SHA `d874a4866e21b887e2a31d0fa454a6221052beee`，[CI 48203042811](https://github.com/dghhjii/Project-Eden/actions/runs/48203042811)，job 147959957340，checkout/git rev-parse 一致，113 passed / 0 failed / 1 warning / 9.72s。执行 `python -m pytest tests/test_npl3_checkpoints.py tests/test_npl3_spawn.py tests/test_npl3_effects.py tests/test_ure_check_runtime.py tests/test_database_migrations.py tests/test_ure2_u11_recipe_consumers.py tests/test_ure_check_settlement.py -q -ra --durations=10`。之前73通过属于旧SHA，不累加。此后仅架构及交接文档更新。
