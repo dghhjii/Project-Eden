@@ -457,7 +457,7 @@ def delegation_case(genre="现代企业", root=False):
     world,state=lifecycle_case(genre,autonomous=False)
     p=world.world_bible.mechanics[OAE]["organizations"]["guild"]
     p["assignments"]={"hero":"manager"}
-    p["governance"]={"mode":"vote","autonomous":False,"voting_minutes":240}
+    p["governance"]={"mode":"vote","autonomous":True,"voting_minutes":240}
     mandate={"kind":"organization","rights":["root_authority"] if root else ["ownership","vote","revenue"],
         "mode":"exclusive" if root else "share","initial_units":1 if root else 100,
         "representative_office":"manager","delegation":True,"responsibility_weight":3,
@@ -518,13 +518,19 @@ def test_majority_formation_dispatch_and_independent_board(genre,root):
     assert not permitted(world,state,fid,"hero","trade")
     command(world,state,f"组织治理 任命 {fid} executive mira",ok=False)
     # Board actor independently nominates a target-organization member.
-    world.world_bible.mechanics[OAE]["organizations"]["guild"]["governance"]["autonomous"]=True
-    # The configuration commitment changes if the charter is changed after a motion;
-    # do not edit a live reviewed world. Use the already projected board electorate instead.
-    world.world_bible.mechanics[OAE]["organizations"]["guild"]["governance"]["autonomous"]=False
-    projected=__import__("app.services.npl3_spawn",fromlist=["project_world"]).project_world(world,state)
-    m=gov._motion(projected,state,"worker","appoint",(fid,"executive","mira"))
+    before=state
+    candidate=primary(world,state,1)
+    state,event=gov.settle(world,candidate,"worker",("appoint",(fid,"executive","mira")),
+        scope=("ephemeral","ephemeral"),autonomous=True)
+    assert event
+    ug.validate_continuation(world,before,state)
+    m=gov.records(state)[-1].motion
     assert m.electorate=={"worker":1} and m.sponsor is None
+    state=close_motion(world,state)
+    assert gov.records(state)[-1].status=="passed"
+    assert organization_roster(world,state,fid)[1]["mira"]=="executive"
+    assert permitted(world,state,fid,"mira","trade")
+    assert not permitted(world,state,fid,"hero","trade")
     assert migrate_world_state(world,state.model_dump(mode="json"))[0]==state
     state=command(world,state,f"组织治理 罢免 {fid} worker")
     motion=gov.records(state)[-1]
