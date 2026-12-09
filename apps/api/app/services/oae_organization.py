@@ -289,7 +289,11 @@ def power_profile(world, state, faction_id, actor_id, action):
                   for r in state.npc_relationships
                   if r.target_character_id == actor_id and r.source_character_id in members
                   and r.source_character_id != actor_id)
-    return {"member": actor_id in members and actor_id in row.member_character_ids,
+    from app.services.oae2_membership import active_support,active_alliances
+    pledged=active_support(world,state,faction_id)
+    return {"pledged_support_count":len(pledged),
+            "active_alliance_count":sum(faction_id in pair for pair in active_alliances(world,state)),
+            "member": actor_id in members and actor_id in row.member_character_ids,
             "authorized": authority, "office_rank": office.rank if office else None,
             "strength": strength,
             "controlled_resource": row.resource_levels.get(resource) if authority and resource else None,
