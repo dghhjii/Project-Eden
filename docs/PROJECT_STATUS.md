@@ -2,11 +2,11 @@
 
 2026-12-09 最新用户决定：F11 → OAE 1.0 → NPL 3.0 → OAE 2.0 → OAE 2.1 → AME → URS → 世界构筑升级（WCS）→ UI 2.0 → F10。各项功能依次开发并正式退出；F10仍为全部功能完成后的最终真实模型验收，不是新增功能开发。此前冲突排期均为历史。
 
-F11、OAE1、NPL3、OAE2、OAE2.1、AME 均已正式有界退出。当前阶段 URS（R01–R05E）已完成有界功能开发，正在统一验收，尚未正式退出；退出后进入世界构筑升级 WCS。既有正式验收记录保持原证据。
+F11、OAE1、NPL3、OAE2、OAE2.1、AME、URS 均已正式有界退出。当前下一唯一阶段：世界构筑升级 WCS，尚未开始。既有正式验收记录保持原证据。
 
-## URS — READY_FOR_ACCEPTANCE（2026-12-09）
+## URS — GITHUB_ACCEPTED / COMPLETED（2026-12-09）
 
-R01–R05E 生产/测试冻结候选 `4d03fedbc9de1e09b5904f0db96ad5afe59f6e34`，基线 main `1a844ff6a1a0578efad891e0f3671ec21bba159d`；[专项 CI 48291956939](https://github.com/dghhjii/Project-Eden/actions/runs/48291956939) 144 passed / 0 failed / 1 warning，27.90s。用户授权完整阶段收尾，[PR #324](https://github.com/dghhjii/Project-Eden/pull/324) 统一全量验收，未合并。实际范围、消费者及边界见 [URS_ARCHITECTURE](URS_ARCHITECTURE.md)。后续文档修改不改变生产/测试文件；必须核实实际 PR 测试树及全量日志后方可 GITHUB_ACCEPTED / COMPLETED。无真实 provider 或真实玩家存档。
+URS R01–R05E 已正式有界退出：[PR #324](https://github.com/dghhjii/Project-Eden/pull/324) 已合并，实际合并提交 `ed15a269377acc220d39d6526b12f977ac474141`；冻结 PR head `eef4103293e3c15a2258a7df9e5ac072d04e4954`，原 main `1a844ff6a1a0578efad891e0f3671ec21bba159d`，实际 checkout `7f678c4150056cb6c0b7606c7186647a0018c6e1`。[CI 48292854200](https://github.com/dghhjii/Project-Eden/actions/runs/48292854200) 三任务全部 success；API job 148264553728：5352 passed / 0 failed / 3 skipped / 81 warnings，1197.01s，既有 U05 opt-in 1、未声明 effect flag 2；Web job 148264552860、Windows job 148264553508 均 success。compare 核实冻结 head→测试快照及 head→实际合并无文件差异。合并及后续纯文档更新 [skip ci]，不冒充重复 main CI。既有专项 144 passed（不累加）。限制见 URS_ARCHITECTURE：共同持有不强制共同出资，动态权益机会有界，委派效用不覆盖全部剧情类型，不新增自动奖惩；未接真实 provider 或真实存档。下一唯一阶段 WCS。
 
 ## AME — GITHUB_ACCEPTED / COMPLETED（2026-12-09）
 
