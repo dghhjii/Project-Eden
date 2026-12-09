@@ -129,15 +129,48 @@ def _replay(world,state,*,overlay=None):
     removed={}
     added={}
     revoked={}
+    office_overrides={}
     closed=set()
     people={c.id for c in world.world_bible.characters}
     native={f.id:f for f in world.world_bible.factions if not f.id.startswith(PREFIX)}
     from app.services.oae2_membership import membership_changes
     # One chronological replay, not two competing membership authorities.
     changes=list(membership_changes(state))
-    timeline=[(r.turn,0,r) for r in records(state)]+[(t,1,(fid,actor,join)) for t,fid,actor,join in changes]
+    from app.services.oae2_governance import office_changes
+    timeline=([(r.turn,0,r) for r in records(state)]+[(t,1,(fid,actor,join)) for t,fid,actor,join in changes]
+              +[(t,2,(fid,motion)) for t,fid,motion in office_changes(state)])
     for _,kind,item in sorted(timeline,key=lambda x:(x[0],x[1])):
-        if kind:
+        if kind==2:
+            fid,m=item
+            if fid in closed:
+                raise ValueError("governance on retired organization")
+            if fid in groups:
+                g=groups[fid]
+                if (m.operation!="transfer" or m.office!="leader" or g["leader"]!=m.incumbent
+                        or m.candidate not in g["members"] or m.prior_office is not None):
+                    raise ValueError("invalid dynamic governance succession")
+                g["leader"]=m.candidate
+            else:
+                raw=world.world_bible.mechanics.get(OAE,{}).get("organizations",{}).get(fid)
+                if raw is None:
+                    raise ValueError("unreviewed static governance")
+                policy=OrganizationPolicy.model_validate(raw)
+                if policy.governance is None or m.office not in policy.offices:
+                    raise ValueError("invalid governance office")
+                members=({c.id for c in world.world_bible.characters if fid in c.faction_ids}
+                         |added.get(fid,set()))-removed.get(fid,set())
+                overrides=office_overrides.setdefault(fid,{})
+                def current(actor):
+                    return overrides.get(actor, None if actor in revoked.get(fid,set()) else policy.assignments.get(actor))
+                if (m.incumbent is not None and (m.incumbent not in members or current(m.incumbent)!=m.office)
+                        or m.candidate is not None and (m.candidate not in members or current(m.candidate)!=m.prior_office)):
+                    raise ValueError("invalid static governance transition")
+                if m.incumbent is not None:
+                    overrides[m.incumbent]=None
+                if m.candidate is not None:
+                    overrides[m.candidate]=m.office
+            continue
+        if kind==1:
             fid,actor,join=item
             root=groups[fid]["root"] if fid in groups else fid
             if (fid in closed or root not in roots or roots[root].membership is None or actor not in people):
@@ -164,6 +197,7 @@ def _replay(world,state,*,overlay=None):
                     removed.setdefault(fid,set()).add(actor)
                     added.setdefault(fid,set()).discard(actor)
                 revoked.setdefault(fid,set()).add(actor)
+                office_overrides.setdefault(fid,{}).pop(actor,None)
             continue
         r=item
         if (r.root not in roots or r.actor not in people or r.leader not in people
@@ -193,6 +227,9 @@ def _replay(world,state,*,overlay=None):
                 else:
                     removed.setdefault(r.source,set()).update(r.members)
                     added.setdefault(r.source,set()).difference_update(r.members)
+                    revoked.setdefault(r.source,set()).update(r.members)
+                    for member in r.members:
+                        office_overrides.setdefault(r.source,{}).pop(member,None)
         elif r.operation=="inherit":
             if r.source not in groups or r.target!=r.source or r.leader not in groups[r.source]["members"]:
                 raise ValueError("invalid succession")
@@ -220,7 +257,7 @@ def _replay(world,state,*,overlay=None):
     if len(groups)>MAX_ORGS or len(native)+len(groups)>50:
         raise ValueError("runtime organization capacity")
     if overlay is not None:
-        overlay.update(added=added,revoked=revoked)
+        overlay.update(added=added,revoked=revoked,office_overrides=office_overrides)
     return groups,removed,closed
 
 
@@ -267,6 +304,7 @@ def project(world,state):
         root_policy=OrganizationPolicy.model_validate(raw[g["root"]])
         raw[key]=OrganizationPolicy(kind=g["kind"],parent_id=g["parent"],
             politics=root_policy.politics,
+            governance=(root_policy.governance.model_copy(update={"offices":["leader"]}) if root_policy.governance else None),
             decision=root_policy.decision if root_policy.politics else OrganizationPolicy().decision,
             strength_attributes=root_policy.strength_attributes if root_policy.politics else {},
             controlled_resources=root_policy.controlled_resources if root_policy.politics else {},
@@ -280,7 +318,8 @@ def project(world,state):
 
 def roster_overlay(world,state,faction_id,members,offices):
     from app.services.oae2_membership import records as social_records
-    if not records(state) and not social_records(state):
+    from app.services.oae2_governance import records as governance_records
+    if not records(state) and not social_records(state) and not governance_records(state):
         return members,offices
     overlay={}
     groups,removed,closed=_replay(world,state,overlay=overlay)
@@ -289,7 +328,13 @@ def roster_overlay(world,state,faction_id,members,offices):
         leader=groups[faction_id]["leader"]
         return members,{leader:"leader"} if leader else {}
     members=(set(members)|overlay["added"].get(faction_id,set()))-removed.get(faction_id,set())
-    return members,{k:v for k,v in offices.items() if k in members and k not in overlay["revoked"].get(faction_id,set())}
+    result={k:v for k,v in offices.items() if k in members and k not in overlay["revoked"].get(faction_id,set())}
+    for actor,office in overlay["office_overrides"].get(faction_id,{}).items():
+        if actor in members and office is not None:
+            result[actor]=office
+        else:
+            result.pop(actor,None)
+    return members,result
 
 
 def retired(state,faction_id):
@@ -468,8 +513,9 @@ def settle(world,state,actor,command,*,autonomous=False):
     rootid=groups[source]["root"] if source in groups else source
     spec=roots.get(rootid)
     from app.services.oae2_membership import records as social_records
+    from app.services.oae2_governance import records as governance_records
     if (spec is None or source in closed or actor is None or dead(world,state,actor)
-            or len(records(state))>=MAX_RECEIPTS or any(r.turn==state.turn_index for r in [*records(state),*social_records(state)])
+            or len(records(state))>=MAX_RECEIPTS or any(r.turn==state.turn_index for r in [*records(state),*social_records(state),*governance_records(state)])
             or autonomous and (actor==_player(world) or not spec.autonomous)
             or not autonomous and actor!=_player(world)):
         raise ValueError("unavailable organization lifecycle")
@@ -518,6 +564,9 @@ def settle(world,state,actor,command,*,autonomous=False):
             stock,accounts=_transfer(world,result,source,target,spec,numerator=len(moved),denominator=len(members))
             _row(result,source).member_character_ids=sorted(members-set(moved))
     elif op=="inherit":
+        from app.services.oae_organization import policies
+        if policies(world)[source].governance is not None:
+            raise ValueError("reviewed governance required for succession")
         if source not in groups or arg not in members or "internal_reform" not in spec.formal_actions:
             raise ValueError("succession requires a reviewed living member")
         current=groups[source]["leader"]
