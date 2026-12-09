@@ -239,8 +239,32 @@ def contract_safe_office_change(world,state,faction,actor,new_office):
             return False
     from app.services.oae_organization import policies,permitted
     policy=policies(world).get(faction)
-    return bool(policy and new_office in policy.offices and "trade" in policy.offices[new_office].actions
-                and permitted(world,state,faction,actor,"trade"))
+    if not (policy and new_office in policy.offices and "trade" in policy.offices[new_office].actions
+                and permitted(world,state,faction,actor,"trade")):
+        return False
+    if not policy.institution:
+        return True
+    # Role changes invalidate actor-bound grants. Do not strip an existing
+    # contract representative of effective authority or contract capacity.
+    if "trade" in policy.institution.controls:
+        return False
+    scope=policy.offices[new_office].jurisdictions.get("trade")
+    if scope is None:
+        return True
+    if scope.approver_office is not None:
+        return False
+    from app.services.npl3_orders import contracts
+    for _,spec,_ in contracts(world).values():
+        if (faction,actor)==(spec.seller_faction,spec.seller_actor):
+            target,resource,required=spec.buyer_faction,spec.goods,spec.max_quantity
+        elif (faction,actor)==(spec.buyer_faction,spec.buyer_actor):
+            target,resource,required=spec.seller_faction,spec.cash_attribute,spec.max_quantity*spec.unit_price
+        else:
+            continue
+        if (scope.targets is not None and target not in scope.targets
+                or scope.debit_limits is not None and scope.debit_limits.get(resource,0)<required):
+            return False
+    return True
 
 
 def _can_leave(world,state,faction,actor):
