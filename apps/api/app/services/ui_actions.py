@@ -3,7 +3,7 @@ All authority remains in F3; no model, no new journal, no writes on discovery.
 """
 import re
 
-from app.schemas import StateDelta, StoryTurn, Choice
+from app.schemas import StateDelta, StoryTurn
 from app.services.oae_operations import clock
 
 
@@ -97,7 +97,6 @@ def catalogue(world,state,*,all_information=False):
         return out
     known=_known_locations(world,state,actor)
     moves=_destinations(world,state,actor) if not dead(world,state,actor) else set()
-    from app.services.npl3_spaces import private_location_owner
     ids={l.id for l in world.world_bible.locations if all_information or l.id in known}
     for l in world.world_bible.locations:
         if l.id not in ids:
@@ -149,7 +148,11 @@ def catalogue(world,state,*,all_information=False):
         if view["can_manage"]:
             # command_choices is intentionally truncated for Galgame dialogue.
             # The panel exposes additional supported management commands.
-            add("组织管理",f"{factions.get(fid,fid)} · 召开会议",f"组织 {fid} 会议")
+            from app.services.state_transition import resolve_npc_presence
+            present={p.character_id for p in resolve_npc_presence(world,state.day_index,state.minute_of_day,state.npc_travel)
+                     if p.location_id==state.current_location_id}
+            if state.current_location_id and any(cid!=actor and cid in offices and permitted(world,state,fid,cid,"other") for cid in members & present):
+                add("组织管理",f"{factions.get(fid,fid)} · 召开会议",f"组织 {fid} 会议")
             if policy.operating_shift:
                 op="恢复" if view["paused"] else "暂停"
                 if policy.governance and policy.governance.operating_decisions:
@@ -179,6 +182,13 @@ def catalogue(world,state,*,all_information=False):
                     pass
                 else:
                     add("治理与表决",f"{factions.get(fid,fid)} · 提议罢免 {names.get(incumbent,incumbent)}",f"组织治理 罢免 {fid} {incumbent}")
+                for cid in sorted((members & known_people)-{incumbent})[:8]:
+                    try:
+                        gov._motion(world,state,actor,"transfer",(fid,incumbent,cid))
+                    except (ValueError,TypeError,KeyError,AttributeError,StopIteration):
+                        continue
+                    add("治理与表决",f"{factions.get(fid,fid)} · {names.get(incumbent,incumbent)} 交接职位给 {names.get(cid,cid)}",
+                        f"组织治理 交接 {fid} {incumbent} {cid}")
         root=roots.get(groups.get(fid,{}).get("root",fid))
         if root and fid not in closed and actor in members:
             kinds=[k for k in root.kinds if k not in ("organization","department") or view["can_manage"]]
@@ -186,12 +196,45 @@ def catalogue(world,state,*,all_information=False):
                 out["forms"].append({"organization":fid,"name":factions.get(fid,fid),"kinds":kinds,
                     "members":[{"id":cid,"name":names.get(cid,cid)} for cid in sorted((members&known_people)-{actor})],
                     "can_split":view["can_manage"]})
-        if social.policy_for(world,state,fid):
-            # These are proposals, not predictions of an NPC's independent
-            # response. The owner service decides acceptance and consent.
-            if view["can_manage"]:
+        if root and fid in groups and fid not in closed and groups[fid]["leader"]==actor and view["can_manage"]:
+            # These commands are explicit proposals; do not query other
+            # members' independent willingness on a read-only UI call.
+            if policy.governance is None:
+                for cid in sorted((members & known_people)-{actor})[:12]:
+                    add("组织演化",f"{factions.get(fid,fid)} · 提议由 {names.get(cid,cid)} 继任",f"组织演化 继承 {fid} {cid}")
+            if not lifecycle._referenced(world,state,fid) and not any(g["parent"]==fid and key not in closed for key,g in groups.items()):
+                add("组织演化",f"{factions.get(fid,fid)} · 申请解散",f"组织演化 解散 {fid}")
+                for other,g in sorted(groups.items()):
+                    if other!=fid and other not in closed and g["root"]==groups[fid]["root"] and social._known_faction(world,state,actor,other):
+                        add("组织演化",f"{factions.get(fid,fid)} · 申请合并至 {factions.get(other,other)}",f"组织演化 合并 {fid} {other}")
+        social_policy=social.policy_for(world,state,fid)
+        if social_policy:
+            if social._permitted(world,state,fid,actor):
                 for cid in sorted(known_people-members)[:12]:
-                    add("组织关系",f"{factions.get(fid,fid)} · 邀请 {names.get(cid,cid)}",f"组织关系 邀请 {fid} {cid}")
-            if actor in members:
+                    if social._present(world,state,actor,cid) and social._can_join(world,state,fid,cid):
+                        add("组织关系",f"{factions.get(fid,fid)} · 邀请 {names.get(cid,cid)}",f"组织关系 邀请 {fid} {cid}")
+                if social_policy.allow_alliance:
+                    for other in sorted(configs):
+                        if other==fid or not social._known_faction(world,state,actor,other):
+                            continue
+                        target_policy=social.policy_for(world,state,other)
+                        if target_policy and target_policy.allow_alliance:
+                            add("组织关系",f"{factions.get(fid,fid)} · 向 {factions.get(other,other)} 提出结盟",f"组织关系 结盟 {fid} {other}")
+            if actor in members and social._can_leave(world,state,fid,actor):
                 add("组织关系",f"{factions.get(fid,fid)} · 申请退出",f"组织关系 退出 {fid}")
+    _,_,supports,alliances=social.history(state)
+    for fid in sorted(configs):
+        p=social.policy_for(world,state,fid)
+        if not p or not social._known_faction(world,state,actor,fid):
+            continue
+        if (actor,fid) in supports:
+            add("组织关系",f"{factions.get(fid,fid)} · 撤回本人支持",f"组织关系 撤回 {fid}")
+        elif p.allow_secret_support and social._rep(world,state,fid,exclude=actor,near=actor) is not None:
+            add("组织关系",f"{factions.get(fid,fid)} · 提供秘密支持",f"组织关系 支持 {fid}")
+    for pair,prior in alliances.items():
+        if prior.expires<=clock(state):
+            continue
+        for fid,other in (pair,tuple(reversed(pair))):
+            if social._permitted(world,state,fid,actor) and social._known_faction(world,state,actor,other):
+                add("组织关系",f"{factions.get(fid,fid)} · 提议与 {factions.get(other,other)} 解盟",f"组织关系 解盟 {fid} {other}")
     return out
