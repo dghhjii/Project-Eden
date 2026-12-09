@@ -1141,6 +1141,21 @@ class StateTransitionService:
             return current_state,None
 
     @staticmethod
+    def apply_urs_capital(world,previous_state,current_state):
+        from app.services.urs_capital import apply_due,validate_continuation
+        from app.services.rule_engine import RuleError
+        try:
+            out,event=apply_due(world,previous_state,current_state)
+            if event is not None:
+                validate_extension_entity_states(world,out)
+                validate_continuation(world,previous_state,out)
+                if _historical_event_rejection(out) is not None:
+                    return current_state,None
+            return out,event
+        except (ValueError,TypeError,KeyError,AttributeError,StopIteration,RuleError):
+            return current_state,None
+
+    @staticmethod
     def apply_urs_rights(world,previous_state,current_state,*,player_action=None):
         from app.services.urs_transactions import autonomous_candidate,parse_command,settle,validate_continuation
         from app.services.oae2_lifecycle import _player
