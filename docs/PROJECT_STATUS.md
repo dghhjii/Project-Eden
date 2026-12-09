@@ -2,7 +2,11 @@
 
 2026-12-09 最新用户决定：F11 → OAE 1.0 → NPL 3.0 → OAE 2.0 → OAE 2.1 → AME → 世界构筑升级（WCS）→ UI 2.0 → F10。各项功能依次开发并正式退出；F10仍为全部功能完成后的最终真实模型验收，不是新增功能开发。此前冲突排期均为历史。
 
-F11、OAE1、NPL3、OAE2、OAE2.1 均已正式有界退出。当前唯一开发阶段：[AME E01–E04](AME_ARCHITECTURE.md)，其 E01/E02 仅专项通过、尚未正式退出。WCS 必须在 AME 正式退出后开始。既有正式验收记录保持原证据。
+F11、OAE1、NPL3、OAE2、OAE2.1、AME 均已正式有界退出。当前下一唯一阶段：世界构筑升级 WCS。既有正式验收记录保持原证据。
+
+## AME — GITHUB_ACCEPTED / COMPLETED（2026-12-09）
+
+AME E01–E04 正式有界退出：PR #323 已合并，实际合并提交 `9b65b49c8ccc200130c8e91455a07ead054e8504`；冻结 head `58354ebe83103d563b216f5e0ab34654d2d49904`，原 main `2a71479b8e68a34096e98e99f413d8fbeca024ad`，三个 job 实际 checkout `ae7e711a3fc04d75b79614d854313fe4e7c6050a`。[CI 48274050662](https://github.com/dghhjii/Project-Eden/actions/runs/48274050662) 全部 success。API job 148199043474：5279 passed / 0 failed / 3 skipped / 81 warnings，1039.79s；既有 U05 opt-in benchmark 1、未声明 effect flag evidence 2 跳过。Web job 148199044003：typecheck、请求身份、Review browser、F8 synthetic product flow、生产构建通过。Windows job 148199043979：PowerShell 兼容、进程身份、启动、SQLite、备份恢复、重启、幂等及关闭通过。compare 核实冻结 head→测试快照、head→实际合并均无文件差异，测试与合并 tree SHA 同为 `90154e6d673aa1f01bb0ba41aafee908f96b6d81`。合并及文档交接 [skip ci] 避免重复全量，不宣称再次 main CI 通过。既有专项 53 passed（CI 48271589080，旧候选 282657ab，非累加）。边界：32市场满载未实测，已实测单市场48期/8市场28期；宏观聚合近似不包含实际资本投资、银行债务、自动破产或任意自由合同，WCS 自动构筑及 UI2 专门面板未实施；未使用真实 provider 或真实玩家存档。下一唯一阶段 WCS，尚未开始。
 
 # Project Eden 当前进度与聊天交接状态
 

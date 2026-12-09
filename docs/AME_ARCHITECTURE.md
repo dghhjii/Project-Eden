@@ -23,3 +23,8 @@
 ## E03/E04 交付证据（2026-12-09）
 
 最终生产/测试候选 `282657abbd10c50af04d6a1155c91da57b57ab05`：[CI 48271589080](https://github.com/dghhjii/Project-Eden/actions/runs/48271589080)，job 148190536669，精确 checkout，53 passed / 0 failed / 1 warning，12.49s。首轮旧候选 d59cf851cdd3d852226b6b6d29ce1b5295db1d25（CI 48271019566）46 passed / 3 failed：同一测试交易的效用12未达到默认行动成本15，修正审核夹具、不削弱断言；不同 SHA 不累加。实测双 HTTP、延迟产能过剩、工资未付与就业、上游冲击、真实跨区域贸易守恒、真实成交功绩及治理提拔、NPL3 市场指标条件、替补及48期单市场/28期8市场有界存档（224次市场周期，8市场测试1.79s，世界快照<350000 bytes、事件≤200）。本地纯数学；不声称真实资本投资、自动破产、金融体系、自由合同、32市场满载实测、用户电脑性能或自动 WCS/UI2 已完成。未运行全量、Windows、前端或真实模型/玩家存档。AME E01–E04 有界开发与专项验证完成，等待用户明确要求统一验收；不合并、不提前进入 WCS。
+
+
+## 正式退出（2026-12-09）
+
+AME E01–E04 正式有界退出：PR #323 已合并，实际合并提交 `9b65b49c8ccc200130c8e91455a07ead054e8504`；冻结 head `58354ebe83103d563b216f5e0ab34654d2d49904`，原 main `2a71479b8e68a34096e98e99f413d8fbeca024ad`，三个 job 实际 checkout `ae7e711a3fc04d75b79614d854313fe4e7c6050a`。[CI 48274050662](https://github.com/dghhjii/Project-Eden/actions/runs/48274050662) 全部 success。API job 148199043474：5279 passed / 0 failed / 3 skipped / 81 warnings，1039.79s；既有 U05 opt-in benchmark 1、未声明 effect flag evidence 2 跳过。Web job 148199044003：typecheck、请求身份、Review browser、F8 synthetic product flow、生产构建通过。Windows job 148199043979：PowerShell 兼容、进程身份、启动、SQLite、备份恢复、重启、幂等及关闭通过。compare 核实冻结 head→测试快照、head→实际合并均无文件差异，测试与合并 tree SHA 同为 `90154e6d673aa1f01bb0ba41aafee908f96b6d81`。合并及文档交接 [skip ci] 避免重复全量，不宣称再次 main CI 通过。既有专项 53 passed（CI 48271589080，旧候选 282657ab，非累加）。边界：32市场满载未实测，已实测单市场48期/8市场28期；宏观聚合近似不包含实际资本投资、银行债务、自动破产或任意自由合同，WCS 自动构筑及 UI2 专门面板未实施；未使用真实 provider 或真实玩家存档。下一唯一阶段 WCS，尚未开始。

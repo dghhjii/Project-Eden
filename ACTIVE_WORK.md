@@ -1,5 +1,9 @@
 # Project Eden — ACTIVE_WORK
 
+## 2026-12-09 — AME GITHUB_ACCEPTED / COMPLETED / WCS READY
+- AME E01–E04 正式有界退出：PR #323 已合并，实际合并提交 `9b65b49c8ccc200130c8e91455a07ead054e8504`；冻结 head `58354ebe83103d563b216f5e0ab34654d2d49904`，原 main `2a71479b8e68a34096e98e99f413d8fbeca024ad`，三个 job 实际 checkout `ae7e711a3fc04d75b79614d854313fe4e7c6050a`。[CI 48274050662](https://github.com/dghhjii/Project-Eden/actions/runs/48274050662) 全部 success。API job 148199043474：5279 passed / 0 failed / 3 skipped / 81 warnings，1039.79s；既有 U05 opt-in benchmark 1、未声明 effect flag evidence 2 跳过。Web job 148199044003：typecheck、请求身份、Review browser、F8 synthetic product flow、生产构建通过。Windows job 148199043979：PowerShell 兼容、进程身份、启动、SQLite、备份恢复、重启、幂等及关闭通过。compare 核实冻结 head→测试快照、head→实际合并均无文件差异，测试与合并 tree SHA 同为 `90154e6d673aa1f01bb0ba41aafee908f96b6d81`。合并及文档交接 [skip ci] 避免重复全量，不宣称再次 main CI 通过。既有专项 53 passed（CI 48271589080，旧候选 282657ab，非累加）。边界：32市场满载未实测，已实测单市场48期/8市场28期；宏观聚合近似不包含实际资本投资、银行债务、自动破产或任意自由合同，WCS 自动构筑及 UI2 专门面板未实施；未使用真实 provider 或真实玩家存档。下一唯一阶段 WCS，尚未开始。
+- 下一动作：读取 `docs/WORLD_CONSTRUCTION_STUDIO.md`、当前 main 入口及相关消费者，按现行规则开始 WCS；不重复 AME 全量，不进入 UI2/F10 之前阶段门槛。历史候选见下方。
+
 ## 2026-12-09 — AME UNIFIED_ACCEPTANCE_RUNNING
 - 用户已明确要求全量验收；PR #323，基线 main `2a71479b8e68a34096e98e99f413d8fbeca024ad`，唯一分支 `ame/abstract-market-20261209`。原候选 `aff8c8bcc68792f8e23b3b562b5e16046a041bfb` 最后一提交带 [skip ci]，PR 打开未产生 CI；本次仅文档更新触发既有 PR CI，生产/测试树不变，实际冻结 head 及合并测试 SHA 以 PR/CI 核验。执行后端、Web、Windows 三项，不重复启动全量，不提前合并或启动 WCS。旧 53 passed 仅定向证据。新聊天先读取 PR #323 与其 CI 实际结果，修复真实失败或通过后核验合并树及正式退出。禁止真实 provider 与玩家存档。
 
