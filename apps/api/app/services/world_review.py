@@ -454,9 +454,8 @@ class ReviewWorkspace:
                                          confirmed_revision_id=request.expected_revision_id,
                                          history=draft.history)
             world = draft.world
-            opening = StoryTurn(chapter="序章 · 第一束信号", narration=world.opening_narration,
-                                speaker_name=world.protagonist_name, speaker_role=world.protagonist_role,
-                                dialogue=world.opening_line, choices=world.choices)
+            from app.services.wcs_pipeline import opening_turn
+            opening = opening_turn(world)
             # The database epoch is checked again inside the DB transaction.
             # Leave the draft retryable on failure, consume only after commit.
             try:
