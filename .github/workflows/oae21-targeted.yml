@@ -27,8 +27,8 @@ jobs:
           cache: pip
           cache-dependency-path: apps/api/requirements.txt
       - run: python -m pip install -r requirements.txt
-      - name: D12 D13 scale limits and direct regressions
+      - name: D12 D13 scale limits, idempotency and direct regressions
         run: |
           git rev-parse HEAD
-          export EDEN_DATABASE_PATH="$RUNNER_TEMP/eden-oae21-d10-d11.sqlite3"
-          python -m pytest tests/test_oae2_batch.py tests/test_oae2_compaction.py tests/test_oae2_opportunity.py tests/test_oae2_order_opportunity.py tests/test_oae2_lifecycle.py tests/test_oae2_membership.py tests/test_oae2_governance.py tests/test_oae2_authority.py tests/test_oae2_campaign.py tests/test_npl3_orders.py tests/test_npl3_checkpoints.py tests/test_npl3_loop_memory.py -q -ra --durations=8
+          export EDEN_DATABASE_PATH="$RUNNER_TEMP/eden-oae21-d12-d13.sqlite3"
+          python -m pytest tests/test_oae2_batch.py tests/test_oae2_compaction.py tests/test_oae2_opportunity.py tests/test_oae2_order_opportunity.py tests/test_oae2_lifecycle.py tests/test_oae2_membership.py tests/test_oae2_governance.py tests/test_oae2_authority.py tests/test_oae2_campaign.py tests/test_npl3_orders.py tests/test_npl3_checkpoints.py tests/test_npl3_loop_memory.py -q -ra --durations=8 --capture=tee-sys

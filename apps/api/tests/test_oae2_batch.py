@@ -94,7 +94,8 @@ def test_legacy_and_explicit_batch_cap(offline,monkeypatch):
     state=call(request_id="batch-1")
     assert len(current(state))==4
     turn=state.turn_index
-    assert call(request_id="batch-1")==state
+    call(request_id="batch-1",expected=409)
+    assert get_session(sid)["world_state"]==state
     assert get_session(sid)["turn_count"]==turn
     # The same valid-shaped batch is forbidden by a world with a lower budget.
     low=world.model_copy(deep=True)
