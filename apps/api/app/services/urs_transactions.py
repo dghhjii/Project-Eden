@@ -41,6 +41,8 @@ def validate_terms(world, entries, people, organizations):
     from app.services.oae_organization import policies
     orgs = policies(world) if any(s.terms or s.representatives or s.governs_offices or s.managed_offices or s.board_offices
                                  for _, s in entries.values()) else {}
+    from app.services.urs_capital import validate_policies
+    validate_policies(world,entries)
     bound = set()
     for _, s in entries.values():
         for fid, office in s.representatives.items():
@@ -168,11 +170,18 @@ def _cash_deltas(s, t):
     return {k:v for k,v in result.items() if v}
 
 
-def _row(e, s, signatures):
+def _row(e, s, signatures, capital=None):
     row = u._initial(e, s)
     if signatures:
         row.components[u.STATE].data["signatures"] = [_signature_data(r) for r in signatures]
+    if capital is not None:
+        row.components[u.STATE].data["capital"]=capital
     return row
+
+
+def _capital(state,key):
+    row=next(r for r in state.entity_states if r.ref.kind==u.KIND and r.ref.id==key)
+    return row.components[u.STATE].data.get("capital")
 
 
 def _canonical(row):
@@ -278,7 +287,7 @@ def replay(world,state,*,through_turn=None):
             u._reject_cycles(u._ownership_edges(current))
             completed.add(pair)
     for key,(e,s) in current.items():
-        if _canonical(rows[key]) != _canonical(_row(e,s,journals[key])):
+        if _canonical(rows[key]) != _canonical(_row(e,s,journals[key],_capital(state,key))):
             raise ValueError("rights changed without an accepted transition")
     return snapshot if snapshot is not None else current
 
@@ -400,7 +409,7 @@ def settle(world,state,actor,command,*,autonomous=False):
     if r.settled:
         for (p,k),v in changes.items():
             out.entity_attributes[p][k]=checked_integer_add(_account(world,k),out.entity_attributes[p][k],v)
-    out.entity_states=[x for x in out.entity_states if x.ref!=e.ref]+[_row(e,updated if r.settled else s,[*journal,r])]
+    out.entity_states=[x for x in out.entity_states if x.ref!=e.ref]+[_row(e,updated if r.settled else s,[*journal,r],_capital(state,key))]
     event=_event(state,e,s,r)
     append_receipt(out,event)
     replay(world,out)
@@ -432,7 +441,7 @@ def _reset(world,state,actor,command,*,autonomous):
     r=Signature(term=term,principal=principal,actor=actor,turn=state.turn_index,
         minute=clock(state),settled=False,reset=reason)
     out=state.model_copy(deep=True)
-    out.entity_states=[x for x in out.entity_states if x.ref!=e.ref]+[_row(e,s,[*journal,r])]
+    out.entity_states=[x for x in out.entity_states if x.ref!=e.ref]+[_row(e,s,[*journal,r],_capital(state,key))]
     event=_event(state,e,s,r)
     append_receipt(out,event)
     replay(world,out)
