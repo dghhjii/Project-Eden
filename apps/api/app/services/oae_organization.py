@@ -14,6 +14,7 @@ from app.services.oae2_governance import GovernancePolicy
 from app.services.oae2_campaign import CampaignPolicy
 from app.services.oae2_opportunity import OpportunityPolicy, MeritPolicy
 from app.services.oae2_order_opportunity import OrderOpportunityPolicy
+from app.services.oae2_authority import Institution, Jurisdiction
 
 CONFIG = "eden_oae_organizations"
 Action = Literal["diplomacy", "trade", "intelligence", "sabotage",
@@ -24,6 +25,8 @@ class Office(DomainModel):
     title: StrictStr = Field(min_length=1, max_length=80)
     actions: list[Action] = Field(default_factory=list, max_length=8)
     rank: StrictInt = Field(default=0, ge=0, le=100)
+    reports_to: StrictStr | None = Field(default=None,min_length=1,max_length=64)
+    jurisdictions: dict[Action,Jurisdiction] = Field(default_factory=dict,max_length=8)
 
 
 class LocalDecisionPolicy(DomainModel):
@@ -96,6 +99,7 @@ class OrganizationPolicy(DomainModel):
     opportunities: dict[StrictStr, OpportunityPolicy] = Field(default_factory=dict,max_length=8)
     order_opportunities: dict[StrictStr, OrderOpportunityPolicy] = Field(default_factory=dict,max_length=8)
     merit: MeritPolicy | None = None
+    institution: Institution | None = None
     # Reviewed goal -> ordered URE capability IDs. Rebound at creation/execution.
     recipe_templates: dict[StrictStr, list[StrictStr] | ReviewedRecipeTemplate] = Field(default_factory=dict, max_length=8)
     governance_intents: dict[StrictStr, GovernanceIntent] = Field(default_factory=dict, max_length=8)
@@ -205,6 +209,8 @@ def policies(world):
                 raise ValueError("OAE invalid hierarchy, cycle or depth limit")
             seen.add(parent)
             parent = configured[parent].parent_id
+    from app.services.oae2_authority import validate_policies
+    validate_policies(world,configured)
     return configured
 
 
@@ -283,7 +289,12 @@ def permitted(world, state, faction_id, actor_id, action):
         if actor_id not in members or sorted(rows[0].member_character_ids) != sorted(members):
             return False
         office = policy.offices.get(offices.get(actor_id, ""))
-        return office is not None and action in office.actions
+        if office is None or action not in office.actions:
+            return False
+        if policy.institution is None:
+            return True
+        from app.services.oae2_authority import authorized
+        return authorized(world,state,configured,faction_id,actor_id,offices[actor_id],action)
     except (ValueError, TypeError, KeyError):
         return False
 
@@ -356,14 +367,21 @@ def power_profile(world, state, faction_id, actor_id, action):
     pledged=active_support(world,state,faction_id)
     from app.services.oae2_opportunity import merit
     contribution=merit(state,faction_id,actor_id) if policy.merit else 0
-    return {**({"merit":contribution,"earned_influence":max(0,contribution)*policy.merit.reputation_weight}
+    control={}
+    available=row.resource_levels.get(resource) if authority and resource else None
+    if policy.institution:
+        from app.services.oae2_authority import control_profile
+        control=control_profile(world,state,faction_id,actor_id,action)
+        if available is not None and control["debit_limits"] is not None:
+            available=min(available,control["debit_limits"].get(resource,0))
+    return {**control,**({"merit":contribution,"earned_influence":max(0,contribution)*policy.merit.reputation_weight}
                if policy.merit else {}),
             "pledged_support_count":len(pledged),
             "active_alliance_count":sum(faction_id in pair for pair in active_alliances(world,state)),
             "member": actor_id in members and actor_id in row.member_character_ids,
             "authorized": authority, "office_rank": office.rank if office else None,
             "strength": strength,
-            "controlled_resource": row.resource_levels.get(resource) if authority and resource else None,
+            "controlled_resource": available,
             "support": support}
 
 
@@ -402,7 +420,16 @@ def perceived_power(world, state, faction_id, viewer_id, actor_id, action):
             observed.append((r.turn,rank))
     latest = max(observed, key=lambda item: item[0]) if observed else None
     from app.services.oae2_opportunity import merit
-    return {**({"known_merit":merit(state,faction_id,actor_id,viewer=viewer_id)} if policy.merit else {}),
+    known_control={}
+    if policy.institution:
+        from app.services.oae2_authority import records as authority_records
+        own=actual is not None
+        known_control={"own_nominal_authority":actual["nominal_authority"] if own else None,
+            "own_effective_authority":actual["effective_authority"] if own else None,
+            "known_authority_events":[{"kind":r.kind,"issuer":r.issuer,"recipient":r.recipient,
+                "expires":r.expires} for r in authority_records(state) if r.faction==faction_id and r.action==action
+                and viewer_id in {r.issuer,r.recipient} and actor_id in {r.issuer,r.recipient}][-4:]}
+    return {**known_control,**({"known_merit":merit(state,faction_id,actor_id,viewer=viewer_id)} if policy.merit else {}),
             "own_authority": actual["authorized"] if actual is not None else None,
             "own_rank": actual["office_rank"] if actual is not None else None,
             "last_known_rank": latest[1] if latest else None,
