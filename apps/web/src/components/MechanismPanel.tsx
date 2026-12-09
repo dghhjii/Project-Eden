@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { WorldDefinition, WorldState } from "../types";
-import { requestMechanismPanel, type MechanismPanelData, type MechanismDesign } from "../lib/worldClient";
+import { requestMechanismPanel, type MechanismPanelData, type MechanismDesign, type MechanismPresentation } from "../lib/worldClient";
 
 interface Props {
   world: WorldDefinition;
@@ -11,7 +11,7 @@ interface Props {
   online: boolean;
   onContact: () => void;
   onAction: (command: string) => Promise<void>;
-  onDesign: (action: "create" | "edit", key: string, text: string) => Promise<MechanismDesign>;
+  onDesign: (action: "create" | "edit", key: string, text: string, presentation?: MechanismPresentation) => Promise<MechanismDesign>;
 }
 
 export function MechanismPanel(props: Props) {
@@ -23,6 +23,10 @@ export function MechanismPanel(props: Props) {
   const [text,setText]=useState("");
   const [offer,setOffer]=useState<MechanismDesign|null>(null);
   const [planning,setPlanning]=useState(false);
+  const [presentation,setPresentation]=useState<MechanismPresentation>({name:null,style:"system",tone:"neutral",visibility:"private",recipients:[]});
+  const changePresentation=(patch:Partial<MechanismPresentation>)=>{
+    setPresentation(old=>({...old,...patch}));setOffer(null);
+  };
   const revision=props.state?.turn_index ?? 0;
   const scope=JSON.stringify([props.sessionId,props.world.id,revision]);
 
@@ -49,9 +53,10 @@ export function MechanismPanel(props: Props) {
 
   const locked=props.disabled || planning || !props.online;
   const design=async()=>{
-    if (locked || !/^[A-Za-z0-9_-]{1,48}$/.test(key) || !text.trim()) return;
+    if (locked || !/^[A-Za-z0-9_-]{1,48}$/.test(key) || !text.trim() ||
+      (presentation.visibility==="selected" && presentation.recipients.length===0)) return;
     setPlanning(true);setOffer(null);setError("");
-    try { setOffer(await props.onDesign(action,key,text.trim())); }
+    try { setOffer(await props.onDesign(action,key,text.trim(),presentation)); }
     catch(err){setError(err instanceof Error ? err.message : "配置预览失败。");}
     finally {setPlanning(false);}
   };
@@ -69,7 +74,10 @@ export function MechanismPanel(props: Props) {
           {item.commands.map(command=><button type="button" className="button-quiet" key={command}
             disabled={locked} onClick={()=>void props.onAction("机制 "+item.key+" "+command)}>{command}</button>)}
           {item.editable && <button type="button" className="button-quiet" disabled={locked}
-            onClick={()=>{setAction("edit");setKey(item.key.slice(5));setText("");setOffer(null);}}>修改配置</button>}
+            onClick={()=>{setAction("edit");setKey(item.key.slice(5));setText("");setOffer(null);
+              const previous=item.configuration.presentation as MechanismPresentation|undefined;
+              setPresentation(previous ?? {name:null,style:"system",tone:"neutral",visibility:"private",recipients:[]});
+            }}>修改配置</button>}
           <details><summary>实际配置</summary><pre style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}>{JSON.stringify(item.configuration,null,2)}</pre></details>
         </div>)}
         {data.family.map(item=><p key={item.template_id}><small>已受理家庭生育计划 · 剩余 {item.remaining_minutes} 游戏分钟</small></p>)}
@@ -81,8 +89,38 @@ export function MechanismPanel(props: Props) {
           <label>机制标识 <input value={key} maxLength={48} placeholder="daily-reward" disabled={locked}
             onChange={event=>{setKey(event.currentTarget.value);setOffer(null);}} /></label>
           <label>自然语言需求 <textarea value={text} maxLength={1000} disabled={locked} rows={3}
-            placeholder="例如：每天增加100资金" onChange={event=>{setText(event.currentTarget.value);setOffer(null);}} /></label>
-          <button type="button" className="choice-button" disabled={locked || !/^[A-Za-z0-9_-]{1,48}$/.test(key) || !text.trim()}
+            placeholder="例如：每天增加100资金；自动选择练习、静坐" onChange={event=>{setText(event.currentTarget.value);setOffer(null);}} /></label>
+          <details><summary>表现方式与知情范围</summary>
+            <label>显示名称 <input value={presentation.name ?? ""} maxLength={40} disabled={locked}
+              onChange={event=>changePresentation({name:event.currentTarget.value || null})} /></label>
+            <label>表现方式 <select value={presentation.style} disabled={locked}
+              onChange={event=>changePresentation({style:event.currentTarget.value as MechanismPresentation["style"]})}>
+              <option value="system">系统通知</option><option value="narrative">自然叙事</option><option value="persona">人格化提示</option>
+            </select></label>
+            {presentation.style==="persona" && <label>语气 <select value={presentation.tone} disabled={locked}
+              onChange={event=>changePresentation({tone:event.currentTarget.value as MechanismPresentation["tone"]})}>
+              <option value="neutral">中性</option><option value="warm">温和</option><option value="formal">正式</option>
+            </select></label>}
+            <label>知情范围 <select value={presentation.visibility} disabled={locked}
+              onChange={event=>changePresentation({visibility:event.currentTarget.value as MechanismPresentation["visibility"],recipients:[]})}>
+              <option value="private">仅自己（隐藏）</option><option value="co_present">向实际在场人物公开</option><option value="selected">向指定在场人物公开</option>
+            </select></label>
+            {presentation.visibility==="selected" && <>
+              {data.disclosure_recipients.map(person=><label key={person.id}>
+                <input type="checkbox" checked={presentation.recipients.includes(person.id)}
+                  disabled={locked || (presentation.recipients.length>=8 && !presentation.recipients.includes(person.id))}
+                  onChange={event=>changePresentation({recipients:event.currentTarget.checked ?
+                    [...presentation.recipients,person.id] : presentation.recipients.filter(id=>id!==person.id)})} />{person.name}
+              </label>)}
+              {presentation.recipients.filter(id=>!data.disclosure_recipients.some(person=>person.id===id)).map(id=><label key={id}>
+                <input type="checkbox" checked disabled={locked} onChange={()=>changePresentation({recipients:presentation.recipients.filter(other=>other!==id)})} />
+                已选人物 {id}（当前不在场）
+              </label>)}
+            </>}
+            <small>公开仅告知授权人物已完成机制结算，不公开私有属性、鉴定内容或其他秘密。</small>
+          </details>
+          <button type="button" className="choice-button" disabled={locked || !/^[A-Za-z0-9_-]{1,48}$/.test(key) || !text.trim() ||
+            (presentation.visibility==="selected" && presentation.recipients.length===0)}
             onClick={()=>void design()}>{planning?"正在审核……":"生成待确认配置"}</button>
           {offer && offer.revision===revision && <div aria-label="机制配置提议">
             <b>{offer.status==="exact"?"配置提议":offer.status==="approximate"?"近似方案":"暂不支持"}</b>
