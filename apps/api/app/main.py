@@ -438,7 +438,7 @@ def start_construction(request: wcs_tasks.StartRequest, background: BackgroundTa
     try:
         result,created,generation=wcs_tasks.start(request)
         if created:
-            background.add_task(wcs_tasks.run_intent,request.task_id,generation)
+            background.add_task(wcs_tasks.run_pipeline,request.task_id,generation)
         return result
     except wcs_tasks.TaskConflict as error:
         raise HTTPException(status_code=409,detail=str(error)) from None
