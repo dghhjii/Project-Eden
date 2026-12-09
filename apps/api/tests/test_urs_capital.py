@@ -448,3 +448,139 @@ def test_npc_creates_noncommercial_organization_with_explicit_mandate_in_real_ht
     assert amount(result,child)==5
     if saved:
         assert get_session(sid)["world_state"]==result
+
+
+def delegation_case(genre="现代企业", root=False):
+    from test_oae2_lifecycle import case as lifecycle_case
+    from app.services.oae2_lifecycle import CONFIG as LIFE
+    from app.services.oae_organization import CONFIG as OAE
+    world,state=lifecycle_case(genre,autonomous=False)
+    p=world.world_bible.mechanics[OAE]["organizations"]["guild"]
+    p["assignments"]={"hero":"manager"}
+    p["governance"]={"mode":"vote","autonomous":False,"voting_minutes":240}
+    mandate={"kind":"organization","rights":["root_authority"] if root else ["ownership","vote","revenue"],
+        "mode":"exclusive" if root else "share","initial_units":1 if root else 100,
+        "representative_office":"manager","delegation":True,"responsibility_weight":3,
+        "offices":{"leader":{"title":"初始负责人","actions":["internal_reform"],"rank":60},
+                   "seat":{"title":"议事席位","actions":["internal_reform"],"rank":80},
+                   "executive":{"title":"执行负责人","actions":["trade"],"rank":40}},
+        "board_offices":["seat"],"managed_offices":["executive"]}
+    if not root:
+        mandate["coholders"]=[{"holder":M.model_dump(mode="json"),"units":30}]
+        mandate.update(resource_attribute="money",initial_amount=7,reserve=10)
+    world.world_bible.mechanics[LIFE]["roots"]["guild"]["formation_rights"]=mandate
+    return world,state
+
+
+def close_motion(world,state):
+    from test_urs_integration import tick
+    from app.services import oae2_governance as gov
+    for _ in range(20):
+        state,event=tick(world,state)
+        if event and gov.records(state)[-1].kind=="resolution":
+            return state
+    pytest.fail("no governance resolution")
+
+
+@pytest.mark.parametrize("genre,root",[("现代企业",False),("古代王朝",True),("修仙宗门",True)])
+def test_majority_formation_dispatch_and_independent_board(genre,root):
+    from test_oae2_lifecycle import player,total as lifecycle_total
+    from test_urs_integration import command
+    from app.services.oae2_lifecycle import records
+    from app.services.oae_organization import organization_roster,permitted,CONFIG as OAE
+    from app.services import urs_foundation as formation,urs_governance as ug,oae2_governance as gov
+    from test_urs_rights import ref
+    world,start=delegation_case(genre,root)
+    state=player(world,start,"组织演化 创建 guild organization 新组织 mira")
+    fid=records(state)[-1].target
+    child=ref("faction",fid)
+    if root:
+        assert u.has_right(world,state,G,child,"root_authority")
+        assert not u.has_right(world,state,G,child,"ownership")
+    else:
+        assert u.direct_fraction(world,state,G,child,"ownership")==Fraction(7,10)
+        assert u.direct_fraction(world,state,M,child,"ownership")==Fraction(3,10)
+        assert ug.majority_control(world,state,G,child)
+    assert lifecycle_total(state)==lifecycle_total(start)
+    assert "worker" not in organization_roster(world,state,fid)[0]
+    state=command(world,state,f"组织治理 任命 {fid} seat worker")
+    motion=gov.records(state)[-1]
+    assert motion.motion.sponsor=="guild"
+    assert motion.motion.electorate==({"hero":1} if root else {"hero":70,"mira":30})
+    assert "worker" not in organization_roster(world,state,fid)[0]
+    state=command(world,state,f"组织治理 表决 {gov.identity(motion)} 赞成")
+    state=close_motion(world,state)
+    assert gov.records(state)[-1].status=="passed"
+    assert organization_roster(world,state,fid)[1]["worker"]=="seat"
+    assert formation.mandate_for(world,state,fid)[0]["delegates"]["worker"]=="guild"
+    assert "worker" in organization_roster(world,state,"guild")[0]
+    assert not permitted(world,state,fid,"worker","trade")
+    assert not permitted(world,state,fid,"hero","trade")
+    command(world,state,f"组织治理 任命 {fid} executive mira",ok=False)
+    # Board actor independently nominates a target-organization member.
+    world.world_bible.mechanics[OAE]["organizations"]["guild"]["governance"]["autonomous"]=True
+    # The configuration commitment changes if the charter is changed after a motion;
+    # do not edit a live reviewed world. Use the already projected board electorate instead.
+    world.world_bible.mechanics[OAE]["organizations"]["guild"]["governance"]["autonomous"]=False
+    projected=__import__("app.services.npl3_spawn",fromlist=["project_world"]).project_world(world,state)
+    m=gov._motion(projected,state,"worker","appoint",(fid,"executive","mira"))
+    assert m.electorate=={"worker":1} and m.sponsor is None
+    assert migrate_world_state(world,state.model_dump(mode="json"))[0]==state
+    state=command(world,state,f"组织治理 罢免 {fid} worker")
+    motion=gov.records(state)[-1]
+    state=command(world,state,f"组织治理 表决 {gov.identity(motion)} 赞成")
+    state=close_motion(world,state)
+    assert gov.records(state)[-1].status=="passed"
+    assert "worker" not in organization_roster(world,state,fid)[1]
+    assert "worker" not in formation.mandate_for(world,state,fid)[0]["delegates"]
+    assert not permitted(world,state,fid,"worker","internal_reform")
+
+
+def test_dispatch_requires_candidate_consent_and_refuses_unrelated_outsider():
+    from test_oae2_lifecycle import player
+    from test_urs_integration import command
+    from app.services.oae2_lifecycle import records
+    from app.services.oae_organization import organization_roster
+    from app.services import oae2_governance as gov,urs_foundation as formation
+    world,state=delegation_case()
+    state=player(world,state,"组织演化 创建 guild organization 新组织 mira")
+    fid=records(state)[-1].target
+    state=command(world,state,f"组织治理 任命 {fid} seat worker")
+    original=gov.records(state)[-1]
+    key=gov.identity(original)
+    state=command(world,state,f"组织治理 表决 {key} 赞成")
+    # Explicit autonomous candidate refusal on the actual D04 ballot path.
+    candidate=primary(world,state,1)
+    state,event=gov.settle(world,candidate,"worker",("ballot",(key,"no")),
+        scope=("ephemeral","ephemeral"),autonomous=True)
+    assert event
+    state=close_motion(world,state)
+    assert gov.records(state)[-1].status=="rejected"
+    assert "worker" not in organization_roster(world,state,fid)[0]
+    assert not formation.mandate_for(world,state,fid)[0]["delegates"]
+
+
+def test_delegate_interest_changes_with_actual_relationship_and_stops_after_revoke():
+    from test_oae2_lifecycle import player
+    from test_urs_integration import command
+    from app.services.oae2_lifecycle import records
+    from app.services import oae2_governance as gov,urs_foundation as formation
+    world,state=delegation_case()
+    state=player(world,state,"组织演化 创建 guild organization 新组织 mira")
+    fid=records(state)[-1].target
+    state=command(world,state,f"组织治理 任命 {fid} seat worker")
+    key=gov.identity(gov.records(state)[-1])
+    state=command(world,state,f"组织治理 表决 {key} 赞成")
+    state=close_motion(world,state)
+    relation=next(r for r in state.npc_relationships if r.source_character_id=="worker" and r.target_character_id=="hero")
+    relation.trust=90
+    good=formation.delegated_utility(world,state,fid,"worker",20)
+    assert good>0
+    relation.trust=10
+    bad=formation.delegated_utility(world,state,fid,"worker",20)
+    assert bad<0
+    state=command(world,state,f"组织治理 罢免 {fid} worker")
+    key=gov.identity(gov.records(state)[-1])
+    state=command(world,state,f"组织治理 表决 {key} 赞成")
+    state=close_motion(world,state)
+    assert formation.delegated_utility(world,state,fid,"worker",20)==0
