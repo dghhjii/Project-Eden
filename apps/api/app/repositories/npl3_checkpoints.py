@@ -16,6 +16,7 @@ KIND="rewind_policy"
 CONFIG="eden_npl3_rewind_policy"
 MAX_BYTES=2*1024*1024
 MAX_TOMBSTONES=1024
+MAX_RUNTIME_PROOFS=32
 
 
 class Policy(DomainModel):
@@ -57,6 +58,51 @@ def _fingerprint(world,sid,key,index,uses,raw):
     return digest([world.model_dump(mode="json"),sid,key,index,uses,raw])
 
 
+def _runtime_not_erased(previous, current):
+    """Prove retained call overlap and monotone cumulative charges."""
+    added=current.total_calls-previous.total_calls
+    if (added<0 or current.total_estimated_cost_usd<previous.total_estimated_cost_usd
+            or current.unpriced_calls<previous.unpriced_calls
+            or current.budget.spent_usd<previous.budget.spent_usd
+            or current.budget.unpriced_calls<previous.budget.unpriced_calls):
+        raise ValueError("rewind cannot erase runtime charges")
+    overlap=max(0,min(len(previous.usage_ledger),len(current.usage_ledger)-added))
+    if overlap and previous.usage_ledger[-overlap:]!=current.usage_ledger[:overlap]:
+        raise ValueError("rewind runtime ledger overlap mismatch")
+    if added==0 and previous.usage_ledger!=current.usage_ledger:
+        raise ValueError("rewind cannot replace retained usage")
+
+
+def _proof_table(connection):
+    return int(connection.execute("PRAGMA user_version").fetchone()[0])>=13
+
+
+def effective_commitment(connection,world,sid,index,historical):
+    """Derive a runtime-only bridge from the immutable original commitment.
+
+    Historical turn rows/audit bundles never change. A bridge is valid only
+    if its original state proves the exact historical hash, and the newer
+    ledger preserves historical charges. No bridge for turn zero is required.
+    """
+    if index<=0 or not _proof_table(connection):
+        return historical
+    row=connection.execute(
+        "SELECT anchor_state_json,runtime_json FROM npl3_rewind_runtime WHERE session_id=? AND turn_index=?",
+        (sid,index)).fetchone()
+    if row is None:
+        return historical
+    if historical is None or any(type(raw) is not str or len(raw.encode("utf-8"))>MAX_BYTES for raw in row):
+        raise ValueError("invalid rewind runtime proof envelope")
+    from app.compat.legacy_runtime import runtime_metadata_from_legacy_state,project_runtime_metadata_to_legacy_state
+    original=WorldState.model_validate_json(row[0])
+    if original.turn_index!=index:
+        raise ValueError("rewind runtime proof turn mismatch")
+    verify_state_commitment(historical,world.id,sid,index,original)
+    runtime=load_persisted_runtime_metadata(row[1])
+    _runtime_not_erased(runtime_metadata_from_legacy_state(original),runtime)
+    return build_state_commitment(world.id,sid,index,project_runtime_metadata_to_legacy_state(original,runtime))
+
+
 def _read_snapshot(connection,world,sid,index,raw):
     from app.services.state_transition import migrate_world_state
     from app.compat.legacy_runtime import project_runtime_metadata_to_legacy_state
@@ -76,7 +122,7 @@ def _read_snapshot(connection,world,sid,index,raw):
     verify_state_commitment(obj["commitment"],world.id,sid,index,state)
     if index:
         row=connection.execute("SELECT accepted_state_commitment,turn_json FROM session_turns WHERE session_id=? AND turn_index=?",(sid,index)).fetchone()
-        if row is None or row[0]!=obj["commitment"] or StoryTurn.model_validate_json(row[1])!=turn:
+        if row is None or effective_commitment(connection,world,sid,index,row[0])!=obj["commitment"] or StoryTurn.model_validate_json(row[1])!=turn:
             raise ValueError("rewind anchor is not committed history")
     return obj,state,runtime
 
@@ -95,6 +141,25 @@ def _validate_row(connection,world,sid,key,index,raw,fp,uses,current):
 
 
 def validate_saved_checkpoints(connection):
+    if _proof_table(connection):
+        for sid,count in connection.execute("SELECT session_id,COUNT(*) FROM npl3_rewind_runtime GROUP BY session_id"):
+            if count>MAX_RUNTIME_PROOFS:
+                raise ValueError("rewind runtime proof capacity")
+        for sid,index,raw_runtime,count,world_json,state_json,current_runtime in connection.execute(
+                "SELECT p.session_id,p.turn_index,p.runtime_json,s.turn_count,w.world_json,s.world_state_json,s.runtime_metadata_json "
+                "FROM npl3_rewind_runtime p JOIN game_sessions s ON s.id=p.session_id JOIN worlds w ON w.id=s.world_id"):
+            if not 1<=index<=count or len(raw_runtime.encode("utf-8"))>MAX_BYTES:
+                raise ValueError("invalid rewind runtime proof revision")
+            world=WorldDefinition.model_validate_json(world_json)
+            if not policies(world):
+                raise ValueError("unreviewed rewind runtime proof")
+            row=connection.execute("SELECT accepted_state_commitment FROM session_turns WHERE session_id=? AND turn_index=?",(sid,index)).fetchone()
+            if row is None:
+                raise ValueError("rewind runtime proof lacks historical turn")
+            effective=effective_commitment(connection,world,sid,index,row[0])
+            _runtime_not_erased(load_persisted_runtime_metadata(raw_runtime),load_persisted_runtime_metadata(current_runtime))
+            if index==count:
+                verify_state_commitment(effective,world.id,sid,index,WorldState.model_validate_json(state_json))
     for sid,key,index,raw,fp,uses,count,world_json in connection.execute(
         "SELECT c.session_id,c.policy_id,c.turn_index,c.snapshot_json,c.fingerprint,c.uses,s.turn_count,w.world_json "
         "FROM npl3_checkpoints c JOIN game_sessions s ON s.id=c.session_id JOIN worlds w ON w.id=s.world_id"):
@@ -156,10 +221,27 @@ def execute(sid,key,action,*,request_id=None):
                     raise ValueError("no eligible earlier rewind anchor")
                 target=stored[0]
                 obj,old_state,old_runtime=validated
-                if old_runtime!=runtime:
-                    # Existing audit commitments include runtime fields. Do not
-                    # erase charges or rewrite past commitments to force a rewind.
-                    raise ValueError("provider ledger changed since anchor")
+                from app.compat.legacy_runtime import project_runtime_metadata_to_legacy_state
+                _runtime_not_erased(old_runtime,runtime)
+                retained=runtime.model_copy(deep=True)
+                # The technical epoch must not postpone charges on the replayed
+                # timeline. Preserve all spent/unpriced counters and call rows.
+                if retained.budget.tracking_started_turn is not None:
+                    retained.budget.tracking_started_turn=min(retained.budget.tracking_started_turn,target+1)
+                restored=project_runtime_metadata_to_legacy_state(old_state,retained)
+                if old_runtime!=retained and target:
+                    row=con.execute("SELECT anchor_state_json FROM npl3_rewind_runtime WHERE session_id=? AND turn_index=?",(sid,target)).fetchone()
+                    original=row[0] if row else _encode(obj["state"])
+                    historical=con.execute("SELECT accepted_state_commitment FROM session_turns WHERE session_id=? AND turn_index=?",(sid,target)).fetchone()
+                    if historical is None:
+                        raise ValueError("missing rewind historical commitment")
+                    verify_state_commitment(historical[0],world.id,sid,target,WorldState.model_validate_json(original))
+                    if row is None and con.execute("SELECT COUNT(*) FROM npl3_rewind_runtime WHERE session_id=? AND turn_index<=?",(sid,target)).fetchone()[0]>=MAX_RUNTIME_PROOFS:
+                        raise ValueError("rewind runtime proof capacity")
+                    con.execute("INSERT INTO npl3_rewind_runtime VALUES(?,?,?,?) ON CONFLICT(session_id,turn_index) DO UPDATE SET runtime_json=excluded.runtime_json",
+                        (sid,target,original,_encode(retained.model_dump(mode="json"))))
+                    verify_state_commitment(effective_commitment(con,world,sid,target,historical[0]),world.id,sid,target,restored)
+                con.execute("DELETE FROM npl3_rewind_runtime WHERE session_id=? AND turn_index>?",(sid,target))
                 discarded=con.execute("SELECT request_id,turn_index FROM session_turns WHERE session_id=? AND turn_index>? AND request_id IS NOT NULL",(sid,target)).fetchall()
                 for rid,index in discarded:
                     _remember_request(con,sid,rid,index)
@@ -174,13 +256,13 @@ def execute(sid,key,action,*,request_id=None):
                 fp=_fingerprint(world,sid,key,target,uses,None)
                 con.execute("UPDATE npl3_checkpoints SET turn_index=?,snapshot_json=NULL,fingerprint=?,uses=? WHERE session_id=? AND policy_id=?",(target,fp,uses,sid,key))
                 changed=con.execute("UPDATE game_sessions SET turn_count=?,world_state_json=?,current_turn_json=?,history_json=?,runtime_metadata_json=?,updated_at=? WHERE id=? AND turn_count=?",
-                    (target,_encode(obj["state"]),_encode(obj["turn"]),_encode(obj["history"]),_encode(obj["runtime"]),_now(),sid,current))
+                    (target,_encode(restored.model_dump(mode="json")),_encode(obj["turn"]),_encode(obj["history"]),_encode(retained.model_dump(mode="json")),_now(),sid,current))
                 if changed.rowcount!=1:
                     raise ValueError("rewind CAS failed")
                 from app.repositories.contest_audits import validate_contest_history
                 from app.repositories.composition_audits import validate_composition_history
-                validate_contest_history(con,sid,world,session["world_review"],old_state,target)
-                validate_composition_history(con,sid,world,session["world_review"],old_state,target,full=True)
+                validate_contest_history(con,sid,world,session["world_review"],restored,target)
+                validate_composition_history(con,sid,world,session["world_review"],restored,target,full=True)
             else:
                 raise ValueError("unknown rewind action")
         if action=="回溯":
