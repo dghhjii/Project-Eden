@@ -773,15 +773,19 @@ def build_social_decision_batch(
     )
     presence_by_id = {item.character_id: item for item in current_presence}
     npc_items: list[tuple[str, int, dict[str, Any], dict[str, Any]]] = []
+    from app.services.npl3_loop_memory import private_recollections
     for character in world.world_bible.characters:
-        if character.id in unavailable or character.simulation_tier != "supporting" or character.name == world.protagonist_name:
+        if character.id in unavailable or character.name == world.protagonist_name:
+            continue
+        previous_timeline=private_recollections(state,character.id,limit=4)
+        if character.simulation_tier!="supporting" and not (character.simulation_tier=="core" and previous_timeline):
             continue
         known_events = _known_events(state, character.id)
         goals = [
             goal for goal in state.npc_goals
             if goal.character_id == character.id and goal.status in {"active", "suspended"}
         ]
-        if not known_events and not goals:
+        if not known_events and not goals and not previous_timeline:
             continue
         goal_definitions = {goal.id: goal for goal in character.goals}
         own_goals = [
@@ -813,6 +817,7 @@ def build_social_decision_batch(
             "motivation": character.motivation[:160],
             "faction_ids": character.faction_ids,
             "known_events": known_events,
+            **({"previous_timeline_recollections":previous_timeline} if previous_timeline else {}),
             "own_goals": own_goals,
             "current_plan_step": (
                 {
@@ -876,6 +881,8 @@ def build_social_decision_batch(
         key = "npc_" + _safe_key(character.id)
         priority = max((event["importance"] for event in known_events), default=0) * 10
         priority += max((goal.priority for goal in character.goals), default=0) * 3
+        if previous_timeline:
+            priority+=max(item["importance"] for item in previous_timeline)*10
         criteria = {
             "continue_routine": "继续当前日常安排，不主动改变局势",
             "advance_goal": "在现有能力和已知信息范围内推进自己的长期目标",
@@ -941,6 +948,7 @@ def build_social_decision_batch(
                 "instructions": (
                     f"只根据 state.entities['{entity_key}'] 中该人物自己知道的事件和目标，"
                     "判断此人当前最合理的行为倾向。不要使用其他人物的私人信息；所选倾向不是已发生的行动。"
+                    "若有该人物自己的 previous_timeline_recollections，只用于推测风险及调整意图，不能证明当前事件发生或任务完成。"
                     "若选择 execute_current_step，只能表示开始所提供的当前步骤，不得虚构完成结果。"
                     "若选择 complete__ 开头的选项，必须依据该选项绑定的、人物本人知晓的新事件判断；"
                     "事件没有直接证明步骤完成时，不得选择完成。"
@@ -1024,7 +1032,7 @@ def build_social_decision_batch(
         },
         "decision_rules": [
             "所有答案只表示概率倾向，不是已经发生的事件。",
-            "NPC 只能依据各自 known_events 和 own_goals 作判断。",
+            "NPC 只能依据各自 known_events、own_goals 和本人 previous_timeline_recollections 作判断；上一时间线回忆并非当前事实。",
             "势力只能依据 member_knowledge 中成员各自掌握的信息作判断。",
             "没有足够依据时，优先选择维持现状或继续日常安排。",
         ],
