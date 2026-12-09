@@ -674,8 +674,11 @@ def _apply_step(world,baseline,state,spec,owner,step,receipt,identity,index,leve
         if template.kind=="item" and owner!=player(world):
             raise ValueError("no NPC inventory consumer")
         if step.kind in {"create_asset","copy_asset","lease_ability"}:
-            if step.kind=="copy_asset" and not owned_assets(world,baseline,owner,step.template_id):
-                raise ValueError("copy requires actually owned source asset")
+            if step.kind=="copy_asset" and not any(record.expires_minute is None
+                    for _,record in owned_assets(world,baseline,owner,step.template_id)):
+                # A temporary lease must not be laundered into a permanent
+                # permission by copying its asset definition.
+                raise ValueError("copy requires actually owned permanent source asset")
             if len([r for r in state.entity_states if ASSET in r.components])>=MAX_ASSETS:
                 raise ValueError("asset capacity")
             record=AssetRecord(template_id=step.template_id,owner=owner,receipt=identity,
