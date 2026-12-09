@@ -96,7 +96,7 @@ def catalogue(world,state):
     from app.services.npl3_insight import grants as insight_grants
     from app.services.npl3_spawn import templates as spawn_templates,SLOT_PREFIX
     from app.services.npl3_effects import templates as asset_templates,owned_assets
-    from app.services.oae_organization import permitted
+    from app.services.oae_organization import permitted,policies
     from app.services.actor_evidence import actor_known_events
     reviewed=[]
     for key,(entity,spec,_) in sorted(contracts(world).items()):
@@ -133,9 +133,13 @@ def catalogue(world,state):
             "operations":["create_asset","consume_asset","copy_asset"]+
                 (["lease_ability"] if spec.kind=="ability" else [])})
     organizations=[]
+    configured_orgs=policies(world)
     for f in world.world_bible.factions:
-        if permitted(world,state,f.id,owner,"internal_reform"):
-            organizations.append({"id":f.id,"name":f.name,"resources":f.resources})
+        roster=next((row for row in state.faction_states if row.faction_id==f.id),None)
+        if (roster is not None and owner in roster.member_character_ids
+                and permitted(world,state,f.id,owner,"internal_reform")):
+            organizations.append({"id":f.id,"name":f.name,"resources":f.resources,
+                "member_growth_eligible":f.id in configured_orgs})
     grants=sorted({key for _,spec,_,_ in m.configs(world).values()
                    if spec.owner_id==owner for key in spec.member_reads})
     present=m.select_refs(world,state,owner,m.ScopeSelector(kind="co_present")) if state.current_location_id else ()
@@ -203,7 +207,7 @@ def panel(world,state):
             family.append({"template_id":entry[0].ref.id,"remaining_minutes":max(
                 0,pending.conceived_minute+entry[1].gestation_minutes-m.clock(state))})
     return {"revision":state.turn_index,"available":catalogue(world,state) is not None,
-            "items":items,"family":family,
+            "items":items,"family":family,"rewinds":[],
             "disclosure_recipients":[{"id":c.id,"name":c.name} for c in world.world_bible.characters
                 if c.id!=owner and any(p.character_id==c.id and p.location_id==state.current_location_id
                     for p in state.npc_presence) and not dead(world,state,c.id)]}
