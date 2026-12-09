@@ -185,7 +185,8 @@ def command_choices(world, state, *, faction_id=None):
     world=project_world(world,state)
     from app.schemas import Choice
     from app.services.oae2_membership import player_choices
-    choices = player_choices(world,state)
+    from app.services.oae2_governance import player_choices as governance_choices
+    choices = governance_choices(world,state)+player_choices(world,state)
     for fid in sorted(policies(world)):
         if faction_id is not None and fid != faction_id:
             continue
