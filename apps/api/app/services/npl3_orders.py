@@ -164,10 +164,15 @@ def validate_snapshot(world,state):
                     raise ValueError("order receipt mismatch")
 
 
-def apply_step(world,baseline,state,mechanism,owner,step,identity,index,receipt):
+def apply_step(world,baseline,state,mechanism,owner,step,identity,index,receipt,*,order_id=None,automatic_cancel=False):
     from app.services.npl3_mechanism import evaluate,number
     entity,spec,fp=contracts(world)[step.template_id]
-    if owner!=spec.seller_actor or not permitted(world,state,spec.seller_faction,owner,"trade"):
+    from app.services.oae2_order_opportunity import reserved_orders
+    reserved=reserved_orders(state)
+    if (order_id is not None and (step.kind not in {"order_deliver","order_cancel"} or order_id not in reserved)
+            or automatic_cancel and (step.kind!="order_cancel" or order_id is None)):
+        raise ValueError("automatic order settlement requires exact accepted project")
+    if owner!=spec.seller_actor or not automatic_cancel and not permitted(world,state,spec.seller_faction,owner,"trade"):
         raise ValueError("current seller trade authority required")
     if step.kind=="order_open" and not permitted(world,state,spec.buyer_faction,spec.buyer_actor,"trade"):
         raise ValueError("reviewed standing buyer authority no longer active")
@@ -190,7 +195,8 @@ def apply_step(world,baseline,state,mechanism,owner,step,identity,index,receipt)
         _receipt(state,entity,spec,record.id,state.turn_index,"open")
         label=f"新增订单{quantity}单位，预留货款{amount}，尚未确认收入"
     else:
-        record=next(r for r in book.records if r.status=="open" and r.opened_turn<state.turn_index)
+        record=next(r for r in book.records if r.status=="open" and r.opened_turn<state.turn_index
+                    and (r.id==order_id if order_id is not None else r.id not in reserved))
         amount=record.quantity*spec.unit_price
         if step.kind=="order_deliver":
             src=next(r for r in state.faction_states if r.faction_id==spec.seller_faction)
