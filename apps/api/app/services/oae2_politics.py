@@ -57,6 +57,9 @@ def _policy_power(world, state, fid, actor, *, against=None, viewer=None, exclud
     # a second count of pledged supporter strength. Incoming private attitudes
     # are not available to the actor when estimating the odds.
     reputation = profile["support"] if viewer is None else 0
+    if policy.merit:
+        from app.services.oae2_opportunity import merit
+        reputation+=max(0,merit(state,fid,actor,viewer=viewer))*policy.merit.reputation_weight
     dims = {
         "reputation": reputation,
         "intelligence": _intelligence(state,actor,against),
