@@ -1,0 +1,77 @@
+import {useEffect,useState} from "react";
+import type {WorldDefinition,WorldState} from "../types";
+import type {StructuredActionOption} from "../lib/sessionTurnRequest";
+import {requestUiActions,type UiActionCatalogue,type UiMapLocation,type UiOrganizationForm} from "../lib/worldClient";
+import {visiblePlayerId,visibleCharacters} from "../lib/uiInformation";
+
+type Props={world:WorldDefinition;state:WorldState|null;apiState:WorldState|null;sessionId:string|null;online:boolean;all:boolean;busy:boolean;locked:boolean;options:StructuredActionOption[];onRefresh:()=>void;onContact:()=>void;onAction:(command:string)=>Promise<void>;onStructured:(option:StructuredActionOption)=>Promise<void>;tab:"actions"|"map"|"organizations"|"economy"|"tasks"|"resources"|"relations"};
+const kindLabels:Record<string,string>={organization:"组织",department:"部门",faction:"派系",alliance:"联盟"};
+function Formation({form,disabled,onAction}:{form:UiOrganizationForm;disabled:boolean;onAction:(command:string)=>Promise<void>}){
+ const [operation,setOperation]=useState<"创建"|"分裂">("创建");
+ const [kind,setKind]=useState(form.kinds[0]??"");
+ const [name,setName]=useState("");
+ const [members,setMembers]=useState<string[]>([]);
+ const command=["组织演化",operation,form.organization,kind,name.trim(),members.join(",")].filter(Boolean).join(" ");
+ return <details className="ui-info-card"><summary>{form.name} · 创建或分裂组织</summary>
+ <label>方式<select aria-label="组织演化方式" value={operation} onChange={e=>setOperation(e.target.value as "创建"|"分裂")}><option>创建</option>{form.can_split&&<option>分裂</option>}</select></label>
+ <label>类型<select aria-label="新组织类型" value={kind} onChange={e=>setKind(e.target.value)}>{form.kinds.map(k=><option key={k} value={k}>{kindLabels[k]||k}</option>)}</select></label>
+ <label>名称<input aria-label="新组织名称" maxLength={60} value={name} onChange={e=>setName(e.target.value)} placeholder="不含空格"/></label>
+ <fieldset><legend>参与成员（独立意愿由系统判断）</legend>{form.members.map(m=><label key={m.id}><input type="checkbox" checked={members.includes(m.id)} onChange={e=>setMembers(old=>e.target.checked?[...old,m.id]:old.filter(x=>x!==m.id))}/>{m.name}</label>)}</fieldset>
+ <button type="button" disabled={disabled||!kind||!name.trim()||/\s/.test(name.trim())||command.length>180||(operation==="分裂"&&!members.length)} onClick={()=>void onAction(command)}>提交{operation}申请</button>
+ <small>不保证成员同意或创建成功，按既有组织演化规则结算。</small></details>;
+}
+function MapView({locations,world,state,all,disabled,onAction}:{locations:UiMapLocation[];world:WorldDefinition;state:WorldState|null;all:boolean;disabled:boolean;onAction:(command:string)=>Promise<void>}){
+ const [selected,setSelected]=useState(state?.current_location_id??"");
+ const [parent,setParent]=useState<string|null>(null);
+ const current=locations.find(l=>l.current);
+ const chosen=locations.find(l=>l.id===selected)??current;
+ const inside=locations.filter(l=>l.parent===parent);
+ const shown=inside.length?inside:parent===null?locations.filter(l=>!l.parent):[];
+ const people=visibleCharacters(world,state,all);
+ return <div className="ui-map">
+ <div className="ui-map-toolbar"><button type="button" onClick={()=>setParent(null)}>世界层级</button>{parent&&<button type="button" onClick={()=>setParent(locations.find(l=>l.id===parent)?.parent??null)}>返回上层</button>}<button type="button" onClick={()=>{setParent(current?.parent??null);setSelected(current?.id??"")}}>定位玩家</button></div>
+ <small>二维层级示意图，不代表实际比例或距离。</small>
+ <div className="ui-map-grid">{shown.map(l=><div className={"ui-map-node"+(l.current?" current":"")} key={l.id}><button type="button" aria-pressed={chosen?.id===l.id} onClick={()=>setSelected(l.id)}>{l.current?"● ":""}{l.name}<small>{l.level??"地点"} · {l.explored?"已探索":"未探索"}</small></button>{locations.some(x=>x.parent===l.id)&&<button type="button" onClick={()=>{setParent(l.id);setSelected(l.id)}}>进入下层地图</button>}{people.filter(c=>c.presence?.location_id===l.id).map(c=><small key={c.id}>{c.name}</small>)}</div>)}</div>
+ {!shown.length&&<p>此层没有可见地点。</p>}
+ {chosen&&<article className="ui-info-card"><h3>{chosen.name}</h3>{chosen.description&&<p>{chosen.description}</p>}<p>连接：{chosen.connections.map(id=>locations.find(x=>x.id===id)?.name).filter(Boolean).join("、")||"暂无已知连接"}</p>{chosen.current?<p>玩家当前位置</p>:chosen.move?<button type="button" disabled={disabled} onClick={()=>void onAction(chosen.move!)}>前往（{chosen.minutes} 分钟）</button>:<small>{chosen.reason}</small>}</article>}
+ <h4>当前可达地点</h4>{locations.filter(l=>l.move).map(l=><button className="ui-map-travel" key={l.id} type="button" disabled={disabled} onClick={()=>void onAction(l.move!)}>{l.name} · {l.minutes} 分钟</button>)}
+ </div>;
+}
+export function PlayableActions(props:Props){
+ const [data,setData]=useState<{state:WorldState|null;all:boolean;world:WorldDefinition;sessionId:string|null;value:UiActionCatalogue}|null>(null);
+ const [message,setMessage]=useState("");
+ const [refresh,setRefresh]=useState(0);
+ const [minutes,setMinutes]=useState(60);
+ const [confirm,setConfirm]=useState<StructuredActionOption|null>(null);
+ const {world,state,apiState,sessionId,online,all,busy,tab}=props;
+ const disabled=busy||props.locked||!online||!state;
+ useEffect(()=>{if(!online||busy)return;const ctl=new AbortController();setMessage("正在读取可用行动…");
+  void requestUiActions(world,apiState,sessionId,all,ctl.signal).then(value=>{if(ctl.signal.aborted)return;props.onContact();if(value.revision!==(state?.turn_index??0))throw Error("回合已经变化，请刷新。");setData({state,all,world,sessionId,value});setMessage("");}).catch(e=>{if(!ctl.signal.aborted)setMessage(e instanceof Error?e.message:"行动读取失败");});return()=>ctl.abort();
+ },[world,state,apiState,sessionId,online,all,busy,refresh]);
+ const current=data?.state===state&&data?.all===all&&data?.world===world&&data?.sessionId===sessionId?data.value:null;
+ const commandGroups=tab==="organizations"?["组织管理","治理与表决","授权审批","组织关系"]:tab==="economy"||tab==="resources"?["权益交易"]:tab==="actions"?null:[];
+ const commands=(current?.actions??[]).filter(a=>commandGroups===null||commandGroups.includes(a.group));
+ const groups=[...new Set(commands.map(a=>a.group))];
+ if(tab==="relations")return <RelationNetwork world={world} state={state} all={all}/>;
+ return <section className="ui-playable" aria-label="可执行玩法">
+ {!online?<p>离线预览无法执行权威操作。</p>:message&&<p role="status">{message}</p>}
+ {tab==="map"&&current&&<MapView locations={current.locations} world={world} state={state} all={all} disabled={disabled} onAction={props.onAction}/>}
+ {tab==="actions"&&<><h3>时间推进</h3><div className="ui-action-line"><input aria-label="等待分钟数" type="number" min={1} max={720} value={minutes} onChange={e=>setMinutes(Number(e.target.value))}/><span>分钟</span><button type="button" disabled={disabled||!Number.isInteger(minutes)||minutes<1||minutes>720} onClick={()=>void props.onAction("界面行动 "+state!.turn_index+" 等待 "+minutes)}>等待</button></div><small>真实推进时间与世界结算，单次最多 720 分钟。</small>
+ <h3>规则行动与对抗</h3><button type="button" disabled={disabled} onClick={props.onRefresh}>刷新可信行动</button>{props.options.length===0&&<p>当前无可执行的已审核规则；仍可使用剧情选择。</p>}{props.options.map(o=><button className="ui-action-entry" key={o.selection.option_id} type="button" disabled={disabled} onClick={()=>setConfirm(o)}>{o.label} · {o.minutes_are_limit?"最多 ":""}{o.minutes} 分钟</button>)}
+ {confirm&&props.options.includes(confirm)&&<article className="ui-info-card"><b>确认：{confirm.label}</b><p>{confirm.target? "目标："+confirm.target.name:"目标由已审核规则决定"}</p><p>耗时：{confirm.minutes_are_limit?"最多 ":""}{confirm.minutes} 分钟。实际成本、收益与成败由规则结算，不预先透露结果。</p><button type="button" disabled={disabled} onClick={()=>{const option=confirm;setConfirm(null);void props.onStructured(option)}}>执行规则行动</button><button type="button" onClick={()=>setConfirm(null)}>取消</button></article>}</>}
+ {groups.map(group=><details key={group} className="ui-info-card" open><summary>{group}</summary>{commands.filter(a=>a.group===group).map(a=><button type="button" className="ui-action-entry" key={a.command} disabled={disabled} title={a.command} onClick={()=>void props.onAction(a.command)}>{a.label} · {a.minutes} 分钟</button>)}</details>)}
+ {(tab==="actions"||tab==="organizations")&&current?.forms.map(f=><Formation key={f.organization} form={f} disabled={disabled} onAction={props.onAction}/>)}
+ {(tab==="organizations"||tab==="economy"||tab==="resources")&&current&&!commands.length&&<p>当前无可提出的制度行动；查看权限不等于管理权限。</p>}
+ {online&&<button type="button" disabled={busy} onClick={()=>setRefresh(x=>x+1)}>刷新玩法入口</button>}
+ </section>;
+}
+function RelationNetwork({world,state,all}:{world:WorldDefinition;state:WorldState|null;all:boolean}){
+ const player=visiblePlayerId(world);
+ const [center,setCenter]=useState(player??"");
+ const people=visibleCharacters(world,state,all);
+ const names=new Map(people.map(c=>[c.id,c.name]));if(player)names.set(player,world.protagonist_name);
+ const edges=[...(state?.relationships??[]).filter(r=>!!player&&names.has(r.character_id)).map(r=>({a:player!,b:r.character_id,label:r.label+" "+r.score})),...(all?(state?.npc_relationships??[]).filter(r=>names.has(r.source_character_id)&&names.has(r.target_character_id)).map(r=>({a:r.source_character_id,b:r.target_character_id,label:"好感 "+r.affinity+" / 信任 "+r.trust})):[])];
+ const root=names.has(center)?center:player??"";
+ const links=edges.filter(e=>e.a===root||e.b===root).slice(0,18);
+ return <div className="ui-network"><h3>二维关系网络</h3><label>中心人物<select value={root} onChange={e=>setCenter(e.target.value)}>{[...names].map(([id,name])=><option key={id} value={id}>{name}</option>)}</select></label><div className="ui-network-center">{names.get(root)||"未识别人物"}</div><div className="ui-network-edges">{links.map((e,i)=><button key={i} type="button" onClick={()=>setCenter(e.a===root?e.b:e.a)}><strong>{names.get(e.a===root?e.b:e.a)}</strong><small>{e.label}</small></button>)}</div>{!links.length&&<p>没有该人物的可见关系记录。</p>}</div>;
+}

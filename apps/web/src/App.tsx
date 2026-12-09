@@ -10,6 +10,8 @@ import { MechanismPanel } from "./components/MechanismPanel";
 import { NpcLoopReviewPanel } from "./components/NpcLoopReviewPanel";
 import { requestMechanismDesign, type MechanismDesign, type MechanismPresentation } from "./lib/worldClient";
 import { InformationPanel, informationTabs, type InformationTab } from "./components/InformationPanel";
+import { PlayableActions } from "./components/PlayableActions";
+import { TurnReceipt, type Receipt } from "./components/TurnReceipt";
 import { ownAttributes, eventProjection } from "./lib/uiInformation";
 import { WorldEventTimeline } from "./components/WorldEventTimeline";
 import { WorldClock } from "./components/WorldClock";
@@ -47,6 +49,7 @@ export default function App() {
   const [worldState, setWorldState] = useState<WorldState | null>(null);
   const [sourceIndex, setSourceIndex] = useState<SourceIndexSummary | null>(null);
   const [history, setHistory] = useState<string[]>([]);
+  const [lastReceipt,setLastReceipt]=useState<Receipt|null>(null);
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [savedSessions, setSavedSessions] = useState<SessionSummary[]>([]);
   const [loadingSaves, setLoadingSaves] = useState(true);
@@ -320,14 +323,15 @@ export default function App() {
   const submitAction = async (rawAction: string, option?: StructuredActionOption) => {
     const action = rawAction.trim();
     if (!world || !turn || !action || submittingRef.current) return;
-    if (action.startsWith("机制 ") && !sessionId && ephemeralMode==="offline") {
-      setError("机制必须由本机 API 验证，离线不会执行。");
+    if (/^(机制|界面行动|组织|组织权限|组织治理|组织演化|组织关系|权益)(?: |$)/.test(action) && !sessionId && ephemeralMode==="offline") {
+      setError("该行动必须由本机 API 验证，离线不会执行。");
       return;
     }
     if (structuredRetry && option !== structuredRetry) return;
     if (option && (!worldState || (option !== structuredRetry &&
         !currentOptions?.includes(option) && !currentCohortPromotions?.includes(option) &&
         currentRecipe?.metadata.recipeOffer?.option !== option))) return;
+    if (/^(界面行动|组织|组织权限|组织治理|组织演化|组织关系|权益)(?: |$)/.test(action)) serverContactRef.current=true;
     // React state may not have rendered yet when a second click arrives.
     submittingRef.current = true;
     setBusy(true);
@@ -405,6 +409,8 @@ export default function App() {
         setError("");
         return;
       }
+      if(receivedState&&worldState&&receivedState.turn_index===worldState.turn_index+1&&rewindHistory===null) setLastReceipt({world,before:worldState,after:receivedState,action});
+      else setLastReceipt(null);
       if (rewindHistory!==null) setHistory(rewindHistory);
       else setHistory((current) => [...current, action].slice(-6));
       setTurn(nextTurn);
@@ -542,6 +548,7 @@ export default function App() {
         setDirectorStyle={setDirectorStyle}
         directorStyleEnabled={ephemeralMode !== "offline"}
         preferenceLocked={pendingSavedTurnRef.current !== null}
+        lastReceipt={lastReceipt?.world===world&&lastReceipt.after===worldState?lastReceipt:null}
         options={currentOptions ?? []}
         cohortPromotions={currentCohortPromotions ?? []}
         optionNotice={optionNotice}
@@ -1554,6 +1561,7 @@ interface GameViewProps {
   directorStyleEnabled: boolean;
   preferenceLocked: boolean;
   options: StructuredActionOption[];
+  lastReceipt:Receipt|null;
   cohortPromotions: StructuredActionOption[];
   optionNotice: string;
   structuredRetry: StructuredActionOption | null;
@@ -1650,6 +1658,7 @@ function GameView(props: GameViewProps) {
           <div className="world-state-location"><small>当前地点</small><b>{currentLocation?.name||"位置尚未明确"}</b></div>
           <div className="world-state-metrics"><div><small>世界时间</small><WorldClock worldState={props.worldState}/></div><div><small>已探索</small><b>{props.worldState?.explored_location_ids.length??0} 处</b></div><div><small>{all?"全部记录":"已知事件"}</small><b>{playerEvents.count}</b></div></div>
           <InformationPanel world={props.world} state={props.worldState} sessionId={props.sessionId} online={props.mechanismOnline} apiState={props.mechanismApiState} tab={panelOpen?currentTab:"overview"} all={all}/>
+          {panelOpen&&(["actions","map","organizations","economy","resources","tasks","relationships"] as string[]).includes(currentTab)&&<PlayableActions key={currentTab+appearanceScope} world={props.world} state={props.worldState} apiState={props.mechanismApiState} sessionId={props.sessionId} online={props.mechanismOnline} all={all} busy={props.busy} locked={!!props.structuredRetry||props.preferenceLocked} options={[...props.options,...props.cohortPromotions]} onRefresh={props.onRefreshOptions} onContact={props.onMechanismContact} onAction={props.onAction} onStructured={props.onStructuredAction} tab={currentTab==="relationships"?"relations":currentTab as "actions"|"map"|"organizations"|"economy"|"resources"|"tasks"}/> }
           {currentTab==="overview"&&relationship&&<div className="world-state-relationship"><small>{props.turn.speaker_name} · 人物关系</small><b>{relationship.label||"关系变化中"} · {relationship.score>0?"+":""}{relationship.score}</b></div>}
           {(currentTab==="overview"||currentTab==="resources")&&props.worldState&&<InventoryPanel inventory={props.worldState.inventory}/>}
           {(currentTab==="overview"||currentTab==="mechanisms")&&<div>
@@ -1671,6 +1680,7 @@ function GameView(props: GameViewProps) {
                 <b>{props.turn.story_result.title}</b>
               </div>
             )}
+            {props.lastReceipt&&<TurnReceipt receipt={props.lastReceipt} all={all}/>}
             <div className="narration-label"><span /> 旁白</div>
             <p className="narration-text"><RevealText text={props.turn.narration} speed={props.preferences.textSpeed}/></p>
             <div className="speaker-line"><strong>{props.turn.speaker_name}</strong><span>{props.turn.speaker_role}</span></div>

@@ -461,6 +461,13 @@ async def coordinate_turn(
           or (withdrawal_label is not None and request.player_action.strip().casefold() == withdrawal_label.casefold())):
         # Reserved exact text does not authorize a target or a reviewed action.
         raise TurnRejected("primary_rejected")
+    interface_turn = None
+    if structured_route is None and (request.player_action.strip()=="界面行动" or request.player_action.strip().startswith("界面行动 ")):
+        from app.services.ui_actions import local_turn
+        try:
+            interface_turn=local_turn(request.world,current_state,request.player_action)
+        except (ValueError,TypeError,KeyError,StopIteration):
+            raise TurnRejected("primary_rejected") from None
     explicit_claim = match_opportunity_rule(request.world, request.player_action)
     # A player wait grants the ordinary bounded local scheduling interval.
     # Never displace an exact reviewed player action or a dedicated choice.
@@ -509,6 +516,10 @@ async def coordinate_turn(
                     or not opportunity_rule_available(request.world, current_state, structured_route.action_id)):
                 raise TurnRejected("primary_rejected")
         route = structured_route
+    elif interface_turn is not None:
+        route=ActionRoute(mode="local",reason="deterministic_rule",action_label=request.player_action,
+            confidence=1.0,model="local-rule-engine",task_category="deterministic_rule",
+            initial_route="local",eligibility_reason="exact_rule")
     elif explicit_claim is not None:
         action_id, action_rule = explicit_claim
         route = ActionRoute(mode="local", reason="deterministic_rule", action_id=action_id,
@@ -577,6 +588,9 @@ async def coordinate_turn(
                          choices=[])
         delta = StateDelta(time_advance_minutes=0)
         model, cache = "local-fallback", CacheMetrics()
+    elif interface_turn is not None:
+        turn,delta=interface_turn
+        model,cache="local-rule-engine",CacheMetrics()
     elif route is not None and route.mode == "local":
         turn, delta = build_local_action_turn(request, route)
         model = ("local-rule-engine" if route.reason == "deterministic_rule"
@@ -651,6 +665,8 @@ async def coordinate_turn(
         record("primary_acceptance", "rejected")
         raise TurnRejected("primary_rejected")
     next_state, warnings = outcome.state, list(outcome.warnings)
+    if interface_turn is not None and delta.current_location_id is not None and next_state.current_location_id!=delta.current_location_id:
+        raise TurnRejected("primary_rejected")
     accepted_proposal_event_ids = newly_accepted_event_ids(current_state, next_state)
     if automation_key is not None:
         from app.services.npl3_automation import settle
@@ -1117,7 +1133,7 @@ async def coordinate_turn(
         accepted_proposal_event_ids=accepted_proposal_event_ids,
         proposal_receipts=outcome.receipts,
     )
-    if route is not None and route.mode == "local":
+    if route is not None and route.mode == "local" and interface_turn is None:
         turn = finalize_local_action_turn(turn, route, context)
     turn = reconcile_story_turn(turn, context)
     if shared_enabled:
