@@ -216,6 +216,7 @@ def _event(state, e, s, r):
 
 
 def replay(world,state,*,through_turn=None):
+    from app.services.state_transition import MAX_WORLD_EVENTS
     from app.services.oae_operations import clock
     entries,rows,journals = _read(world,state)
     if not entries:
@@ -260,7 +261,7 @@ def replay(world,state,*,through_turn=None):
                 or r.minute>=started[pair]+CONSENT_TTL_MINUTES):
                 raise ValueError("invalid consent completion or expired consent")
         event=events.get(_event_id(key,r))
-        if event is None and (len(state.events)<200 or turn==state.turn_index):
+        if event is None and (len(state.events)<MAX_WORLD_EVENTS or turn==state.turn_index):
             raise ValueError("missing rights event")
         if event is not None:
             expected=_event(state,e,s,r)
@@ -505,6 +506,20 @@ def player_choices(world,state):
     return out
 
 
+def restore_replay_event_pressure(before,after,candidate):
+    """Removing the new receipt for replay must not mimic an unpruned history.
+
+    Reinsert one genuine evicted prior event in the detached candidate only.
+    This is not persisted, and cannot introduce fabricated historical evidence.
+    """
+    from app.services.state_transition import MAX_WORLD_EVENTS
+    if len(after.events)==MAX_WORLD_EVENTS and len(candidate.events)==MAX_WORLD_EVENTS-1:
+        retained={e.id for e in after.events}
+        evicted=next((e for e in before.events if e.id not in retained),None)
+        if evicted is not None:
+            candidate.events.insert(0,evicted.model_copy(deep=True))
+
+
 def validate_continuation(world,before,after):
     _,_,old=_read(world,before)
     _,_,new=_read(world,after)
@@ -530,6 +545,7 @@ def validate_continuation(world,before,after):
     candidate=after.model_copy(deep=True)
     candidate.entity_states=[x for x in candidate.entity_states if x.ref.kind!=u.KIND]+[x.model_copy(deep=True) for x in before.entity_states if x.ref.kind==u.KIND]
     candidate.events=[ev for ev in candidate.events if ev.id!=_event_id(key,r)]
+    restore_replay_event_pressure(before,after,candidate)
     if r.settled:
         for (p,k),v in _cash_deltas(s,t).items():
             candidate.entity_attributes[p][k]-=v
