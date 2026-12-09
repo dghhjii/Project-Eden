@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import { SceneStage } from "./components/SceneStage";
+import { ConstructionStudio, rememberedConstruction, forgetConstruction, startConstruction } from "./components/ConstructionStudio";
 import { AppearanceEditor } from "./components/AppearanceEditor";
 import type { FullPortraitProfile } from "./lib/fullPortraitLibrary";
 import { InventoryPanel } from "./components/InventoryPanel";
@@ -16,11 +17,12 @@ import { projectPlayerVisibleEvents } from "./lib/playerVisibleEvents";
 import { requestActionOptions, requestEphemeralStructuredTurn, openingTurn, compileReviewWorld, editReviewWorld, confirmReviewWorld, discardReviewWorld, requestNextTurn, listSavedSessions, createSavedSession, loadSavedSession, deleteSavedSession, requestSavedSessionTurn, getProviderSettings, saveProviderSettings, testProviderConnection, getJevSettings, saveJevSettings, testJevConnection, getBudgetSettings, saveBudgetSettings, createLocalInitialWorldState, downloadDatabaseBackup, restoreDatabaseBackup } from "./lib/worldClient";
 import type { BudgetSettings, BudgetSettingsInput, ModelPriceSettings, JevSettings, JevTestResult, ProviderSettings, ProviderTestResult, ReviewDraft, SessionCreateResult, SessionSummary, SourceIndexSummary, StoryTurn, WorldDefinition, WorldState } from "./types";
 
-type Screen = "landing" | "setup" | "preview" | "settings" | "game";
+type Screen = "landing" | "setup" | "construction" | "preview" | "settings" | "game";
 type SourceMode = "premise" | "novel";
 
 export default function App() {
-  const [screen, setScreen] = useState<Screen>("landing");
+  const [constructionId,setConstructionId]=useState<string|null>(rememberedConstruction);
+  const [screen, setScreen] = useState<Screen>(()=>rememberedConstruction()?"construction":"landing");
   const [sourceMode, setSourceMode] = useState<SourceMode>("premise");
   const [prompt, setPrompt] = useState("");
   const [sourceText, setSourceText] = useState("");
@@ -120,6 +122,7 @@ export default function App() {
       } else if (review) {
         const result = await confirmReviewWorld(review);
         created = result;
+        if(constructionId){forgetConstruction();setConstructionId(null);}
         nextWorld = result.world;
         opening = result.opening_turn;
       } else if (sourceMode === "novel" && sourceText.trim()) {
@@ -197,7 +200,9 @@ export default function App() {
     setPendingWorld(null);
     setPendingReview(null);
     setError("");
-    setScreen("setup");
+    const existing=rememberedConstruction();
+    if(existing){setConstructionId(existing);setScreen("construction");}
+    else setScreen("setup");
   };
 
   const handleFile = async (event: ChangeEvent<HTMLInputElement>) => {
@@ -234,6 +239,21 @@ export default function App() {
     }
   };
 
+  const buildStudio = async () => {
+    if(reviewBusyRef.current||(!prompt.trim()&&!(sourceMode==="novel"&&sourceText.trim())))return;
+    reviewBusyRef.current=true;setCompiling(true);setError("");
+    try{
+      if(pendingReview)await discardReviewWorld(pendingReview);
+      setPendingReview(null);setPendingWorld(null);
+      const id=await startConstruction(prompt,sourceMode==="novel"?sourceText:"",sourceMode==="novel"?sourceName:"");
+      setConstructionId(id);setScreen("construction");
+    }catch(e){
+      const id=rememberedConstruction();
+      if(id){setConstructionId(id);setScreen("construction");}
+      else setError(e instanceof Error?e.message:"构筑请求失败。");
+    }finally{reviewBusyRef.current=false;setCompiling(false);}
+  };
+
   const buildWorld = async () => {
     if (!prompt.trim() && !(sourceMode === "novel" && sourceText.trim())) {
       setError("先写下一段世界设定，或选择一本 TXT / Markdown 文本。");
@@ -263,6 +283,7 @@ export default function App() {
     setReviewBusy(true);
     try {
       if (pendingReview) await discardReviewWorld(pendingReview);
+      if(constructionId){forgetConstruction();setConstructionId(null);}
     } catch {
       // Stale/expired/network-unavailable drafts cannot be confirmed by this
       // client. Discard never targets a newer revision or any saved world.
@@ -456,6 +477,10 @@ export default function App() {
     void submitAction(playerInput);
   };
 
+  if(screen==="construction"&&constructionId){
+    return <ConstructionStudio id={constructionId} onReview={draft=>{setPendingReview(draft);setPendingWorld(draft.world);setScreen("preview");}} onExit={()=>{setConstructionId(rememberedConstruction());setScreen("landing");}}/>;
+  }
+
   if (screen === "setup") {
     return (
       <WorldSetup
@@ -472,6 +497,7 @@ export default function App() {
         onAbandon={() => { void abandonReview(); }}
         onBack={() => { if (!reviewBusyRef.current) setScreen("landing"); }}
         onBuild={() => void buildWorld()}
+        onBuildStudio={() => void buildStudio()}
       />
     );
   }
@@ -488,7 +514,7 @@ export default function App() {
         review={pendingReview}
         busy={reviewBusy}
         error={error}
-        onBack={() => { if (!reviewBusyRef.current) setScreen("setup"); }}
+        onBack={() => { if (!reviewBusyRef.current) setScreen(constructionId?"construction":"setup"); }}
         onEdit={editPendingWorld}
         onAbandon={() => { void abandonReview(); }}
         onStart={() => { void startWorld(pendingWorld, pendingReview); }}
@@ -677,6 +703,7 @@ interface WorldSetupProps {
   onAbandon: () => void;
   onBack: () => void;
   onBuild: () => void;
+  onBuildStudio: () => void;
 }
 
 function WorldSetup(props: WorldSetupProps) {
@@ -705,7 +732,7 @@ function WorldSetup(props: WorldSetupProps) {
           )}
           <div className="setup-notice"><span>✧</span><p>构筑完成后会先进入世界档案预览。原文摘录候选、合理推断和创作补充会分别标记，语义未核验。明确确认版本后，导入全文才会保存在本机存档；构筑时模型接收全文抽样，游玩时本机按行动检索少量相关原文，再发送给你配置的模型服务。</p></div>
           {props.error && <p className="form-error" role="alert">{props.error}</p>}
-          <div className="setup-actions"><span>{props.revisionNumber ? "修改第 " + props.revisionNumber + " 版 · 重新构筑" : "第一版 · 文本世界输入"}</span><button className="button-primary" disabled={!canBuild || props.compiling} onClick={props.onBuild}>{props.compiling ? "正在构筑世界档案…" : "构筑世界档案"} <span>↗</span></button></div>
+          <div className="setup-actions"><span>{props.revisionNumber ? "修改第 " + props.revisionNumber + " 版 · 重新构筑" : "第一版 · 文本世界输入"}</span><button className="button-primary" disabled={!canBuild || props.compiling} onClick={props.onBuildStudio}>开始七阶段构筑 <span>↗</span></button><button className="button-quiet" disabled={!canBuild || props.compiling} onClick={props.onBuild}>构筑世界档案（旧版快速草稿）</button></div>
           {props.revisionNumber && <button className="button-quiet" disabled={props.compiling} onClick={props.onAbandon}>放弃待审核版本，重新开始</button>}
         </div>
       </section>
@@ -1310,6 +1337,7 @@ function WorldPreview({ world, review, busy, error, onBack, onEdit, onAbandon, o
   const [editError, setEditError] = useState("");
   const bible = world.world_bible;
   const report = review?.candidates.review_candidates;
+  const proposals=review?.candidates.wcs_proposals;
   const stats = [
     { label: "人物", count: bible.characters.length },
     { label: "地点", count: bible.locations.length },
@@ -1338,6 +1366,7 @@ function WorldPreview({ world, review, busy, error, onBack, onEdit, onAbandon, o
         </div>
       </section>
 
+      {proposals&&<section className="preview-card"><h2>待审核制度与关系建议</h2><p>以下建议没有自动写入世界规则。可复制经审核的配置到下方手动修订 JSON，生成新版本后确认；无效关系端点不得启用。</p><pre style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere",maxHeight:420,overflow:"auto"}}>{JSON.stringify(proposals,null,2)}</pre></section>}
       <section className="preview-stats" aria-label="世界档案统计">
         {stats.map((item) => (
           <div className="preview-stat" key={item.label}>
