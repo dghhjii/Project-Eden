@@ -404,3 +404,62 @@ def test_real_checkpoint_rolls_back_units_cash_and_pending_signatures(offline,mo
     assert u.direct_fraction(world,restored,H,G,"ownership")==0
     assert amount(restored,H)==amount(anchor,H)
     assert tx._read(world,restored)[2]["equity"]==[]
+
+
+def test_event_pruning_does_not_erase_rights_or_block_new_settlement():
+    from app.schemas import WorldEventProposal
+    from app.services.state_transition import MAX_WORLD_EVENTS
+    world=individual_world()
+    world.world_bible.entities=[
+        pool("equity",G,[(M,100)],["ownership","vote"],transfer_rule="consent",
+            cash_attribute="money",terms={
+                "sale":term("transfer",M,H,60,8,{"mira":20}),
+                "return":term("grant",H,M,10,0,{"mira":20})})]
+    start=create_initial_world_state(world,OPENING)
+    state=consent(world,start,"equity","sale",H)
+    state=consent(world,state,"equity","sale",M)
+    original={ev.id for ev in state.events if ev.id.startswith("urs-")}
+    for _ in range(MAX_WORLD_EVENTS//8+2):
+        delta=StateDelta(time_advance_minutes=1,events=[
+            WorldEventProposal(id=f"routine-{n}",summary="日常工作记录",participant_character_ids=["hero"],
+                known_by_character_ids=["hero"]) for n in range(8)])
+        outcome=F3.apply_with_outcome(world,state,delta,state.turn_index+1)
+        assert outcome.status=="accepted",outcome.warnings
+        state=outcome.state
+    assert len(state.events)==MAX_WORLD_EVENTS
+    assert not original & {e.id for e in state.events}
+    assert u.direct_fraction(world,state,H,G,"ownership")==Fraction(3,5)
+    state=consent(world,state,"equity","return",H)
+    state=consent(world,state,"equity","return",M)
+    assert len(state.events)==MAX_WORLD_EVENTS
+    assert u.direct_fraction(world,state,H,G,"ownership")==Fraction(1,2)
+    assert amount(state,H)==amount(start,H)-8
+    assert migrate_world_state(world,state.model_dump(mode="json"))[0]==state
+
+
+def test_board_actually_appoints_manager_with_nonshareholder_vote():
+    world,state=governance_world()
+    # An actual board member, not the owner, is the sole manager elector.
+    # Use a reviewed autonomous motion with a vacant manager seat.
+    org=world.world_bible.mechanics[CONFIG]["organizations"]["guild"]
+    org["assignments"].pop("mira")
+    org["governance"]["autonomous"]=True
+    state=create_initial_world_state(world,OPENING)
+    command(world,state,"组织治理 任命 guild manager mira",ok=False)
+    candidate=primary(world,state,1)
+    state,event=gov.settle(world,candidate,"worker",("appoint",("guild","manager","mira")),
+        scope=SCOPE,autonomous=True)
+    assert event
+    motion=gov.records(state)[-1]
+    assert motion.motion.electorate=={"worker":1}
+    key=gov.identity(motion)
+    for actor in ("worker","mira"):
+        before=state
+        candidate=primary(world,state,1)
+        state,event=gov.settle(world,candidate,actor,("ballot",(key,"yes")),scope=SCOPE,autonomous=True)
+        assert event
+        ug.validate_continuation(world,before,state)
+    state,event=tick(world,state)
+    assert event and gov.records(state)[-1].status=="passed"
+    assert permitted(world,state,"guild","mira","trade")
+    assert not permitted(world,state,"guild","hero","trade")
