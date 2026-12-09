@@ -43,7 +43,7 @@ class Expression(DomainModel):
     op: Literal["const", "attribute", "member_count", "add", "sub", "mul", "div",
                 "mod", "min", "max", "gte", "lte", "eq", "and", "or", "not", "if",
                 "pow", "clamp", "member_stat", "faction_resource", "event_delta", "descendant_delta", "member_delta",
-                "known_event_count", "inventory_quantity", "relationship", "task_progress", "abs", "select"]
+                "known_event_count", "inventory_quantity", "relationship", "task_progress", "abs", "select", "market_metric"]
     value: StrictInt | None = None
     key: StrictStr | None = Field(default=None, max_length=64)
     scope: StrictStr | None = Field(default=None, max_length=64)
@@ -259,7 +259,7 @@ def validate_expr(expr, package, world, *, member_reads=(), depth=0, nodes=None)
         raise ValueError("mechanism expression budget exceeded")
     arity = {"const": 0, "attribute": 0, "member_count": 0, "member_stat": 0, "faction_resource": 0,
              "event_delta": 0, "descendant_delta": 0, "member_delta": 0, "known_event_count": 0, "inventory_quantity": 0, "relationship": 0,
-             "task_progress": 0, "select": 0, "abs": 1, "not": 1, "if": 3, "clamp": 3}.get(expr.op, 2)
+             "task_progress": 0, "select": 0, "market_metric": 0, "abs": 1, "not": 1, "if": 3, "clamp": 3}.get(expr.op, 2)
     if len(expr.args) != arity:
         raise ValueError("invalid expression arity")
     if expr.op == "const":
@@ -311,6 +311,10 @@ def validate_expr(expr, package, world, *, member_reads=(), depth=0, nodes=None)
             raise ValueError("unknown event kind")
         if expr.scope is not None and sum(l.id == expr.scope for l in world.world_bible.locations) != 1:
             raise ValueError("unknown event location")
+    elif expr.op == "market_metric":
+        from app.services.ame_market import METRICS,configurations as markets
+        if expr.key not in METRICS or expr.scope not in markets(world):
+            raise ValueError("unknown reviewed market metric")
     elif expr.op == "relationship":
         if sum(c.id == expr.key for c in world.world_bible.characters) != 1:
             raise ValueError("unknown relation target")
@@ -319,7 +323,7 @@ def validate_expr(expr, package, world, *, member_reads=(), depth=0, nodes=None)
             raise ValueError("missing query reference")
     elif expr.key is not None:
         raise ValueError("unexpected expression reference")
-    if expr.op not in {"member_stat", "faction_resource", "known_event_count"} and expr.scope is not None:
+    if expr.op not in {"member_stat", "faction_resource", "known_event_count", "market_metric"} and expr.scope is not None:
         raise ValueError("unexpected expression scope")
     if expr.op not in {"member_stat", "select"} and expr.aggregate is not None:
         raise ValueError("unexpected expression aggregate")
@@ -574,6 +578,8 @@ def validate_definitions(world):
     reviewed_edges(world)
     from app.services.npl3_orders import contracts
     contracts(world)
+    from app.services.ame_market import configurations as markets
+    markets(world)
     from app.services.npl3_spaces import spaces
     spaces(world)
     from app.services.npl3_life import policy
@@ -687,12 +693,15 @@ def validate_snapshot(world, state):
                 raise ValueError("invalid mechanism receipt")
 
 
-def evaluate(expr, world, state, owner, *, receipt=None):
+def evaluate(expr, world, state, owner, *, receipt=None, market_before=False):
     op = expr.op
     if op == "const":
         return number(expr.value)
     if op == "attribute":
         return number(state.entity_attributes["character:" + owner][expr.key])
+    if op == "market_metric":
+        from app.services.ame_market import metric
+        return number(metric(world,state,owner,expr.scope,expr.key,before=market_before))
     if op in {"descendant_delta","member_delta"}:
         from app.services.npl3_growth import FeedbackReceipt,feedback_key
         if not isinstance(receipt,FeedbackReceipt) or receipt.owner!=owner:
@@ -738,8 +747,8 @@ def evaluate(expr, world, state, owner, *, receipt=None):
             attribute=expr.key, filter_key=expr.filter_key, filter_minimum=expr.filter_minimum)
         return aggregate_values(values, expr.aggregate)
     if op == "if":
-        return evaluate(expr.args[1 if evaluate(expr.args[0], world, state, owner, receipt=receipt) else 2], world, state, owner, receipt=receipt)
-    a = evaluate(expr.args[0], world, state, owner, receipt=receipt)
+        return evaluate(expr.args[1 if evaluate(expr.args[0], world, state, owner, receipt=receipt, market_before=market_before) else 2], world, state, owner, receipt=receipt, market_before=market_before)
+    a = evaluate(expr.args[0], world, state, owner, receipt=receipt, market_before=market_before)
     if op == "not":
         return int(not a)
     if op == "abs":
@@ -748,7 +757,7 @@ def evaluate(expr, world, state, owner, *, receipt=None):
         return 0
     if op == "or" and a:
         return 1
-    b = evaluate(expr.args[1], world, state, owner, receipt=receipt)
+    b = evaluate(expr.args[1], world, state, owner, receipt=receipt, market_before=market_before)
     if op in {"div", "mod"} and b == 0:
         raise ValueError("division by zero")
     if op == "pow":
@@ -756,7 +765,7 @@ def evaluate(expr, world, state, owner, *, receipt=None):
             raise ValueError("exponent bound")
         return number(a**b)
     if op == "clamp":
-        high = evaluate(expr.args[2], world, state, owner, receipt=receipt)
+        high = evaluate(expr.args[2], world, state, owner, receipt=receipt, market_before=market_before)
         if b > high:
             raise ValueError("inverted clamp")
         return min(high, max(b, a))
@@ -831,7 +840,10 @@ def _proposal(world, previous, state, key, config, *, manual=None, receipts=(), 
         elif period <= cursor.last_period or previous_period >= period:
             return None
     elif tr.kind == "condition":
-        if evaluate(tr.condition, world, previous, owner) or not evaluate(tr.condition, world, state, owner):
+        # AME settles after ordinary NPL consumers. Compare its authenticated
+        # immediately preceding period edge on the next accepted turn, once.
+        has_market="market_metric" in expression_ops(tr.condition)
+        if evaluate(tr.condition, world, previous, owner, market_before=has_market) or not evaluate(tr.condition, world, state, owner):
             return None
     elif tr.event_type in {"descendant_growth","member_growth"}:
         from app.services.npl3_growth import feedback_receipt

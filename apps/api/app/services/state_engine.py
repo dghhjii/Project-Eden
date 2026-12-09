@@ -87,6 +87,9 @@ def create_initial_world_state(
     if package is not None:
         _ensure_entity_attributes(state, world, package)
 
+    from app.services.ame_market import initialize as initialize_markets
+    initialize_markets(world,state)
+
     if opening_turn is None:
         return state
 

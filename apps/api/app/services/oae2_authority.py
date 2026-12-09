@@ -64,6 +64,8 @@ class Receipt(DomainModel):
 
 def validate_policies(world,configs):
     factions={f.id:f for f in world.world_bible.factions}
+    market_targets={e.ref.storage_key for e in world.world_bible.entities
+                    if e.ref.kind=="abstract_market" and "eden_ame_market" in e.components}
     for fid,p in configs.items():
         institution=p.institution
         if institution is None:
@@ -83,7 +85,8 @@ def validate_policies(world,configs):
                 if action not in o.actions:
                     raise ValueError("jurisdiction cannot grant new actions")
                 if rule.targets is not None and (len(set(rule.targets))!=len(rule.targets)
-                        or any(t not in factions or t==fid for t in rule.targets)):
+                        or any(t==fid or t not in factions and not (action=="trade" and t in market_targets)
+                               for t in rule.targets)):
                     raise ValueError("invalid reviewed target jurisdiction")
                 if rule.debit_limits is not None and any(not 0<=v<=10**9 or not k or len(k)>64
                         for k,v in rule.debit_limits.items()):

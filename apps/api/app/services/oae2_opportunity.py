@@ -140,7 +140,8 @@ def merit(state,faction,actor,*,viewer=None):
         and r.stage in {"success","failure"} and (viewer is None or viewer in r.audience))
     from app.services.oae2_order_opportunity import earned_points
     from app.services.oae2_compaction import points as compacted_points
-    return max(-1000,min(1000,points+earned_points(state,faction,actor,viewer)+compacted_points(state,faction,actor,viewer)))
+    from app.services.ame_market import earned_points as market_points
+    return max(-1000,min(1000,points+earned_points(state,faction,actor,viewer)+compacted_points(state,faction,actor,viewer)+market_points(state,faction,actor,viewer)))
 
 
 def merit_bonus(state,faction,actor,viewer,weight):

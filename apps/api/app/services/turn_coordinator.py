@@ -443,7 +443,8 @@ async def coordinate_turn(
                 turn = StoryTurn(chapter="等待", narration="你等待了一段时间，世界继续运行。",
                     speaker_name=request.world.protagonist_name, speaker_role=request.world.protagonist_role,
                     dialogue="时间已经推进。", choices=command_choices(request.world, settled))
-                notices = visible_shift_notices(request.world, settled) + mechanism_notices(request.world, settled)
+                from app.services.ame_market import visible_notices as market_notices
+                notices = visible_shift_notices(request.world, settled) + mechanism_notices(request.world, settled) + market_notices(request.world,settled)
                 if notices:
                     turn = turn.model_copy(update={"narration": turn.narration + "\n\n" + "\n".join(notices)})
                 turn = turn.model_copy(update={"story_result": StateTransitionService.project_story_result(
@@ -1168,6 +1169,9 @@ async def coordinate_turn(
             if notices:
                 turn = turn.model_copy(update={"narration": (turn.narration + "\n\n" +
                     "\n".join(dict.fromkeys(notices))).strip()})
+    # AME is the last canonical world-state consumer on a normal accepted turn.
+    if not planning_only:
+        next_state=StateTransitionService.apply_ame_market_periods(request.world,current_state,next_state)
     # Replace any model-supplied result with the authoritative F3 projection.
     turn = turn.model_copy(update={"story_result": StateTransitionService.project_story_result(
         request.world, next_state,
@@ -1220,6 +1224,10 @@ async def coordinate_turn(
                    if notice not in turn.narration]
         if notices:
             turn = turn.model_copy(update={"narration": turn.narration + "\n\n" + "\n".join(notices)})
+    from app.services.ame_market import visible_notices as market_notices
+    market_reports=[n for n in market_notices(request.world,next_state) if n not in turn.narration]
+    if market_reports:
+        turn=turn.model_copy(update={"narration":turn.narration+"\n\n"+"\n".join(market_reports)})
     if mechanism_definitions(request.world, next_state):
         private_notices = [notice for notice in mechanism_notices(request.world, next_state)
                            if notice not in turn.narration]
