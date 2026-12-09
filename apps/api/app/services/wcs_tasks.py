@@ -311,6 +311,8 @@ async def run_stage(task_id,generation,stage):
     error=None
     try:
         result=await client.complete(messages,max_tokens=MAX_OUTPUT_TOKENS)
+        if len(result.content.encode("utf-8"))>256_000:
+            raise ValueError("oversized stage response")
         raw=parse_json_content(result.content)
         if stage==1:
             intent=IntentProduct.model_validate(raw)
@@ -321,6 +323,10 @@ async def run_stage(task_id,generation,stage):
                          "candidate_count":bound.candidate_count},"extraction":intent.extraction}
         else:
             product=pipeline.accept(t,stage,raw)
+            if stage==7:
+                probe=t.model_copy(deep=True)
+                probe.products["7"]=product
+                pipeline.candidate(probe)
     except (Exception, asyncio.CancelledError):
         # Raw provider exceptions may include private source content or secrets.
         error=f"第 {stage} 阶段结构或来源校验失败；未生成默认世界。"
@@ -386,7 +392,10 @@ def review(task_id):
         prior=next((d for d in ws.drafts.values() if d.construction_task_id==task_id),None)
         if prior:
             return _preview(prior)
-        compiled,proposals=candidate(t)
+        try:
+            compiled,proposals=candidate(t)
+        except (ValueError,TypeError,KeyError) as error:
+            raise TaskConflict("构筑成果未通过最终结构检查。") from error
         return ws._install(t.request,compiled.world,{**_report(compiled),"wcs_proposals":proposals},
                            generation,None,None,"compile",construction_task_id=task_id)
 
