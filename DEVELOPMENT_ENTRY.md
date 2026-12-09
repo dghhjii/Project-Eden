@@ -72,7 +72,7 @@ F11 当前采用用户于2026-12-08确认的轻量收尾方案：以已提交的
 **F11 美术历史：** [V1.4/R3](docs/F11_ART_GEOMETRY_STANDARD.md) 为已被 V2 完整人物方案取代的历史规范，不再作为现行素材生产要求。
 
 **UI 2.0：** [专项架构](docs/UI_2_ARCHITECTURE.md)，WCS 退出后实施 UI01–UI07；复用 OAE 1.0/2.0、NPL3、WCS 实际能力。F10 在所有功能退出后统一验证真实 provider、账单、缓存、延迟、结构化响应、回退、路由及预算；此前 fake/mock、临时数据库，不访问真实玩家存档或凭证。
-**当前正式开发顺序：** F11 → OAE 1.0 → NPL3 → OAE 2.0 → WCS → UI2 → F10。F11、OAE 1.0、NPL3 已正式退出（NPL3 PR #320，合并 `c18ae52a8aca772458e6567535d54400f80e5f18`；全量基线 CI 48225691369 + 迁移增量 CI 48231315102，见 ACTIVE_WORK）。下一唯一开发 [OAE 2.0 动态组织与权力演化](docs/OAE_2_ARCHITECTURE.md)，复用 NPL3 通用实体、关系、表达式、触发和权威结算，不重做 OAE1、不另建引擎或派系数据库。OAE2 退出后才启动 [WCS](docs/WORLD_CONSTRUCTION_STUDIO.md)，继而 [UI2](docs/UI_2_ARCHITECTURE.md) 与 F10。完整功能集中验收，不提前实施下游；真实 provider 质量留 F10。
+**当前正式开发顺序：** F11 → OAE 1.0 → NPL3 → OAE 2.0 → WCS → UI2 → F10。F11、OAE 1.0、NPL3 已正式退出（NPL3 PR #320，合并 `c18ae52a8aca772458e6567535d54400f80e5f18`；全量基线 CI 48225691369 + 迁移增量 CI 48231315102，见 ACTIVE_WORK）。[OAE 2.0 动态组织与权力演化](docs/OAE_2_ARCHITECTURE.md) D01–D09 已正式退出（PR #321，CI 48252664035，API 5240 passed、Web/Windows 通过）。下一唯一开发 [WCS](docs/WORLD_CONSTRUCTION_STUDIO.md)，继而 [UI2](docs/UI_2_ARCHITECTURE.md) 与 F10；不重复开发已验收功能。完整功能集中验收，不提前实施下游；真实 provider 质量留 F10。
 
 ## 7. 现行开发和验收制度（强制）
 
