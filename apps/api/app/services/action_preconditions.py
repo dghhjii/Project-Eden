@@ -231,7 +231,9 @@ def _check_entity_reference(
     code: str,
     field: str,
 ) -> None:
-    if ref is not None and ref.storage_key not in context.entities_by_key:
+    from app.services.oae2_lifecycle import retired
+    if ref is not None and (ref.storage_key not in context.entities_by_key
+            or ref.kind=="faction" and retired(context.state,ref.id)):
         _add_issue(
             issues,
             code=code,
