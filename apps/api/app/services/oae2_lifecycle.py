@@ -170,10 +170,42 @@ def _replay(world,state,*,overlay=None):
                 raise ValueError("governance on retired organization")
             if fid in groups:
                 g=groups[fid]
-                if (m.operation!="transfer" or m.office!="leader" or g["leader"]!=m.incumbent
-                        or m.candidate not in g["members"] or m.prior_office is not None):
-                    raise ValueError("invalid dynamic governance succession")
-                g["leader"]=m.candidate
+                mandate=roots[g["root"]].formation_rights
+                extended=mandate and mandate.kind==g["kind"] and (mandate.offices or mandate.delegation)
+                if not extended:
+                    if (m.operation!="transfer" or m.office!="leader" or g["leader"]!=m.incumbent
+                            or m.candidate not in g["members"] or m.prior_office is not None):
+                        raise ValueError("invalid dynamic governance succession")
+                    g["leader"]=m.candidate
+                else:
+                    seats=g["additional_offices"]
+                    delegates=g["delegates"]
+                    def current(actor):
+                        return "leader" if actor==g["leader"] else seats.get(actor)
+                    if (m.office not in (mandate.offices or {"leader":None})
+                        or m.office=="leader" and m.operation!="transfer"
+                        or m.incumbent and current(m.incumbent)!=m.office
+                        or m.candidate and current(m.candidate)!=m.prior_office
+                        or m.candidate and m.candidate not in g["members"] and not m.sponsor
+                        or m.sponsor and (not mandate.delegation or m.office in mandate.managed_offices
+                            or m.sponsor not in {g["parent"],*(h.holder.id for h in mandate.coholders if h.holder.kind=="faction")})
+                        or m.candidate and m.prior_office=="leader"):
+                        raise ValueError("invalid reviewed multi-office transition")
+                    if m.incumbent:
+                        seats.pop(m.incumbent,None)
+                        delegates.pop(m.incumbent,None)
+                    if m.candidate:
+                        if m.candidate not in people or len(g["members"]|{m.candidate})>100:
+                            raise ValueError("invalid external appointment")
+                        g["members"].add(m.candidate)
+                        seats.pop(m.candidate,None)
+                        delegates.pop(m.candidate,None)
+                        if m.office=="leader":
+                            g["leader"]=m.candidate
+                        else:
+                            seats[m.candidate]=m.office
+                        if m.sponsor:
+                            delegates[m.candidate]=m.sponsor
             else:
                 raw=world.world_bible.mechanics.get(OAE,{}).get("organizations",{}).get(fid)
                 if raw is None:
@@ -207,6 +239,8 @@ def _replay(world,state,*,overlay=None):
                     g["members"].add(actor)
                 else:
                     g["members"].remove(actor)
+                    g["additional_offices"].pop(actor,None)
+                    g["delegates"].pop(actor,None)
                 if len(g["members"])>100:
                     raise ValueError("organization membership capacity")
             else:
@@ -241,7 +275,7 @@ def _replay(world,state,*,overlay=None):
                 raise ValueError("invalid runtime organization creation")
             parent=r.source if r.operation=="create" else (groups[r.source]["parent"] if r.source in groups else r.source)
             groups[r.target]={"root":root,"parent":parent,"name":r.name,"kind":r.kind,
-                "leader":r.leader,"members":set(r.members),"created":r.turn}
+                "leader":r.leader,"members":set(r.members),"created":r.turn,"additional_offices":{},"delegates":{}}
             mandate=roots[root].formation_rights
             if mandate and r.kind==mandate.kind:
                 expected={mandate.resource_attribute:mandate.initial_amount} if mandate.resource_attribute else {}
@@ -282,6 +316,8 @@ def _replay(world,state,*,overlay=None):
                 added.setdefault(r.target,set()).update(src["members"])
             src["members"].clear()
             src["leader"]=None
+            src["additional_offices"].clear()
+            src["delegates"].clear()
             closed.add(r.source)
     if len(groups)>MAX_ORGS or len(native)+len(groups)>50:
         raise ValueError("runtime organization capacity")
@@ -333,17 +369,20 @@ def project(world,state):
         actions=list(spec.formal_actions) if g["kind"] in {"organization","department"} else [
             a for a in spec.formal_actions if a in {"diplomacy","intelligence","internal_reform","other"}]
         root_policy=OrganizationPolicy.model_validate(raw[g["root"]])
+        mandate=spec.formation_rights
+        template=mandate.offices if mandate and mandate.kind==g["kind"] and mandate.offices else {"leader":Office(title="负责人",actions=actions,rank=60)}
+        assignments={**g["additional_offices"],**({g["leader"]:"leader"} if g["leader"] else {})}
         raw[key]=OrganizationPolicy(kind=g["kind"],parent_id=g["parent"],
             politics=root_policy.politics,
-            governance=(root_policy.governance.model_copy(update={"offices":["leader"],"operating_decisions":False}) if root_policy.governance else None),
+            governance=(root_policy.governance.model_copy(update={"offices":sorted(template),"operating_decisions":False}) if root_policy.governance else None),
             campaign=(root_policy.campaign.model_copy(update={"resource":None,"minimum_resource":0}) if root_policy.campaign else None),
             opportunities=root_policy.opportunities if g["kind"] in {"organization","department"} else {},
             merit=root_policy.merit if g["kind"] in {"organization","department"} else None,
             decision=root_policy.decision if root_policy.politics else OrganizationPolicy().decision,
             strength_attributes=root_policy.strength_attributes if root_policy.politics else {},
             controlled_resources=root_policy.controlled_resources if root_policy.politics else {},
-            offices={"leader":Office(title="负责人",actions=actions,rank=60)},
-            assignments={g["leader"]:"leader"} if g["leader"] else {}).model_dump(mode="json")
+            offices=template,
+            assignments=assignments).model_dump(mode="json")
     chars=[c.model_copy(update={"faction_ids":[*c.faction_ids,
         *(key for key,g in groups.items() if c.id in g["members"])]}) for c in b.characters]
     mechanics[OAE]={**mechanics[OAE],"organizations":raw}
@@ -361,7 +400,7 @@ def roster_overlay(world,state,faction_id,members,offices):
     if faction_id in groups:
         members=set(groups[faction_id]["members"])
         leader=groups[faction_id]["leader"]
-        return members,{leader:"leader"} if leader else {}
+        return members,{**groups[faction_id]["additional_offices"],**({leader:"leader"} if leader else {})}
     members=(set(members)|overlay["added"].get(faction_id,set()))-removed.get(faction_id,set())
     result={k:v for k,v in offices.items() if k in members and k not in overlay["revoked"].get(faction_id,set())}
     for actor,office in overlay["office_overrides"].get(faction_id,{}).items():
