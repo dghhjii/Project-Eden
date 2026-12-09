@@ -28,9 +28,9 @@ jobs:
           cache-dependency-path: apps/api/requirements.txt
       - name: Install dependencies
         run: python -m pip install -r requirements.txt
-      - name: Record exact SHA and check contest factor and event birth consumers
+      - name: Record exact SHA and verify ordinary v2 modifier replay
         run: |
-          echo 'Check NPL3 directed contest factors, legacy behavior, event birth fix'
+          echo 'Check bounded v2 probability slots, F3 replay, existing modifiers and contest compatibility'
           git rev-parse HEAD
           export EDEN_DATABASE_PATH="$RUNNER_TEMP/eden-npl3-targeted.sqlite3"
-          python -m pytest tests/test_ure_contest_adapter.py tests/test_npl3_spawn.py tests/test_npl3_effects.py -q -ra --durations=10
+          python -m pytest tests/test_npl3_effects.py tests/test_ure_contest_adapter.py -q -ra --durations=10
