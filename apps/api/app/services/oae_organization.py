@@ -7,7 +7,7 @@ explicit reviewed roles and actual membership for each group action.
 from collections import Counter
 from typing import Literal
 
-from pydantic import Field, StrictInt, StrictStr
+from pydantic import Field, StrictInt, StrictStr, StrictBool
 
 from app.domain.entities import DomainModel
 
@@ -61,10 +61,31 @@ class OperatingShift(DomainModel):
     minimum_members: StrictInt = Field(default=1, ge=1, le=100)
 
 
+class PoliticalPolicy(DomainModel):
+    """Reviewed scene-specific influence competition, not voting authority."""
+    autonomous: StrictBool = True
+    action: Action = "diplomacy"
+    weights: dict[Literal["authority", "strength", "support", "support_strength",
+                          "resources", "influence"], StrictInt] = Field(
+        default_factory=lambda: {"authority": 1, "strength": 1, "support": 2,
+                                 "support_strength": 1, "resources": 1, "influence": 1},
+        min_length=1, max_length=6)
+    exponent: StrictInt = Field(default=1, ge=1, le=4)
+    stake: StrictInt = Field(default=2, ge=1, le=10)
+    interval_minutes: StrictInt = Field(default=60, ge=15, le=1440)
+    rivalry_threshold: StrictInt = Field(default=20, ge=1, le=100)
+    opponent_prior: StrictInt = Field(default=60, ge=1, le=1000)
+    personal_reward: StrictInt = Field(default=40, ge=0, le=100)
+    organization_reward: StrictInt = Field(default=20, ge=0, le=100)
+    failure_loss: StrictInt = Field(default=30, ge=0, le=100)
+    ambition_weight: StrictInt = Field(default=2, ge=0, le=10)
+
+
 class OrganizationPolicy(DomainModel):
     kind: Literal["organization", "department", "faction", "alliance"] = "organization"
     parent_id: StrictStr | None = Field(default=None, min_length=1, max_length=64)
     decision: LocalDecisionPolicy = Field(default_factory=LocalDecisionPolicy)
+    politics: PoliticalPolicy | None = None
     # Reviewed goal -> ordered URE capability IDs. Rebound at creation/execution.
     recipe_templates: dict[StrictStr, list[StrictStr] | ReviewedRecipeTemplate] = Field(default_factory=dict, max_length=8)
     governance_intents: dict[StrictStr, GovernanceIntent] = Field(default_factory=dict, max_length=8)
@@ -99,6 +120,9 @@ def policies(world):
             raise ValueError("OAE invalid strength attribute")
         if any(key not in faction.resources for key in policy.controlled_resources.values()):
             raise ValueError("OAE resource must belong to the organization")
+        if policy.politics is not None and (not any(policy.politics.weights.values())
+                or any(not 0 <= weight <= 10 for weight in policy.politics.weights.values())):
+            raise ValueError("OAE invalid reviewed political weights")
         shift = policy.operating_shift
         if shift is not None and (
                 shift.start_minute + shift.minutes > 1440
