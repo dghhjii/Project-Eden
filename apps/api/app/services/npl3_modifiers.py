@@ -5,7 +5,7 @@ or alternative solver. Unmodified worlds return the identical base package.
 """
 from fractions import Fraction
 from app.services.rule_engine import ActionRule, DirectedContestActionRule, RulePackage, validate_work_binding
-from app.services.objective_resolution import ObjectiveCheckSpec, MAX_CHECK_VALUE
+from app.services.objective_resolution import ObjectiveCheckSpec, ObjectiveCheckV2Spec, MAX_CHECK_VALUE
 from app.services.npl_resource_capabilities import _protected
 
 
@@ -22,7 +22,9 @@ def slot_registry(world, package, rule_id):
     if (type(rule) is not ActionRule or rule.requires_target or rule.same_location
             or rule.objective_allocation_gate is not None or rule.objective_contest is not None):
         return {}
-    if rule.objective_check is not None and type(rule.objective_check) is not ObjectiveCheckSpec:
+    if rule.objective_check is not None and type(rule.objective_check) not in (ObjectiveCheckSpec, ObjectiveCheckV2Spec):
+        # Specialized layered/mixed and graded actions retain their separately
+        # reviewed contracts. Do not project them through the ordinary path.
         return {}
     protected=_protected(package)
     slots={}
@@ -49,10 +51,14 @@ def slot_registry(world, package, rule_id):
         slots["minutes"]=(rule.minutes,1,720,None)
     for group in ("objective_check","objective_work_gate"):
         check=getattr(rule,group)
-        if type(check) is ObjectiveCheckSpec and check.capability_attribute not in protected:
+        supported = (type(check) is ObjectiveCheckSpec or
+                     group == "objective_check" and type(check) is ObjectiveCheckV2Spec)
+        if supported and check.capability_attribute not in protected:
             slots[group+".difficulty"]=(check.difficulty,0,MAX_CHECK_VALUE,check.unit)
             for name in ("efficiency_bp","compatibility_bp"):
                 slots[group+"."+name]=(getattr(check,name),0,20000,None)
+            if type(check) is ObjectiveCheckV2Spec:
+                slots[group+".probability_exponent"]=(check.probability_exponent,1,4,None)
     work=rule.objective_work
     if work is not None and not ({work.output_attribute,*(i.attribute for i in work.inputs)}&protected):
         if work.kind=="progress":
