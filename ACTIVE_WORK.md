@@ -1,5 +1,13 @@
 # Project Eden — ACTIVE_WORK
 
+## 2026-12-09 — NPL3-03 CONTINUED / PARTIAL_TARGETED_ACCEPTED
+- 用户再次明确：只在大项目整体完成时执行全量验收；本次仅必要定向回归。当前唯一分支 `npl3/custom-mechanisms-20261208`，最近代码/测试/定向工作流冻结 SHA `0b9366d438048e683b341acbb587e7593eae1b64`；后续仅有交接/架构文档更新。以实际远端 HEAD 为准，不重复开发或全量复验。
+- 对抗：修复中性未绑定因子的实际倍率投影、旧规则兼容、只有实际部署具名玩家才可影响该侧、回放身份与独立重算。事件出生此前 EntityRef 故障亦通过专项；[CI 48199330210](https://github.com/dghhjii/Project-Eden/actions/runs/48199330210)，精确 `6cda6a2ad183929d637b8e30b5ce63596ee0ca3b`，37 passed / 0 failed / 1 warning，4.37s。
+- 普通 URE v2 概率检定：难度、效率、兼容、概率指数1–4真实槽位，原规则不变，F2/F3 各自投影与实际重放证据，暂停恢复基线；[CI 48199639172](https://github.com/dghhjii/Project-Eden/actions/runs/48199639172)，精确 `741f0ddc456911a2b767045079092f6a394d702b`，32 passed / 0 failed / 1 warning，3.77s。
+- NPC 授权原生创建：既有NPC持有审核模板/机制，复用既有 delay/condition 调度、一次性非亲属模板、真实所在地点及权限、F3 原生角色/组织/地点/初始任务，玩家不能冒名或盗用模板；已实测延迟触发、原生目录/组织成员/实际任务、知情隔离、迁移、单次结算。删除两个被同名定义覆盖的重复出生测试（保留原有效版本）。[CI 48200016489](https://github.com/dghhjii/Project-Eden/actions/runs/48200016489)，精确 `0b9366d438048e683b341acbb587e7593eae1b64`，62 passed / 0 failed / 1 warning，5.19s。各运行分别绑定 checkout SHA，数字不得相加或冒充整体通过。
+- 仍未完成03：更广泛的专用 URE 槽（混合/分层/多等级等单独审核消费者）、可重复动态实体/更复杂NPC触发与完整生育生命周期的设计范围、费用账本变化情况下的合法回溯、剩余真实消费者；先检查回溯与现有历史承诺/技术账本的边界，最小实现，不重写已接受历史、不擦除费用。参见专项 §12.4。保持 NPL3-04 和后续阶段未启动；NPL3 整体完成后统一全量，不做阶段性全量。
+- 本次没有全量验收、真实模型调用、真实玩家存档访问或 main 合并。三组定向均已通过，未确认整合树整体结果。
+
 ## NPL3-01 — TARGETED_ACCEPTED / IMPLEMENTATION_COMPLETE（2026-12-08）
 - OAE1 已正式退出 PR #319；合并基线 `42e8e131e66a2664e46ec0f6496eb6358470c9f8`，CI 48055226560：API 4975 passed / 0 failed / 3 skipped，Web/Windows 通过，已验收树与合并文件无差异。
 - 唯一活动开发分支 `npl3/custom-mechanisms-20261208`；以实际远端 HEAD 为准。NPL3 §8 四项目规划保留（65/105/80/50，目标300，非实际进度或工时）。
