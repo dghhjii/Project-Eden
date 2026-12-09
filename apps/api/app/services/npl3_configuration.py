@@ -246,16 +246,38 @@ async def propose(world,state,request,runtime,port):
                         response.model,response.usage or {},budget.estimated_cost_usd)
 
 
+def _detached_trial(world,state,command):
+    spec=command.spec
+    if spec.trigger.kind!="manual" or spec.authority=="modifier":
+        return {"status":"not_tested","message":"自动触发或被动修正需在实际触发时结算。"}
+    if spec.bundle is not None:
+        steps=[*spec.bundle.costs,*spec.bundle.effects]
+        if (spec.bundle.rewards is not None or any(
+                step.kind not in {"credit","debit","set","copy_attribute"}
+                or step.random_max is not None or step.multiplier_min_bp is not None
+                or step.multiplier_max_bp is not None for step in steps)):
+            return {"status":"not_tested","message":"随机或专用消费者不提前抽样；只在真实执行时结算。"}
+    from app.services.state_transition import StateTransitionService
+    candidate,_=m.upsert(world,state.model_copy(deep=True),command)
+    _,view=StateTransitionService.apply_npl3_command(world,candidate,
+        "机制 live-"+command.key+" 使用",scope=("ephemeral","ephemeral"))
+    if view is None:
+        return {"status":"blocked","message":"当前快照试算暂不满足结算条件；配置并未执行。"}
+    return {"status":"accepted","message":"当前快照脱离试算可结算；尚未写入或发放任何效果。"}
+
+
 def issue(world,state,result,scope):
     offer=None
+    trial=None
     if result.command is not None:
         command=_admit(world,state,result.command)
+        trial=_detached_trial(world,state,command)
         token=token_hex(32)
         _bounded_put(_OFFERS,token,(_scope(scope),_snapshot(world,state),command))
         offer={"command":"机制 确认 "+token,"key":command.key,"action":command.action,
                "configuration":m.canonical_spec(command.spec)}
     return {"revision":state.turn_index,"status":result.status,"explanation":result.explanation,
-            "differences":list(result.differences),"offer":offer,"model":result.model}
+            "differences":list(result.differences),"offer":offer,"trial":trial,"model":result.model}
 
 
 def resolve(world,state,text,scope):
