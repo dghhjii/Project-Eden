@@ -1,10 +1,10 @@
 # Project Eden — ACTIVE_WORK
 
-## 2026-12-09 — URS R05E MULTILEVEL GOVERNANCE AND DELEGATION / TARGETED_PENDING
+## 2026-12-09 — URS R05E MULTILEVEL GOVERNANCE AND DELEGATION / TARGETED_PASS
 - 用户确认直接补齐通用多主体初始权益、动态多职位治理、跨组织委派与利益责任。原 URS 分支 `urs/rights-governance-20261209`，未合并 main、未全量。形成明确审核的初始共同持有（例70/30），设立方实际资源投入；共同持有为审核授予，不强制共同持有人出资。
 - 动态组织继承审核职位、上级权利人选任治理席位、席位独立选任执行人员。D04 支持源组织真实成员跨组织提名，独立候选同意及加权表决后原子登记；委派来源进入既有回放/压缩基线；撤任终止责任。NPC 真实投票、OAE 工作与交换效用考虑委派方；授权监督仅呈现当前席位及已知功绩，不读取私人关系或未知账本。不实现自动奖金、任意共同融资或全行为效用覆盖。
 - 已核实 [CI 48291632724](https://github.com/dghhjii/Project-Eden/actions/runs/48291632724) job 148260367300，候选 `b4dd96a7b406ca51832a9f94e990fa5ffce10d9e` 142 passed / 0 failed / 1 warning，30.08s。企业/朝堂/宗门真实任命、拒绝、董事会任命执行负责人、撤换及委派效用测试通过。
-- 最新生产/测试候选 `4d03fedbc9de1e09b5904f0db96ad5afe59f6e34`，新增监督查询、实际保存与临时 HTTP、真实 D10 基线压缩验证，[CI 48291956939](https://github.com/dghhjii/Project-Eden/actions/runs/48291956939) 待结果；后续仅文档提交。核实最新结果后冻结，待用户同意全量验收。详见 [URS_ARCHITECTURE](docs/URS_ARCHITECTURE.md) R05E 节。
+- 最新生产/测试候选 `4d03fedbc9de1e09b5904f0db96ad5afe59f6e34`，新增监督查询、实际保存与临时 HTTP、真实 D10 基线压缩验证，[CI 48291956939](https://github.com/dghhjii/Project-Eden/actions/runs/48291956939) job 148261469834：144 passed / 0 failed / 1 warning，27.90s，已通过。后续仅文档提交。R05E 有界范围冻结，待用户同意全量验收。详见 [URS_ARCHITECTURE](docs/URS_ARCHITECTURE.md) R05E 节。
 
 ## 2026-12-09 — URS R05 GENERAL INSTITUTION AUTONOMY / TARGETED_PASS
 - 用户要求恢复通用抽象原则，R05 改为动态权益与制度自治。继续唯一分支 `urs/rights-governance-20261209`，不改 main、不全量验收、不提前 WCS/UI2。
