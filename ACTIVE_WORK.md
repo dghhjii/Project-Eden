@@ -1,10 +1,9 @@
 # Project Eden — ACTIVE_WORK
 
-## 2026-12-09 — URS R01–R05E READY_FOR_ACCEPTANCE
-- 用户要求全部完成；本次按已冻结通用 URS 范围进入统一正式全量验收。唯一开发分支 `urs/rights-governance-20261209`，main 基线 `1a844ff6a1a0578efad891e0f3671ec21bba159d`；compare 确认开发分支无落后。最近生产/测试候选 `4d03fedbc9de1e09b5904f0db96ad5afe59f6e34`，[专项 CI 48291956939](https://github.com/dghhjii/Project-Eden/actions/runs/48291956939) job 148261469834，144 passed / 0 failed / 1 warning，27.90s。后续为文档修改，统一入口已登记 AME→URS→WCS→UI2→F10。
-- 冻结契约见 [URS_ARCHITECTURE](docs/URS_ARCHITECTURE.md)：权益与资源结算、通用动态机会、跨题材多主体初始权益、多层治理、跨组织委派、实际 NPC 利益决策、监督及存档恢复。共同持有不强制共同出资；动态权益机会有界；委派责任不是无条件服从、不覆盖全部剧情行为、不新增自动奖惩；不接真实 provider/玩家存档。WCS 自动构筑及 UI2 展示下游，不在本阶段提前实施。
-- 下一动作：以本提交后的准确 PR head 启动现有 CI 全量（API 全套 pytest、Web typecheck/unit/review/product-flow/build、Windows 启动与恢复），核对实际 PR 测试树、三个 job 的结论与日志；失败先修复真实问题，按 G06 复验。通过且树一致后合并 main、更新正式状态，再进入 WCS。当前尚无全量通过结论，不得预先标记 COMPLETED。
+## 2026-12-09 — URS COMPLETED / WCS READY
 
+- URS R01–R05E 已正式有界退出：[PR #324](https://github.com/dghhjii/Project-Eden/pull/324) 已合并，实际合并提交 `ed15a269377acc220d39d6526b12f977ac474141`；冻结 PR head `eef4103293e3c15a2258a7df9e5ac072d04e4954`，原 main `1a844ff6a1a0578efad891e0f3671ec21bba159d`，实际 checkout `7f678c4150056cb6c0b7606c7186647a0018c6e1`。[CI 48292854200](https://github.com/dghhjii/Project-Eden/actions/runs/48292854200) 三任务全部 success；API job 148264553728：5352 passed / 0 failed / 3 skipped / 81 warnings，1197.01s，既有 U05 opt-in 1、未声明 effect flag 2；Web job 148264552860、Windows job 148264553508 均 success。compare 核实冻结 head→测试快照及 head→实际合并无文件差异。合并及后续纯文档更新 [skip ci]，不冒充重复 main CI。既有专项 144 passed（不累加）。限制见 URS_ARCHITECTURE：共同持有不强制共同出资，动态权益机会有界，委派效用不覆盖全部剧情类型，不新增自动奖惩；未接真实 provider 或真实存档。下一唯一阶段 WCS。
+- 下一动作：核对 main 最新文档 HEAD，读取 [WCS 专项](docs/WORLD_CONSTRUCTION_STUDIO.md) 与相关源码，按统一入口创建唯一 WCS 开发分支，直接实施；不重复开发或全量验收 URS。WCS 未开始，UI2/F10 不提前。此前 URS 开发交接为历史，不再执行。
 
 ## 2026-12-09 — URS R05 GENERAL INSTITUTION AUTONOMY / TARGETED_PASS
 - 用户要求恢复通用抽象原则，R05 改为动态权益与制度自治。继续唯一分支 `urs/rights-governance-20261209`，不改 main、不全量验收、不提前 WCS/UI2。
