@@ -128,11 +128,12 @@ class ParameterModifier(DomainModel):
 class Mechanism(DomainModel):
     owner_id: StrictStr = Field(min_length=1, max_length=64)
     attribute_id: StrictStr | None = Field(default=None, min_length=1, max_length=64)
-    authority: Literal["external_grant", "external_debit", "bundle", "modifier"]
+    authority: Literal["external_grant", "external_debit", "bundle", "modifier", "automation"]
     max_delta: StrictInt = Field(default=1, ge=1, le=10**9)
     amount: Expression = Field(default_factory=lambda: Expression(op="const", value=1))
     bundle: EffectBundle | None = None
     modifiers: list[ParameterModifier] | None = Field(default=None, min_length=1, max_length=8)
+    auto_rule_ids: list[StrictStr] | None = Field(default=None,min_length=1,max_length=8)
     # Explicit authored read authority; player-created simple mechanisms do not acquire it.
     member_reads: list[StrictStr] = Field(default_factory=list, max_length=8)
     trigger: Trigger
@@ -218,7 +219,7 @@ def runtime_definitions(world, state):
 def canonical_spec(spec):
     data = spec.model_dump(mode="json")
     # Preserve the exact 01 configuration fingerprint for old simple saves.
-    for key in ("bundle", "modifiers"):
+    for key in ("bundle", "modifiers", "auto_rule_ids"):
         if data[key] is None:
             data.pop(key)
     # Keep historical fingerprints byte-for-byte stable: absent optional
@@ -506,12 +507,17 @@ def configs(world, state=None):
                 not set(spec.member_reads).issubset(authored_reads.get(spec.owner_id, set()))):
             raise ValueError("runtime definition has unauthorized reviewed read or acquisition grant")
         attr = package.attributes.get(spec.attribute_id)
+        if spec.authority!="automation" and spec.auto_rule_ids is not None:
+            raise ValueError("automatic rule candidates require automation authority")
         if sum(c.id == spec.owner_id for c in world.world_bible.characters) != 1:
             raise ValueError("unknown mechanism owner")
         if spec.authority in {"external_grant", "external_debit"}:
             if (attr is None or attr.kind != "integer" or attr.minimum is None or attr.maximum is None
                     or spec.attribute_id in _protected(package) or spec.bundle is not None or spec.modifiers is not None):
                 raise ValueError("mechanism target is not an authorized bounded integer account")
+        elif spec.authority=="automation":
+            from app.services.npl3_automation import validate_spec
+            validate_spec(world,package,spec)
         else:
             from app.services.npl3_effects import validate_extended_spec
             validate_extended_spec(world, package, spec)
@@ -780,7 +786,7 @@ def _proposal(world, previous, state, key, config, *, manual=None, receipts=(), 
             or cursor.count >= spec.max_executions or cursor.last_turn >= state.turn_index
             or cursor.count and clock(state)-cursor.last_minute < spec.trigger.cooldown_minutes):
         return None
-    if spec.authority == "modifier":
+    if spec.authority in {"modifier","automation"}:
         return None
     tr = spec.trigger
     period = -1
@@ -1152,6 +1158,8 @@ def control(world, state, key, action):
               else "次数已用尽" if cursor.count >= spec.max_executions or (spec.trigger.kind == "delay" and cursor.count)
               else "启用" if cursor.enabled else "暂停")
     details = f"{entity.name}｜{status}｜已结算 {cursor.count} 次（上限{spec.max_executions}）"
+    if spec.authority=="automation":
+        details+="｜按优先顺序自动选择合法普通行动（每次一个）"
     if spec.bundle and spec.bundle.growth:
         from app.services.npl3_effects import level_for
         details += f"｜等级{level_for(spec.bundle.growth, cursor.experience)}｜经验{cursor.experience}"
