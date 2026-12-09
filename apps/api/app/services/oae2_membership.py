@@ -436,6 +436,13 @@ def settle(world,state,actor,command,*,autonomous=False):
             raise ValueError("unknown organization social operation")
     if autonomous and not p.autonomous:
         raise ValueError("autonomous organization social actions disabled")
+    if autonomous and op in {"invite","alliance_offer"}:
+        # A refusal is meaningful: do not immediately spam the same proposal.
+        if any(o.operation==op and o.actor==actor and o.recipient==recipient
+               and o.faction==faction and o.other==other
+               and now<max(o.expires,answers[key].minute+p.interval_minutes)
+               for key,o in offers.items() if key in answers and answers[key].operation=="reject"):
+            raise ValueError("recent independent refusal")
     r=Receipt(turn=state.turn_index,minute=now,operation=op,actor=actor,faction=faction,
         recipient=recipient,other=other,offer=offer,expires=expires,location=_location(world,state,actor),autonomous=autonomous)
     result=state.model_copy(deep=True)
@@ -473,6 +480,10 @@ def active_support(world,state,faction,*,viewer=None):
     if retired(state,faction):
         return ()
     _,_,support,_=history(state)
+    if not support:
+        return ()
+    from app.services.npl3_spawn import project_world
+    world=project_world(world,state)
     return tuple(sorted(actor for (actor,fid),r in support.items()
         if fid==faction and _live(world,state,actor) and (viewer is None or viewer in _audience(r))))
 
