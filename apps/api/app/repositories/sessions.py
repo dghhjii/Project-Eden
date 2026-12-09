@@ -478,6 +478,8 @@ def append_turn(
         validate_compaction(previous_state,projected_state)
         from app.services.ame_market import validate_continuation as validate_market_continuation
         validate_market_continuation(world_for_state,previous_state,projected_state)
+        from app.services.urs_transactions import validate_continuation as validate_rights_continuation
+        validate_rights_continuation(world_for_state,previous_state,projected_state)
         automatic_loop=any(p.reset_trigger is not None for p in rewind_policies(world_for_state).values())
         if automatic_loop:
             validate_loop_binding(connection,session_id,world_for_state,previous_state)
