@@ -60,7 +60,7 @@ class Task(BaseModel):
     owner: str=Field(pattern=r"^[0-9a-f]{32}$")
     generation: int=Field(ge=0)
     request: WorldCompileRequest|None
-    status: Literal["queued","running","stage_ready","completed","failed","budget_stopped","interrupted","discarded"]="queued"
+    status: Literal["queued","running","stage_ready","completed","failed","budget_stopped","interrupted","discarded","confirmed"]="queued"
     stages: list[Literal["pending","running","completed","failed","budget_stopped","interrupted"]]=Field(default_factory=lambda:["pending"]*7,min_length=7,max_length=7)
     products: dict[str,Any]=Field(default_factory=dict,max_length=7)
     charges: list[Charge]=Field(default_factory=list,max_length=8)
@@ -77,7 +77,7 @@ class Task(BaseModel):
             raise ValueError("invalid settled charge")
         if self.status=="running" and (self.stages.count("running")!=1 or not self.charges or self.charges[-1].source!="reserved") or self.status!="running" and ("running" in self.stages or any(c.source=="reserved" for c in self.charges)):
             raise ValueError("invalid running task")
-        if self.request is None and self.status!="discarded":
+        if self.request is None and self.status not in {"discarded","confirmed"}:
             raise ValueError("missing WCS request")
         if self.request is not None and _digest(self.request)!=self.digest:
             raise ValueError("WCS request digest mismatch")
@@ -91,7 +91,7 @@ class Task(BaseModel):
             raise ValueError("missing completed stage product")
         if self.status=="completed" and self.stages!=["completed"]*7:
             raise ValueError("incomplete construction")
-        if self.status=="discarded" and (self.request is not None or self.products):
+        if self.status in {"discarded","confirmed"} and (self.request is not None or self.products):
             raise ValueError("discarded task retains content")
         return self
 
@@ -212,7 +212,7 @@ def discard(task_id):
         t=_recover(db,_load(db,task_id))
         if t.status in {"queued","running","stage_ready"}:
             raise TaskConflict("构筑运行期间只读，结束后方可丢弃。")
-        if t.status!="discarded":
+        if t.status not in {"discarded","confirmed"}:
             t.request=None
             t.products={}
             t.stages=["pending"]*7
@@ -383,9 +383,22 @@ def review(task_id):
                 raise TaskConflict("七阶段尚未完整完成，不能确认世界。")
             if db.execute("SELECT 1 FROM worlds WHERE id=?",("wcs-"+task_id,)).fetchone():
                 raise TaskConflict("该构筑已创建存档，请返回存档列表。")
-        prior=next((d for d in ws.drafts.values() if d.world.id=="wcs-"+task_id),None)
+        prior=next((d for d in ws.drafts.values() if d.construction_task_id==task_id),None)
         if prior:
             return _preview(prior)
         compiled,proposals=candidate(t)
         return ws._install(t.request,compiled.world,{**_report(compiled),"wcs_proposals":proposals},
-                           generation,None,None,"compile")
+                           generation,None,None,"compile",construction_task_id=task_id)
+
+
+def consume(db,task_id,world,receipt):
+    """Inside the same SQLite transaction as the newly confirmed save."""
+    t=_load(db,task_id)
+    if t.status!="completed" or world.id!="wcs-"+task_id or receipt is None:
+        raise ValueError("construction task is not confirmable")
+    t.status="confirmed"
+    t.request=None
+    t.products={}
+    t.stages=["pending"]*7
+    _log(t,"confirmed")
+    _write(db,t)
