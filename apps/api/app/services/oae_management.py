@@ -180,6 +180,8 @@ def render_view(view):
         lines.append("本人已知的私下支持："+str(len(view["known_supporters"]))+"人。")
     if view.get("known_allies"):
         lines.append("本人已知的有效联盟："+ "、".join(view["known_allies"])+"。")
+    if view.get("known_merit"):
+        lines.append("已知个人功绩："+"、".join(f"{actor} {points:+d}" for actor,points in view["known_merit"].items()))
     lines.extend(view["known_events"] or ["暂无本人已知的组织事件。"])
     return "\n".join(lines)
 
