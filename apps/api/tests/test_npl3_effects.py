@@ -294,3 +294,39 @@ def test_v2_check_modifier_actual_f3_replay_and_pause(scope):
     assert view
     assert project_package(world,after,base,"hero","practice") is base
     attempt(after,False)
+
+
+@pytest.mark.parametrize("kind",["mixed","layered","graded"])
+def test_advanced_check_modifier_real_f3_settlement(kind):
+    from test_mixed_attributes import mixed_world,layered_world
+    from test_ure_check_settlement import graded_world
+    from app.services.objective_resolution import replay_public_check
+    from app.services.world_profile import resolve_world_profile
+    from app.services.npl3_modifiers import project_package
+    from app.services.rule_engine import GradedActionRule
+
+    world=graded_world(40,200) if kind=="graded" else (mixed_world() if kind=="mixed" else layered_world())
+    check=world.world_bible.mechanics["actions"]["practice"]["objective_check"]
+    check["efficiency_bp"]=0
+    state=create_initial_world_state(world)
+    scope=("ephemeral","ephemeral")
+    actor="character:lyra"
+    spec=dict(mods(modifier("objective_check.efficiency_bp","override",20000,rule="practice"),
+                   modifier("objective_check.difficulty","override",0,rule="practice")),owner_id="lyra")
+    state=configure(world,state,"advanced-boost",spec,scope)
+    package=resolve_world_profile(world.world_bible).rule_package
+    effective=project_package(world,state,package,"lyra","practice",graded_source=True)
+    assert type(effective.actions["practice"].objective_check) is type(package.actions["practice"].objective_check)
+    assert effective.actions["practice"].objective_check.efficiency_bp==20000
+    assert effective.actions["practice"].objective_check.difficulty==(40 if kind=="graded" else 0)
+    outcome=StateTransitionService.apply_with_outcome(world,state,
+        StateDelta(time_advance_minutes=15,rule_actions=[RuleActionProposal(action_id="practice",summary="练习")]),
+        state.turn_index+1,player_action="练习",replay_scope=scope)
+    assert outcome.status=="accepted",outcome.warnings
+    event=next(e for e in outcome.state.events if e.turn_index==outcome.state.turn_index and e.event_type=="rule_action")
+    if kind=="graded":
+        assert "grade=success" in event.summary
+        assert outcome.state.entity_attributes[actor]["progress"]==state.entity_attributes[actor]["progress"]+3
+    else:
+        assert replay_public_check(event.summary,world_id=world.id,scope=scope,attempt_id=event.id,actor_key=actor).accepted
+    assert check["efficiency_bp"]==0
