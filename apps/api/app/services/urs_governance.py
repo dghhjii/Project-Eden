@@ -9,13 +9,15 @@ from app.domain.entities import EntityRef
 from app.services import urs_rights as u
 
 
-def binding(world,fid):
-    return next(((key,s) for key,(_,s) in u.configurations(world).items()
+def binding(world,fid,state=None):
+    from app.services.urs_foundation import entries as formations
+    entries={**u.configurations(world),**formations(world,state)}
+    return next(((key,s) for key,(_,s) in entries.items()
                  if s.target==EntityRef(kind="faction",id=fid) and s.governs_offices),None)
 
 
-def rule_for(world,fid,office,rule):
-    b=binding(world,fid)
+def rule_for(world,fid,office,rule,state=None):
+    b=binding(world,fid,state)
     if b is None or rule is None:
         return rule
     _,s=b
@@ -26,9 +28,9 @@ def rule_for(world,fid,office,rule):
     return None
 
 
-def commitment(world,fid,office,rule):
+def commitment(world,fid,office,rule,state=None):
     from app.services.oae_operations import digest
-    b=binding(world,fid)
+    b=binding(world,fid,state)
     if b is None:
         return digest(rule.model_dump(mode="json"))
     key,s=b
@@ -53,7 +55,7 @@ def electorate(world,state,fid,office,members,offices,rule):
     Unrepresented/deceased holders must not silently disappear from the
     denominator. This V1 blocks the vote until succession/representation.
     """
-    b=binding(world,fid)
+    b=binding(world,fid,state)
     if b is None:
         return None
     key,s=b
@@ -80,7 +82,7 @@ def electorate(world,state,fid,office,members,offices,rule):
 
 
 def historical_weights_valid(world,state,fid,office,rule,motion,turn):
-    b=binding(world,fid)
+    b=binding(world,fid,state)
     if b is None:
         return all(w==rule.weights.get(x,rule.default_weight) for x,w in motion.electorate.items())
     key,s=b
@@ -107,6 +109,8 @@ def majority_control(world,state,holder,target):
 
     Separate from indirect ownership; does not grant operational authority.
     """
+    from app.services.npl3_spawn import project_world
+    world=project_world(world,state)
     entries=u.current_entries(world,state)
     controlled={holder.storage_key}
     changed=True
@@ -132,7 +136,7 @@ def autonomous_candidates(world,state,fid,members,offices,*,player,people,workin
     from app.services.oae2_opportunity import merit,merit_bonus
     from app.services.oae_organization import policies
     from app.services.npl3_life import dead
-    b=binding(world,fid)
+    b=binding(world,fid,state)
     if b is None:
         return []
     _,s=b
@@ -182,7 +186,7 @@ def validate_continuation(world,before,after):
     motions,_,_=gov.history(after)
     for receipt in new[len(old):]:
         original=receipt if receipt.kind=="motion" else motions[receipt.proposal]
-        if binding(projected,original.faction) is None:
+        if binding(projected,original.faction,after) is None:
             continue
         candidate=after.model_copy(deep=True)
         candidate.entity_states=[x for x in candidate.entity_states if not (
