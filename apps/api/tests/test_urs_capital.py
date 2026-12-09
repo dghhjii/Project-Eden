@@ -590,3 +590,57 @@ def test_delegate_interest_changes_with_actual_relationship_and_stops_after_revo
     state=command(world,state,f"组织治理 表决 {key} 赞成")
     state=close_motion(world,state)
     assert formation.delegated_utility(world,state,fid,"worker",20)==0
+
+
+@pytest.mark.parametrize("saved",[False,True])
+def test_dispatch_actual_http_and_authorized_oversight(offline,monkeypatch,saved):
+    from app.repositories.sessions import append_turn
+    from app.services.oae2_lifecycle import records
+    from app.services.oae_organization import organization_roster
+    from app.services.oae_management import organization_view
+    from app.services import oae2_governance as gov,urs_foundation as formation
+    world,state=delegation_case()
+    async def story(*args,**kwargs):
+        return OPENING,StateDelta(time_advance_minutes=15),"local-fallback",CacheMetrics()
+    monkeypatch.setattr(api,"direct_story_turn",story)
+    if saved:
+        sid=create_session(world,OPENING)["session_id"]
+        state.turn_index=1
+        assert append_turn(sid,"fixture",OPENING,["fixture"],state,0)==1
+        endpoint=f"/api/sessions/{sid}/turns"
+    else:
+        endpoint="/api/game/turn"
+    def call(action):
+        nonlocal state
+        body={"player_action":action,"director_preference":"no_intervention"}
+        if not saved:
+            body.update(world=world.model_dump(mode="json"),world_state=state.model_dump(mode="json"))
+        response=offline.post(endpoint,json=body)
+        assert response.status_code==200,response.text
+        state=WorldState.model_validate(response.json()["world_state"])
+        if saved:
+            assert get_session(sid)["world_state"]==state
+    call("组织演化 创建 guild organization 新组织 mira")
+    fid=records(state)[-1].target
+    call(f"组织治理 任命 {fid} seat worker")
+    key=gov.identity(gov.records(state)[-1])
+    call(f"组织治理 表决 {key} 赞成")
+    for _ in range(20):
+        call("观察")
+        if key in gov.history(state)[2]:
+            break
+    assert gov.history(state)[2][key].status=="passed"
+    assert organization_roster(world,state,fid)[1]["worker"]=="seat"
+    assert organization_view(world,state,"guild")["delegated_offices"]==[
+        {"organization":fid,"actor":"worker","office":"seat","known_merit":0}]
+    assert formation.responsibility_view(world,state,"guild","mira")==[]
+    from app.services import oae2_compaction as compact,oae2_lifecycle as life
+    # Force the same actual trusted compactor used by saved turns to rebase
+    # this small fixture rather than manufacturing dozens of journal rows.
+    monkeypatch.setattr(life,"MAX_RECEIPTS",2)
+    rebased=compact.compact_saved_state(world,state)
+    assert compact.roster_bases(rebased)
+    assert formation.mandate_for(world,rebased,fid)[0]["delegates"]=={"worker":"guild"}
+    assert organization_roster(world,rebased,fid)[1]["worker"]=="seat"
+    assert organization_view(world,rebased,"guild")["delegated_offices"]==organization_view(world,state,"guild")["delegated_offices"]
+    assert migrate_world_state(world,rebased.model_dump(mode="json"))[0]==rebased
