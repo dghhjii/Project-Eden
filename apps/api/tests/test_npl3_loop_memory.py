@@ -185,3 +185,33 @@ def test_multiple_keepers_preserve_only_own_knowledge_and_ephemeral_forgery_reje
     response=offline.post("/api/game/turn",json={"world":world.model_dump(mode="json"),
         "world_state":state.model_dump(mode="json"),"player_action":"练习"})
     assert response.status_code==409
+
+
+def test_explicit_world_review_revision_creates_actual_automatic_loop_save(offline):
+    response=offline.post("/api/worlds/review/compile",json={"prompt":"合成审核测试世界"})
+    assert response.status_code==200,response.text
+    draft=response.json()
+    world,_=case()
+    world.id=draft["world"]["id"]
+    policy(world,max_restores=1)
+    base=f"/api/worlds/review/{draft['draft_id']}"
+    edited=offline.post(base+"/edit",json={"expected_revision_id":draft["revision"]["revision_id"],
+        "world":world.model_dump(mode="json")})
+    assert edited.status_code==200,edited.text
+    revision=edited.json()["revision"]
+    assert revision["origin"]=="manual_edit"
+    assert offline.get("/api/sessions").json()["sessions"]==[]
+    confirmed=offline.post(base+"/confirm",json={"expected_revision_id":revision["revision_id"],"confirmed":True})
+    assert confirmed.status_code==200,confirmed.text
+    sid=confirmed.json()["session_id"]
+    saved=get_session(sid)
+    assert saved["world_review"].confirmed_revision_id==revision["revision_id"]
+    with get_connection() as db:
+        assert db.execute("SELECT uses FROM npl3_checkpoints WHERE session_id=? AND policy_id='hidden-loop'",(sid,)).fetchone()[0]==0
+    response=offline.post(f"/api/sessions/{sid}/turns",json={"player_action":"练习","request_id":"review-loop"})
+    assert response.status_code==200,response.text
+    assert response.json()["turn_index"]==0
+    restored=get_session(sid)
+    assert restored["world_review"]==saved["world_review"]
+    assert private_recollections(restored["world_state"],"mira")
+    assert not private_recollections(restored["world_state"],"hero")
