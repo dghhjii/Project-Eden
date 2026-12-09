@@ -909,6 +909,8 @@ async def coordinate_turn(
         from app.services.npl3_mechanism import apply_due as apply_mechanisms
         next_state = apply_mechanisms(request.world, current_state, next_state, receipts=outcome.receipts,
             scope=replay_scope or ("ephemeral","ephemeral"),phase="regular")
+        next_state,_=StateTransitionService.apply_oae2_opportunity(request.world,current_state,next_state,
+            scope=replay_scope or ("ephemeral","ephemeral"))
         next_state,_=StateTransitionService.apply_oae2_governance(request.world,current_state,next_state,
             scope=replay_scope or ("ephemeral","ephemeral"))
         next_state,_=StateTransitionService.apply_oae2_campaign(request.world,current_state,next_state,
@@ -1188,7 +1190,11 @@ async def coordinate_turn(
         from app.services.oae2_lifecycle import visible_notices
         from app.services.oae2_membership import visible_notices as social_notices
         from app.services.oae2_governance import visible_notices as governance_notices
-        notices = [notice for notice in visible_shift_notices(request.world, next_state)+visible_notices(request.world,next_state)+social_notices(request.world,next_state)+governance_notices(request.world,next_state)
+        from app.services.oae2_opportunity import PREFIX as WORK_PREFIX
+        from app.services.oae2_lifecycle import _player
+        work_notices=[e.summary for e in next_state.events if e.turn_index==next_state.turn_index
+                      and e.id.startswith(WORK_PREFIX) and _player(request.world) in e.known_by_character_ids]
+        notices = [notice for notice in visible_shift_notices(request.world, next_state)+visible_notices(request.world,next_state)+social_notices(request.world,next_state)+governance_notices(request.world,next_state)+work_notices
                    if notice not in turn.narration]
         if notices:
             turn = turn.model_copy(update={"narration": turn.narration + "\n\n" + "\n".join(notices)})
