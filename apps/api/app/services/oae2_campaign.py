@@ -337,8 +337,12 @@ def _action(world,previous,state,*,scope):
             # Existing production/trade is the only source of new resources.
             # Require a personally known accepted organizational occurrence.
             ref=EntityRef(kind="faction",id=fid)
-            if not any(e.turn_index>=first.turn and e.actor_ref==ref and e.id.startswith("oae-shift-")
-                       for e in actor_known_events(state,actor)):
+            from app.services.oae2_opportunity import records as work_records,identity as work_id
+            known=actor_known_events(state,actor)
+            productive={work_id(r) for r in work_records(state) if r.stage=="success" and r.faction==fid
+                        and r.changes.get(rule.resource,0)>0 and r.net>0}
+            if not any(e.turn_index>=first.turn and (e.actor_ref==ref and e.id.startswith("oae-shift-")
+                       or e.id in productive) for e in known):
                 continue
         if any(o.faction==fid and k not in closed for k,o in motions.items()):
             continue
