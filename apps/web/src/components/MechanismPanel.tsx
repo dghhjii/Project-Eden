@@ -61,7 +61,7 @@ export function MechanismPanel(props: Props) {
       {!props.online && <small>离线不运行自定义机制。</small>}
       {error && <p role="alert" className="form-error">{error}</p>}
       {props.online && !data && !error && <small>正在读取权威机制状态……</small>}
-      {data && <>
+      {data && data.revision===revision && <>
         {data.items.length===0 && <small>目前没有归你持有的机制。</small>}
         {data.items.map(item=><div key={item.key} className="world-state-relationship">
           <b>{item.name}</b><small>{item.details}</small>
@@ -89,6 +89,7 @@ export function MechanismPanel(props: Props) {
             <p>{offer.explanation}</p>
             {offer.differences.map((difference,index)=><p key={index}>差异：{difference}</p>)}
             {offer.usage && <small>规划待结算调用：{offer.usage.pending_calls}</small>}
+            {offer.trial && <p role="status">{offer.trial.message}</p>}
             {offer.offer && <>
               <pre style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}>{JSON.stringify(offer.offer.configuration,null,2)}</pre>
               <small>实际执行仍受现有规则、资源和权限限制。</small>
