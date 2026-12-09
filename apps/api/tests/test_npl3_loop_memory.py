@@ -167,3 +167,21 @@ def test_normal_turn_cannot_forge_previous_timeline_archive(offline):
     with pytest.raises(ValueError):
         append_turn(sid,"练习",OPENING,["练习"],forged,0)
     assert get_session(sid)["world_state"]==state
+
+
+def test_multiple_keepers_preserve_only_own_knowledge_and_ephemeral_forgery_rejected(offline):
+    world,_=case()
+    policy(world,keepers=("mira","far","worker"))
+    sid=create_session(world,OPENING)["session_id"]
+    response=offline.post(f"/api/sessions/{sid}/turns",json={"player_action":"练习"})
+    assert response.status_code==200,response.text
+    state=get_session(sid)["world_state"]
+    assert state.turn_index==0
+    assert private_recollections(state,"mira") and private_recollections(state,"worker")
+    assert not private_recollections(state,"far") and not private_recollections(state,"hero")
+    ctx,_,_=build_social_decision_batch(world,state)
+    assert ctx["entities"]["npc:worker"]["previous_timeline_recollections"]
+    assert "npc:far" not in ctx["entities"] or not ctx["entities"]["npc:far"].get("previous_timeline_recollections")
+    response=offline.post("/api/game/turn",json={"world":world.model_dump(mode="json"),
+        "world_state":state.model_dump(mode="json"),"player_action":"练习"})
+    assert response.status_code==409
