@@ -149,6 +149,11 @@ class ReviewWorkspace:
 
     def _install(self, request, world, candidates, generation, draft_id, expected, origin):
         with self.lock:
+            from app.services.wcs_pipeline import validate_opening
+            try:
+                validate_opening(world)
+            except ValueError as error:
+                raise ReviewConflict("地点层级或开局引用无效。") from error
             if self._prune() != generation:
                 raise ReviewConflict("数据库已恢复，请重新构筑世界。")
             prior = self._current(draft_id, expected) if draft_id else None
