@@ -365,3 +365,101 @@ def test_repeated_npc_periodic_spawn_respects_reviewed_capacity():
         state=mechanism.apply_due(world,before,transition.state,receipts=transition.receipts,scope=SCOPE)
         assert len([r for r in state.entity_states if STATE in r.components])==count
     assert migrate_world_state(world,state.model_dump(mode="json"))[0]==state
+
+
+def family_case(gestation=45,repeat=2,life_policy=False):
+    from app.services import npl3_life as life
+    world,_=case()
+    world.world_bible.mechanics["attributes"]["family_consent"]={"label":"生育意愿","kind":"boolean","default":True}
+    world.world_bible.mechanics["actions"]["family_birth"]={
+        "label":"共同决定生育","minutes":30,"requires_target":True,"same_location":True,
+        "success_percent":100,"conditions":[{"role":"target","attribute":"family_consent","op":"eq","value":True}]}
+    mira=next(c for c in world.world_bible.characters if c.id=="mira")
+    mira.daily_schedule=[NPCScheduleEntry(id="home",start_minute=0,end_minute=1440,location_id="port",activity="在家")]
+    child=CharacterProfile(id="npl3spawn-family-child",name="子女",role="子女",simulation_tier="supporting",
+        daily_schedule=[NPCScheduleEntry(id="home",start_minute=0,end_minute=1440,location_id="port",activity="休息")],
+        provenance=Provenance(note="Synthetic reviewed newborn profile"))
+    template=world.world_bible.entities[0].components[CONFIG].data
+    template.update(characters=[child.model_dump(mode="json")],faction=None,organization=None,location=None,
+        tasks=[],repeat_limit=repeat,gestation_minutes=gestation,
+        parents=[{"parent_id":p,"child_id":child.id,"read_attributes":["skill"]} for p in ("hero","mira")])
+    if life_policy:
+        world.world_bible.mechanics["attributes"]["hp"]={"label":"生命","kind":"integer","default":10,"minimum":0,"maximum":10}
+        for actor in ("hero","mira"):
+            world.world_bible.entities.append(EntityDefinition(ref=EntityRef(kind=life.KIND,id=actor+"-life"),
+                name="生命",provenance=EntityProvenance(note="Synthetic life policy"),
+                components={life.CONFIG:ComponentInstance(type_id=life.CONFIG,data={
+                    "owner_id":actor,"health_attribute":"hp","initial_age_years":25,"lifespan_years":80})}))
+        world.world_bible.entities.append(EntityDefinition(ref=EntityRef(kind=life.KIND,id="child-life"),
+            name="子女生命",provenance=EntityProvenance(note="Synthetic newborn life policy"),
+            components={life.CONFIG:ComponentInstance(type_id=life.CONFIG,data={
+                "owner_id":child.id,"health_attribute":"hp","initial_age_years":0,"lifespan_years":80})}))
+        world.world_bible.mechanics["actions"]["risk"]={"label":"冒险","minutes":15,"success_percent":100,
+            "success_effects":[{"role":"actor","attribute":"hp","op":"add","value":-10}]}
+    birth=bundle(effects=[{"kind":"spawn_group","template_id":"new-group"}])
+    birth["trigger"]={"kind":"event","event_type":"rule_action","event_rule_id":"family_birth","event_outcome":"success"}
+    return world,configure(world,create_initial_world_state(world),"family",birth)
+
+
+def family_advance(world,state,minutes,action=None):
+    from app.schemas import RuleActionProposal
+    from app.services import npl3_mechanism as mechanism
+    proposals=[] if action is None else [RuleActionProposal(action_id=action,
+        target_entity_id="character:mira" if action=="family_birth" else None,summary="审核行动")]
+    result=StateTransitionService.apply_with_outcome(world,state,
+        StateDelta(time_advance_minutes=minutes,rule_actions=proposals),state.turn_index+1,
+        player_action="共同决定生育" if action=="family_birth" else "等待")
+    assert result.status=="accepted",result.warnings
+    return mechanism.apply_due(world,state,result.state,receipts=result.receipts,scope=SCOPE)
+
+
+@pytest.mark.parametrize("gestation",[0,45])
+def test_repeat_family_lifecycle_only_creates_children_on_actual_due_clock(gestation):
+    from app.services.npl3_spawn import PENDING,lineage_edges,birth_minute
+    from app.services.opportunity_rules import clock
+    world,state=family_case(gestation=gestation,life_policy=True)
+    initial_world=world.model_dump_json()
+    def children(snapshot):
+        return {c.id for c in project_world(world,snapshot).world_bible.characters if c.id.startswith("npl3spawn-")}
+    born=set()
+    for i in range(2):
+        state=family_advance(world,state,30,"family_birth")
+        if gestation:
+            assert children(state)==born
+            assert len([r for r in state.entity_states if PENDING in r.components])==1
+            assert migrate_world_state(world,state.model_dump(mode="json"))[0]==state
+            start=clock(state)
+            # Another accepted family action cannot create an overlapping pregnancy.
+            state=family_advance(world,state,30,"family_birth")
+            assert children(state)==born and clock(state)==start+30
+            assert len([r for r in state.entity_states if PENDING in r.components])==1
+            state=family_advance(world,state,14)
+            assert children(state)==born
+            state=family_advance(world,state,1)
+            assert clock(state)==start+45
+        new=children(state)-born
+        assert len(new)==1
+        child=new.pop()
+        assert birth_minute(world,state,child)==clock(state)
+        assert {(e.parent_id,e.child_id) for e in lineage_edges(world,state) if e.child_id==child}=={
+            ("hero",child),("mira",child)}
+        assert "character:"+child in state.entity_attributes
+        assert migrate_world_state(world,state.model_dump(mode="json"))[0]==state
+        born.add(child)
+    state=family_advance(world,state,30,"family_birth")
+    state=family_advance(world,state,60)
+    assert children(state)==born
+    assert world.model_dump_json()==initial_world
+
+
+def test_family_lifecycle_cancels_on_authoritative_parent_death():
+    from app.services.npl3_spawn import PENDING,CANCELLED,lineage_edges
+    world,state=family_case(life_policy=True)
+    pending=family_advance(world,state,30,"family_birth")
+    assert any(PENDING in r.components for r in pending.entity_states)
+    terminated=family_advance(world,pending,15,"risk")
+    assert not any(PENDING in r.components for r in terminated.entity_states)
+    assert sum(CANCELLED in r.components for r in terminated.entity_states)==1
+    assert not lineage_edges(world,terminated)
+    assert not any(c.id.startswith("npl3spawn-") for c in project_world(world,terminated).world_bible.characters)
+    assert migrate_world_state(world,terminated.model_dump(mode="json"))[0]==terminated
