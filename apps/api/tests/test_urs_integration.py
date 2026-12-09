@@ -1,0 +1,220 @@
+"""URS R02–R04: actual F3, D04, cash, saved/ephemeral and bounded replay."""
+from fractions import Fraction
+import pytest
+
+from app import main as api
+from app.schemas import CacheMetrics, StateDelta, WorldState, NPCScheduleEntry
+from app.services import urs_rights as u, urs_transactions as tx, urs_governance as ug
+from app.services import oae2_governance as gov
+from app.services.oae_organization import CONFIG, organization_roster, permitted
+from app.services.state_engine import create_initial_world_state
+from app.services.state_transition import StateTransitionService as F3, migrate_world_state
+from app.repositories.sessions import create_session, get_session
+from test_urs_rights import ref, pool, world_case
+from test_oae_operations import primary, OPENING
+from test_local_npc_behavior import offline
+
+SCOPE=("ephemeral","ephemeral")
+H=ref("character","hero")
+M=ref("character","mira")
+W=ref("character","worker")
+G=ref("faction","guild")
+B=ref("faction","buyer")
+
+
+def wire(r):
+    return r.model_dump(mode="json")
+
+
+def term(op,source=None,recipient=None,units=0,cash=0,npc=None):
+    return dict(operation=op,source=wire(source) if source else None,
+        recipient=wire(recipient) if recipient else None,units=units,cash=cash,npc_values=npc or {})
+
+
+def individual_world(genre="现代企业"):
+    world=world_case()
+    world.world_bible.genre=genre
+    for c in world.world_bible.characters:
+        c.simulation_tier="core"
+        c.daily_schedule=[NPCScheduleEntry(id="work",start_minute=0,end_minute=1440,location_id="port",activity="活动")]
+    return world
+
+
+def amount(s,r,key="money"):
+    return s.entity_attributes[r.storage_key][key]
+
+
+def consent(world,before,key,term_id,principal,actor=None):
+    candidate=primary(world,before,0)
+    actor=actor or principal.id
+    if actor=="hero":
+        result,event=F3.apply_urs_rights(world,before,candidate,
+            player_action=f"权益 同意 {key} {term_id} {principal.storage_key}")
+    else:
+        result,event=tx.settle(world,candidate,actor,(key,term_id,principal),autonomous=True)
+    assert event is not None
+    tx.validate_continuation(world,before,result)
+    assert migrate_world_state(world,result.model_dump(mode="json"))[0]==result
+    return result
+
+
+@pytest.mark.parametrize("genre",["现代企业","古代商号","修仙宗门","都市共同财产"])
+def test_transfer_independent_consent_cash_and_restore(genre):
+    world=individual_world(genre)
+    world.world_bible.entities=[pool("equity",G,[(M,100)],["ownership","revenue","vote"],
+        transfer_rule="consent",cash_attribute="money",
+        terms={"sale":term("transfer",M,H,60,8,{"mira":20})})]
+    start=create_initial_world_state(world,OPENING)
+    state=consent(world,start,"equity","sale",H)
+    assert u.direct_fraction(world,state,H,G,"ownership")==0
+    assert amount(state,H)==amount(start,H)
+    state=consent(world,state,"equity","sale",M)
+    assert u.direct_fraction(world,state,H,G,"ownership")==Fraction(3,5)
+    assert u.direct_fraction(world,state,H,G,"vote")==Fraction(3,5)
+    assert amount(state,H)==amount(start,H)-8
+    assert amount(state,M)==amount(start,M)+8
+    assert amount(state,G)==amount(start,G)
+    candidate=primary(world,state,0)
+    out,event=F3.apply_urs_rights(world,state,candidate,player_action="权益 同意 equity sale character:hero")
+    assert event is None and out==candidate
+    forged=state.model_copy(deep=True)
+    forged.entity_attributes[H.storage_key]["money"]+=1
+    # Last settlement must match exact prior state, including cash.
+    prior=consent(world,start,"equity","sale",H)
+    with pytest.raises(ValueError):
+        tx.validate_continuation(world,prior,forged)
+
+
+def test_approved_issue_and_actual_distribution_budget():
+    world=individual_world()
+    org=world.world_bible.mechanics[CONFIG]["organizations"]["guild"]
+    org["assignments"]={"worker":"manager"}
+    world.world_bible.mechanics["attributes"]["surplus"]={"label":"批准可分配额","kind":"integer","default":12,"minimum":0,"maximum":1000}
+    world.world_bible.entities=[pool("equity",G,[(H,100)],["ownership","vote","revenue"],
+        cash_attribute="money",distribution_budget_attribute="surplus",representatives={"guild":"manager"},
+        terms={"issue":term("issue",recipient=M,units=100,cash=10,npc={"worker":30,"mira":30}),
+               "div":term("distribute",cash=9,npc={"worker":30,"mira":30})})]
+    start=create_initial_world_state(world,OPENING)
+    state=consent(world,start,"equity","issue",H)
+    state=consent(world,state,"equity","issue",M)
+    state=consent(world,state,"equity","issue",G,"worker")
+    assert u.direct_fraction(world,state,H,G,"ownership")==Fraction(1,2)
+    assert amount(state,G)==amount(start,G)+10
+    assert amount(state,M)==amount(start,M)-10
+    state=consent(world,state,"equity","div",G,"worker")
+    state=consent(world,state,"equity","div",H)
+    state=consent(world,state,"equity","div",M)
+    assert amount(state,G)==amount(start,G)+1
+    assert amount(state,G,"surplus")==3
+    assert amount(state,H)==amount(start,H)+5
+    assert amount(state,M)==amount(start,M)-6
+    assert sum(amount(state,x) for x in (H,M,G))==sum(amount(start,x) for x in (H,M,G))
+
+
+def governance_world(genre="现代企业",root=False):
+    world=individual_world(genre)
+    for c in world.world_bible.characters:
+        if c.id=="hero":
+            c.faction_ids=[]
+        elif c.id in {"mira","worker"}:
+            c.faction_ids=list(set(c.faction_ids)|{"guild"})
+    org=world.world_bible.mechanics[CONFIG]["organizations"]["guild"]
+    org["offices"]={"director":{"title":"董事","actions":["internal_reform"],"rank":80},
+                    "manager":{"title":"经理","actions":["trade","internal_reform"],"rank":40}}
+    org["assignments"]={"worker":"director","mira":"manager"}
+    org["governance"]={"mode":"vote","autonomous":False,"voting_minutes":240}
+    rights=["root_authority"] if root else ["ownership","vote"]
+    world.world_bible.entities=[pool("charter",G,[(H,1 if root else 100)],rights,
+        mode="exclusive" if root else "share",governs_offices=["director"],
+        board_offices=["director"],managed_offices=["manager"])]
+    return world,create_initial_world_state(world,OPENING)
+
+
+def command(world,before,action,ok=True):
+    candidate=primary(world,before,0)
+    state,event=F3.apply_oae2_governance(world,before,candidate,scope=SCOPE,player_action=action)
+    if not ok:
+        assert event is None and state==candidate
+        return before
+    assert event is not None,action
+    ug.validate_continuation(world,before,state)
+    assert migrate_world_state(world,state.model_dump(mode="json"))[0]==state
+    return state
+
+
+def tick(world,before,minutes=15):
+    candidate=primary(world,before,minutes)
+    state,event=F3.apply_oae2_governance(world,before,candidate,scope=SCOPE)
+    ug.validate_continuation(world,before,state)
+    assert migrate_world_state(world,state.model_dump(mode="json"))[0]==state
+    return state,event
+
+
+@pytest.mark.parametrize("genre,root",[("现代企业",False),("古代朝堂",True),("修仙宗门",True),("校园学生会",False)])
+def test_external_root_elects_board_but_cannot_act_as_manager(genre,root):
+    world,state=governance_world(genre,root)
+    assert "hero" not in organization_roster(world,state,"guild")[0]
+    assert not permitted(world,state,"guild","hero","trade")
+    # A shareholder cannot directly fire the manager: that is the board's vote.
+    command(world,state,"组织治理 罢免 guild mira",ok=False)
+    state=command(world,state,"组织治理 罢免 guild worker")
+    motion=gov.records(state)[-1]
+    assert motion.motion.electorate=={"hero":1 if root else 100}
+    state=command(world,state,f"组织治理 表决 {gov.identity(motion)} 赞成")
+    state,event=tick(world,state)
+    assert event and gov.records(state)[-1].status=="passed"
+    assert "worker" not in organization_roster(world,state,"guild")[1]
+    assert not permitted(world,state,"guild","worker","internal_reform")
+    assert permitted(world,state,"guild","mira","trade")
+    assert u.has_right(world,state,H,G,"root_authority" if root else "ownership")
+
+
+def test_organization_is_shareholder_not_admin_parent():
+    world,state=governance_world()
+    # Buyer's director is a representative, not a member of the investee's board.
+    s=world.world_bible.entities[0].components[u.CONFIG].data
+    s["holders"]=[{"holder":wire(B),"units":100}]
+    s["representatives"]={"buyer":"manager"}
+    world.world_bible.entities.append(pool("parent",B,[(H,100)],["ownership","vote"]))
+    state=create_initial_world_state(world,OPENING)
+    assert ug.majority_control(world,state,H,G)
+    assert u.indirect_ownership(world,state,H,G)==1
+    assert not permitted(world,state,"guild","hero","internal_reform")
+    members,offices=organization_roster(world,state,"guild")
+    rule=gov._config(world,"guild","director")
+    assert ug.electorate(world,state,"guild","director",members,offices,rule)=={"mira":100}
+    assert ug.electorate(world,state,"guild","manager",members,offices,gov._config(world,"guild","manager"))=={"worker":1}
+
+
+@pytest.mark.parametrize("saved",[False,True])
+def test_real_http_external_shareholder_vote_and_own_view(offline,monkeypatch,saved):
+    world,state=governance_world()
+    async def story(*args,**kwargs):
+        return OPENING,StateDelta(time_advance_minutes=15),"local-fallback",CacheMetrics()
+    monkeypatch.setattr(api,"direct_story_turn",story)
+    if saved:
+        sid=create_session(world,OPENING)["session_id"]
+        state=get_session(sid)["world_state"]
+        endpoint=f"/api/sessions/{sid}/turns"
+    else:
+        endpoint="/api/game/turn"
+    def call(action):
+        nonlocal state
+        body={"player_action":action,"director_preference":"no_intervention"}
+        if not saved:
+            body.update(world=world.model_dump(mode="json"),world_state=state.model_dump(mode="json"))
+        response=offline.post(endpoint,json=body)
+        assert response.status_code==200,response.text
+        state=WorldState.model_validate(response.json()["world_state"])
+        return response.json()
+    call("权益 查看")
+    assert ug.player_view(world,state)
+    call("组织治理 罢免 guild worker")
+    motion=gov.records(state)[-1]
+    call(f"组织治理 表决 {gov.identity(motion)} 赞成")
+    call("观察")
+    assert gov.records(state)[-1].status=="passed"
+    assert not permitted(world,state,"guild","worker","internal_reform")
+    if saved:
+        restored=get_session(sid)["world_state"]
+        assert restored==state
