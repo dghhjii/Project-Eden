@@ -205,12 +205,12 @@ def validate_extension_entity_states(
     state: WorldState,
 ) -> list[EntityState]:
     """Validate only extension state records; legacy state remains in legacy fields."""
+    from app.services.oae2_lifecycle import validate_snapshot as validate_lifecycle
+    validate_lifecycle(world,state)
     if not world.world_bible.entities and not state.entity_states:
         return []
     from app.services.ure_cohort_initialization import validate_cohort_snapshot
     validate_cohort_snapshot(world, state)
-    from app.services.oae2_lifecycle import validate_snapshot as validate_lifecycle
-    validate_lifecycle(world,state)
     return _validate_extension_states_against_catalog(
         build_legacy_entity_catalog(world, state),
         state,
