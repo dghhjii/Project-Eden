@@ -8,6 +8,7 @@ from pydantic import Field, StrictInt, StrictStr, StrictBool
 from app.domain.entities import DomainModel, EntityRef, EntityState, EntityDefinition, EntityProvenance, ComponentInstance
 from app.schemas import WorldFaction, FactionStateRecord, WorldEventRecord
 from app.services.oae_organization import CONFIG as OAE, OrganizationPolicy, Office
+from app.services.oae2_membership import MembershipPolicy
 
 CONFIG="eden_oae2_lifecycle"
 KIND="oae_lifecycle"
@@ -28,6 +29,7 @@ class RootPolicy(DomainModel):
     max_children: StrictInt=Field(default=4,ge=1,le=8)
     formal_actions: list[Literal["diplomacy","trade","intelligence","sabotage","mobilization","conflict","internal_reform","other"]]=Field(default_factory=lambda:["diplomacy","trade","internal_reform","other"],max_length=8)
     transferable_attributes: list[StrictStr]=Field(default_factory=list,max_length=8)
+    membership: MembershipPolicy|None=None
 
 
 class LifecyclePolicy(DomainModel):
@@ -121,15 +123,49 @@ def runtime_definitions(world,state):
         for r in records(state)]
 
 
-def _replay(world,state):
+def _replay(world,state,*,overlay=None):
     roots=configured(world)
     groups={}
     removed={}
+    added={}
+    revoked={}
     closed=set()
-    leader_changes={}
     people={c.id for c in world.world_bible.characters}
     native={f.id:f for f in world.world_bible.factions if not f.id.startswith(PREFIX)}
-    for r in records(state):
+    from app.services.oae2_membership import membership_changes
+    # One chronological replay, not two competing membership authorities.
+    changes=list(membership_changes(state))
+    timeline=[(r.turn,0,r) for r in records(state)]+[(t,1,(fid,actor,join)) for t,fid,actor,join in changes]
+    for _,kind,item in sorted(timeline,key=lambda x:(x[0],x[1])):
+        if kind:
+            fid,actor,join=item
+            root=groups[fid]["root"] if fid in groups else fid
+            if (fid in closed or root not in roots or roots[root].membership is None or actor not in people):
+                raise ValueError("unreviewed social membership change")
+            if fid in groups:
+                g=groups[fid]
+                if (actor in g["members"])==join or not join and g["leader"]==actor:
+                    raise ValueError("invalid dynamic social roster change")
+                if join:
+                    g["members"].add(actor)
+                else:
+                    g["members"].remove(actor)
+                if len(g["members"])>100:
+                    raise ValueError("organization membership capacity")
+            else:
+                initial={c.id for c in world.world_bible.characters if fid in c.faction_ids}
+                current=(initial|added.get(fid,set()))-removed.get(fid,set())
+                if (actor in current)==join:
+                    raise ValueError("invalid static social roster change")
+                if join:
+                    removed.setdefault(fid,set()).discard(actor)
+                    added.setdefault(fid,set()).add(actor)
+                else:
+                    removed.setdefault(fid,set()).add(actor)
+                    added.setdefault(fid,set()).discard(actor)
+                revoked.setdefault(fid,set()).add(actor)
+            continue
+        r=item
         if (r.root not in roots or r.actor not in people or r.leader not in people
                 and r.leader is not None or not set(r.members)<=set(people) or len(set(r.members))!=len(r.members)
                 or r.source in closed or r.minute>(state.day_index-1)*1440+state.minute_of_day
@@ -156,6 +192,7 @@ def _replay(world,state):
                     src["members"].difference_update(r.members)
                 else:
                     removed.setdefault(r.source,set()).update(r.members)
+                    added.setdefault(r.source,set()).difference_update(r.members)
         elif r.operation=="inherit":
             if r.source not in groups or r.target!=r.source or r.leader not in groups[r.source]["members"]:
                 raise ValueError("invalid succession")
@@ -176,11 +213,14 @@ def _replay(world,state):
                 groups[r.target]["members"].update(src["members"])
             else:
                 removed.setdefault(r.target,set()).difference_update(src["members"])
+                added.setdefault(r.target,set()).update(src["members"])
             src["members"].clear()
             src["leader"]=None
             closed.add(r.source)
     if len(groups)>MAX_ORGS or len(native)+len(groups)>50:
         raise ValueError("runtime organization capacity")
+    if overlay is not None:
+        overlay.update(added=added,revoked=revoked)
     return groups,removed,closed
 
 
@@ -234,15 +274,17 @@ def project(world,state):
 
 
 def roster_overlay(world,state,faction_id,members,offices):
-    if not records(state):
+    from app.services.oae2_membership import records as social_records
+    if not records(state) and not social_records(state):
         return members,offices
-    groups,removed,closed=_replay(world,state)
+    overlay={}
+    groups,removed,closed=_replay(world,state,overlay=overlay)
     if faction_id in groups:
         members=set(groups[faction_id]["members"])
         leader=groups[faction_id]["leader"]
         return members,{leader:"leader"} if leader else {}
-    members=set(members)-removed.get(faction_id,set())
-    return members,{k:v for k,v in offices.items() if k in members}
+    members=(set(members)|overlay["added"].get(faction_id,set()))-removed.get(faction_id,set())
+    return members,{k:v for k,v in offices.items() if k in members and k not in overlay["revoked"].get(faction_id,set())}
 
 
 def retired(state,faction_id):
@@ -341,7 +383,8 @@ def _referenced(world,state,ident):
         return False
     if any(contains(e.model_dump(mode="json")) for e in world.world_bible.entities):
         return True
-    return any(r.ref.kind!=KIND and contains(r.model_dump(mode="json")) for r in state.entity_states)
+    from app.services.oae2_membership import KIND as SOCIAL_KIND
+    return any(r.ref.kind not in {KIND,SOCIAL_KIND} and contains(r.model_dump(mode="json")) for r in state.entity_states)
 
 
 def _row(state,fid):
@@ -419,8 +462,9 @@ def settle(world,state,actor,command,*,autonomous=False):
     op,source,arg,name,selected=command
     rootid=groups[source]["root"] if source in groups else source
     spec=roots.get(rootid)
+    from app.services.oae2_membership import records as social_records
     if (spec is None or source in closed or actor is None or dead(world,state,actor)
-            or len(records(state))>=MAX_RECEIPTS or any(r.turn==state.turn_index for r in records(state))
+            or len(records(state))>=MAX_RECEIPTS or any(r.turn==state.turn_index for r in [*records(state),*social_records(state)])
             or autonomous and (actor==_player(world) or not spec.autonomous)
             or not autonomous and actor!=_player(world)):
         raise ValueError("unavailable organization lifecycle")
