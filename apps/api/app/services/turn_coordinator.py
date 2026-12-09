@@ -1212,7 +1212,9 @@ async def coordinate_turn(
     # Present only actually claimable, player-scoped configured choices.
     # Never expose private goal/pattern IDs or replace ordinary player choices.
     opportunity_entities = definitions(request.world)
-    choices = list(turn.choices)
+    choices = [choice for choice in turn.choices if not choice.label.strip().startswith("权益 ")]
+    from app.services.urs_transactions import player_choices as rights_choices
+    choices.extend(rights_choices(request.world,next_state))
     if opportunity_entities:
         package = resolve_world_profile(request.world.world_bible).rule_package
         reserved_labels = ({rule.label.strip().casefold() for key, rule in package.actions.items()
