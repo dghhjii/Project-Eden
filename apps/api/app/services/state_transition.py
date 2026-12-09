@@ -1105,6 +1105,23 @@ class StateTransitionService:
             return current_state, None
 
     @staticmethod
+    def apply_npl3_family_resolutions(world, previous_state, current_state):
+        from app.services.npl3_spawn import resolve_pending
+        from app.services.npl3_mechanism import validate_snapshot
+        if _historical_event_rejection(current_state) is not None:
+            return current_state
+        try:
+            result = resolve_pending(world, previous_state, current_state)
+            if result is not current_state:
+                validate_snapshot(world,result)
+                validate_extension_entity_states(world,result)
+                if _historical_event_rejection(result) is not None:
+                    return current_state
+            return result
+        except (ValueError, TypeError, KeyError, StopIteration):
+            return current_state
+
+    @staticmethod
     def apply_npl3_period_observations(world, previous_state, current_state):
         from app.services.npl3_mechanism import observe_periods
         if _historical_event_rejection(current_state) is not None:
