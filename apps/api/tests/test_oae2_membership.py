@@ -264,3 +264,17 @@ def test_outsider_support_never_grants_membership():
     assert active_support(world,state,"guild",viewer="worker")==()
     state=social(world,state,"组织关系 撤回 guild")
     assert not active_support(world,state,"guild")
+
+
+def test_autonomous_inviter_respects_recent_independent_refusal():
+    world,state=case()
+    state=social(world,state,"组织关系 退出 guild")
+    state,event=tick(world,state)
+    assert event and records(state)[-1].operation=="invite"
+    offer=records(state)[-1]
+    assert offer.recipient=="hero"
+    state=social(world,state,"组织关系 拒绝 "+identity(offer))
+    end,event=tick(world,state)
+    assert not any(r.operation=="invite" and r.actor==offer.actor and r.recipient=="hero"
+                   and r.turn>state.turn_index for r in records(end))
+    assert "hero" not in row(end,"guild").member_character_ids
