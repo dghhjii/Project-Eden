@@ -37,10 +37,16 @@ def validate_policies(world, entries):
         fid=s.target.id
         p=orgs.get(fid)
         if (s.target.kind!="faction" or "revenue" not in s.rights or s.mode=="eligibility"
-            or not s.cash_attribute or s.distribution_budget_attribute is not None
+            or not s.cash_attribute
             or any(t.operation=="distribute" for t in s.terms.values())
-            or not p or fid not in s.representatives or policy.market not in markets):
+            or not p or fid not in s.representatives):
             raise ValueError("invalid standing distribution mandate")
+        if policy.market is None:
+            if not s.distribution_budget_attribute:
+                raise ValueError("resource allocation requires separate reviewed available budget")
+            continue
+        if s.distribution_budget_attribute is not None or policy.market not in markets:
+            raise ValueError("invalid market source")
         _,market,_,_=markets[policy.market]
         sellers=[t for t in market.traders if t.faction==fid]
         if (market.cash_attribute!=s.cash_attribute or len(sellers)!=1
@@ -117,11 +123,14 @@ def validate_snapshot(world,state,entries):
             or any(k not in holders or k==s.target.storage_key or n<=0 for k,n in r.paid.items())
             or sum(r.paid.values())!=r.amount):
             raise ValueError("invalid capital payment cursor")
-        p=_source(world,state,s)
-        if not p.last or r.market_period>p.last.period or r.market_turn>p.last.turn:
-            raise ValueError("capital payment without prior market period")
-        if p.last.period==r.market_period and (p.last.turn!=r.market_turn or _contribution(p,s.target.id)!=r.contribution):
-            raise ValueError("capital payment source mismatch")
+        if policy.market:
+            p=_source(world,state,s)
+            if not p.last or r.market_period>p.last.period or r.market_turn>p.last.turn:
+                raise ValueError("capital payment without prior market period")
+            if p.last.period==r.market_period and (p.last.turn!=r.market_turn or _contribution(p,s.target.id)!=r.contribution):
+                raise ValueError("capital payment source mismatch")
+        elif r.market_period!=r.minute//policy.interval_minutes:
+            raise ValueError("invalid resource distribution period")
         event=next((x for x in state.events if x.id==_event_id(key,r)),None)
         if event is None:
             if len(state.events)<MAX_WORLD_EVENTS or r.turn==state.turn_index:
@@ -153,17 +162,32 @@ def _candidate(world,before,state,key,e,s):
     old=_payment(before,key)
     if _payment(state,key)!=old:
         raise ValueError("capital cursor changed before settlement")
-    p=_source(world,before,s)
-    current=_source(world,state,s)
-    if not p.last or p!=current or (old and old.market_period>=p.last.period):
+    if policy.market:
+        p=_source(world,before,s)
+        current=_source(world,state,s)
+        if not p.last or p!=current:
+            return None
+        period,source_turn=p.last.period,p.last.turn
+        contribution=_contribution(p,s.target.id)
+    else:
+        period,source_turn=clock(state)//policy.interval_minutes,before.turn_index
+        if source_turn<1 or period<=clock(before)//policy.interval_minutes:
+            return None
+        key_budget=s.distribution_budget_attribute
+        contribution=before.entity_attributes[s.target.storage_key][key_budget]
+        if state.entity_attributes[s.target.storage_key][key_budget]!=contribution:
+            return None
+    if old and old.market_period>=period:
         return None
-    contribution=_contribution(p,s.target.id)
     account=_account(world,s.cash_attribute)
     cash=state.entity_attributes[s.target.storage_key][s.cash_attribute]
     amount=min(contribution*policy.rate_bp//10000,policy.max_payment,max(0,cash-policy.cash_reserve))
     if amount<=0:
         return None
-    actor=actor_for(world,state,s,s.target,action="trade",target=s.target.id,debits={s.cash_attribute:amount})
+    debits={s.cash_attribute:amount}
+    if not policy.market:
+        debits[s.distribution_budget_attribute]=amount
+    actor=actor_for(world,state,s,s.target,action=policy.action,target=s.target.id,debits=debits)
     if not actor or actor==_player(world):
         return None
     # Reuse exact URS largest-remainder split; no extra budget account is
@@ -181,7 +205,7 @@ def _candidate(world,before,state,key,e,s):
         if value!=before.entity_attributes[party][s.cash_attribute]:
             return None
         checked_integer_add(account,value,n)
-    return Payment(market_period=p.last.period,market_turn=p.last.turn,turn=state.turn_index,
+    return Payment(market_period=period,market_turn=source_turn,turn=state.turn_index,
         minute=clock(state),actor=actor,contribution=contribution,amount=amount,paid=paid,
         cumulative=(old.cumulative if old else 0)+amount),deltas
 
@@ -208,6 +232,10 @@ def apply_due(world,before,state):
             for party,n in deltas.items():
                 out.entity_attributes[party][s.cash_attribute]=checked_integer_add(
                     account,out.entity_attributes[party][s.cash_attribute],n)
+            if not s.standing_distribution.market:
+                k=s.distribution_budget_attribute
+                values=out.entity_attributes[s.target.storage_key]
+                values[k]=checked_integer_add(_account(world,k),values[k],-r.amount)
             row=next(x for x in out.entity_states if x.ref==e.ref)
             row.components[u.STATE].data["capital"]=r.model_dump(mode="json")
             event=_event(state,e,s,r)
@@ -247,6 +275,11 @@ def validate_continuation(world,before,after):
         if after.entity_attributes[party][s.cash_attribute]!=before.entity_attributes[party][s.cash_attribute]+n:
             raise ValueError("capital payment cash not conserved")
         candidate.entity_attributes[party][s.cash_attribute]-=n
+    if not s.standing_distribution.market:
+        k=s.distribution_budget_attribute
+        if after.entity_attributes[s.target.storage_key][k]!=before.entity_attributes[s.target.storage_key][k]-r.amount:
+            raise ValueError("resource distribution budget not conserved")
+        candidate.entity_attributes[s.target.storage_key][k]+=r.amount
     candidate.events=[x for x in candidate.events if x.id!=_event_id(key,r)]
     from app.services.urs_transactions import restore_replay_event_pressure
     restore_replay_event_pressure(before,after,candidate)
