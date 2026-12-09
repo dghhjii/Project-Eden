@@ -3,7 +3,7 @@ import base64
 import io
 from PIL import Image
 
-from app.database import get_connection, create_database_backup, restore_database_backup
+from app.database import CURRENT_SCHEMA_VERSION, get_connection, create_database_backup, restore_database_backup
 from app.repositories.sessions import create_session, get_session
 from test_local_npc_behavior import offline, fixture
 from test_f6_exit_matrix import NEUTRAL
@@ -81,7 +81,7 @@ def test_v11_schema_upgrade_preserves_other_data(offline):
         db.execute("PRAGMA user_version=10")
     assert offline.get(f"/api/sessions/{sid}/appearances/hero").status_code == 200
     with get_connection() as db:
-        assert db.execute("PRAGMA user_version").fetchone()[0] == 12
+        assert db.execute("PRAGMA user_version").fetchone()[0] == CURRENT_SCHEMA_VERSION
 
 
 def test_player_appearance_patch_cors_preflight(offline):
