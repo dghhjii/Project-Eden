@@ -192,7 +192,8 @@ class ReviewWorkspace:
             revision = _revision(world, request, history[-1] if history else None, origin)
             draft = PendingReview(draft_id or uuid.uuid4().hex, generation,
                                   time.monotonic() + DRAFT_TTL_SECONDS, request,
-                                  world.model_copy(deep=True), (*history, revision), candidates)
+                                  world.model_copy(deep=True), (*history, revision), candidates,
+                                  prior.construction_task_id if prior else construction_task_id)
             self.drafts[draft.draft_id] = draft
             return _preview(draft)
 
