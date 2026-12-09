@@ -33,6 +33,8 @@ export default function App() {
   const [screen, setScreen] = useState<Screen>(()=>rememberedConstruction()?"construction":"landing");
   const [sourceMode, setSourceMode] = useState<SourceMode>("premise");
   const [prompt, setPrompt] = useState("");
+  const [initialIdentity,setInitialIdentity]=useState("");
+  const constructionPrompt=()=>initialIdentity.trim()?(prompt.trim()+"\n\n玩家希望的初始身份："+initialIdentity.trim()).trim():prompt;
   const [sourceText, setSourceText] = useState("");
   const [sourceName, setSourceName] = useState("");
   const [error, setError] = useState("");
@@ -262,12 +264,13 @@ export default function App() {
   };
 
   const buildStudio = async () => {
-    if(reviewBusyRef.current||(!prompt.trim()&&!(sourceMode==="novel"&&sourceText.trim())))return;
+    if(reviewBusyRef.current||(!constructionPrompt().trim()&&!(sourceMode==="novel"&&sourceText.trim())))return;
+    if(constructionPrompt().length>6000){setError("世界设定与初始身份合计不能超过6000字。");return;}
     reviewBusyRef.current=true;setCompiling(true);setError("");
     try{
       if(pendingReview)await discardReviewWorld(pendingReview);
       setPendingReview(null);setPendingWorld(null);
-      const id=await startConstruction(prompt,sourceMode==="novel"?sourceText:"",sourceMode==="novel"?sourceName:"");
+      const id=await startConstruction(constructionPrompt(),sourceMode==="novel"?sourceText:"",sourceMode==="novel"?sourceName:"");
       setConstructionId(id);setScreen("construction");
     }catch(e){
       const id=rememberedConstruction();
@@ -277,7 +280,8 @@ export default function App() {
   };
 
   const buildWorld = async () => {
-    if (!prompt.trim() && !(sourceMode === "novel" && sourceText.trim())) {
+    if(constructionPrompt().length>6000){setError("世界设定与初始身份合计不能超过6000字。");return;}
+    if (!constructionPrompt().trim() && !(sourceMode === "novel" && sourceText.trim())) {
       setError("先写下一段世界设定，或选择一本 TXT / Markdown 文本。");
       return;
     }
@@ -286,7 +290,7 @@ export default function App() {
     setCompiling(true);
     setError("");
     try {
-      const result = await compileReviewWorld(prompt, sourceMode === "novel" ? sourceText : "",
+      const result = await compileReviewWorld(constructionPrompt(), sourceMode === "novel" ? sourceText : "",
         sourceMode === "novel" ? sourceName : "", pendingReview);
       setPendingWorld(result.world);
       setPendingReview(result.review);
@@ -516,6 +520,8 @@ export default function App() {
         setSourceMode={setSourceMode}
         prompt={prompt}
         setPrompt={setPrompt}
+        initialIdentity={initialIdentity} setInitialIdentity={setInitialIdentity}
+        information={preferences.information} setInformation={information=>setPreferences({...preferences,information})}
         sourceName={sourceName}
         sourceTextLength={sourceText.length}
         handleFile={handleFile}
@@ -676,6 +682,8 @@ interface WorldSetupProps {
   setSourceMode: (mode: SourceMode) => void;
   prompt: string;
   setPrompt: (value: string) => void;
+  initialIdentity:string;setInitialIdentity:(value:string)=>void;
+  information:UiPreferences["information"];setInformation:(value:UiPreferences["information"])=>void;
   sourceName: string;
   sourceTextLength: number;
   handleFile: (event: ChangeEvent<HTMLInputElement>) => void;
@@ -689,7 +697,7 @@ interface WorldSetupProps {
 }
 
 function WorldSetup(props: WorldSetupProps) {
-  const canBuild = Boolean(props.prompt.trim() || (props.sourceMode === "novel" && props.sourceName));
+  const canBuild = Boolean(props.prompt.trim() || props.initialIdentity.trim() || (props.sourceMode === "novel" && props.sourceName));
   return (
     <main className="setup-page">
       <header className="setup-header">
@@ -715,6 +723,8 @@ function WorldSetup(props: WorldSetupProps) {
               <label className="field-label">补充世界方向 <span>补充说明（选填）</span><textarea value={props.prompt} onChange={(event) => props.setPrompt(event.currentTarget.value)} placeholder="你希望扮演谁？希望从故事的哪个阶段开始？也可以留空。" rows={4} /></label>
             </div>
           )}
+          <label className="field-label">希望的初始身份（可选）<input aria-label="初始身份" maxLength={120} value={props.initialIdentity} onChange={e=>props.setInitialIdentity(e.target.value)} placeholder="例如：皇帝、创业者、外门弟子"/></label>
+          <label className="field-label">开始游戏时的信息模式<select aria-label="初始信息模式" value={props.information} onChange={e=>props.setInformation(e.target.value as UiPreferences["information"])}><option value="known">隐藏未知信息</option><option value="all">显示全部信息</option></select><small>身份仍需经过世界审核；信息模式只影响查看。</small></label>
           <div className="setup-notice"><span>✧</span><p>构筑完成后会先进入世界档案预览。原文摘录候选、合理推断和创作补充会分别标记，语义未核验。明确确认版本后，导入全文才会保存在本机存档；构筑时模型接收全文抽样，游玩时本机按行动检索少量相关原文，再发送给你配置的模型服务。</p></div>
           {props.error && <p className="form-error" role="alert">{props.error}</p>}
           <div className="setup-actions"><span>{props.revisionNumber ? "修改第 " + props.revisionNumber + " 版 · 重新构筑" : "第一版 · 文本世界输入"}</span><button className="button-primary" disabled={!canBuild || props.compiling} onClick={props.onBuildStudio}>开始七阶段构筑 <span>↗</span></button><button className="button-quiet" disabled={!canBuild || props.compiling} onClick={props.onBuild}>构筑世界档案（旧版快速草稿）</button></div>
@@ -1617,7 +1627,11 @@ function GameView(props: GameViewProps) {
   const all=props.preferences.information==="all";
   const [target,setTarget]=useState("");
   const [hideInterface,setHideInterface]=useState(false);
+  const [presenceOnly,setPresenceOnly]=useState(false);
   const present=visibleCharacters(props.world,props.worldState,false).filter(c=>c.presence&&c.presence.location_id===props.worldState?.current_location_id);
+  const orderedPresent=[...present].sort((a,b)=>Number(b.name===props.turn.speaker_name)-Number(a.name===props.turn.speaker_name)||Number(b.id===target)-Number(a.id===target)||a.id.localeCompare(b.id)).slice(0,5);
+  const slots=["center","left","right","far_left","far_right"] as const;
+  const actualScene=presenceOnly?{background_location_id:props.worldState?.current_location_id??null,mood:props.turn.scene?.mood??"serene" as const,transition:"cut" as const,characters:orderedPresent.map((p,i)=>({character_id:p.id,slot:slots[i],expression:"neutral" as const,emphasis:p.name===props.turn.speaker_name}))}:props.turn.scene;
   const contacts=playerContacts(props.world,props.worldState);
   const major=eventProjection(props.world,props.worldState,all).recent.filter(x=>x.event.turn_index===props.worldState?.turn_index&&x.event.importance>=4);
   const topAttributes=ownAttributes(props.world,props.worldState).slice(0,4);
@@ -1665,7 +1679,7 @@ function GameView(props: GameViewProps) {
         <SceneStage
           key={props.worldState?.turn_index ?? props.turn.chapter}
           world={props.world}
-          scene={props.turn.scene}
+          scene={actualScene} presenceOnly={presenceOnly}
           speakerName={props.turn.speaker_name}
           previewPortraits={!props.sessionSaved}
           sessionId={props.sessionId}
@@ -1673,7 +1687,7 @@ function GameView(props: GameViewProps) {
           currentLocationId={props.worldState?.current_location_id ?? null}
           selectableIds={present.map(c=>c.id)} onSelectCharacter={id=>{setTarget(id);setTab("interactions");setPanelOpen(true);}}
         />
-        <button type="button" className="ui-scene-toggle" onClick={()=>setHideInterface(v=>!v)}>{hideInterface?"恢复界面":"隐藏界面"}</button>
+        <div className="ui-scene-controls"><button type="button" onClick={()=>setPresenceOnly(v=>!v)} aria-pressed={presenceOnly}>{presenceOnly?"恢复剧情演出":"显示真实在场"}</button><button type="button" onClick={()=>setHideInterface(v=>!v)}>{hideInterface?"恢复界面":"隐藏界面"}</button></div>
         <div className="game-vignette" />
         <div className="scene-caption"><span>场景演出</span><i /> <strong>{props.turn.chapter}</strong></div>
         </div>

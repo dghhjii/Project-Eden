@@ -185,6 +185,12 @@ test("F8 live browser: import, review, play, feedback, save and restore", { time
     const sixth=await clickTurn(travel,6);
     assert.equal(sixth.world_state.current_location_id,"harbor");
     assert.equal((await read(sessionPath)).turn_count,6);
+    await page.getByRole("button",{name:"显示真实在场",exact:true}).click();
+    await page.locator('.scene-stage[data-presence-only="true"]').waitFor();
+    await page.getByRole("button",{name:"恢复剧情演出",exact:true}).click();
+    await page.getByRole("button",{name:"隐藏界面",exact:true}).click();
+    await page.getByRole("button",{name:"恢复界面",exact:true}).click();
+    assert.equal((await read(sessionPath)).turn_count,6);
     await page.getByRole("button",{name:"对白历史",exact:true}).click();
     await page.locator('[aria-label="对白历史"]').getByText("第 6 回合 · 时间与移动",{exact:true}).waitFor();
     await page.getByRole("button",{name:"自动回放已有对白",exact:true}).click();

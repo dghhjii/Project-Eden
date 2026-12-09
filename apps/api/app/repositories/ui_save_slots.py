@@ -86,6 +86,9 @@ def snapshot(sid,title,expected_revision):
                 raise SlotConflict("存档已变化。")
             # A copied audit's original replay scope cannot be changed without
             # invalidating its samples and chained commitments. Fail closed.
+            from app.repositories.graded_audits import _graded_events
+            if _graded_events(world,state):
+                raise SlotConflict("该存档含会话绑定的检定审计，请使用完整数据库备份。")
             audit_columns=[x[1] for x in con.execute("PRAGMA table_info(session_turns)") if "_audit_" in x[1]]
             if audit_columns and con.execute("SELECT 1 FROM session_turns WHERE session_id=? AND ("+" OR ".join('"'+x+'" IS NOT NULL' for x in audit_columns)+") LIMIT 1",(sid,)).fetchone():
                 raise SlotConflict("该存档含会话绑定的检定/对抗/组合审计，不能创建独立副本；请使用完整数据库备份。")

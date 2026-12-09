@@ -1853,3 +1853,5 @@ body{zoom:var(--ui-zoom)}
 .eden-game.ui-hide-interface :is(.game-topbar,.ui-game-nav,.world-state-note,.dialogue-panel){display:none!important}
 .ui-portrait-select{pointer-events:auto;cursor:pointer}
 .ui-save-controls{margin-top:8px;flex-basis:100%;width:100%}.saved-card{flex-wrap:wrap}.ui-genre-presets{margin:10px 0;border-bottom:1px solid var(--ui-border);padding-bottom:8px}
+
+.ui-scene-controls{position:absolute;z-index:12;right:10px;top:10px;display:flex;flex-wrap:wrap;gap:6px;max-width:70%;justify-content:flex-end}.ui-scene-controls button{background:#172135dc;color:white;border:1px solid #ffffff60;border-radius:6px;padding:7px;font-size:12px;cursor:pointer}.ui-scene-controls button[aria-pressed=true]{background:#304e8a}.ui-empty-presence{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);color:white;padding:10px;background:#172135bf;border-radius:5px}

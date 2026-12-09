@@ -10,7 +10,7 @@ from test_local_npc_behavior import offline
 
 def test_snapshot_independent_and_history(offline):
     world=world_case()
-    original=create_session(world,OPENING)["session_id"]
+    original=create_session(world,OPENING,source_text="第一章\n合成原文测试。",source_name="synthetic.txt")["session_id"]
     before=get_session(original)
     first=StateTransitionService.apply_with_outcome(world,before["world_state"],StateDelta(time_advance_minutes=15),1)
     assert first.status=="accepted"
@@ -32,6 +32,7 @@ def test_snapshot_independent_and_history(offline):
     assert clone["world_state"]==original_before["world_state"]
     assert clone["runtime_metadata"]==original_before["runtime_metadata"]
     assert clone["history"]==["first"]
+    assert clone["source_index"]==original_before["source_index"]
     assert get_session(original)["title"]=="原始存档"
     result=offline.post(f"/api/sessions/{fork}/turns",json={"player_action":"界面行动 1 等待 20","request_id":"fork-wait"})
     assert result.status_code==200,result.text
