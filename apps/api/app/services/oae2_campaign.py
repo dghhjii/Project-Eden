@@ -276,7 +276,8 @@ def _action(world,previous,state,*,scope):
     now=clock(state)
     people={c.id:c for c in world.world_bible.characters}
     player=_player(world)
-    busy=_busy(state)
+    from app.services.oae2_opportunity import active_actors,merit
+    busy=_busy(state)|active_actors(state)
     active={key:run for key,run in runs.items() if run[-1].stage not in {"won","lost","abandon"}}
     def make(first,key,stage,**extra):
         return Receipt(turn=state.turn_index,minute=now,actor=first.actor,faction=first.faction,
@@ -372,8 +373,12 @@ def _action(world,previous,state,*,scope):
                     or any(run[0].actor==actor and now-run[-1].minute<rule.retry_minutes for run in runs.values())):
                 continue
             for incumbent,office in sorted(offices.items())[:8]:
-                if (incumbent==actor or offices.get(actor)==office or _relation(state,actor,incumbent) is None
-                        or _trust(state,actor,incumbent)>=-20):
+                earned=merit(state,fid,actor,viewer=actor) if p.merit else 0
+                eligible_merit=bool(p.merit and earned>=p.merit.nomination_minimum
+                    and p.offices[office].rank>(p.offices[offices[actor]].rank if actor in offices else 0))
+                if (incumbent==actor or offices.get(actor)==office
+                        or not eligible_merit and (_relation(state,actor,incumbent) is None
+                            or _trust(state,actor,incumbent)>=-20)):
                     continue
                 try:
                     _motion(world,state,actor,"transfer",(fid,incumbent,actor))
@@ -381,7 +386,7 @@ def _action(world,previous,state,*,scope):
                     continue
                 own=p.offices.get(offices.get(actor,""))
                 gain=p.offices[office].rank-(own.rank if own else 0)
-                score=gain+_personal(people[actor],state,"internal_reform")-p.decision.action_cost
+                score=gain+_personal(people[actor],state,"internal_reform")-p.decision.action_cost+max(0,earned)
                 if score>0:
                     candidates.append((-score,fid,actor,incumbent,office,rule.goal_id))
     if not candidates:
