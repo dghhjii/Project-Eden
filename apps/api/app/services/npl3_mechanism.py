@@ -979,8 +979,10 @@ def apply_due(world, previous, state, *, manual=None, receipts=(), scope=("ephem
     world=project_world(world,state)
     from app.services.state_transition import StateTransitionService
     if manual is None and phase != "reviewed":
-        state = StateTransitionService.apply_npl3_family_resolutions(world,previous,state)
-        world=project_world(world,state)
+        resolved=StateTransitionService.apply_npl3_family_resolutions(world,previous,state)
+        if resolved is not state:
+            state=resolved
+            world=project_world(world,state)
         state = StateTransitionService.apply_npl3_period_observations(world, previous, state)
     # Stable order; recompute each candidate after earlier accepted effects.
     # Only conditions already eligible in the original accepted snapshot may run.
