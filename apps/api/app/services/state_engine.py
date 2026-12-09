@@ -89,6 +89,8 @@ def create_initial_world_state(
 
     from app.services.ame_market import initialize as initialize_markets
     initialize_markets(world,state)
+    from app.services.urs_rights import initialize as initialize_rights
+    initialize_rights(world, state)
 
     if opening_turn is None:
         return state
