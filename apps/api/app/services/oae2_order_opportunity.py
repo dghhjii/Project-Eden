@@ -226,6 +226,7 @@ def candidate_state(world,previous,state):
                  or retired(state,s.faction) or retired(state,spec.buyer_faction)
                  or not permitted(world,state,s.faction,s.actor,"trade")
                  or state.flags.get(pause_key(s.faction))=="paused"
+                 or state.flags.get(pause_key(spec.buyer_faction))=="paused"
                  or now>s.minute+rule.minutes+720)
         if not invalid and now<s.minute+rule.minutes:
             continue
@@ -276,6 +277,7 @@ def candidate_state(world,previous,state):
                 or dead(world,state,actor) or dead(world,state,buyer_actor)
                 or retired(state,fid) or retired(state,buyer)
                 or state.flags.get(pause_key(fid))=="paused"
+                or state.flags.get(pause_key(buyer))=="paused"
                 or any(s.faction==fid or s.contract==key for s in active.values())
                 or any(s.faction==fid for s in wactive)
                 or _location(world,state,actor)!=rule.location_id or _location(world,state,buyer_actor)!=rule.location_id
