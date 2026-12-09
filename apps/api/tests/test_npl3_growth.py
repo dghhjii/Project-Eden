@@ -5,6 +5,7 @@ from app.services.state_transition import migrate_world_state
 from test_npl3_effects import world_case
 from test_npl3_lineage import edge,authored
 from test_npl3_mechanism import const,step
+from test_local_npc_behavior import offline
 
 
 def grant(owner,n):
