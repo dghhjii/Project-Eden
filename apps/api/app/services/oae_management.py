@@ -34,8 +34,13 @@ def organization_view(world, state, faction_id):
     row = next(r for r in state.faction_states if r.faction_id == faction_id)
     manage = permitted(world, state, faction_id, player, "internal_reform")
     ref = EntityRef(kind="faction", id=faction_id)
-    known = [e for e in state.events if e.actor_ref == ref and player in e.known_by_character_ids]
-    return {"name": next(f.name for f in world.world_bible.factions if f.id == faction_id),
+    known = [e for e in state.events if (e.actor_ref == ref or ref in e.target_refs) and player in e.known_by_character_ids]
+    from app.services.oae2_membership import active_support,active_alliances
+    return {"known_supporters":list(active_support(world,state,faction_id,viewer=player)),
+            "known_allies":[next(f.name for f in world.world_bible.factions if f.id==other)
+                            for pair in active_alliances(world,state,viewer=player) if faction_id in pair
+                            for other in pair if other!=faction_id],
+            "name": next(f.name for f in world.world_bible.factions if f.id == faction_id),
             "office": configured[faction_id].offices[offices[player]].title if player in offices else "普通成员",
             "can_manage": manage,
             "members": len(members) if manage else None,
@@ -166,6 +171,10 @@ def render_view(view):
         lines.append(f"成员：{view['members']}；凝聚力：{view['cohesion']}；影响力：{view['influence']}。")
         lines.append("库存：" + "、".join(f"{k} {v}" for k, v in sorted(view["resources"].items())))
         lines.append("经营状态：" + ("暂停" if view["paused"] else "正常"))
+    if view.get("known_supporters"):
+        lines.append("本人已知的私下支持："+str(len(view["known_supporters"]))+"人。")
+    if view.get("known_allies"):
+        lines.append("本人已知的有效联盟："+ "、".join(view["known_allies"])+"。")
     lines.extend(view["known_events"] or ["暂无本人已知的组织事件。"])
     return "\n".join(lines)
 
