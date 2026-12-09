@@ -17,7 +17,21 @@ def test_ordered_market_and_rights_replay():
     world,start=case(period_minutes=15)
     one,event=settle_economic_tail(world,start,primary(world,start,15))
     assert event is None and pool(world,one).last.period==1
-    two,event=settle_economic_tail(world,one,primary(world,one,15))
+    candidate=primary(world,one,15)
+    # Isolate the actual legal intermediate result and require the two
+    # existing F3 settlers to compose before checking the public scheduler.
+    from app.services.state_transition import StateTransitionService as F3
+    from app.services import ame_market
+    from app.services.world_integration import _canonical
+    institutional,receipt=F3.apply_urs_capital(world,one,candidate)
+    assert receipt is not None
+    combined=F3.apply_ame_market_periods(world,one,institutional)
+    assert pool(world,combined).last.period==2
+    reconstructed=ame_market.before_market_for_rights(world,one,combined)
+    parties=set(pool(world,combined).last.changes)
+    assert _canonical(reconstructed,parties)==_canonical(institutional,parties)
+    validate_economic_tail(world,one,combined)
+    two,event=settle_economic_tail(world,one,candidate)
     assert event is not None
     assert pool(world,two).last.period==2
     assert cap._payment(two,"equity").amount==24

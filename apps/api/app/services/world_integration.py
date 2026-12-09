@@ -12,10 +12,18 @@ def _rights(world,before,state):
     return (out,event) if event is not None else F3.apply_urs_rights(world,before,state)
 
 
-def _canonical(state):
-    # AME's existing _store moves a replaced row to the end of the list.
-    return state.model_copy(update={"entity_states":sorted(
-        state.entity_states,key=lambda row:row.ref.storage_key)})
+def _canonical(state,market_parties):
+    # AME's existing _store moves replaced pool rows to the end. Its _change
+    # also stamps last_updated_turn on inventory writes. Reversing exact net
+    # quantities cannot recover that non-economic presentation timestamp.
+    # Neither URS nor AME uses this timestamp as authority. Normalize it only
+    # for parties with an accepted market receipt, never their balances,
+    # membership, resources, knowledge or other state.
+    return state.model_copy(update={
+        "entity_states":sorted(state.entity_states,key=lambda row:row.ref.storage_key),
+        "faction_states":[row.model_copy(update={"last_updated_turn":0})
+            if row.faction_id in market_parties else row for row in state.faction_states],
+    })
 
 
 def validate_economic_tail(world,before,after):
@@ -53,7 +61,9 @@ def settle_economic_tail(world,before,state):
             original_pools[k].last.period!=combined_pools[k].last.period for k in original_keys):
             return market,None
         reconstructed=ame_market.before_market_for_rights(world,before,combined)
-        if _canonical(reconstructed)!=_canonical(institutional):
+        market_parties={fid for key in combined_keys
+                        for fid in combined_pools[key].last.changes}
+        if _canonical(reconstructed,market_parties)!=_canonical(institutional,market_parties):
             return market,None
         validate_economic_tail(world,before,combined)
         return combined,event
