@@ -1,10 +1,14 @@
-# 当前阶段状态（2026-12-08）
+# 当前阶段状态（2026-12-09）
 
 2026-12-08 最新用户决定：F11 → OAE 1.0 → NPL 3.0 → OAE 2.0 → 世界构筑升级（WCS）→ UI 2.0 → F10。各项功能依次开发并正式退出；F10仍为全部功能完成后的最终真实模型验收，不是新增功能开发。此前冲突排期均为历史。
 
-F11 已正式合并 PR #313，main `4987316aea76668374d4c1b9131cf2aee8f3147e`；已验收代码及素材一致。OAE 1.0 已正式有界退出并合并 PR #319；当前 NPL3（01 有界通用机制内核完成且专项68通过，02 READY，NPL3 整体未验收），新增 OAE2 为后续轻量扩展，尚未实施。详见 [OAE2 专项](OAE_2_ARCHITECTURE.md)。
+F11、OAE1、NPL3、OAE2 均已正式有界退出。当前下一唯一阶段：世界构筑升级 WCS。详见本节正式验收记录。
 
 # Project Eden 当前进度与聊天交接状态
+
+## OAE2 — GITHUB_ACCEPTED / COMPLETED（2026-12-09）
+
+OAE 2.0 D01–D09 正式有界退出：PR #321 已合并，实际合并提交 `a828ee6c954cc73a43a55e1cfc1e1091d39b4a1e`；冻结 PR head `dffd666f2e361d2eae37702faae564fd0d5959bb`，基线 `03f8cec44981abdf40ebacc38630d72f97451a73`，三项工作实际 checkout 合并快照 `a0190383f14923f88e76a2f741671757918da165`。[CI 48252664035](https://github.com/dghhjii/Project-Eden/actions/runs/48252664035) 三任务 success；API job 148126751674：5240 passed / 0 failed / 3 skipped / 81 warnings，1068.64s；Web job 148126752781：typecheck、request identity、review browser、F8 synthetic product flow、production build 通过；Windows job 148126752189：启动、进程身份、SQLite、备份恢复、重启、幂等及关闭通过。三个 skip 为既有 U05 opt-in benchmark 1、未声明 effect 的 flag evidence 2。compare 核实 head→实际 merge 和 head→测试快照均无文件差异。合并提交 [skip ci] 避免重复全量，不宣称另一次 main CI 已通过。真实 provider、真实玩家存档未使用；OAE2 专门超长规模压力测试及无限自由行政模拟不在已实测范围。下一唯一阶段 WCS，尚未开始编码。
 
 ## OAE-01 / OAE-02 — TARGETED_PASS（2026-12-08）
 
