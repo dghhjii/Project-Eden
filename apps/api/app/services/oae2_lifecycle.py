@@ -306,6 +306,8 @@ def project(world,state):
             politics=root_policy.politics,
             governance=(root_policy.governance.model_copy(update={"offices":["leader"],"operating_decisions":False}) if root_policy.governance else None),
             campaign=(root_policy.campaign.model_copy(update={"resource":None,"minimum_resource":0}) if root_policy.campaign else None),
+            opportunities=root_policy.opportunities if g["kind"] in {"organization","department"} else {},
+            merit=root_policy.merit if g["kind"] in {"organization","department"} else None,
             decision=root_policy.decision if root_policy.politics else OrganizationPolicy().decision,
             strength_attributes=root_policy.strength_attributes if root_policy.politics else {},
             controlled_resources=root_policy.controlled_resources if root_policy.politics else {},
