@@ -133,6 +133,8 @@ class Period(DomainModel):
     overflow: StrictInt = Field(default=0, ge=0, le=2*MAX_AMOUNT)
     cash_due: StrictInt = Field(default=0, ge=0, le=MAX_PARTIES*MAX_AMOUNT)
     cash_paid: StrictInt = Field(default=0, ge=0, le=MAX_PARTIES*MAX_AMOUNT)
+    quote_demand: StrictInt = Field(default=0, ge=0, le=MAX_AMOUNT+MAX_PARTIES*100)
+    quote_supply: StrictInt = Field(default=0, ge=0, le=MAX_AMOUNT+MAX_PARTIES*100)
     offered: StrictInt = Field(default=0, ge=0, le=MAX_PARTIES*100)
     bought: StrictInt = Field(default=0, ge=0, le=MAX_PARTIES*100)
     sold: StrictInt = Field(default=0, ge=0, le=MAX_PARTIES*100)
@@ -247,6 +249,7 @@ def _pool(state,e,spec,fp):
             or spec.market_type=="internal" and (p.external_cash_total or p.external_stock_total)
             or r.cash_paid>r.cash_due or r.tax_paid>r.tax_due
             or r.bought>r.offered or r.consumed+r.unmet!=spec.demand
+            or p.price!=_quote(spec,r.quote_demand,r.quote_supply)
             or p.cash!=r.opening_cash+r.external_cash-sum(c.cash for c in r.changes.values())
             or p.stock!=r.opening_stock+r.external_stock+r.surplus+r.bought-r.sold-r.consumed
             or sum(c.goods for c in r.changes.values())!=r.tax_paid+r.sold-r.bought
@@ -290,8 +293,8 @@ def _eligible(world,previous,state,entity,binding,debits):
     from app.services.oae_organization import policies
     from app.services.npl3_life import dead
     from app.services.oae2_lifecycle import retired
-    # Existing jurisdiction lists refer to real factions. Never bypass an
-    # explicit counterparty restriction by omitting the market target.
+    # D09 may name the exact reviewed market identity as a trade target.
+    # Never bypass an explicit counterparty restriction by omitting it.
     target=entity.ref.storage_key
     people={c.id:c for c in world.world_bible.characters}
     person=people.get(binding.actor)
@@ -343,6 +346,23 @@ def _standing_order_reservations(world,state,faction,goods):
         if spec.seller_faction==faction and spec.goods==goods:
             reserved+=sum(r.quantity for r in _book(state,e,fp).records if r.status=="open")
     return reserved
+
+
+def _quote(spec,demand,supply):
+    return max(spec.min_price,min(spec.max_price,spec.base_price*(demand+1)//(supply+1)))
+
+
+def _permitted_quantity(world,previous,state,entity,binding,maximum,key,unit=1):
+    # Current jurisdiction's per-operation debit cap is monotone. Reuse the
+    # actual authorization gate instead of scanning up to 100 quantities.
+    lo,hi=0,maximum
+    while lo<hi:
+        mid=(lo+hi+1)//2
+        if _eligible(world,previous,state,entity,binding,{key:mid*unit}):
+            lo=mid
+        else:
+            hi=mid-1
+    return lo
 
 
 def _shares(amount,limits):
@@ -399,13 +419,15 @@ def _settle(world,previous,state,e,spec,account,fp,*,emit):
         balance=_cash(state,f.faction,spec,account)
         outward=f.direction=="faction_to_market"
         source=balance if outward else p.cash
-        due=f.amount*f.units if f.amount else source*f.rate_bp//10000
+        due=f.amount*f.units if f.amount else min(MAX_AMOUNT,source*f.rate_bp//10000)
         r.cash_due+=due
         n=min(due,source,spec.cash_capacity-p.cash if outward else account.maximum-balance)
         if not n:
             continue
-        if outward and not _eligible(world,previous,state,e,f,{spec.cash_attribute:n}):
-            continue
+        if outward:
+            n=_permitted_quantity(world,previous,state,e,f,n,spec.cash_attribute)
+            if not n:
+                continue
         delta=-n if outward else n
         _change(state,spec,account,r,f.faction,cash=delta)
         p.cash-=delta
@@ -424,23 +446,24 @@ def _settle(world,previous,state,e,spec,account,fp,*,emit):
         else:
             wanted[t.faction]=min(t.quantity,max(0,t.stock_target-stock))
     # Exact integer, bounded supply/demand reference quote (not arbitrary floats).
-    demand=spec.demand+sum(wanted.values())
-    supply=p.stock+sum(offers.values())
-    p.price=max(spec.min_price,min(spec.max_price,spec.base_price*(demand+1)//(supply+1)))
+    # Reference-price effective demand uses actual existing cash and stock.
+    # The clearing pass below rechecks affordability at the new quote.
+    owned=min(spec.demand,p.stock)
+    funded=min(spec.demand-owned,p.cash//spec.base_price)
+    r.quote_demand=owned+funded+sum(min(n,_cash(state,fid,spec,account)//spec.base_price)
+                                    for fid,n in wanted.items())
+    r.quote_supply=p.stock+sum(offers.values())
+    p.price=_quote(spec,r.quote_demand,r.quote_supply)
     sellers={}
     buyers={}
     for t in eligible:
         balance=_cash(state,t.faction,spec,account)
         if t.side=="sell" and p.price>=t.limit_price:
             n=min(offers[t.faction],(account.maximum-balance)//p.price)
-            while n and not _eligible(world,previous,state,e,t,{spec.resource:n}):
-                n-=1
-            sellers[t.faction]=n
+            sellers[t.faction]=_permitted_quantity(world,previous,state,e,t,n,spec.resource)
         elif t.side=="buy" and p.price<=t.limit_price:
             n=min(wanted[t.faction],balance//p.price)
-            while n and not _eligible(world,previous,state,e,t,{spec.cash_attribute:n*p.price}):
-                n-=1
-            buyers[t.faction]=n
+            buyers[t.faction]=_permitted_quantity(world,previous,state,e,t,n,spec.cash_attribute,p.price)
     r.offered=sum(sellers.values())
     # Batch purchase: pay only for actual goods; shared finite cash and demand
     # are allocated once, not independently promised to every seller.

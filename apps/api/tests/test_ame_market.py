@@ -20,9 +20,11 @@ def definition(spec,key="local"):
 
 
 def base(**kw):
-    return dict(resource="goods",cash_attribute="money",period_minutes=15,
+    result=dict(resource="goods",cash_attribute="money",period_minutes=15,
                 initial_cash=100,initial_stock=0,stock_capacity=100,cash_capacity=1000,
-                demand=6,base_price=2,min_price=2,max_price=2,**kw)
+                demand=6,base_price=2,min_price=2,max_price=2)
+    result.update(kw)
+    return result
 
 
 def case(spec=None,genre="现代企业"):
@@ -140,3 +142,67 @@ def test_http_shared_consumer(offline,monkeypatch,saved):
     assert cash(out,"guild")==cash(state,"guild")+12
     if saved:
         assert get_session(sid)["world_state"]==out
+
+
+def test_price_changes_and_finite_funded_demand():
+    trader=dict(faction="guild",actor="worker",side="sell",quantity=10,limit_price=1)
+    world,before=case(base(demand=20,base_price=10,min_price=1,max_price=50,traders=[trader]))
+    out=advance(world,before)
+    p=pool(world,out)
+    assert (p.last.quote_demand,p.last.quote_supply,p.price)==(10,10,10)
+    assert p.last.bought==10 and p.cash==0 and p.last.unmet==10
+    out2=advance(world,out)
+    p2=pool(world,out2)
+    assert p2.last.bought==0 and p2.last.quote_demand==0 and p2.price==1
+    assert p2.cash==0 and cash(out2,"guild")==cash(out,"guild")
+
+
+def test_no_seed_no_output_and_actual_shortfall():
+    spec=base(demand=0,background=dict(production=100,seed_need=5,self_use=20,
+        reserve_target=10,initial_reserve=0,tax=dict(faction="buyer",actor="mira",rate_bp=1000)))
+    world,before=case(spec,"古代小农")
+    out=advance(world,before)
+    p=pool(world,out)
+    assert p.last.harvest==0 and p.last.household_shortfall==20
+    assert p.last.tax_paid==0 and p.stock==0 and p.reserve==0
+    assert stock(out,"buyer")==stock(before,"buyer")
+
+
+def test_explicit_market_jurisdiction_and_real_debit_ceiling():
+    world,_=case()
+    org=world.world_bible.mechanics[CONFIG]["organizations"]["guild"]
+    org["institution"]={}
+    org["offices"]["manager"]["jurisdictions"]={"trade":{
+        "targets":["abstract_market:local"],"debit_limits":{"goods":2}}}
+    before=create_initial_world_state(world,OPENING)
+    out=advance(world,before)
+    assert pool(world,out).last.bought==2 and stock(out,"guild")==48
+    org["offices"]["manager"]["jurisdictions"]["trade"]["targets"]=["buyer"]
+    before=create_initial_world_state(world,OPENING)
+    out=advance(world,before)
+    assert pool(world,out).last.bought==0 and stock(out,"guild")==50
+
+
+def test_funded_npl3_order_reservation_precedes_spot_sale():
+    from test_npl3_orders import effect
+    from test_npl3_effects import bundle,configure,use
+    from test_npl3_mechanism import const
+    world,_=case()
+    contract_world,_=old_case()
+    world.world_bible.entities.append(contract_world.world_bible.entities[0])
+    org=world.world_bible.mechanics[CONFIG]["organizations"]["guild"]
+    org["assignments"]["hero"]="manager"
+    before=create_initial_world_state(world,OPENING)
+    next(r for r in before.faction_states if r.faction_id=="guild").resource_levels["goods"]=6
+    before=configure(world,before,"open",bundle(effects=[effect("order_open",const(4))]))
+    before,view=use(world,before,"open")
+    assert view is not None
+    out=advance(world,before)
+    assert pool(world,out).last.bought==2 and stock(out,"guild")==4
+    assert cash(out,"buyer")==0
+
+
+def test_legacy_unconfigured_market_no_effect():
+    world,before=old_case()
+    end=primary(world,before,15)
+    assert F3.apply_ame_market_periods(world,before,end)==end

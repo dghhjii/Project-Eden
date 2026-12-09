@@ -5855,4 +5855,6 @@ def project_npc_recipe_execution(world, baseline, binding, recomputed, event_id)
     state = apply_due(world, baseline, state, scope=binding.scope)
     from app.services.npl3_mechanism import apply_due as apply_mechanisms
     state = apply_mechanisms(world, baseline, state, scope=binding.scope,receipts=growth_receipts)
+    # The NPC recipe fast path shares the same accepted clock and SQLite replay.
+    state = StateTransitionService.apply_ame_market_periods(world,baseline,state)
     return state, warnings
