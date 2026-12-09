@@ -375,7 +375,9 @@ def _ensure_schema(connection: sqlite3.Connection) -> None:
         try:
             locked_version = int(connection.execute("PRAGMA user_version").fetchone()[0])
             if locked_version == 12:
-                connection.execute("CREATE TABLE npl3_rewind_runtime (session_id TEXT NOT NULL REFERENCES game_sessions(id) ON DELETE CASCADE, turn_index INTEGER NOT NULL, anchor_state_json TEXT NOT NULL, runtime_json TEXT NOT NULL, PRIMARY KEY(session_id,turn_index))")
+                # Preserve a structurally valid existing proof table, as in v12.
+                # The mandatory shape/FK validation still runs before version advance.
+                connection.execute("CREATE TABLE IF NOT EXISTS npl3_rewind_runtime (session_id TEXT NOT NULL REFERENCES game_sessions(id) ON DELETE CASCADE, turn_index INTEGER NOT NULL, anchor_state_json TEXT NOT NULL, runtime_json TEXT NOT NULL, PRIMARY KEY(session_id,turn_index))")
                 _validate_rewind_runtime_table(connection)
                 connection.execute("PRAGMA user_version = 13")
             elif locked_version != 13:
