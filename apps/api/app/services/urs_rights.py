@@ -54,6 +54,7 @@ class RightsPool(DomainModel):
     holders: list[Holding] = Field(min_length=1, max_length=MAX_HOLDERS)
     transfer_rule: Literal["none", "consent", "approved"] = "none"
     succession_rule: Literal["none", "approved"] = "none"
+    financial_approval: Literal["unanimous", "charter"] = "unanimous"
     standing_distribution: StandingDistribution | None = None
     cash_attribute: str | None = None
     distribution_budget_attribute: str | None = None
