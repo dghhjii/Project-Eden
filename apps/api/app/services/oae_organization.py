@@ -11,6 +11,7 @@ from pydantic import Field, StrictInt, StrictStr, StrictBool
 
 from app.domain.entities import DomainModel
 from app.services.oae2_governance import GovernancePolicy
+from app.services.oae2_campaign import CampaignPolicy
 
 CONFIG = "eden_oae_organizations"
 Action = Literal["diplomacy", "trade", "intelligence", "sabotage",
@@ -89,6 +90,7 @@ class OrganizationPolicy(DomainModel):
     decision: LocalDecisionPolicy = Field(default_factory=LocalDecisionPolicy)
     politics: PoliticalPolicy | None = None
     governance: GovernancePolicy | None = None
+    campaign: CampaignPolicy | None = None
     # Reviewed goal -> ordered URE capability IDs. Rebound at creation/execution.
     recipe_templates: dict[StrictStr, list[StrictStr] | ReviewedRecipeTemplate] = Field(default_factory=dict, max_length=8)
     governance_intents: dict[StrictStr, GovernanceIntent] = Field(default_factory=dict, max_length=8)
@@ -134,6 +136,12 @@ def policies(world):
                 or gov.mode=="strength" and gov.strength_attribute is None
                 or gov.operating_decisions and (gov.mode=="strength" or policy.operating_shift is None)):
             raise ValueError("invalid reviewed governance policy")
+        campaign=policy.campaign
+        if campaign is not None and (gov is None or not gov.autonomous or gov.mode=="appointment"
+                or campaign.deadline_minutes<=campaign.prepare_minutes
+                or campaign.resource is not None and campaign.resource not in faction.resources
+                or campaign.resource is None and campaign.minimum_resource!=0):
+            raise ValueError("invalid reviewed political campaign policy")
         shift = policy.operating_shift
         if shift is not None and (
                 shift.start_minute + shift.minutes > 1440
