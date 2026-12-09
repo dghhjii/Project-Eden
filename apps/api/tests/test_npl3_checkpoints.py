@@ -142,3 +142,35 @@ def test_rewind_preserves_billed_calls_original_commitment_and_replayed_turn_ids
     assert repeated.budget.spent_usd==.375 and repeated.budget.unpriced_calls==3
     assert len({entry.id for entry in repeated.usage_ledger})==6
     assert restore_database_backup(create_database_backup())==1
+
+
+def test_rewind_panel_and_response_preserve_exact_history_and_limits(offline):
+    world=world_case()
+    sid=create_session(world,OPENING)["session_id"]
+    endpoint=f"/api/sessions/{sid}"
+    def panel():
+        response=offline.get(endpoint+"/mechanisms")
+        assert response.status_code==200,response.text
+        return response.json()["rewinds"][0]
+    def call(action):
+        response=offline.post(endpoint+"/turns",json={"player_action":action})
+        assert response.status_code==200,response.text
+        return response.json()
+    view=panel()
+    assert view["anchor_turn"] is None and view["remaining"]==1 and view["commands"]==["锚定"]
+    call(configuration("reward",bundle(effects=[credit("money",5)])))
+    before=get_session(sid)
+    anchored=call("机制 rewind 锚定")
+    assert anchored["rewind_history"]==before["history"]
+    assert panel()["anchor_turn"]==before["turn_count"]
+    assert panel()["commands"]==["锚定"]
+    call("机制 live-reward 使用")
+    assert panel()["commands"]==["锚定","回溯"]
+    restored=call("机制 rewind 回溯")
+    assert restored["rewind_history"]==before["history"]
+    assert restored["world_state"]==before["world_state"].model_dump(mode="json")
+    assert get_session(sid)["history"]==before["history"]
+    assert panel()["remaining"]==0 and panel()["anchor_turn"] is None and panel()["commands"]==[]
+    response=offline.post("/api/game/mechanisms",json={"world":world.model_dump(mode="json")})
+    assert response.status_code==200,response.text
+    assert response.json()["rewinds"]==[]
