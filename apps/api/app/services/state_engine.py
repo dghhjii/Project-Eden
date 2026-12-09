@@ -98,8 +98,8 @@ def create_initial_world_state(
         return state
 
     speaker_id = _character_id_by_name(world, opening_turn.speaker_name)
-    participant_ids = [speaker_id] if speaker_id else []
-    known_by_ids = [speaker_id] if speaker_id else []
+    participant_ids = list(world.opening_present_ids) if world.opening_location_id else ([speaker_id] if speaker_id else [])
+    known_by_ids = list(participant_ids)
     event = WorldEventRecord(
         id="opening-scene",
         turn_index=0,
