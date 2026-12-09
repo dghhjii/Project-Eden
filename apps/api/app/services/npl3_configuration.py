@@ -88,18 +88,67 @@ def catalogue(world,state):
     rules={key:{"label":rule.label,"modifier_slots":slot_registry(world,package,key),
                 "automation_eligible":supported_rule(world,package,key)}
            for key,rule in package.actions.items()}
-    # IDs and types only, not secret descriptions, NPC state or hidden events.
+    # Only declared capability metadata and player-visible identifiers.
+    # Do not send source facts, hidden NPC attributes or arbitrary components.
+    from app.services.npl3_orders import contracts
+    from app.services.npl3_spaces import spaces
+    from app.services.npl3_life import policies as life_policies
+    from app.services.npl3_insight import grants as insight_grants
+    from app.services.npl3_spawn import templates as spawn_templates,SLOT_PREFIX
+    from app.services.npl3_effects import templates as asset_templates,owned_assets
+    from app.services.oae_organization import permitted
+    from app.services.actor_evidence import actor_known_events
     reviewed=[]
-    for e in world.world_bible.entities:
-        if e.ref.kind==m.KIND:
-            continue
-        if any(c.data.get("owner_id")==owner or c.data.get("parent_id")==owner
-               for c in e.components.values()):
-            reviewed.append({"id":e.ref.id,"kind":e.ref.kind,"components":sorted(e.components)})
+    for key,(entity,spec,_) in sorted(contracts(world).items()):
+        if spec.seller_actor==owner and permitted(world,state,spec.seller_faction,owner,"trade"):
+            reviewed.append({"id":key,"kind":"purchase_contract","name":entity.name,
+                "operations":["order_open","order_deliver","order_cancel"],
+                "seller_faction":spec.seller_faction,"goods":spec.goods,
+                "unit_price":spec.unit_price,"max_quantity":spec.max_quantity,
+                "buyer_authorized":permitted(world,state,spec.buyer_faction,spec.buyer_actor,"trade")})
+    for key,(entity,spec,_) in sorted(spaces(world).items()):
+        if spec.owner_id==owner:
+            reviewed.append({"id":key,"kind":"private_space","name":entity.name,"capacity":spec.capacity,
+                "location_id":spec.location_id,"operations":["space_enter","space_exit","space_store","space_take","space_produce"],
+                "work_rules":spec.work_rules,"production":{k:{"period_minutes":v.period_minutes,
+                    "phase_minute":v.phase_minute,"inputs":v.inputs,"outputs":v.outputs}
+                    for k,v in spec.production.items()}})
+    for key,(entity,spec,_,_) in sorted(life_policies(world).items()):
+        if key==owner or spec.controller_id==owner:
+            reviewed.append({"id":entity.ref.id,"kind":"life_policy","target_id":key,
+                "health_attribute":spec.health_attribute,"operations":["life_restore","life_extend","life_protect","life_revive"]})
+    for key,spec in sorted(insight_grants(world).items()):
+        if spec.owner_id==owner:
+            reviewed.append({"id":key,"kind":"insight_grant","target_id":spec.target_id,
+                "field":spec.field,"operations":["inspect_mind"]})
+    for key,(entity,spec,_) in sorted(spawn_templates(world).items()):
+        if spec.owner_id==owner and not key.startswith(SLOT_PREFIX):
+            reviewed.append({"id":key,"kind":"native_spawn","name":entity.name,
+                "repeat_limit":spec.repeat_limit,"family":bool(spec.parents),
+                "gestation_minutes":spec.gestation_minutes,
+                "operations":["spawn_group"]})
+    for key,(entity,spec,_) in sorted(asset_templates(world).items()):
+        reviewed.append({"id":key,"kind":spec.kind,"name":entity.name,"rule_id":spec.rule_id,
+            "owned_count":len(owned_assets(world,state,owner,key)),
+            "operations":["create_asset","consume_asset","copy_asset"]+
+                (["lease_ability"] if spec.kind=="ability" else [])})
+    organizations=[]
+    for f in world.world_bible.factions:
+        if permitted(world,state,f.id,owner,"internal_reform"):
+            organizations.append({"id":f.id,"name":f.name,"resources":f.resources})
     grants=sorted({key for _,spec,_,_ in m.configs(world).values()
                    if spec.owner_id==owner for key in spec.member_reads})
+    present=m.select_refs(world,state,owner,m.ScopeSelector(kind="co_present")) if state.current_location_id else ()
+    present_ids={r.id for r in present}
+    known_events=[{"id":e.id,"type":e.event_type} for e in actor_known_events(state,owner)[-12:]]
     return {"owner_id":owner,"attributes":attrs,"rules":rules,
-            "reviewed_templates":reviewed[:48],"member_reads":grants}
+            "reviewed_templates":reviewed[:48],"member_reads":grants,
+            "organizations":organizations[:16],
+            "present_actors":[{"id":c.id,"name":c.name} for c in world.world_bible.characters
+                              if c.id in present_ids and c.id!=owner][:24],
+            "explored_locations":[{"id":loc.id,"name":loc.name} for loc in world.world_bible.locations
+                                  if loc.id in state.explored_location_ids][:24],
+            "known_events":known_events}
 
 
 def panel(world,state):
@@ -248,6 +297,7 @@ async def propose(world,state,request,runtime,port):
     questions={QUESTION:{"type":"recipe","instructions":
         "为玩家提议一个 Mechanism JSON。只用目录中真实属性、规则槽、审核模板和读取授权；不得编造消费者或权限。"
         "spec_json 为符合提供 schema 的 JSON 字符串；不能准确实现时列出具体差异并标 approximate，无法实现标 unsupported。"
+        "组织成长反馈只使用 member_growth + member_delta，需已审核 member_reads 和当前组织权限；不得用总余额冒充实际增量。"
         "这是待玩家确认的配置，不执行、不写世界、不保证效果；不要返回任意代码。",
         "schema":{"type":"object","additionalProperties":False,
                   "required":["status","spec_json","explanation","differences"],
