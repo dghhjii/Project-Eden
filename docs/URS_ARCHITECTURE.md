@@ -53,3 +53,19 @@ R04 latest [CI 48282142624](https://github.com/dghhjii/Project-Eden/actions/runs
 - **R05B** (source and tests submitted): opt-in `financial_approval=charter` binds actual bundled URS vote units and D04 reviewed vote/quorum thresholds for issue and distribution; default remains prior unanimity. Use shared D04 weighted_approval math, independent issuer and subscriber consent still mandatory, do not silently sign for minority shareholders. Positive signatures suffice only when actual weighted thresholds pass; current signing principal may withdraw a pending attempt. Minority retains proportionate distribution; no direct arbitrary asset spending. Separate revenue/vote pools not yet supported for charter finance. Preserve previous D04 commitment when new fields are default. Requires targeted verification.
 - **R05C** (remaining): discover bounded reviewed investment candidates from real AME returns/cash, OAE decision utility, representative rights; no arbitrary NPC money creation or forced player consent. Independent dynamic investment offer and exact price/units binding, expiry and finite journal. Prefer bounded generation on current existing pools, not unlimited securities market.
 - **R05D** (remaining): connect actual OAE D01 organization creation to initial entitlement registration and funding; preserve source organization/member/role separation, account conservation, historical replay/compaction, old saves and rewind. Do not infer ownership from leader/member alone. Reuse F3, OAE and existing entity/SQLite store. Test complete capital autonomy slice, including limits; WCS/UI2 downstream.
+
+
+## R05 修订：动态权益与制度自治（用户明确要求通用抽象）
+
+本节取代此前 R05 的商业中心定位；保留 R01–R04，不新增商业专用底层系统。世界题材不得作为权益或治理规则的硬编码分支。
+- R05A：常设分配的来源可以是 AME 已接受成交贡献，也可以是任意已审核非负整数资源账户及独立可分配额度，按通用游戏时钟跨周期触发。真实资源与额度同时扣减，按权益单位分配、保留储备、按配置的操作权限审核。灵石、财政配额、社团预算与货币共享结算。AME 适配器仍保留，非市场世界无需配置市场。
+- R05B：复用 D04 加权法定人数及批准阈值，权益变动的独立主体同意与治理批准不互相替代。修复撤回时 EntityRef 不可哈希的真实回归，按稳定 storage_key 比较。
+- R05C：原 investment_policy 是兼容字段名，通用含义为动态权益机会规则；支持市场信号或者任意已审核制度信号、候选资格指标、周期、成本区间和通用行动类别。非财产性资格发行可以零成本且不包含所有权。动态机会绑定已接受状态，使用原 URS 独立同意、冻结报价、现时资格校验、失效和真实结算；NPC 使用 OAE 本地效用及个人目标，不替玩家作决定。当前动态机会主要为权益发行；静态授予、转移、继承仍由 R02 处理。无通用无限证券市场、任意候选生成或全量多维价值定价。
+- R05D：D01 根配置新增 opt-in formation_rights。组织创建时依据审核制度为设立组织登记指定权益种类（ownership / revenue / vote / root_authority / use），由明确当前代表行使；可选从真实资源账户转移启动资源，不能凭空增加资源。非产权治理权和使用资格独立于财产，不因负责人更换而改变。既有 D04 读取动态登记的表决权；使用原 D01 回执、实体目录、URS 行、F3 及 SQLite CAS，不建立新组织数据库。权益登记后普通分裂、解散不得无条件销毁权益。当前设立组织为初始唯一权利主体，动态初始登记权益为不可交易的审核配置；新组织的自由融资、联合发起人、自主市场接入、复杂清算仍不宣称实现。
+- 兼容：新增配置默认关闭，旧 D04 承诺保持一致；市场/商业兼容字段名称不代表题材专属语义。预算、资格等配置由既有审核流程及后续 WCS 构筑，UI2 下游。不启动全量，不合并 main。
+
+证据：
+- R05B 初始 CI 48283796537：109 passed / 2 failed；两项均因 EntityRef 集合不可哈希，已改用 storage_key。
+- [CI 48288127127](https://github.com/dghhjii/Project-Eden/actions/runs/48288127127)，候选 `5c89820b4263ec6d0beaae1b8e621d75af313c68`：113 passed / 0 failed / 1 warning，17.53s。含非市场资源周期分配、校园零成本资格发行。
+- [CI 48288774965](https://github.com/dghhjii/Project-Eden/actions/runs/48288774965)，候选 `cefedd3bfb201fd4ccdd4ec3c7337507a2709215`：133 passed / 0 failed / 1 warning，12.95s。含企业、朝堂、宗门、校园四类 D01 初始权益与资金、非财产根权力在真实 D04 负责人更换中保持。
+- 最新源码/测试候选 `1205bac3fecb2d2fa3e1eab95367fb7a17f41553`，新增通用资源授权、初始账户核对、实际 NPC 自主非市场资格机会、AME 动态机会、非商业组织自治的保存/临时 HTTP 用例。[CI 48289074613](https://github.com/dghhjii/Project-Eden/actions/runs/48289074613) 最近核查尚在运行，结果待核实；不提前标记正式验收完成。
