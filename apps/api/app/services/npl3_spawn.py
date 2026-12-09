@@ -13,6 +13,8 @@ from app.services.oae_organization import CONFIG as OAE,OrganizationPolicy
 KIND="spawn_template"
 CONFIG="eden_npl3_spawn_template"
 STATE="eden_npl3_spawn_state"
+PENDING="eden_npl3_spawn_pending"
+CANCELLED="eden_npl3_spawn_cancelled"
 PREFIX="npl3spawn-"
 SLOT_PREFIX="npl3slot-"
 
@@ -33,6 +35,7 @@ class InitialTask(DomainModel):
 class Template(DomainModel):
     owner_id: StrictStr=Field(min_length=1,max_length=64)
     repeat_limit: StrictInt=Field(default=1,ge=1,le=8)
+    gestation_minutes: StrictInt=Field(default=0,ge=0,le=5256000)
     characters: list[CharacterProfile]=Field(default_factory=list,max_length=8)
     faction: WorldFaction|None=None
     organization: OrganizationPolicy|None=None
@@ -52,6 +55,8 @@ class Activation(DomainModel):
     source_action_id: StrictStr|None=Field(default=None,min_length=1,max_length=96)
     source_mechanism_id: StrictStr|None=Field(default=None,min_length=1,max_length=64)
     source_parent_ids: list[StrictStr]=Field(default_factory=list,max_length=2)
+    conceived_turn: StrictInt|None=Field(default=None,ge=1)
+    conceived_minute: StrictInt|None=Field(default=None,ge=0)
 
 
 def _native(world):
@@ -102,9 +107,13 @@ def _clone_template(entity,spec,index):
         "parents":[p.model_copy(update={"child_id":actors[p.child_id]}) for p in spec.parents],
         "tasks":[t.model_copy(update={"actor_id":actors[t.actor_id],
                     "location_id":locations.get(t.location_id,t.location_id)}) for t in spec.tasks]})
+    payload=clone.model_dump(mode="json")
+    # Preserve previously derived fingerprints for non-gestating templates.
+    if not spec.gestation_minutes:
+        payload.pop("gestation_minutes")
     return entity.model_copy(deep=True,update={
         "ref":EntityRef(kind=KIND,id=_slot_id(entity.ref.id,index)),
-        "components":{CONFIG:ComponentInstance(type_id=CONFIG,data=clone.model_dump(mode="json"))}})
+        "components":{CONFIG:ComponentInstance(type_id=CONFIG,data=payload)}})
 
 
 def _expanded_rows(world):
@@ -138,7 +147,9 @@ def _next_slot(world,state,root):
     first=available[root]
     for ident in (root,*(_slot_id(root,i) for i in range(2,first[1].repeat_limit+1))):
         entry=available[ident]
-        if _record(state,entry) is None:
+        if _record(state,entry) is None and _stage_record(state,entry,CANCELLED) is None:
+            if _stage_record(state,entry,PENDING) is not None:
+                raise ValueError("family instance is already awaiting delivery")
             return entry
     raise ValueError("runtime template instance capacity exhausted")
 
@@ -169,6 +180,8 @@ def templates(world):
         # that owner (the existing NPL3 admission path enforces player-only).
         if spec.owner_id not in {c.id for c in base["characters"]} or not (spec.characters or spec.faction or spec.location):
             raise ValueError("invalid runtime template owner or empty batch")
+        if spec.gestation_minutes and (not spec.parents or spec.faction or spec.location or spec.tasks):
+            raise ValueError("gestation requires a reviewed family-only template")
         if (spec.organization is not None)!=(spec.faction is not None):
             raise ValueError("new faction requires reviewed organization policy")
         profiles=_profiles(spec)
@@ -210,7 +223,7 @@ def templates(world):
     return result
 
 
-def _record(state,entry):
+def _stage_record(state,entry,stage):
     if state is None:
         return None
     entity,spec,fp=entry
@@ -218,12 +231,37 @@ def _record(state,entry):
     if not rows:
         return None
     if (len(rows)!=1 or rows[0].attributes or rows[0].location_ref is not None
-            or set(rows[0].components)!={STATE} or rows[0].components[STATE].schema_version!=1):
+            or set(rows[0].components) not in ({STATE},{PENDING},{CANCELLED})):
         raise ValueError("invalid runtime activation row")
-    record=Activation.model_validate(rows[0].components[STATE].data)
-    if record.fingerprint!=fp or record.turn>state.turn_index:
+    if stage not in rows[0].components:
+        return None
+    if rows[0].components[stage].schema_version!=1:
+        raise ValueError("invalid runtime activation schema")
+    record=Activation.model_validate(rows[0].components[stage].data)
+    from app.services.opportunity_rules import clock
+    if (record.fingerprint!=fp or record.turn>state.turn_index
+            or record.activated_minute is not None and record.activated_minute>clock(state)):
         raise ValueError("runtime template fingerprint or revision changed")
+    if spec.gestation_minutes:
+        if (record.conceived_turn is None or record.conceived_minute is None
+                or record.activated_minute is None or record.conceived_turn>record.turn
+                or record.conceived_minute>record.activated_minute
+                or stage==PENDING and (record.conceived_turn!=record.turn or record.conceived_minute!=record.activated_minute)
+                or stage==STATE and record.activated_minute<record.conceived_minute+spec.gestation_minutes):
+            raise ValueError("invalid family lifecycle clock")
+    elif stage!=STATE or record.conceived_turn is not None or record.conceived_minute is not None:
+        raise ValueError("unexpected family lifecycle record")
     return record
+
+
+def _record(state,entry):
+    return _stage_record(state,entry,STATE)
+
+
+def _write_stage(state,entity,record,stage):
+    state.entity_states=[r for r in state.entity_states if r.ref!=entity.ref]+[
+        EntityState(ref=entity.ref,components={stage:ComponentInstance(
+            type_id=stage,data=record.model_dump(mode="json"))})]
 
 
 def _event_id(world,entity,receipt):
@@ -283,28 +321,49 @@ def validate_snapshot(world,state):
             continue
         gap=False
         for ident in (root,*(_slot_id(root,i) for i in range(2,entry[1].repeat_limit+1))):
-            record=_record(state,available[ident])
+            entry=available[ident]
+            record=(_record(state,entry) or _stage_record(state,entry,CANCELLED))
+            pending=_stage_record(state,entry,PENDING)
+            if pending is not None and gap:
+                raise ValueError("runtime pending instance slot sequence has a gap")
             if record is None:
                 gap=True
             elif gap:
                 raise ValueError("runtime instance slot sequence has a gap")
+    pending_parents=set()
     for row in state.entity_states:
-        if row.ref.kind!=KIND and STATE not in row.components:
+        if row.ref.kind!=KIND and not ({STATE,PENDING,CANCELLED}&set(row.components)):
             continue
         if row.ref.storage_key not in refs:
             raise ValueError("unknown runtime activation")
         entry=refs[row.ref.storage_key]
         entity,spec,fp=entry
         record=_record(state,entry)
+        if record is None:
+            pending=_stage_record(state,entry,PENDING)
+            cancelled=_stage_record(state,entry,CANCELLED)
+            staged=pending or cancelled
+            if staged is None:
+                raise ValueError("missing runtime lifecycle stage")
+            _validate_delayed_evidence(world,state,entry,staged,terminal=cancelled is not None)
+            if pending:
+                parents=set(pending.source_parent_ids)
+                if parents&pending_parents:
+                    raise ValueError("overlapping pending family lifecycle")
+                pending_parents.update(parents)
+            continue
+        if spec.gestation_minutes:
+            _validate_delayed_evidence(world,state,entry,record,terminal=True,born=True)
         if record.event_id!=_event_id(world,entity,record.receipt):
             raise ValueError("runtime event identity mismatch")
         for key,values in _profiles(spec).items():
             active_profiles[key].update(p.id for p in values)
         for event_id,kind in ((record.receipt,"custom_mechanism"),(record.event_id,KIND)):
             hits=[e for e in state.events if e.id==event_id]
-            if not hits and len(state.events)==200 and record.turn<state.turn_index:
+            if not hits and len(state.events)==200 and (record.conceived_turn if kind=="custom_mechanism" and record.conceived_turn is not None else record.turn)<state.turn_index:
                 continue
-            if (len(hits)!=1 or hits[0].turn_index!=record.turn
+            expected_turn=record.conceived_turn if kind=="custom_mechanism" and record.conceived_turn is not None else record.turn
+            if (len(hits)!=1 or hits[0].turn_index!=expected_turn
                     or hits[0].actor_ref is None or hits[0].actor_ref.kind!=kind
                     or hits[0].source_action_id!=event_id):
                 raise ValueError("runtime activation receipt mismatch")
@@ -317,12 +376,13 @@ def validate_snapshot(world,state):
                 if (hits[0].actor_ref!=entity.ref or hits[0].known_by_character_ids!=expected_known
                         or any(EntityRef(kind="character",id=p) not in hits[0].target_refs for p in record.source_parent_ids)):
                     raise ValueError("runtime native evidence mismatch")
-                if record.source_event_id is not None and record.source_event_id not in hits[0].caused_by_event_ids:
+                if (record.source_event_id is not None and any(e.id==record.source_event_id for e in state.events)
+                        and record.source_event_id not in hits[0].caused_by_event_ids):
                     raise ValueError("runtime birth cause mismatch")
         if record.source_event_id is None:
             if record.source_parent_ids or record.source_rule_id is not None or record.source_action_id is not None or record.source_mechanism_id is not None:
                 raise ValueError("manual activation cannot claim event parents")
-        else:
+        elif not spec.gestation_minutes:
             if record.source_rule_id is None or record.source_action_id is None or record.source_mechanism_id is None:
                 raise ValueError("incomplete event-driven activation identity")
             expected_parents={p.parent_id for p in spec.parents}
@@ -394,6 +454,8 @@ def validate_step(world,mechanism,step):
     spec=entry[1]
     trigger=mechanism.trigger
     from app.services.npl3_mechanism import player
+    if spec.gestation_minutes and trigger.kind!="event":
+        raise ValueError("gestating template requires accepted family action")
     if trigger.kind=="manual":
         if mechanism.owner_id!=player(world):
             raise ValueError("manual runtime activation is player scoped")
