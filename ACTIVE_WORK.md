@@ -1,5 +1,9 @@
 # Project Eden — ACTIVE_WORK
 
+## 2026-12-09 — OAE2 D01–D09 ACCEPTANCE_RUNNING (L3)
+- 用户明确要求执行统一全量验收，取代上一条暂停全量的指令。重开 PR #321，base `03f8cec44981abdf40ebacc38630d72f97451a73`，原候选 `ec6bfdc6c58be66f86ef4e27061e4b15688c1b63`；本次仅交接记录触发正式 CI，不改变已专项通过的生产/测试树。原候选的最后提交含 [skip ci]，重开 PR 未发现工作流，因此使用本次非跳过提交触发；以实际远端新 HEAD 及测试合并树为验收身份。
+- 既有 CI 三项并行：后端 pytest 全量、Web typecheck/test/review-page/product-flow/build、Windows 启动/SQLite/备份恢复/重启/幂等/停止。仅合成数据和模拟 provider；未取得实测结果前不合并、不退出、不开始 WCS。按 G06 失败增量复验，禁止机械重跑。
+
 ## 2026-12-09 — OAE2 D08/D09 TARGETED_ACCEPTED / D01–D09 READY_FOR_UNIFIED_ACCEPTANCE（待用户指令）
 - 用户最新明确：完成 D08/D09，中途不要停在报告，不进行全量验收。唯一分支 `oae2/dynamic-organizations-20261209`；接续 `6050c6800b35d4edd29fae26cff548db41396237`。旧 PR #321 保持关闭，main 未修改，不提前 WCS。
 - D08：现有 Office/OrganizationPolicy 增加分领域独占实际控制、有效期委托与撤销、成员和职位变化永久使旧授予失效；名义职位/法定票权不变，实际权限、可调资源与真实上下级/忠诚影响 D03。NPC 依自己信任自主委托、撤销；保留秘密知情。D09：职位行动与目标组织管辖、资源资金单次实际扣减上限、本人/父组织更高职位限期批准、最多8跳有效审批链，上游失效立即阻断。实际约束接入 F2/F3 群体行动、贸易双方、经营班次、URE机会、NPL3订单、组织分合/联盟/竞争/任免；保留固定合同，旧世界默认不启用。无第二资金、库存、名册、时钟或模型。
