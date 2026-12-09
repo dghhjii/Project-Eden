@@ -30,6 +30,11 @@ def main():
             patch.setattr(api,"JevClient",OfflineJev)
             patch.setattr(jev_simulation,"JevClient",OfflineJev)
             world,_=case()
+            from app.domain.entities import EntityDefinition,EntityRef,EntityProvenance,ComponentInstance
+            from app.repositories.npl3_checkpoints import KIND,CONFIG
+            world.world_bible.entities.append(EntityDefinition(ref=EntityRef(kind=KIND,id="rewind"),name="回溯",
+                provenance=EntityProvenance(note="Synthetic reviewed browser rewind policy"),
+                components={CONFIG:ComponentInstance(type_id=CONFIG,data={"owner_id":"hero","max_turn_distance":8})}))
             create_session(world,OPENING)
             with socket.socket() as listener:
                 listener.bind(("127.0.0.1",0))
