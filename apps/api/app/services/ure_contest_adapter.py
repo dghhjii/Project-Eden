@@ -19,7 +19,7 @@ from app.services.action_preconditions import (
 )
 from app.services.objective_resolution import LayeredObjectiveCheckSpec
 from app.services.rule_engine import (
-    RuleError, resolve_attribute_space, resolve_layered_projection,
+    DirectedContestActionRule, RuleError, resolve_attribute_space, resolve_layered_projection,
     validate_layered_values,
 )
 from app.services.ure_cohort_initialization import cohort_ledger, read_cohort_record
@@ -243,13 +243,8 @@ def _side_factor_bp(package,state,binding,relevant,*,world=None,rule_id=None,sid
     a historical configuration reproduces the previous settlement exactly.
     """
     factors = binding.factors
-    if factors is None:
-        return ()
-    entries = factors.entries()
-    if not entries:
-        return ()
-    operands = []
-    base_values={}
+    entries = factors.entries() if factors is not None else ()
+    base_values = {}
     for name, factor in entries:
         _key(factor.attribute)
         _key(factor.owner)
@@ -269,13 +264,22 @@ def _side_factor_bp(package,state,binding,relevant,*,world=None,rule_id=None,sid
             _require(actual == factor.coefficient_bp,
                      f"contest {name} factor snapshot assertion does not match current state")
         base_values[name]=actual
-    if world is not None and rule_id is not None and side is not None and player_ids:
+    # Legacy/private ordinary action slots have no NPL3 contest authority.
+    # An explicit reviewed U05 action may modify a neutral, otherwise unbound
+    # factor without inventing a live attribute source. Preserve the exact
+    # historical operand tuple when no active modifier changes a neutral slot.
+    if (world is not None and side is not None and player_ids
+            and type(package.actions.get(rule_id)) is DirectedContestActionRule):
         from app.services.npl3_modifiers import project_contest_factors
-        effective,evidence=project_contest_factors(world,state,package,player_ids,rule_id,side,base_values)
+        factor_names = ("organization", "command", "morale", "supply")
+        bases = {name: base_values.get(name, BASIS_POINTS) for name in factor_names}
+        effective, evidence = project_contest_factors(
+            world, state, package, player_ids, rule_id, side, bases)
         if evidence:
-            relevant.setdefault("__npl3_contest_modifier_evidence__",{}).update(evidence)
-        base_values.update(effective)
-    return tuple(base_values[name] for name,_ in entries)
+            relevant.setdefault("__npl3_contest_modifier_evidence__", {}).update(evidence)
+        return tuple(effective[name] for name in factor_names
+                     if name in base_values or effective[name] != BASIS_POINTS)
+    return tuple(base_values[name] for name, _ in entries)
 
 
 def _exact_decimal_rescale(numerator, scale, max_scale):
@@ -376,12 +380,10 @@ def _side(ctx,package,binding,location,rates,fields,relevant,*,rule_id,side):
                  "named participant not in authoritative faction")
     owner = _values(package, ctx.state, binding.entity_key)
     relevant[binding.entity_key] = owner
-    side_member_keys=set(named_keys)
-    if kind=="character":
-        side_member_keys.add(binding.entity_key)
-    else:
-        side_member_keys.update("character:"+i for i in ids)
-    player_ids=tuple(pid for pid in ctx.protagonist_character_ids if "character:"+pid in side_member_keys)
+    # Membership is not deployment: an absent player must not strengthen an
+    # entire faction, especially an opposing faction with overlapping rosters.
+    player_ids = tuple(pid for pid in ctx.protagonist_character_ids
+                       if "character:" + pid in named_keys)
     factor_bp = _side_factor_bp(package,ctx.state,binding,relevant,world=ctx.world,
         rule_id=rule_id,side=side,player_ids=player_ids)
     channel_keys = [c.key for c in binding.channels]
