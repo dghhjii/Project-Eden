@@ -1,5 +1,10 @@
 # Project Eden — ACTIVE_WORK
 
+## 2026-12-09 — URS R01 IMPLEMENTED / TARGETED_PENDING
+- 用户明确要求开始开发通用权益与治理机制 URS；本次远端查询未找到现有 URS/rights 分支或提交，AME 已正式退出。基线 `1a844ff6a1a0578efad891e0f3671ec21bba159d`，唯一新开发分支 `urs/rights-governance-20261209`；不触及 main 或其他开发分支。源码/测试最近提交 `7a0e3bc461b6dfee6cfd69a0e69b305dbe6ecf4c`，后续专项工作流候选以实际远端 HEAD 为准。
+- R01：权益池的审核定义、EntityState 初始状态、独立所有/收益/票权/根授权/资格、非成员及组织持有、精确 DAG 间接所有权、世界审核及读档校验；拒绝重叠、循环、未知对象、对人物产权、未授权修改。初始状态只读，不能授予实际管理权限；不复制资金、职位或成员账本。已增加正负例、跨题材及保存/临时 HTTP 测试，结果待定向 CI。
+- 下一动作：确认 R01 定向 CI，修复真实失败；再做 R02 动态权益事务和 R03 多治理机关、代表授权与权益消费者，R04 统一集成。详见 [URS 专项](docs/URS_ARCHITECTURE.md)。不启动全量、不合并、不使用真实模型/玩家存档。不得宣称动态股权或董事任免已实现；WCS/UI2 不提前实施。
+
 ## 2026-12-09 — AME GITHUB_ACCEPTED / COMPLETED / WCS READY
 - AME E01–E04 正式有界退出：PR #323 已合并，实际合并提交 `9b65b49c8ccc200130c8e91455a07ead054e8504`；冻结 head `58354ebe83103d563b216f5e0ab34654d2d49904`，原 main `2a71479b8e68a34096e98e99f413d8fbeca024ad`，三个 job 实际 checkout `ae7e711a3fc04d75b79614d854313fe4e7c6050a`。[CI 48274050662](https://github.com/dghhjii/Project-Eden/actions/runs/48274050662) 全部 success。API job 148199043474：5279 passed / 0 failed / 3 skipped / 81 warnings，1039.79s；既有 U05 opt-in benchmark 1、未声明 effect flag evidence 2 跳过。Web job 148199044003：typecheck、请求身份、Review browser、F8 synthetic product flow、生产构建通过。Windows job 148199043979：PowerShell 兼容、进程身份、启动、SQLite、备份恢复、重启、幂等及关闭通过。compare 核实冻结 head→测试快照、head→实际合并均无文件差异，测试与合并 tree SHA 同为 `90154e6d673aa1f01bb0ba41aafee908f96b6d81`。合并及文档交接 [skip ci] 避免重复全量，不宣称再次 main CI 通过。既有专项 53 passed（CI 48271589080，旧候选 282657ab，非累加）。边界：32市场满载未实测，已实测单市场48期/8市场28期；宏观聚合近似不包含实际资本投资、银行债务、自动破产或任意自由合同，WCS 自动构筑及 UI2 专门面板未实施；未使用真实 provider 或真实玩家存档。下一唯一阶段 WCS，尚未开始。
 - 下一动作：读取 `docs/WORLD_CONSTRUCTION_STUDIO.md`、当前 main 入口及相关消费者，按现行规则开始 WCS；不重复 AME 全量，不进入 UI2/F10 之前阶段门槛。历史候选见下方。
