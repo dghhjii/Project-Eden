@@ -27,7 +27,7 @@ jobs:
           cache: pip
           cache-dependency-path: apps/api/requirements.txt
       - run: python -m pip install -r requirements.txt
-      - name: D03 final dynamic faction, private backing and both outcomes
+      - name: D03 final political intelligence and directly affected behaviors
         run: |
           git rev-parse HEAD
           export EDEN_DATABASE_PATH="$RUNNER_TEMP/eden-oae2-d03.sqlite3"
