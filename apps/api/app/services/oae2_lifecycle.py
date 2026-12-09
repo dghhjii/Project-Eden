@@ -267,6 +267,7 @@ def project(world,state):
         root_policy=OrganizationPolicy.model_validate(raw[g["root"]])
         raw[key]=OrganizationPolicy(kind=g["kind"],parent_id=g["parent"],
             politics=root_policy.politics,
+            decision=root_policy.decision if root_policy.politics else OrganizationPolicy().decision,
             strength_attributes=root_policy.strength_attributes if root_policy.politics else {},
             controlled_resources=root_policy.controlled_resources if root_policy.politics else {},
             offices={"leader":Office(title="负责人",actions=actions,rank=60)},
