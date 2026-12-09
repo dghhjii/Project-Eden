@@ -84,6 +84,13 @@ def config_for(world, key):
                 or (spec.office_id is not None) == spec.revoke_office
                 or (spec.office_id is not None and spec.office_id not in oae.offices)):
             raise ValueError("OAE invalid office change")
+    if spec.operation == "authority_change" and any(
+        e.ref.kind=="rights_pool" and "eden_urs_rights" in e.components
+        and e.components["eden_urs_rights"].data.get("target")=={"kind":"faction","id":spec.faction_id}
+        and e.components["eden_urs_rights"].data.get("governs_offices")
+        for e in world.world_bible.entities
+    ):
+        raise ValueError("rights-governed offices require D04 governance")
     if oae is not None and spec.operation == "authority_change" and not (
             spec.office_id is not None or spec.revoke_office):
         raise ValueError("OAE authority change must bind an explicit office or revocation")
