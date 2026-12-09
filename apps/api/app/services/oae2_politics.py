@@ -64,7 +64,7 @@ def _policy_power(world, state, fid, actor, *, against=None, viewer=None, exclud
         "reputation": reputation,
         "intelligence": _intelligence(state,actor,against),
         "authority": (profile["office_rank"] or 0) if not policy.institution else
-            ((profile["office_rank"] or 0)+profile["subordinate_count"]*10
+            ((profile["office_rank"] or 0)+(profile["subordinate_count"]*10 if viewer is None else 0)
              if profile["effective_authority"] else 0),
         "strength": max(0, min(MAX_POWER, profile["strength"] or 0)),
         "support": len(pledges)*10,
