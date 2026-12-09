@@ -206,3 +206,61 @@ def test_immutable_receipts_and_expired_invitation():
     bad.events[-1].known_by_character_ids.append("mira")
     with pytest.raises(ValueError):
         validate_snapshot(world,bad)
+
+
+@pytest.mark.parametrize("saved",[False,True])
+def test_autonomous_npc_to_npc_recruitment_without_player_command(offline,monkeypatch,saved):
+    from app.services.state_engine import create_initial_world_state
+    world,fixture=case()
+    worker=next(c for c in world.world_bible.characters if c.id=="worker")
+    worker.faction_ids=[]
+    world.world_bible.mechanics["eden_oae_organizations"]["organizations"]["guild"]["assignments"].pop("hero")
+    state=create_initial_world_state(world,OPENING)
+    state.npc_relationships=fixture.npc_relationships
+    async def story(*args,**kwargs):
+        return OPENING,StateDelta(time_advance_minutes=15),"local-fallback",CacheMetrics()
+    monkeypatch.setattr(api,"direct_story_turn",story)
+    if saved:
+        sid=create_session(world,OPENING)["session_id"]
+        state.turn_index=1
+        assert append_turn(sid,"fixture",OPENING,["fixture"],state,0)==1
+        state=get_session(sid)["world_state"]
+        endpoint=f"/api/sessions/{sid}/turns"
+    else:
+        endpoint="/api/game/turn"
+    def ordinary():
+        nonlocal state
+        body={"player_action":"观察","director_preference":"no_intervention"}
+        if not saved:
+            body.update(world=world.model_dump(mode="json"),world_state=state.model_dump(mode="json"))
+        result=offline.post(endpoint,json=body)
+        assert result.status_code==200,result.text
+        state=WorldState.model_validate(result.json()["world_state"])
+    before=total(state)
+    ordinary()
+    offer,=records(state)
+    assert offer.operation=="invite" and offer.recipient=="worker" and offer.actor!="hero"
+    assert "worker" not in row(state,"guild").member_character_ids
+    ordinary()
+    assert records(state)[-1].operation=="accept"
+    assert records(state)[-1].actor=="worker"
+    assert records(state)[-1].offer==identity(offer)
+    assert "worker" in row(state,"guild").member_character_ids
+    assert total(state)==before
+    assert not visible_notices(world,state)
+    if saved:
+        assert get_session(sid)["world_state"]==state
+
+
+def test_outsider_support_never_grants_membership():
+    world,state=case()
+    state=social(world,state,"组织关系 退出 guild")
+    assert "hero" not in row(state,"guild").member_character_ids
+    state=social(world,state,"组织关系 支持 guild")
+    assert active_support(world,state,"guild")==("hero",)
+    assert "hero" not in row(state,"guild").member_character_ids
+    assert not permitted(world,state,"guild","hero","internal_reform")
+    assert organization_view(world,state,"guild") is None
+    assert active_support(world,state,"guild",viewer="worker")==()
+    state=social(world,state,"组织关系 撤回 guild")
+    assert not active_support(world,state,"guild")
