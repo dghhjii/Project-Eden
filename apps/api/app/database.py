@@ -17,7 +17,7 @@ from app.domain.world_review import WorldReviewReceipt, validate_review_snapshot
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 DEFAULT_DATABASE_PATH = PROJECT_ROOT / ".eden" / "data" / "eden.db"
-CURRENT_SCHEMA_VERSION = 12
+CURRENT_SCHEMA_VERSION = 13
 MAX_DATABASE_BACKUP_BYTES = 100 * 1024 * 1024
 DATABASE_LOCK = threading.RLock()
 # Process-local epoch for the supported single-process local API. It is not
@@ -363,13 +363,39 @@ def _ensure_schema(connection: sqlite3.Connection) -> None:
                 connection.execute('CREATE TABLE IF NOT EXISTS npl3_rewound_requests (session_id TEXT NOT NULL REFERENCES game_sessions(id) ON DELETE CASCADE, request_id TEXT NOT NULL, turn_index INTEGER NOT NULL, PRIMARY KEY(session_id,request_id))')
                 _validate_rewind_tables(connection)
                 connection.execute('PRAGMA user_version = 12')
-            elif locked_version!=12:
+            elif locked_version not in range(12,CURRENT_SCHEMA_VERSION+1):
                 raise sqlite3.DatabaseError('Unexpected v12 migration version')
             connection.commit()
         except Exception:
             connection.rollback()
             raise
     _validate_rewind_tables(connection)
+    if current_version < 13:
+        connection.execute("BEGIN IMMEDIATE")
+        try:
+            locked_version = int(connection.execute("PRAGMA user_version").fetchone()[0])
+            if locked_version == 12:
+                connection.execute("CREATE TABLE npl3_rewind_runtime (session_id TEXT NOT NULL REFERENCES game_sessions(id) ON DELETE CASCADE, turn_index INTEGER NOT NULL, anchor_state_json TEXT NOT NULL, runtime_json TEXT NOT NULL, PRIMARY KEY(session_id,turn_index))")
+                _validate_rewind_runtime_table(connection)
+                connection.execute("PRAGMA user_version = 13")
+            elif locked_version != 13:
+                raise sqlite3.DatabaseError("Unexpected v13 migration version")
+            connection.commit()
+        except Exception:
+            connection.rollback()
+            raise
+    _validate_rewind_runtime_table(connection)
+
+
+def _validate_rewind_runtime_table(connection):
+    rows = connection.execute("PRAGMA table_info(npl3_rewind_runtime)").fetchall()
+    expected = (("session_id","TEXT",1,1),("turn_index","INTEGER",1,2),
+                ("anchor_state_json","TEXT",1,0),("runtime_json","TEXT",1,0))
+    if tuple((r[1],r[2].upper(),r[3],r[5]) for r in rows) != expected or any(r[4] is not None for r in rows):
+        raise sqlite3.DatabaseError("Invalid v13 rewind runtime proof storage")
+    fks = connection.execute("PRAGMA foreign_key_list(npl3_rewind_runtime)").fetchall()
+    if len(fks) != 1 or tuple(fks[0][2:7]) != ("game_sessions","session_id","id","NO ACTION","CASCADE"):
+        raise sqlite3.DatabaseError("Invalid v13 rewind runtime proof ownership")
 
 
 def invalidate_database_generation():
