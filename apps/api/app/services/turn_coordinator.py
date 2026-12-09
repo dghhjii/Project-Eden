@@ -968,18 +968,8 @@ async def coordinate_turn(
         from app.services.npl3_mechanism import apply_due as apply_mechanisms
         next_state = apply_mechanisms(request.world, current_state, next_state, receipts=outcome.receipts,
             scope=replay_scope or ("ephemeral","ephemeral"),phase="regular")
-        next_state,_=StateTransitionService.apply_oae2_authority(request.world,current_state,next_state)
-        from app.services.oae2_batch import apply_due as apply_economic_batch
-        next_state=apply_economic_batch(request.world,current_state,next_state,
-            scope=replay_scope or ("ephemeral","ephemeral"))
-        next_state,_=StateTransitionService.apply_oae2_governance(request.world,current_state,next_state,
-            scope=replay_scope or ("ephemeral","ephemeral"))
-        next_state,_=StateTransitionService.apply_oae2_campaign(request.world,current_state,next_state,
-            scope=replay_scope or ("ephemeral","ephemeral"))
-        next_state,_=StateTransitionService.apply_oae2_lifecycle(request.world,current_state,next_state)
-        next_state,_=StateTransitionService.apply_oae2_membership(request.world,current_state,next_state)
-        from app.services.oae2_politics import apply_due as apply_politics
-        next_state=apply_politics(request.world,current_state,next_state,
+        from app.services.world_integration import apply_organization_tail
+        next_state=apply_organization_tail(request.world,current_state,next_state,
             scope=replay_scope or ("ephemeral","ephemeral"))
 
     # Derive E02 only from the final post-social primary evidence. A local

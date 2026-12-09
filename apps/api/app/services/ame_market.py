@@ -760,7 +760,7 @@ def _representatives(world,previous,state,e,t,committed):
     return candidates
 
 
-def _choose(world,previous,state,e,candidates,maximum,key,price,side):
+def _choose(world,previous,state,e,candidates,maximum,key,price,side,*,legacy=False):
     from app.services.oae_local_decision import _utility
     from app.services.oae_organization import policies
     options=[]
@@ -775,8 +775,9 @@ def _choose(world,previous,state,e,candidates,maximum,key,price,side):
             continue
         person=next(c for c in world.world_bible.characters if c.id==b.actor)
         score=_utility(person,state,policies(world)[b.faction].decision,"trade",net)
-        from app.services.urs_foundation import delegated_utility
-        score+=delegated_utility(world,state,b.faction,b.actor,net)
+        if not legacy:
+            from app.services.urs_foundation import delegated_utility
+            score+=delegated_utility(world,state,b.faction,b.actor,net)
         if score>0:
             options.append((-score,-qty,b.actor,b))
     if not options:
@@ -805,7 +806,7 @@ def _credit_trade(world,state,p,r,t,quantity):
         p.merit[key]=total
 
 
-def _settle(world,previous,state,e,spec,account,fp,*,emit,prior,imports,exports,committed):
+def _settle(world,previous,state,e,spec,account,fp,*,emit,prior,imports,exports,committed,legacy=False):
     p=_pool(state,e,spec,fp)
     period=_period(spec,state)
     if period<=_period(spec,previous) or p.last is not None and period<=p.last.period:
@@ -907,7 +908,7 @@ def _settle(world,previous,state,e,spec,account,fp,*,emit,prior,imports,exports,
         balance=_cash(state,t.faction,spec,account)
         if t.side=="sell" and p.price>=t.limit_price:
             n=min(offers[t.faction],(account.maximum-balance)//p.price)
-            b,n=_choose(world,previous,state,e,choices,n,spec.resource,p.price,"sell")
+            b,n=_choose(world,previous,state,e,choices,n,spec.resource,p.price,"sell",legacy=legacy)
             if n:
                 sellers[t.faction]=n
                 chosen[t.faction]=b
@@ -915,7 +916,7 @@ def _settle(world,previous,state,e,spec,account,fp,*,emit,prior,imports,exports,
                     selected.add(b.actor)
         elif t.side=="buy" and p.price<=t.limit_price:
             n=min(wanted[t.faction],balance//p.price)
-            b,n=_choose(world,previous,state,e,choices,n,spec.cash_attribute,p.price,"buy")
+            b,n=_choose(world,previous,state,e,choices,n,spec.cash_attribute,p.price,"buy",legacy=legacy)
             if n:
                 buyers[t.faction]=n
                 chosen[t.faction]=b
@@ -960,7 +961,7 @@ def _settle(world,previous,state,e,spec,account,fp,*,emit,prior,imports,exports,
             day_index=state.day_index,minute_of_day=state.minute_of_day,world_time=state.world_time))
 
 
-def candidate_state(world,previous,state,*,emit=True):
+def candidate_state(world,previous,state,*,emit=True,legacy=False):
     # Exactly the accepted game interval. No catch-up loop proportional to
     # elapsed years: if multiple boundaries were crossed settle the latest once.
     if state.turn_index!=previous.turn_index+1 or clock(state)<=clock(previous):
@@ -985,7 +986,7 @@ def candidate_state(world,previous,state,*,emit=True):
     for key in sorted(due):
         e,s,account,fp=entries[key]
         _settle(world,previous,result,e,s,account,fp,emit=emit,prior=prior,
-                imports=inbound[key],exports=outbound[key],committed=committed)
+                imports=inbound[key],exports=outbound[key],committed=committed,legacy=legacy)
     return result
 
 
@@ -1021,12 +1022,12 @@ def _reverse_settlement(world,before,after):
     return reconstructed, entries, new, changed
 
 
-def validate_continuation(world,before,after):
+def validate_continuation(world,before,after,*,legacy=False):
     """Recompute every changed market against its actual pre-market accounts."""
     reconstructed,entries,new,changed=_reverse_settlement(world,before,after)
     if not changed:
         return
-    replay=candidate_state(world,before,reconstructed,emit=False)
+    replay=candidate_state(world,before,reconstructed,emit=False,legacy=legacy)
     if (any(_pool(replay,e,s,fp)!=new[k] for k,(e,s,_,fp) in entries.items())
             or replay.entity_attributes!=after.entity_attributes
             or {r.faction_id:r.resource_levels for r in replay.faction_states}

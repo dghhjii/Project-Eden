@@ -28,12 +28,13 @@ from dataclasses import dataclass
 from hashlib import sha256
 
 BUNDLE_VERSION = 2
-BUNDLE_VERSIONS = (1, 2, 3, 4)
+BUNDLE_VERSIONS = (1, 2, 3, 4, 5)
+INTEGRATED_NPC_BUNDLE_DOMAIN = "eden/ure2/wsi-npc-composition-audit-v5"
 NPC_BUNDLE_DOMAIN = "eden/ure2/u11-npc-composition-audit-v4"
 DYNAMIC_BUNDLE_DOMAIN = "eden/ure2/u11-dynamic-composition-audit-v3"
 BUNDLE_DOMAIN = "eden/ure2/u10-composition-audit-v2"
 LEGACY_BUNDLE_DOMAIN = "eden/ure2/u10-composition-audit-v1"
-BUNDLE_DOMAINS = (LEGACY_BUNDLE_DOMAIN, BUNDLE_DOMAIN, DYNAMIC_BUNDLE_DOMAIN, NPC_BUNDLE_DOMAIN)
+BUNDLE_DOMAINS = (LEGACY_BUNDLE_DOMAIN, BUNDLE_DOMAIN, DYNAMIC_BUNDLE_DOMAIN, NPC_BUNDLE_DOMAIN, INTEGRATED_NPC_BUNDLE_DOMAIN)
 REPLAY_ALGORITHM = "re-execute-reviewed-recipe-v1"
 MAX_AUDITED_NODES = 8
 MAX_BUNDLE_BYTES = 1024 * 1024
@@ -265,6 +266,7 @@ class CompositionAuditBundle:
     post_state_commitment: str | None = None
     dynamic_proposal: dict | None = None
     npc_plan_id: str | None = None
+    integrated_npc_turn: bool = False
 
     def __post_init__(self):
         _require(type(self.world_id) is str and self.world_id, "invalid bundle world id")
@@ -326,6 +328,9 @@ class CompositionAuditBundle:
         if self.npc_plan_id is not None:
             _require(_is_key(self.npc_plan_id, 64) and self.dynamic_proposal is not None,
                      "invalid NPC recipe plan audit binding")
+        _require(type(self.integrated_npc_turn) is bool and
+                 (not self.integrated_npc_turn or self.npc_plan_id is not None),
+                 "invalid integrated NPC turn audit binding")
 
     @property
     def audited_receipts(self):
@@ -376,7 +381,9 @@ class CompositionAuditBundle:
             body.update(version=3, domain=DYNAMIC_BUNDLE_DOMAIN,
                         dynamic_proposal=self.dynamic_proposal)
         if self.npc_plan_id is not None:
-            body.update(version=4, domain=NPC_BUNDLE_DOMAIN, npc_plan_id=self.npc_plan_id)
+            body.update(version=5 if self.integrated_npc_turn else 4,
+                        domain=INTEGRATED_NPC_BUNDLE_DOMAIN if self.integrated_npc_turn else NPC_BUNDLE_DOMAIN,
+                        npc_plan_id=self.npc_plan_id)
         return body
 
     def commitment(self):
@@ -410,7 +417,8 @@ _BODY_FIELDS_V2 = _BODY_FIELDS_V1 | {
     "baseline_state_commitment", "post_state_commitment"}
 _BODY_FIELDS = {1: _BODY_FIELDS_V1, 2: _BODY_FIELDS_V2,
                 3: _BODY_FIELDS_V2 | {"dynamic_proposal"},
-                4: _BODY_FIELDS_V2 | {"dynamic_proposal", "npc_plan_id"}}
+                4: _BODY_FIELDS_V2 | {"dynamic_proposal", "npc_plan_id"},
+                5: _BODY_FIELDS_V2 | {"dynamic_proposal", "npc_plan_id"}}
 
 
 def decode_composition_audit(payload, *, expected_commitment, expected_domain=None):
@@ -440,7 +448,8 @@ def decode_composition_audit(payload, *, expected_commitment, expected_domain=No
              "unsupported composition audit version")
     domain = body.get("domain")
     canonical_domain = {1: LEGACY_BUNDLE_DOMAIN, 2: BUNDLE_DOMAIN,
-                        3: DYNAMIC_BUNDLE_DOMAIN, 4: NPC_BUNDLE_DOMAIN}[version]
+                        3: DYNAMIC_BUNDLE_DOMAIN, 4: NPC_BUNDLE_DOMAIN,
+                        5: INTEGRATED_NPC_BUNDLE_DOMAIN}[version]
     _require(domain == canonical_domain and (expected_domain is None or domain == expected_domain)
              and body.get("replay_algorithm") == REPLAY_ALGORITHM,
              "unsupported composition audit domain or algorithm")
@@ -450,9 +459,9 @@ def decode_composition_audit(payload, *, expected_commitment, expected_domain=No
              "composition audit body does not match its commitment")
     _require(set(body) == _BODY_FIELDS[version],
              "unexpected composition audit fields")
-    if version in (3, 4):
+    if version in (3, 4, 5):
         _require(type(body["dynamic_proposal"]) is dict, "missing dynamic proposal")
-    if version == 4:
+    if version in (4, 5):
         _require(_is_key(body["npc_plan_id"], 64), "missing NPC plan identity")
     review, recipe = body["review"], body["recipe"]
     _require(type(review) is dict and set(review) == {
@@ -501,6 +510,7 @@ def decode_composition_audit(payload, *, expected_commitment, expected_domain=No
         post_state_commitment=body.get("post_state_commitment"),
         dynamic_proposal=body.get("dynamic_proposal"),
         npc_plan_id=body.get("npc_plan_id"),
+        integrated_npc_turn=version==5,
     )
 
 
