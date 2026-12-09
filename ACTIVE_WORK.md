@@ -1,9 +1,9 @@
 # Project Eden — ACTIVE_WORK
 
-## 2026-12-09 — URS R04 INTEGRATION / TARGETED_PENDING
-- 唯一开发分支 `urs/rights-governance-20261209`，基线 `1a844ff6a1a0578efad891e0f3671ec21bba159d`；R04 从 R02/R03 生产候选 `7f83e5d397ff4aad3c08146544267933cf78d2f8` 接续。当前生产/测试冻结候选 `a7abbfc529413d5c1ae77d87c78f6f57bf4ecc06`，后续仅文档提交。main 未合并，未启动全量。
-- R02/R03：审核权益交易/授予/增发/继承/分红及实际现金结算；个人与组织独立同意；D04 权益/董事会选民权重、代表权限、控制链及真实职位变化。R04：存档 CAS 复核选民来源、N03 任免绕过拒绝、同回合签名与表决隔离、玩家自有权益查询、跨题材与双 HTTP 测试。原 R01 专项 CI 48278532702 job 148214596967 success，仅旧候选证据。
-- 当前新增定向 CI 以候选 SHA 查询 push run，命令 `python -m pytest tests/test_urs_rights.py tests/test_urs_integration.py tests/test_oae2_governance.py tests/test_oae2_authority.py tests/test_ame_market.py tests/test_npl3_orders.py tests/test_domain_resources.py -q -ra --durations=10`。未确认新结果，下一动作核实实际日志与失败并修复，补继承、集团逐层分红、长期回放/存档、代表更换及待签事项失效处理专项；不得直接宣布 R04 完成。范围限制详见 [URS_ARCHITECTURE](docs/URS_ARCHITECTURE.md)。WCS 自动构筑与 UI2 不提前实施，不接真实 provider 或玩家存档。
+## 2026-12-09 — URS R04 FIRST_TARGETED_PASS / ADDITIONAL_PENDING
+- 唯一开发分支 `urs/rights-governance-20261209`，基线 `1a844ff6a1a0578efad891e0f3671ec21bba159d`；首轮生产/测试候选 `a7abbfc529413d5c1ae77d87c78f6f57bf4ecc06`。[CI 48280747959](https://github.com/dghhjii/Project-Eden/actions/runs/48280747959) job 148222344442，checkout 精确，88 passed / 0 failed / 1 warning，10.99s。新增测试候选 `36bcffaf5eda9c15b24e87f66fcdb4ed4ff9abf3`，[CI 48281059595](https://github.com/dghhjii/Project-Eden/actions/runs/48281059595) 最近核查 in_progress，后续仅文档提交。main 未合并，无全量。
+- R02/R03：审核权益交易/授予/增发/继承/分红及实际现金结算；个人与组织独立同意；D04 权益/董事会选民权重、代表权限、控制链及真实职位变化。R04：存档 CAS 复核选民来源、N03 任免绕过拒绝、同回合签名与表决隔离、玩家自有权益查询、跨题材与双 HTTP 集成已通过首轮专项。补充寿命继承、集团逐层分红、48回合权益存档稳定性测试，结果待核实。
+- 下一动作：读取第二轮实际日志，处理真实失败；剩余检查待签事项失效恢复、代表更换、长程事件裁剪/时间回溯、规模边界。不得宣称 R04 全部完成。保留审核一次性交易模板、当前分配预算、全体同意及静态绑定的 V1 范围限制；WCS/UI2 不提前实施。详见 [URS_ARCHITECTURE](docs/URS_ARCHITECTURE.md)。禁止真实 provider 与玩家存档。
 
 ## 2026-12-09 — URS R01 IMPLEMENTED / TARGETED_PENDING
 - 用户明确要求开始开发通用权益与治理机制 URS；本次远端查询未找到现有 URS/rights 分支或提交，AME 已正式退出。基线 `1a844ff6a1a0578efad891e0f3671ec21bba159d`，唯一新开发分支 `urs/rights-governance-20261209`；不触及 main 或其他开发分支。源码/测试最近提交 `7a0e3bc461b6dfee6cfd69a0e69b305dbe6ecf4c`，后续专项工作流候选以实际远端 HEAD 为准。
