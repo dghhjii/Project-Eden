@@ -196,6 +196,7 @@ def candidate_state(world,previous,state):
     from app.services.oae_organization import policies,permitted,organization_roster
     from app.services.oae_local_decision import _utility
     from app.services.oae_operations import clock,pause_key
+    from app.services.oae2_authority import operation_allowed
     from app.services.npl3_orders import _book,_id
     from app.services.world_profile import resolve_world_profile
     from app.services.oae2_opportunity import history as work_history,records as work_records
@@ -293,6 +294,15 @@ def candidate_state(world,previous,state):
         available=state.entity_attributes["faction:"+buyer][spec.cash_attribute]
         capacity=attribute.maximum-state.entity_attributes["faction:"+fid][spec.cash_attribute]
         quantity=min(rule.max_quantity,src,rule.buyer_target_stock-dst,available//spec.unit_price,capacity//spec.unit_price)
+        if quantity<=0:
+            continue
+        # Do not discard a profitable small order simply because the
+        # initially available quantity exceeds a junior officer's ceiling.
+        while quantity>0 and (not operation_allowed(world,state,fid,actor,"trade",
+                target=buyer,debits={spec.goods:quantity})
+                or not operation_allowed(world,state,buyer,buyer_actor,"trade",
+                    target=fid,debits={spec.cash_attribute:quantity*spec.unit_price})):
+            quantity-=1
         if quantity<=0:
             continue
         seller_gain=quantity*(spec.unit_price-rule.unit_cost)
