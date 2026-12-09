@@ -260,3 +260,29 @@ def delegated_interest(world,state,fid,actor,candidate,incumbent):
         return (_trust(state,representative,person)-50 if person!=representative else 50)+(
             20 if person in members else 0)+merit_bonus(state,sponsor,person,representative,1)
     return max(-100,min(100,p.responsibility_weight*loyalty*(value(candidate)-value(incumbent))//100))
+
+
+def delegated_utility(world,state,fid,actor,benefit,*,counterparty=None,counterparty_benefit=0):
+    """Additional local expected utility, not a grant of operational power."""
+    bound=mandate_for(world,state,fid)
+    if not bound:
+        return 0
+    g,p=bound
+    sponsor=g.get("delegates",{}).get(actor)
+    if not sponsor or not p.responsibility_weight:
+        return 0
+    from app.services.urs_transactions import actor_for
+    from app.services.oae2_membership import _trust
+    _,s=entries(world,state)["formation-"+fid]
+    principal=EntityRef(kind="faction",id=sponsor)
+    representative=actor_for(world,state,s,principal,target=fid)
+    if not representative:
+        return 0
+    loyalty=_trust(state,actor,representative)-50 if actor!=representative else 50
+    # The sponsor's reviewed stake or mandate links target outcomes to its
+    # interests. A direct exchange may also affect the sponsor separately.
+    units=next((h.units for h in s.holders if h.holder==principal),0)
+    expected=benefit*units//s.issued_units
+    if sponsor==counterparty:
+        expected+=counterparty_benefit
+    return p.responsibility_weight*loyalty*expected//100
