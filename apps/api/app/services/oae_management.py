@@ -50,7 +50,9 @@ def organization_view(world, state, faction_id):
             profile.pop("subordinate_count",None)
     from app.services.ame_market import organization_markets
     markets=organization_markets(world,state,faction_id,player) if manage else []
-    return {**({"markets":markets} if markets else {}),**authority_view,**({"known_merit":{x:merit(state,faction_id,x,viewer=player) for x in sorted(members)}}
+    from app.services.urs_foundation import responsibility_view
+    delegated=responsibility_view(world,state,faction_id,player)
+    return {**({"delegated_offices":delegated} if delegated else {}),**({"markets":markets} if markets else {}),**authority_view,**({"known_merit":{x:merit(state,faction_id,x,viewer=player) for x in sorted(members)}}
                if configured[faction_id].merit else {}),
             "known_supporters":list(active_support(world,state,faction_id,viewer=player)),
             "known_allies":[next(f.name for f in world.world_bible.factions if f.id==other)
