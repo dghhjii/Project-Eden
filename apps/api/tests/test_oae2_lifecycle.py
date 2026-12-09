@@ -220,3 +220,41 @@ def test_refusal_no_effect_and_invalid_journal_rejected():
     bad.entity_states=[]
     with pytest.raises(ValueError):
         validate_continuation(good,bad)
+
+
+
+def test_empty_extension_snapshot_cannot_mint_dynamic_faction():
+    from app.schemas import FactionStateRecord
+    from app.compat.legacy_entities import validate_extension_entity_states
+    world,state=case(autonomous=False)
+    assert not state.entity_states and not world.world_bible.entities
+    bad=state.model_copy(deep=True)
+    bad.faction_states.append(FactionStateRecord(faction_id=PREFIX+"forged",
+        member_character_ids=["hero"],resource_levels={"资金":50}))
+    with pytest.raises(ValueError,match="unaccepted organization account"):
+        validate_extension_entity_states(world,bad)
+    with pytest.raises(ValueError,match="unaccepted organization account"):
+        migrate_world_state(world,bad.model_dump(mode="json"))
+
+
+def test_fixed_party_order_remains_funded_and_deliverable_after_rejected_split():
+    from test_npl3_orders import case as order_case,effect,stock
+    from test_npl3_effects import bundle,configure,use
+    from test_npl3_mechanism import const
+    world,state=order_case()
+    world.world_bible.mechanics[CONFIG]={"roots":{"guild":{
+        "kinds":["organization"],"autonomous":False,"transferable_attributes":["money"]}}}
+    worker=next(c for c in world.world_bible.characters if c.id=="worker")
+    worker.daily_schedule=[NPCScheduleEntry(id="duty",start_minute=0,end_minute=1440,
+        location_id="port",activity="履约")]
+    state.current_location_id="port"
+    state.npc_relationships=[NPCRelationshipRecord(source_character_id="worker",
+        target_character_id="hero",trust=60,respect=50)]
+    state=configure(world,state,"order",bundle(effects=[effect("order_open",const(2))]))
+    state=configure(world,state,"deliver",bundle(effects=[effect("order_deliver")]))
+    opened,view=use(world,state,"order")
+    assert view and cash(opened,"buyer")==10 and cash(opened,"guild")==20
+    assert player(world,opened,"组织演化 分裂 guild organization 分支 worker",accepted=False)==opened
+    assert not records(opened)
+    delivered,view=use(world,opened,"deliver")
+    assert view and cash(delivered,"guild")==30 and stock(delivered,"guild")==48
