@@ -461,6 +461,11 @@ def _npc_vote(world,state,original,actor):
     support=_trust(state,actor,m.candidate) if m.candidate else 0
     loyalty=_trust(state,actor,m.incumbent) if m.incumbent else 0
     score=support-loyalty
+    p=policies(world)[original.faction]
+    if p.merit:
+        from app.services.oae2_opportunity import merit_bonus
+        score+=merit_bonus(state,original.faction,m.candidate,actor,p.merit.vote_weight)
+        score-=merit_bonus(state,original.faction,m.incumbent,actor,p.merit.vote_weight)
     return "yes" if score>10 else "no" if score< -10 else "abstain"
 
 
@@ -520,6 +525,28 @@ def autonomous_candidate(world,previous,state):
                     candidates.append((-abs(score),actor,(op,(fid,))))
                 except (ValueError,TypeError,KeyError,AttributeError,StopIteration):
                     continue
+        from app.services.oae2_opportunity import merit,merit_bonus,active_actors
+        working=active_actors(state) if p.opportunities else set()
+        if p.merit and rule.mode=="vote":
+            # A productive member can seek a higher vacant office through
+            # the real electorate without inventing hostility to an incumbent.
+            for actor in sorted(members)[:16]:
+                if (actor==player or actor in working or dead(world,state,actor)
+                        or people[actor].simulation_tier=="background"):
+                    continue
+                points=merit(state,fid,actor,viewer=actor)
+                if points<p.merit.nomination_minimum:
+                    continue
+                own=p.offices.get(offices.get(actor,""))
+                for office in sorted(p.offices):
+                    gain=p.offices[office].rank-(own.rank if own else 0)
+                    if gain<=0 or office in offices.values():
+                        continue
+                    try:
+                        _motion(world,state,actor,"appoint",(fid,office,actor))
+                        candidates.append((-gain-points,actor,("appoint",(fid,office,actor))))
+                    except (ValueError,TypeError,KeyError,AttributeError,StopIteration):
+                        continue
         if rule.mode=="appointment":
             # The actual authorized officer chooses their own allies or
             # removal of a rival. Do not impersonate the incumbent.
@@ -530,27 +557,36 @@ def autonomous_candidate(world,previous,state):
                     if target==proposer or dead(world,state,target):
                         continue
                     trust=_trust(state,proposer,target)
+                    points=merit(state,fid,target,viewer=proposer) if p.merit else 0
+                    evaluation=trust+(merit_bonus(state,fid,target,proposer,p.merit.appointment_weight) if p.merit else 0)
                     options=[]
-                    if target in offices and trust<-40:
+                    if target in offices and evaluation<-40:
                         options=[("revoke",(fid,target))]
-                    elif target not in offices and trust>=60:
+                    elif target not in offices and evaluation>=60:
                         options=[("appoint",(fid,office,target)) for office in sorted(p.offices)
                                  if office not in offices.values()]
+                    elif p.merit and points>=p.merit.nomination_minimum and evaluation>=60:
+                        own=p.offices.get(offices.get(target,""))
+                        options=[("appoint",(fid,office,target)) for office in sorted(p.offices)
+                                 if office not in offices.values() and p.offices[office].rank>(own.rank if own else 0)]
                     for op,args in options[:4]:
                         try:
                             _motion(world,state,proposer,op,args)
-                            candidates.append((-abs(trust),proposer,(op,args)))
+                            candidates.append((-abs(evaluation),proposer,(op,args)))
                         except (ValueError,TypeError,KeyError,AttributeError,StopIteration):
                             continue
         for incumbent,office in ([] if p.campaign else sorted(offices.items())[:8]):
             for actor in sorted(members)[:16]:
-                if (actor==player or actor==incumbent or offices.get(actor)==office
+                if (actor==player or actor==incumbent or actor in working or offices.get(actor)==office
                         or dead(world,state,actor) or people[actor].simulation_tier=="background"):
                     continue
                 ambition=_personal(people[actor],state,"internal_reform")
-                if not dead(world,state,incumbent) and _trust(state,actor,incumbent)>=-20:
+                earned=merit(state,fid,actor,viewer=actor) if p.merit else 0
+                eligible_merit=bool(p.merit and earned>=p.merit.nomination_minimum
+                    and p.offices[office].rank>(p.offices[offices[actor]].rank if actor in offices else 0))
+                if not dead(world,state,incumbent) and _trust(state,actor,incumbent)>=-20 and not eligible_merit:
                     continue
-                score=ambition+max(0,-_trust(state,actor,incumbent))+p.offices[office].rank
+                score=ambition+max(0,-_trust(state,actor,incumbent))+p.offices[office].rank+max(0,earned)
                 if score<=0:
                     continue
                 # An appointer must evaluate their own interest. Never turn
