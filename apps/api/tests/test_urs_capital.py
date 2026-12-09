@@ -210,4 +210,58 @@ def test_default_r05_policy_keeps_r04_governance_commitment():
     legacy=s.model_dump(mode="json")
     legacy.pop("standing_distribution")
     legacy.pop("financial_approval")
+    legacy.pop("investment_policy")
     assert ug.commitment(world,"guild","director",rule)==digest([rule.model_dump(mode="json"),key,"director",legacy])
+
+
+def test_periodic_nonmarket_allocation_from_reviewed_resource_budget():
+    from test_urs_integration import individual_world
+    from app.services.oae_organization import CONFIG
+    world=individual_world("修仙宗门")
+    org=world.world_bible.mechanics[CONFIG]["organizations"]["guild"]
+    org["assignments"]={"worker":"manager"}
+    world.world_bible.mechanics["attributes"]["spirit"]={"label":"灵石","kind":"integer","default":20,"minimum":0,"maximum":1000}
+    world.world_bible.mechanics["attributes"]["quota"]={"label":"可分配灵石额度","kind":"integer","default":12,"minimum":0,"maximum":1000}
+    world.world_bible.entities=[rights_pool("mine",G,[(H,60),(M,40)],["revenue"],
+        cash_attribute="spirit",distribution_budget_attribute="quota",representatives={"guild":"manager"},
+        standing_distribution={"interval_minutes":15,"rate_bp":5000,"cash_reserve":10,"max_payment":20})]
+    start=create_initial_world_state(world,OPENING)
+    before=primary(world,start,1)
+    out,event=payout(world,before,15)
+    assert event and cap._payment(out,"mine").amount==6
+    assert amount(out,H,"spirit")==amount(start,H,"spirit")+4
+    assert amount(out,M,"spirit")==amount(start,M,"spirit")+2
+    assert amount(out,G,"spirit")==amount(start,G,"spirit")-6
+    assert amount(out,G,"quota")==6
+    again,event=payout(world,out,1)
+    assert event is None
+    assert amount(again,H,"spirit")==amount(out,H,"spirit")
+
+
+def test_nonmarket_eligibility_issue_without_property_or_cash():
+    from test_urs_integration import individual_world,consent,W
+    from app.services.oae_organization import CONFIG
+    from app.services import urs_investment as opp
+    world=individual_world("校园社团")
+    org=world.world_bible.mechanics[CONFIG]["organizations"]["guild"]
+    org["assignments"]={"worker":"manager"}
+    world.world_bible.mechanics["attributes"]["qualification"]={"label":"资格评分","kind":"integer","default":20,"minimum":0,"maximum":1000}
+    world.world_bible.entities=[rights_pool("access",G,[(H,1)],["use"],mode="eligibility",
+        representatives={"guild":"manager"},investment_policy={
+          "signal_attribute":"qualification","candidate_attribute":"qualification",
+          "minimum_candidate_value":10,"action":"internal_reform","interval_minutes":15,
+          "subscribers":[M.model_dump(mode="json")],"issue_units":1,"min_payment":0,"max_payment":0})]
+    start=create_initial_world_state(world,OPENING)
+    before=primary(world,start,15)
+    probe=primary(world,before,0)
+    spec=u.current_entries(world,probe)["access"][1]
+    options=opp.discover(world,probe,spec,[])
+    assert len(options)==1
+    key=next(iter(options))
+    state=consent(world,before,"access",key,H)
+    state=consent(world,state,"access",key,M)
+    state=consent(world,state,"access",key,G,"worker")
+    assert u.has_right(world,state,M,G,"use")
+    assert not u.has_right(world,state,M,G,"ownership")
+    assert state.entity_attributes==before.entity_attributes
+    assert migrate_world_state(world,state.model_dump(mode="json"))[0]==state
