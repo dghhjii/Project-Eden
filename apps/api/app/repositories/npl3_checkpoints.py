@@ -66,6 +66,12 @@ def _runtime_not_erased(previous, current):
             or current.budget.spent_usd<previous.budget.spent_usd
             or current.budget.unpriced_calls<previous.budget.unpriced_calls):
         raise ValueError("rewind cannot erase runtime charges")
+    if len(current.usage_ledger)!=min(500,len(previous.usage_ledger)+added):
+        raise ValueError("rewind runtime ledger retention mismatch")
+    if previous.budget.tracking_started_turn is not None and (
+            current.budget.tracking_started_turn is None
+            or current.budget.tracking_started_turn>previous.budget.tracking_started_turn):
+        raise ValueError("rewind cannot reset budget tracking")
     overlap=max(0,min(len(previous.usage_ledger),len(current.usage_ledger)-added))
     if overlap and previous.usage_ledger[-overlap:]!=current.usage_ledger[:overlap]:
         raise ValueError("rewind runtime ledger overlap mismatch")
@@ -248,8 +254,13 @@ def execute(sid,key,action,*,request_id=None):
                 if request_id:
                     _remember_request(con,sid,request_id,current)
                 con.execute("DELETE FROM session_turns WHERE session_id=? AND turn_index>?",(sid,target))
-                # Every later anchor is abandoned; its consumed uses remain.
-                for other,index,other_uses in con.execute("SELECT policy_id,turn_index,uses FROM npl3_checkpoints WHERE session_id=? AND turn_index>?",(sid,target)).fetchall():
+                # Later anchors are abandoned. A same-turn alternate anchor
+                # with a superseded runtime commitment is also invalidated,
+                # but its consumed uses are never refunded.
+                for other,index,other_uses in con.execute(
+                        "SELECT policy_id,turn_index,uses FROM npl3_checkpoints WHERE session_id=? "
+                        "AND (turn_index>? OR (turn_index=? AND policy_id<>? AND ?))",
+                        (sid,target,target,key,int(old_runtime!=retained))).fetchall():
                     fp=_fingerprint(world,sid,other,target,other_uses,None)
                     con.execute("UPDATE npl3_checkpoints SET turn_index=?,snapshot_json=NULL,fingerprint=? WHERE session_id=? AND policy_id=?",(target,fp,sid,other))
                 uses+=1
