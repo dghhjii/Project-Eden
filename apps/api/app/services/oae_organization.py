@@ -66,11 +66,11 @@ class PoliticalPolicy(DomainModel):
     autonomous: StrictBool = True
     action: Action = "diplomacy"
     weights: dict[Literal["authority", "strength", "support", "support_strength",
-                          "resources", "influence", "reputation"], StrictInt] = Field(
+                          "resources", "influence", "reputation", "intelligence"], StrictInt] = Field(
         default_factory=lambda: {"authority": 1, "strength": 1, "support": 2,
                                  "support_strength": 1, "resources": 1, "influence": 1,
-                                 "reputation": 1},
-        min_length=1, max_length=7)
+                                 "reputation": 1, "intelligence": 1},
+        min_length=1, max_length=8)
     exponent: StrictInt = Field(default=1, ge=1, le=4)
     stake: StrictInt = Field(default=2, ge=1, le=10)
     interval_minutes: StrictInt = Field(default=60, ge=15, le=1440)
