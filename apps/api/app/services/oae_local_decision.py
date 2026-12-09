@@ -235,6 +235,12 @@ def select_local_organization_actions(world, state, *, local_actions=(),
                                 trade_utility(other, state, target_policy, target.resource_levels,
                                               {give: 1, receive: -1}, relation),
                             ]
+                            from app.services.urs_foundation import delegated_utility
+                            gain=lambda balances,changes:-sum(2*balances[k]*v+v*v for k,v in changes.items())//2
+                            own_gain=gain(row.resource_levels,{give:-1,receive:1})
+                            other_gain=gain(target.resource_levels,{give:1,receive:-1})
+                            scores[0]+=delegated_utility(world,state,faction_id,actor.id,own_gain,counterparty=target_id,counterparty_benefit=other_gain)
+                            scores[1]+=delegated_utility(world,state,target_id,other.id,other_gain,counterparty=faction_id,counterparty_benefit=own_gain)
                             if not operation_allowed(world,state,target_id,other.id,"trade",
                                     target=faction_id,debits={receive:1}):
                                 continue
