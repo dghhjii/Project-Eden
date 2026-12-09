@@ -38,6 +38,14 @@ class Term(DomainModel):
     npc_values: dict[str, int] = Field(default_factory=dict, max_length=32)
 
 
+class StandingDistribution(DomainModel):
+    """Explicit reviewed mandate, never inferred from ownership or cash alone."""
+    market: str = Field(min_length=1, max_length=64)
+    rate_bp: int = Field(ge=1, le=10000)
+    cash_reserve: int = Field(default=0, ge=0, le=MAX_UNITS)
+    max_payment: int = Field(ge=1, le=MAX_UNITS)
+
+
 class RightsPool(DomainModel):
     target: EntityRef
     mode: Literal["share", "exclusive", "eligibility"]
@@ -46,6 +54,7 @@ class RightsPool(DomainModel):
     holders: list[Holding] = Field(min_length=1, max_length=MAX_HOLDERS)
     transfer_rule: Literal["none", "consent", "approved"] = "none"
     succession_rule: Literal["none", "approved"] = "none"
+    standing_distribution: StandingDistribution | None = None
     cash_attribute: str | None = None
     distribution_budget_attribute: str | None = None
     representatives: dict[str, str] = Field(default_factory=dict, max_length=32)
@@ -198,7 +207,9 @@ def current_entries(world, state, *, through_turn=None):
 
 
 def validate_snapshot(world, state):
-    current_entries(world, state)
+    entries = current_entries(world, state)
+    from app.services.urs_capital import validate_snapshot as validate_capital
+    validate_capital(world, state, entries)
 
 
 def direct_fraction(world, state, holder: EntityRef, target: EntityRef, right: Right):
