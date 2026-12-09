@@ -320,14 +320,21 @@ async def coordinate_turn(
             replay_scope=replay_scope)
         if baseline.status!="accepted":
             raise TurnRejected("primary_rejected")
-        state,event=StateTransitionService.apply_urs_rights(request.world,current_state,baseline.state,
-            player_action=request.player_action)
-        if event is None:
-            raise TurnRejected("primary_rejected")
+        if request.player_action.strip()=="权益 查看":
+            from app.services.urs_governance import player_view
+            state=baseline.state
+            lines=player_view(request.world,state)
+            narration="\n".join(lines) if lines else "当前没有直接持有的权益。"
+        else:
+            state,event=StateTransitionService.apply_urs_rights(request.world,current_state,baseline.state,
+                player_action=request.player_action)
+            if event is None:
+                raise TurnRejected("primary_rejected")
+            narration=event.summary
         if runtime is not None:
             state=project_runtime_metadata_to_legacy_state(state,runtime)
         from app.services.urs_transactions import player_choices as rights_choices
-        turn=StoryTurn(chapter="权益",narration=event.summary,
+        turn=StoryTurn(chapter="权益",narration=narration,
             speaker_name=request.world.protagonist_name,speaker_role=request.world.protagonist_role,
             dialogue="权益事项已处理。",choices=command_choices(request.world,state)+rights_choices(request.world,state))
         turn=turn.model_copy(update={"story_result":StateTransitionService.project_story_result(request.world,state)})
