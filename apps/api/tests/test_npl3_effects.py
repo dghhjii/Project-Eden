@@ -330,3 +330,34 @@ def test_advanced_check_modifier_real_f3_settlement(kind):
     else:
         assert replay_public_check(event.summary,world_id=world.id,scope=scope,attempt_id=event.id,actor_key=actor).accepted
     assert check["efficiency_bp"]==0
+
+
+def test_actual_ability_copy_has_unique_identity_and_cannot_launder_temporary_lease():
+    world,_=world_case()
+    world.world_bible.entities=[template("talent","ability","train")]
+    state=create_initial_world_state(world)
+    state=configure(world,state,"copy",bundle(effects=[{"kind":"copy_asset","template_id":"talent"}]))
+    assert use(world,state,"copy")== (state,None)
+    state=configure(world,state,"lease",bundle(effects=[{"kind":"lease_ability","template_id":"talent","duration_minutes":15}]))
+    state,view=use(world,state,"lease")
+    assert view and e.ability_rule_available(world,state,"hero","train")
+    assert use(world,state,"copy")== (state,None)
+    state=step(world,state,15)
+    assert not e.ability_rule_available(world,state,"hero","train")
+    state=configure(world,state,"grant",bundle(effects=[{"kind":"create_asset","template_id":"talent"}]))
+    state,view=use(world,state,"grant")
+    assert view
+    original,=e.owned_assets(world,state,"hero","talent")
+    state,view=use(world,state,"copy")
+    assert view
+    copies=e.owned_assets(world,state,"hero","talent")
+    assert len(copies)==2 and len({row.ref.storage_key for row,_ in copies})==2
+    assert original[0].ref.storage_key in {row.ref.storage_key for row,_ in copies}
+    state=configure(world,state,"consume",bundle(costs=[{"kind":"consume_asset","template_id":"talent"}],
+        effects=[credit("money",1)]))
+    state,view=use(world,state,"consume")
+    assert view and len(e.owned_assets(world,state,"hero","talent"))==1
+    assert e.ability_rule_available(world,state,"hero","train")
+    trained=step(world,state,train=True)
+    assert trained.entity_attributes["character:hero"]["skill"]==1
+    assert migrate_world_state(world,trained.model_dump(mode="json"))[0]==trained
