@@ -286,3 +286,32 @@ def delegated_utility(world,state,fid,actor,benefit,*,counterparty=None,counterp
     if sponsor==counterparty:
         expected+=counterparty_benefit
     return p.responsibility_weight*loyalty*expected//100
+
+
+def responsibility_view(world,state,source,viewer):
+    """Only the currently authorized source representative can inspect its mandates.
+
+    Merit uses existing audience-scoped OAE evidence; private loyalty, unknown
+    plans, and other organizations' internal accounts are not disclosed.
+    """
+    if not mandates_enabled(world):
+        return []
+    from app.services import oae2_lifecycle as life
+    from app.services.urs_transactions import actor_for
+    from app.services.oae2_opportunity import merit
+    from app.services.oae_organization import organization_roster
+    principal=EntityRef(kind="faction",id=source)
+    groups,_,_=life._replay(world,state)
+    out=[]
+    for key,(_,s) in sorted(entries(world,state).items()):
+        if not any(h.holder==principal for h in s.holders):
+            continue
+        if actor_for(world,state,s,principal,target=s.target.id)!=viewer:
+            continue
+        g=groups[s.target.id]
+        _,offices=organization_roster(world,state,s.target.id)
+        for actor,sponsor in sorted(g.get("delegates",{}).items()):
+            if sponsor==source and actor in offices:
+                out.append({"organization":s.target.id,"actor":actor,"office":offices[actor],
+                    "known_merit":merit(state,s.target.id,actor,viewer=viewer)})
+    return out
