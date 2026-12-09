@@ -89,6 +89,7 @@ export interface MechanismDesign {
   differences: string[];
   offer: { command: string; key: string; action: "create" | "edit"; configuration: Record<string, unknown> } | null;
   model: string;
+  trial?: { status: "accepted" | "blocked" | "not_tested"; message: string } | null;
   world_state?: WorldState;
   usage?: { pending_calls: number; total_estimated_cost_usd: number };
 }
