@@ -85,7 +85,11 @@ export interface MechanismPanelData {
   revision: number;
   available: boolean;
   items: { key: string; name: string; details: string; commands: string[]; editable: boolean;
-    configuration: Record<string, unknown>; count: number; experience: number; last_reward: string | null }[];
+    configuration: Record<string, unknown>; count: number; experience: number; last_reward: string | null;
+    level?: number | null; cooldown_remaining_minutes?: number;
+    required_task?: { id:string;title:string;progress:number|null;required_progress:number;status:string;rewarded:boolean } | null }[];
+  resources?: {id:string;label:string;value:number;unit:string|null}[];
+  abilities?: {id:string;name:string;remaining_minutes:number|null}[];
   family: { template_id: string; remaining_minutes: number }[];
   rewinds: {key:string;name:string;anchor_turn:number|null;remaining:number;max_turn_distance:number;
     pending_usage:boolean;commands:("锚定"|"回溯")[]}[];
