@@ -27,7 +27,7 @@ jobs:
           cache: pip
           cache-dependency-path: apps/api/requirements.txt
       - run: python -m pip install -r requirements.txt
-      - name: D12 D13 scaled batch, long-run compaction and direct regressions
+      - name: D12 D13 scale limits and direct regressions
         run: |
           git rev-parse HEAD
           export EDEN_DATABASE_PATH="$RUNNER_TEMP/eden-oae21-d10-d11.sqlite3"

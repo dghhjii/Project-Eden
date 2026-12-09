@@ -151,3 +151,31 @@ def test_scaled_long_run_bounded_retained_receipts_and_exact_stocks():
     assert migrate_world_state(world,state.model_dump(mode="json"))[0]==state
     print(f"D13 workload: organizations={len(rows)} settlements=72 turns={state.turn_index} "
           f"peak_receipts={peak_receipts} snapshot_bytes={len(state.model_dump_json().encode())} seconds={elapsed:.2f}")
+
+
+def test_dynamic_organization_directory_exceeds_old_16_identity_limit():
+    from app.services import oae2_lifecycle as life
+    from app.services.npl3_spawn import project_world
+    from test_oae2_lifecycle import case as life_case, player, total
+    world,state=life_case("现代企业",autonomous=False)
+    # Four separately reviewed roots. Each root has a maximum of eight children;
+    # the old global limit was sixteen, independent of the root's own cap.
+    b=world.world_bible
+    original=deepcopy(b.mechanics[CONFIG]["organizations"]["guild"])
+    root=deepcopy(b.mechanics[life.CONFIG]["roots"]["guild"])
+    hero=next(c for c in b.characters if c.id=="hero")
+    for i in range(3):
+        fid=f"root-{i}"
+        hero.faction_ids.append(fid)
+        b.factions.append(WorldFaction(id=fid,name=f"母公司{i}",goal="经营",resources=["资金"]))
+        b.mechanics[CONFIG]["organizations"][fid]={**deepcopy(original),"assignments":{"hero":"manager"}}
+        b.mechanics[life.CONFIG]["roots"][fid]=deepcopy(root)
+    state=create_initial_world_state(world,OPENING)
+    before=total(state)
+    for i in range(17):
+        fid=["guild","root-0","root-1","root-2"][i%4]
+        state=player(world,state,f"组织演化 创建 {fid} organization 子公司{i}")
+    assert len(life.records(state))==17
+    assert len(project_world(world,state).world_bible.factions)==21
+    assert total(state)==before
+    assert migrate_world_state(world,state.model_dump(mode="json"))[0]==state

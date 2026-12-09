@@ -341,9 +341,16 @@ def candidate_state(world,previous,state,*,scope):
     order_starts,order_ends=order_history(state)
     active_orders=[s for key,s in order_starts.items() if key not in order_ends]
     committed={p.character_id for p in state.npc_plans if p.status in {"active","paused"}}|{s.actor for s in [*active.values(),*active_orders]}
-    for fid in (fids[offset:]+fids[:offset])[:(4 if limit==1 else 12)]:
+    rotated=fids[offset:]+fids[:offset]
+    occupied=used_factions|{s.faction for s in [*active.values(),*active_orders]}
+    def eligible(fid):
+        return fid not in occupied and state.flags.get(pause_key(fid))!="paused"
+    # Keep the old small-world scan exactly as before. In scaled worlds,
+    # occupied slots do not consume the bounded candidate scan budget.
+    scan=rotated[:4] if limit==1 else [fid for fid in rotated if eligible(fid)][:12]
+    for fid in scan:
         p=configs[fid]
-        if fid in used_factions or any(s.faction==fid for s in [*active.values(),*active_orders]) or state.flags.get(pause_key(fid))=="paused":
+        if not eligible(fid):
             continue
         members,offices=organization_roster(world,state,fid)
         for key,rule in sorted(p.opportunities.items()):
