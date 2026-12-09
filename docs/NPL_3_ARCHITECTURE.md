@@ -308,3 +308,44 @@ NPL3-01 源码/测试冻结 `24d83b3c4d748d3f3dfaf7896520ed29c8bcd797`，[定向
 - [CI 48206933342](https://github.com/dghhjii/Project-Eden/actions/runs/48206933342)，`ef2863f2e8e5922f509005f73399968640612879`，API 14 passed / 0 failed / 1 warning / 4.22s（job 147973072756）；Web typecheck 通过（job 147973073224）。实际保存用例验证三种知情范围、旧收据保留、模型擅自公开拒绝以及 E19/配置兼容。不同 SHA 的测试数字不累加。
 - 新增真实浏览器测试 `apps/web/tests/npl3MechanismFlow.browser.mjs` 与隔离临时 SQLite 后端 `apps/api/tests/npl3_browser_backend.py`。候选 `7c0f10cf67f3b551efa659a94ccff77522d2ac32`，[CI 48207188082](https://github.com/dghhjii/Project-Eden/actions/runs/48207188082) 截至记录时仍在安装浏览器依赖，不能记为通过。仅运行新增浏览器场景；不做全量。
 - 04 下一动作：读取该浏览器运行结果，若有实际失败修复；收口 E01–E20 代表性真实配置→接受→消费者→保存/恢复矩阵以及跨题材、长程与性能证据。现有历史专项可复用作为来源但不能冒充最终 SHA 的整体验收。NPL3 完整功能收口后才集中全量、正式退出；不提前进入 OAE2。
+
+### 13.2 E05 组织成长、E17 回档面板、E10 能力复制与配置目录（2026-12-09）
+
+- 上轮浏览器复测已通过：`6a3a53a1fb1bfbc245640cc554f23f775aeab447` [CI 48207540124](https://github.com/dghhjii/Project-Eden/actions/runs/48207540124)，job 147975134282，1 passed；旧控件定位失败已修复。
+- E05：通用 `member_growth` / `member_delta` 增量反馈，复用已有 GrowthReceipt/RuleActionAcceptance 与 F3 最后一遍反馈管线；只接收真实普通行动/独立正向授权授予的增量，不轮询总余额。必须有审核组织政策、当前及前一快照真实成员身份和管理权限、已审核属性读取授权；只统计两快照共同的合法活着成员，不含自己，不跨组织，不把派生反馈作为新来源，不追发旧增长。与已有亲属反馈共享防递归。组织外 NPC 自主行为并非任意属性写权限。
+- 配置目录：提供经实际消费者校验的订单合同、私有空间/生产配方、生命策略、原生模板、资产/能力、洞察权限及当前有权管理的组织；可见人物、已探索地点、已知事件只给有界身份信息，不传私有事件正文或秘密。模型仍须经过原 typed/F3 许可，不能用目录展示冒充执行；面板读取不再构造完整 AI 目录。有限目录最大48个模板、16个组织、24个在场人物/已探索地点、12条已知事件；超过规划容量仍拒绝，未开发任意世界数据检索。
+- E17：已有存档回档的审核锚点、有效距离、剩余次数、待结算费用阻断及命令，已接入统一面板。临时游戏无回档控制；回档要求玩家二次确认。API 对锚定/回溯返回真实历史，React 直接恢复历史而不是追加废弃时间线的行动。复用原事务/费用保留/请求去重，不新增存储。
+- E10：拥有永久原始能力才可复制，禁止把临时借用的能力洗成永久权限；复制有独立身份，消耗原实例后剩余合法实例仍由实际规则能力门禁消费。已覆盖有效期、未拥有拒绝、实际 F3、迁移。
+- 精确证据：
+  - `2d0ee563187e388eaecfe7a1d8620ce6a75f933b` [CI 48208815375](https://github.com/dghhjii/Project-Eden/actions/runs/48208815375)，job 147979480364，19 passed / 0 failed / 1 warning，4.85s（growth/configuration/checkpoints/lineage）；Web typecheck job 147979479983 PASS。E05 新增实际 saved 中文设计→fake JEV 结构化配置→确认→实际成员增长→反馈→查询→重载。
+  - `0daa1650e4028da976be3593765fa1b9ca7cb238` [CI 48209024747](https://github.com/dghhjii/Project-Eden/actions/runs/48209024747)，job 147980194480，真实 Playwright 浏览器 1 pass / 0 fail。扩展上一成功场景，真实临时 SQLite 上创建/放弃/确认、自动行动、选定知情人、锚定、暂停、重载、取消回溯、确认恢复、历史一致、耗尽次数及重新执行。仅 fake/mock provider、loopback。
+  - `cf753cf95e306565f57d41ec0d6ce37e1616db08` [CI 48209265175](https://github.com/dghhjii/Project-Eden/actions/runs/48209265175)，job 147981020980，3 passed / 0 failed / 15 deselected / 1 warning，2.03s（仅 E10 相关能力/资产用例）；此为本次最后生产/测试/定向工作流候选。不同 SHA 证据不合算成最终全量。
+
+### 13.3 E01–E20 收口索引（当前源码/既有执行证据索引，不等于验收）
+
+以下定位既有实际消费者和代表性测试文件，避免重复开发。除已明确完整接口/浏览器链的项目外，尚须按原退出标准补自然语言→审核→实际执行→查询/呈现→持久化的代表性组合证据；不能仅凭文件存在标全绿。
+
+| 场景 | 现有真实消费者与回归来源（apps/api/tests/） | 收口重点 |
+|---|---|---|
+| E01 | npl3_orders / test_npl3_orders.py（动态成员订单、真实预付/交货/取消） | 中文配置、周期动态员工、保留普通业务 |
+| E02 | npl3_mechanism / test_npl3_mechanism.py（真实规则回执与 event_delta） | 消费金额返利与原子重放 |
+| E03 | npl3_mechanism / test_npl3_mechanism.py（周期、去重、暂停、追赶） | 中文签到、查询与实际周期边界 |
+| E04 | npl3_modifiers / test_npl3_effects.py（真实 progress 100 倍、仍消耗能量） | 配置接口与原生产进度 |
+| E05 | npl3_growth / test_npl3_growth.py、test_npl3_lineage.py | 本轮组织中文 saved 链通过；保留亲属与实际来源、跨题材验证 |
+| E06 | npl3_effects / test_npl3_effects.py（权重保底、真实发奖） | 中文提议与重载后不重抽 |
+| E07 | npl3_effects / test_npl3_effects.py（原子实际转换 HTTP） | 中文多输入输出配置 |
+| E08 | npl3_effects / test_npl3_effects.py（实际资源/资产消耗与属性转换） | 明确合法源和实际消耗 |
+| E09 | npl3_effects / test_npl3_effects.py（经验等级阈值、任务增长、真实解锁） | 配置→实际等级与能力消费 |
+| E10 | npl3_effects / test_npl3_effects.py（本轮永久能力复制实际 F3） | 中文配置与保存重载，不复制未授权/租期 |
+| E11 | npl3_spawn / test_npl3_spawn.py（唯一人物/组织/地点、F6/OAE） | 审核模板中文配置与重复容量 |
+| E12 | npl3_insight / test_npl3_insight.py、test_npl3_advanced.py | 授权读取与拒绝、私密呈现 |
+| E13 | npl3_advanced / test_npl3_advanced.py（真实求解分支预览 HTTP） | 中文配置、只读不预测 RNG |
+| E14 | npl3_spaces / test_npl3_spaces.py（私有库存与真实生产） | 目录配方、实际库存守恒、保存 |
+| E15 | npl3_advanced / test_npl3_advanced.py（真实地点及访问） | 中文合法地点绑定、实际传送 |
+| E16 | npl3_life / test_npl3_life.py（真实死亡/恢复、年龄寿命） | 审核生命策略、死后复活与保护 |
+| E17 | npl3_checkpoints / test_npl3_checkpoints.py、npl3MechanismFlow.browser.mjs | 本轮真实保存/API/浏览器链通过；仅审核的完整回档策略，保存费用账本 |
+| E18 | npl3_modifiers / test_npl3_effects.py（实际概率参数、重放、暂停） | 中文概率修正与真实求解 |
+| E19 | npl3_automation / test_npl3_automation.py、npl3MechanismFlow.browser.mjs | 已有中文 saved/ephemeral 与真实浏览器链；每次玩家明确触发 |
+| E20 | npl3_mechanism / test_npl3_mechanism.py、test_npl3_effects.py（同账户重绑定、叠加/互斥、非递归） | 中文多个配置与有限联动、异常保存 |
+
+下一步以一个共享的 saved HTTP 端到端场景驱动器复用各既有 fixture 和真实断言，不开发二十套专属系统或预制模板。先补剩余实际配置链与依赖/能力授权边界，再统一跨题材、长程和性能检查。全量仅在 NPL3 完整功能收口后运行；OAE2 仍未开始。
