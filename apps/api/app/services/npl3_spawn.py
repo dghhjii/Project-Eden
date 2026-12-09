@@ -63,7 +63,7 @@ def _profiles(spec):
 
 
 def templates(world):
-    from app.services.npl3_mechanism import digest,player
+    from app.services.npl3_mechanism import digest
     from app.services.world_profile import resolve_world_profile
     rows=[e for e in world.world_bible.entities if e.ref.kind==KIND or CONFIG in e.components]
     if not rows:
@@ -85,7 +85,10 @@ def templates(world):
                 or len(entity.ref.id)>64):
             raise ValueError("runtime template must be reviewed")
         spec=Template.model_validate(entity.components[CONFIG].data)
-        if spec.owner_id!=player(world) or not (spec.characters or spec.faction or spec.location):
+        # Authored templates may grant a bounded native activation to an
+        # existing NPC. Player-created runtime mechanisms cannot impersonate
+        # that owner (the existing NPL3 admission path enforces player-only).
+        if spec.owner_id not in {c.id for c in base["characters"]} or not (spec.characters or spec.faction or spec.location):
             raise ValueError("invalid runtime template owner or empty batch")
         if (spec.organization is not None)!=(spec.faction is not None):
             raise ValueError("new faction requires reviewed organization policy")
@@ -215,6 +218,10 @@ def validate_snapshot(world,state):
                     or hits[0].actor_ref is None or hits[0].actor_ref.kind!=kind
                     or hits[0].source_action_id!=event_id):
                 raise ValueError("runtime activation receipt mismatch")
+            if kind=="custom_mechanism":
+                if (hits[0].known_by_character_ids!=[spec.owner_id]
+                        or EntityRef(kind="character",id=spec.owner_id) not in hits[0].target_refs):
+                    raise ValueError("runtime activation owner receipt mismatch")
             if kind==KIND:
                 expected_known=[spec.owner_id,*[p for p in record.source_parent_ids if p!=spec.owner_id],*[c.id for c in spec.characters]]
                 if (hits[0].actor_ref!=entity.ref or hits[0].known_by_character_ids!=expected_known
@@ -293,11 +300,22 @@ def validate_step(world,mechanism,step):
             or mechanism.bundle is None or len(mechanism.bundle.effects)!=1
             or mechanism.bundle.effects[0].kind!="spawn_group"
             or mechanism.bundle.rewards is not None or mechanism.bundle.growth is not None):
-        raise ValueError("runtime activation requires isolated reviewed player template")
+        raise ValueError("runtime activation requires isolated reviewed owner template")
     spec=entry[1]
     trigger=mechanism.trigger
+    from app.services.npl3_mechanism import player
     if trigger.kind=="manual":
+        if mechanism.owner_id!=player(world):
+            raise ValueError("manual runtime activation is player scoped")
         return
+    if trigger.kind in {"delay","condition"}:
+        # One-shot reviewed identities only. No new scheduler or arbitrary
+        # generation, and no bypass of the distinct two-parent birth path.
+        if mechanism.max_executions!=1 or spec.parents:
+            raise ValueError("scheduled activation requires a one-shot non-family template")
+        return
+    if mechanism.owner_id!=player(world):
+        raise ValueError("event-driven birth currently requires player owner")
     if (trigger.kind!="event" or trigger.event_type!="rule_action" or trigger.event_outcome!="success"
             or not trigger.event_rule_id or spec.faction is not None or spec.organization is not None
             or spec.location is not None or spec.tasks):
@@ -321,7 +339,7 @@ def activate(world,state,owner,step,identity,*,receipt=None,mechanism_id=None):
     from app.services.world_profile import resolve_world_profile
     from app.services.oae_operations import append_receipt
     from app.services.oae_organization import policies,organization_roster
-    from app.services.npl3_mechanism import configs
+    from app.services.npl3_mechanism import configs,player
     mechanism=configs(world,state).get(mechanism_id)
     if mechanism is None:
         raise ValueError("runtime activation mechanism missing")
@@ -363,13 +381,26 @@ def activate(world,state,owner,step,identity,*,receipt=None,mechanism_id=None):
         source_action_id=receipt.action_id
         source_mechanism_id=mechanism_id
         source_parent_ids=sorted(parent_ids)
-    elif trigger.kind!="manual":
+    elif trigger.kind not in {"manual","delay","condition"}:
         raise ValueError("unsupported runtime activation trigger")
     entity,spec,fp=templates(world)[step.template_id]
     if owner!=spec.owner_id or _record(state,(entity,spec,fp)) is not None:
         raise ValueError("runtime activation already used or wrong owner")
-    if len(state.tasks)+len(spec.tasks)>100 or any(t.location_id!=state.current_location_id for t in spec.tasks):
-        raise ValueError('runtime initial tasks require actual current location and capacity')
+    if owner==player(world):
+        owner_location=state.current_location_id
+    else:
+        # An NPC acts at its authoritative location, not wherever the player
+        # happens to be. The scheduler has already checked the owner's life,
+        # trigger, acquisition and execution budget.
+        if trigger.kind not in {"delay","condition"}:
+            raise ValueError("NPC activation requires an authorized scheduled trigger")
+        locations=[p.location_id for p in state.npc_presence if p.character_id==owner]
+        if len(locations)!=1 or locations[0] is None:
+            raise ValueError("NPC activation requires actual owner presence")
+        owner_location=locations[0]
+    if (len(state.tasks)+len(spec.tasks)>100
+            or any(t.location_id!=owner_location for t in spec.tasks)):
+        raise ValueError('runtime initial tasks require actual owner location and capacity')
     event_id=_event_id(world,entity,identity)
     from app.services.opportunity_rules import clock
     record=Activation(fingerprint=fp,turn=state.turn_index,activated_minute=clock(state),receipt=identity,event_id=event_id,
@@ -403,7 +434,7 @@ def activate(world,state,owner,step,identity,*,receipt=None,mechanism_id=None):
         participant_character_ids=[*source_parent_ids,*[c.id for c in spec.characters]],
         known_by_character_ids=[owner,*[p for p in source_parent_ids if p!=owner],*[c.id for c in spec.characters]],
         caused_by_event_ids=[source_event_id] if source_event_id else [],
-        source_action_id=event_id,location_id=receipt.location_id if source_event_id else state.current_location_id,
+        source_action_id=event_id,location_id=receipt.location_id if source_event_id else owner_location,
         day_index=state.day_index,minute_of_day=state.minute_of_day,world_time=state.world_time)
     append_receipt(state,event)
     from app.services.npl3_mechanism import digest
