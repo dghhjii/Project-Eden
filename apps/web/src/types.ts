@@ -480,6 +480,7 @@ export interface SessionTurnResult {
   state_warnings: string[];
   model: string;
   turn_index: number;
+  rewind_history?: string[] | null;
 }
 
 export interface SessionSummary {
