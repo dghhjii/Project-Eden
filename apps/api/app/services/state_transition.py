@@ -1069,6 +1069,20 @@ class StateTransitionService:
             return current_state, None
 
     @staticmethod
+    def apply_oae2_politics(world,previous_state,current_state,proposal,*,scope):
+        from app.services.oae2_politics import candidate_state
+        if _historical_event_rejection(current_state) is not None:
+            return current_state,None
+        try:
+            expected,event=candidate_state(world,previous_state,current_state,proposal,scope=scope)
+            validate_extension_entity_states(world,expected)
+            if _historical_event_rejection(expected) is not None:
+                return current_state,None
+            return expected,event
+        except (ValueError,TypeError,KeyError,AttributeError,StopIteration):
+            return current_state,None
+
+    @staticmethod
     def apply_oae2_membership(world,previous_state,current_state,*,player_action=None):
         from app.services.oae2_membership import autonomous_candidate,parse_command,settle,_player
         try:
