@@ -1,5 +1,11 @@
 # Project Eden — ACTIVE_WORK
 
+## 2026-12-09 — OAE2 D03 TARGETED_ACCEPTED / D04 READY
+- 唯一分支 `oae2/dynamic-organizations-20261209`；D03 接续 `2fdc340433a6068eb402e023814f1e69c392b12d`，最终源码/测试/工作流候选 `83b5fcc333772a916e6437ab0d8fe7e4589bd257`，此后仅文档，以实际远端 HEAD 为准。
+- D03 实现审核 PoliticalPolicy、主观利益/野心/风险决策与真实权力竞争，复用 F6/OAE 效用、D01/D02 真实支持、URE 精确概率和重放、F3/F4/SQLite。八项场景权重含本人知悉的已接受情报；成功/失败真实转移影响力，零影响力可承担凝聚力损失；防重复计权、秘密泄漏给无关角色、伪造候选和重放。无新数据库/时钟/模型，旧世界默认不启用。D03 不越权修改职位或库存，任免/提案/表决与权力交接留 D04，长期谋划留 D05。
+- [CI 48239962325](https://github.com/dghhjii/Project-Eden/actions/runs/48239962325)：`81f650eed3d5787514e9c4ac134161bd16ef4b60`，70 passed/0 failed/1 warning，11.82s（D03 与 D01/D02/OAE 直接回归）；[CI 48240261676](https://github.com/dghhjii/Project-Eden/actions/runs/48240261676)：`f927bed997184ec0b556599bca88c76e36d38e35`，10 passed/0 failed/1 warning，1.85s；[CI 48240514621](https://github.com/dghhjii/Project-Eden/actions/runs/48240514621)：最终候选精确 SHA，11 passed/0 failed/1 warning，1.94s。各次证据不累加为全量。
+- 下一唯一动作 D04 提案、表决、人事任免及合法夺权；完整 OAE2 后才全量。未执行全量、前端、Windows、真实 provider/真实玩家存档验收，未合并 main。详见 docs/OAE_2_ARCHITECTURE.md §8。
+
 ## 2026-12-09 — OAE2 D02 TARGETED_ACCEPTED / D03 READY
 - 接续唯一分支 `oae2/dynamic-organizations-20261209`，D01 起点 `b6a1768e5cabbf5389ab35c81bd541c1b204dd08`。D02 源码/测试/工作流最终候选 `689232e9f5972777cac5268caae9ce5c0da1935a`，此后仅文档。以实际远端 HEAD 为准。
 - D02：审核 RootPolicy.membership；NPC 自主邀请、独立接受/拒绝、重复邀请和拒绝冷却、真实加入/退出/多重成员/倒戈撤职、外部或成员秘密支持/撤回、双边临时联盟与解盟/到期。D01/D02 按时间顺序统一重放成员/职位变化；复用 FactionState、现有 F6 有向关系、F3/F4/SQLite。支持与制度权限分离；power_profile 新增真实支持和联盟数，玩家仅获本人知情记录。每接受回合最多一项组织结构或社会操作、最多8待回应提议/128社会回执；固定 N03 及 NPL3 交易代表绑定保守保护；动态负责人离职需先交接。旧世界默认不启用新政策；WCS/UI2 后续完善。
