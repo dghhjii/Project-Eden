@@ -14,7 +14,7 @@ KIND="oae_opportunity"
 STATE="eden_oae2_opportunity_receipt"
 PREFIX="oae2-work-"
 MAX_RECEIPTS=128
-MAX_ACTIVE=8
+MAX_ACTIVE=16
 WorkAction=Literal["other","trade","internal_reform","mobilization","intelligence","diplomacy"]
 
 
@@ -85,9 +85,9 @@ def records(state):
         if row.ref.id!=identity(r) or r.turn>state.turn_index or r.minute>clock(state):
             raise ValueError("invalid opportunity identity")
         result.append(r)
-    if len(result)>MAX_RECEIPTS or len({r.turn for r in result})!=len(result):
+    if len(result)>MAX_RECEIPTS or len({(r.turn,r.faction) for r in result})!=len(result) or len({(r.turn,r.actor) for r in result})!=len(result):
         raise ValueError("opportunity receipt capacity")
-    return sorted(result,key=lambda r:r.turn)
+    return sorted(result,key=lambda r:(r.turn,r.faction,r.actor))
 
 
 def history(state):
@@ -126,9 +126,9 @@ def runtime_definitions(world,state):
         provenance=EntityProvenance(note="F3 accepted organization opportunity")) for r in records(state)]
 
 
-def validate_continuation(before,after,*,scope=None):
+def validate_continuation(before,after,*,scope=None,batch_limit=1):
     old,new=records(before),records(after)
-    if new[:len(old)]!=old or len(new)-len(old)>1 or any(r.turn!=after.turn_index for r in new[len(old):]):
+    if new[:len(old)]!=old or len(new)-len(old)>batch_limit or any(r.turn!=after.turn_index for r in new[len(old):]):
         raise ValueError("opportunity history cannot be rewritten")
     if scope is not None and any(r.stage in {"success","failure"} and r.scope!=list(scope) for r in new[len(old):]):
         raise ValueError("opportunity replay scope mismatch")
@@ -139,7 +139,8 @@ def merit(state,faction,actor,*,viewer=None):
     points=sum(r.merit for r in records(state) if r.faction==faction and r.actor==actor
         and r.stage in {"success","failure"} and (viewer is None or viewer in r.audience))
     from app.services.oae2_order_opportunity import earned_points
-    return max(-1000,min(1000,points+earned_points(state,faction,actor,viewer)))
+    from app.services.oae2_compaction import points as compacted_points
+    return max(-1000,min(1000,points+earned_points(state,faction,actor,viewer)+compacted_points(state,faction,actor,viewer)))
 
 
 def merit_bonus(state,faction,actor,viewer,weight):
@@ -276,10 +277,14 @@ def candidate_state(world,previous,state,*,scope):
     raw=world.world_bible.mechanics.get("eden_oae_organizations",{}).get("organizations",{})
     from app.services.oae2_order_opportunity import records as order_records,history as order_history
     journal=records(state)
-    if (not journal and not any(isinstance(p,dict) and p.get("opportunities") for p in raw.values())
-            or any(r.turn==state.turn_index for r in [*journal,*order_records(state)])):
+    if not journal and not any(isinstance(p,dict) and p.get("opportunities") for p in raw.values()):
         return state,None
     world=project_world(world,state)
+    from app.services.oae2_batch import batch_limit, used_this_turn, active_limit
+    limit=batch_limit(world)
+    used,used_factions,used_actors=used_this_turn(world,state)
+    if used>=limit:
+        return state,None
     configs=policies(world)
     starts,ends=history(state)
     active={k:s for k,s in starts.items() if k not in ends}
@@ -293,6 +298,8 @@ def candidate_state(world,previous,state,*,scope):
             opportunity=s.opportunity,location=s.location,stage=stage,project=identity(s),
             configuration=s.configuration,office=s.office,**kw)
     for key,s in sorted(active.items(),key=lambda item:(item[1].turn,item[0])):
+        if s.faction in used_factions or s.actor in used_actors:
+            continue
         p=configs.get(s.faction)
         rule=p.opportunities.get(s.opportunity) if p else None
         office=organization_roster(world,state,s.faction)[1].get(s.actor) if p and not retired(state,s.faction) else None
@@ -323,7 +330,7 @@ def candidate_state(world,previous,state,*,scope):
         r.merit=points
         r.proof=proof
         return _append(world,state,r)
-    if (len(active)>=MAX_ACTIVE or len(journal)+len(active)+2>MAX_RECEIPTS
+    if (len(active)>=active_limit(world,MAX_ACTIVE,8) or len(journal)+len(active)+2>MAX_RECEIPTS
             or len(state.entity_states)+len(active)+2>2000):
         return state,None
     fids=sorted(fid for fid,p in configs.items() if p.opportunities and not retired(state,fid))
@@ -334,9 +341,16 @@ def candidate_state(world,previous,state,*,scope):
     order_starts,order_ends=order_history(state)
     active_orders=[s for key,s in order_starts.items() if key not in order_ends]
     committed={p.character_id for p in state.npc_plans if p.status in {"active","paused"}}|{s.actor for s in [*active.values(),*active_orders]}
-    for fid in (fids[offset:]+fids[:offset])[:4]:
+    rotated=fids[offset:]+fids[:offset]
+    occupied=used_factions|{s.faction for s in [*active.values(),*active_orders]}
+    def eligible(fid):
+        return fid not in occupied and state.flags.get(pause_key(fid))!="paused"
+    # Keep the old small-world scan exactly as before. In scaled worlds,
+    # occupied slots do not consume the bounded candidate scan budget.
+    scan=rotated[:4] if limit==1 else [fid for fid in rotated if eligible(fid)][:12]
+    for fid in scan:
         p=configs[fid]
-        if any(s.faction==fid for s in [*active.values(),*active_orders]) or state.flags.get(pause_key(fid))=="paused":
+        if not eligible(fid):
             continue
         members,offices=organization_roster(world,state,fid)
         for key,rule in sorted(p.opportunities.items()):
@@ -348,7 +362,7 @@ def candidate_state(world,previous,state,*,scope):
                 continue
             for actor in sorted(members)[:32]:
                 person=people[actor]
-                if (actor==player or actor in busy or actor in committed or person.simulation_tier=="background"
+                if (actor==player or actor in used_actors or actor in busy or actor in committed or person.simulation_tier=="background"
                         or dead(world,state,actor) or _location(world,state,actor)!=rule.location_id
                         or not operation_allowed(world,state,fid,actor,rule.action,debits=rule.inputs)):
                     continue

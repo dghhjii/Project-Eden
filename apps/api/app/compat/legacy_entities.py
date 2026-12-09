@@ -185,6 +185,8 @@ def build_legacy_entity_catalog(world: WorldDefinition, state: WorldState | None
         definitions.extend(order_opportunity_definitions(world,state))
         from app.services.oae2_authority import runtime_definitions as authority_definitions
         definitions.extend(authority_definitions(world,state))
+        from app.services.oae2_compaction import runtime_definitions as compacted_definitions
+        definitions.extend(compacted_definitions(world,state))
         from app.services.npl3_effects import runtime_assets, runtime_attribute_checkpoints
         definitions.extend(runtime_assets(world,state))
         definitions.extend(runtime_attribute_checkpoints(world,state))
@@ -229,8 +231,12 @@ def validate_extension_entity_states(
     validate_opportunity(world,state)
     from app.services.oae2_order_opportunity import validate_snapshot as validate_order_opportunity
     validate_order_opportunity(world,state)
+    from app.services.oae2_batch import validate_snapshot as validate_economic_batch
+    validate_economic_batch(world,state)
     from app.services.oae2_authority import validate_snapshot as validate_authority
     validate_authority(world,state)
+    from app.services.oae2_compaction import validate_snapshot as validate_compacted
+    validate_compacted(world,state)
     if not world.world_bible.entities and not state.entity_states:
         return []
     from app.services.ure_cohort_initialization import validate_cohort_snapshot

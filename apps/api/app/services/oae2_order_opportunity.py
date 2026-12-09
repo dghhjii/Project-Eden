@@ -13,7 +13,7 @@ KIND="oae_order_opportunity"
 STATE="eden_oae2_order_opportunity_receipt"
 PREFIX="oae2-order-work-"
 MAX_RECEIPTS=64
-MAX_ACTIVE=4
+MAX_ACTIVE=8
 
 
 class OrderOpportunityPolicy(DomainModel):
@@ -63,9 +63,9 @@ def records(state):
         if row.ref.id!=identity(r) or r.turn>state.turn_index or r.minute>clock(state):
             raise ValueError("invalid order opportunity identity")
         rows.append(r)
-    if len(rows)>MAX_RECEIPTS or len({r.turn for r in rows})!=len(rows):
+    if len(rows)>MAX_RECEIPTS or len({(r.turn,r.faction) for r in rows})!=len(rows) or len({(r.turn,r.actor) for r in rows})!=len(rows):
         raise ValueError("order opportunity capacity")
-    return sorted(rows,key=lambda r:r.turn)
+    return sorted(rows,key=lambda r:(r.turn,r.faction,r.actor))
 
 
 def history(state):
@@ -113,9 +113,9 @@ def runtime_definitions(world,state):
         provenance=EntityProvenance(note="F3 accepted funded order opportunity")) for r in records(state)]
 
 
-def validate_continuation(before,after):
+def validate_continuation(before,after,*,batch_limit=1):
     old,new=records(before),records(after)
-    if new[:len(old)]!=old or len(new)-len(old)>1 or any(r.turn!=after.turn_index for r in new[len(old):]):
+    if new[:len(old)]!=old or len(new)-len(old)>batch_limit or any(r.turn!=after.turn_index for r in new[len(old):]):
         raise ValueError("order opportunity history cannot be rewritten")
 
 
@@ -204,10 +204,14 @@ def candidate_state(world,previous,state):
         return state,None
     raw=world.world_bible.mechanics.get("eden_oae_organizations",{}).get("organizations",{})
     journal=records(state)
-    if (not journal and not any(isinstance(p,dict) and p.get("order_opportunities") for p in raw.values())
-            or any(r.turn==state.turn_index for r in [*journal,*work_records(state)])):
+    if not journal and not any(isinstance(p,dict) and p.get("order_opportunities") for p in raw.values()):
         return state,None
     world=project_world(world,state)
+    from app.services.oae2_batch import batch_limit, used_this_turn, active_limit
+    limit=batch_limit(world)
+    used,used_factions,used_actors=used_this_turn(world,state)
+    if used>=limit:
+        return state,None
     configs=_configurations(world)
     orgs=policies(world)
     starts,ends=history(state)
@@ -219,6 +223,8 @@ def candidate_state(world,previous,state):
         "npc_action","npc_interaction","rule_action","faction_action"} for a in e.participant_character_ids}
     for key,s in sorted(active.items(),key=lambda x:(x[1].turn,x[0])):
         entity,spec,fp,rule,merit_rule,commitment=configs[s.contract]
+        if {s.faction,spec.buyer_faction}&used_factions or {s.actor,spec.buyer_actor}&used_actors:
+            continue
         if s.configuration!=commitment:
             raise ValueError("standing order review changed")
         book=_book(state,entity,fp)
@@ -262,7 +268,7 @@ def candidate_state(world,previous,state):
             order=s.order,quantity=s.quantity,configuration=s.configuration,stage=stage,
             project=key,revenue=revenue,net=net,merit=points,audience=audience)
         return _append(world,result,r,rule)
-    if (len(active)>=MAX_ACTIVE or len(journal)+len(active)+2>MAX_RECEIPTS
+    if (len(active)>=active_limit(world,MAX_ACTIVE,4) or len(journal)+len(active)+2>MAX_RECEIPTS
             or len(state.entity_states)+len(active)+3>2000):
         return state,None
     wstarts,wends=work_history(state)
@@ -273,7 +279,8 @@ def candidate_state(world,previous,state):
     account_defs=resolve_world_profile(world.world_bible).rule_package
     for key,(entity,spec,fp,rule,merit_rule,commitment) in sorted(configs.items()):
         fid,actor,buyer,buyer_actor=spec.seller_faction,spec.seller_actor,spec.buyer_faction,spec.buyer_actor
-        if (actor==player or buyer_actor==player or actor in committed or actor in busy or buyer_actor in busy
+        if ({fid,buyer}&used_factions or {actor,buyer_actor}&used_actors
+                or actor==player or buyer_actor==player or actor in committed or actor in busy or buyer_actor in busy
                 or people[actor].simulation_tier=="background" or people[buyer_actor].simulation_tier=="background"
                 or dead(world,state,actor) or dead(world,state,buyer_actor)
                 or retired(state,fid) or retired(state,buyer)

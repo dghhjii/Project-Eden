@@ -482,6 +482,9 @@ def _turn_rejected_http_error(error: TurnRejected) -> HTTPException:
 
 
 def _ephemeral_snapshot(world, state):
+    from app.services.oae2_compaction import has_base
+    if has_base(state):
+        raise HTTPException(status_code=409, detail="压缩的组织事实必须来自正式存档。")
     from app.services.npl3_loop_memory import ARCHIVE
     if any(ARCHIVE in row.components for row in state.entity_states):
         raise HTTPException(status_code=409,detail="跨时间线记忆必须来自正式存档，临时快照不能提交轮回档案。")
@@ -960,6 +963,7 @@ async def _create_session_turn(session_id, request):
         raise HTTPException(status_code=409, detail="规划必须走只读入口。")
     if candidate.runtime_metadata is None:
         raise RuntimeError("Saved turn candidate has no runtime metadata")
+    compacted_state = []
     next_history = [*session["history"], "已确认自定义机制配置" if player_action.strip().startswith("机制 配置 ") else player_action]
     try:
         turn_index = append_turn(
@@ -968,6 +972,7 @@ async def _create_session_turn(session_id, request):
             turn=candidate.turn,
             history=next_history,
             world_state=candidate.world_state,
+            committed_compacted_state=compacted_state,
             expected_turn_count=session["turn_count"],
             request_id=request.request_id,
             director_preference=request.director_preference,
@@ -1008,14 +1013,15 @@ async def _create_session_turn(session_id, request):
         return SessionTurnResponse(turn=restored["current_turn"],world_state=restored["world_state"],
             session_id=session_id,turn_index=0,model=candidate.model,cache=candidate.cache,
             rewind_history=restored["history"])
+    committed_state = compacted_state[0] if compacted_state else candidate.world_state
     return SessionTurnResponse(
         turn=candidate.turn,
-        world_state=candidate.world_state,
+        world_state=committed_state,
         state_warnings=candidate.state_warnings,
         npl_composition_observations=list(candidate.npl_composition_observations),
         model=candidate.model,
         cache=candidate.cache,
-        recipe_proposal=(issue_recipe_offer(session["world"], candidate.world_state,
+        recipe_proposal=(issue_recipe_offer(session["world"], committed_state,
                                              candidate.route_decision.recipe_proposal,
                                              scope=_saved_option_scope(session_id, session))
                          if candidate.route_decision is not None else None),

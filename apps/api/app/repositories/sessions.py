@@ -404,6 +404,7 @@ def append_turn(
     graded_audits: tuple[GradedAuditCapture, ...] = (),
     contest_audits: tuple[ContestAuditCapture, ...] = (),
     composition_audits: tuple = (),
+    committed_compacted_state: list[WorldState] | None = None,
 ) -> int | None:
     request_hash = (_request_hash(player_action, director_preference, structured_action, director_style)
                     if request_id is not None else None)
@@ -466,11 +467,15 @@ def append_turn(
         from app.services.oae2_campaign import validate_continuation as validate_campaign_continuation
         validate_campaign_continuation(previous_state,projected_state)
         from app.services.oae2_opportunity import validate_continuation as validate_opportunity_continuation
-        validate_opportunity_continuation(previous_state,projected_state,scope=("saved",session_id))
+        from app.services.oae2_batch import batch_limit
+        economic_limit=batch_limit(world_for_state)
+        validate_opportunity_continuation(previous_state,projected_state,scope=("saved",session_id),batch_limit=economic_limit)
         from app.services.oae2_order_opportunity import validate_continuation as validate_order_opportunity_continuation
-        validate_order_opportunity_continuation(previous_state,projected_state)
+        validate_order_opportunity_continuation(previous_state,projected_state,batch_limit=economic_limit)
         from app.services.oae2_authority import validate_continuation as validate_authority_continuation
         validate_authority_continuation(previous_state,projected_state)
+        from app.services.oae2_compaction import validate_continuation as validate_compaction, compact_saved_state
+        validate_compaction(previous_state,projected_state)
         automatic_loop=any(p.reset_trigger is not None for p in rewind_policies(world_for_state).values())
         if automatic_loop:
             validate_loop_binding(connection,session_id,world_for_state,previous_state)
@@ -508,6 +513,11 @@ def append_turn(
             connection, session_id, next_turn_index, existing, projected_state, contest_audits,
             structured_action=structured_action, player_action=player_action,
             composition_present=_is_composition_turn(projected_state, next_turn_index))
+        compacted = False
+        if not (graded_audits or contest_audits or composition_audits):
+            compacted_state = compact_saved_state(world_for_state, projected_state)
+            compacted = compacted_state is not projected_state
+            projected_state = compacted_state
         from app.services.turn_state_commitment import build_state_commitment
         world_id = _world_id_of(existing["world_json"])
         # Private per-turn post-state evidence (schema 10). Computed under this
@@ -584,6 +594,8 @@ def append_turn(
                 invalidate_database_generation()
                 return 0
 
+    if compacted and committed_compacted_state is not None:
+        committed_compacted_state.append(projected_state)
     return next_turn_index
 
 
