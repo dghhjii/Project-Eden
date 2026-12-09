@@ -1,0 +1,138 @@
+"""R05A: standing distributions from actual AME transactions, no fake profits."""
+from fractions import Fraction
+import pytest
+
+from app import main as api
+from app.schemas import CacheMetrics, StateDelta, WorldState
+from app.services import ame_market as ame, urs_rights as u, urs_capital as cap
+from app.services import urs_transactions as tx
+from app.services.state_engine import create_initial_world_state
+from app.services.state_transition import StateTransitionService as F3, migrate_world_state
+from app.repositories.sessions import create_session,get_session
+from test_urs_integration import H,M,G,B,amount
+from test_urs_rights import pool as rights_pool
+from test_ame_market import case as market_case, base, pool as market_pool, advance
+from test_oae_operations import primary,OPENING
+from test_local_npc_behavior import offline
+
+
+def case(**overrides):
+    spec=base(period_minutes=60,base_price=10,min_price=10,max_price=10,
+        traders=[dict(faction="guild",actor="worker",side="sell",quantity=10,limit_price=1,unit_value=2)])
+    spec.update(overrides)
+    world,_=market_case(spec)
+    world.world_bible.entities.append(rights_pool("equity",G,[(H,60),(M,40)],
+        ["ownership","vote","revenue"],cash_attribute="money",representatives={"guild":"manager"},
+        standing_distribution={"market":"local","rate_bp":5000,"cash_reserve":20,"max_payment":100}))
+    return world,create_initial_world_state(world,OPENING)
+
+
+def payout(world,before,minutes=15):
+    candidate=primary(world,before,minutes)
+    out,event=F3.apply_urs_capital(world,before,candidate)
+    cap.validate_continuation(world,before,out)
+    assert migrate_world_state(world,out.model_dump(mode="json"))[0]==out
+    return out,event
+
+
+def total(world,state):
+    return sum(amount(state,r) for r in (H,M,G,B))+market_pool(world,state).cash
+
+
+def test_real_market_margin_drives_repeated_passive_shareholder_income():
+    world,start=case()
+    assert u.direct_fraction(world,start,H,G,"ownership")==Fraction(3,5)
+    market=advance(world,start,60)
+    assert market_pool(world,market).last.trades["guild"].net==48
+    assert amount(market,G)==amount(start,G)+60
+    assert cap._payment(market,"equity") is None
+    out,event=payout(world,market)
+    assert event is not None
+    r=cap._payment(out,"equity")
+    assert r.amount==24 and r.paid=={"character:hero":14,"character:mira":10}
+    assert amount(out,H)==amount(start,H)+14
+    assert amount(out,G)==amount(market,G)-24
+    assert total(world,out)==total(world,start)
+    unchanged,event=payout(world,out)
+    assert event is None and cap._payment(unchanged,"equity")==r
+    later=advance(world,unchanged,30)
+    assert market_pool(world,later).last.period==2
+    out2,event=payout(world,later)
+    assert event is not None and cap._payment(out2,"equity").cumulative==40
+    assert amount(out2,H)==amount(start,H)+24
+    assert total(world,out2)==total(world,start)
+
+
+def test_actual_outward_cashflow_is_deducted_and_reserve_is_preserved():
+    world,start=case(cash_flows=[dict(faction="guild",actor="worker",direction="faction_to_market",amount=18)])
+    market=advance(world,start,60)
+    r=market_pool(world,market).last
+    assert r.trades["guild"].net==48
+    assert r.changes["guild"].cash==42
+    out,event=payout(world,market)
+    assert event and cap._payment(out,"equity").amount==15
+    assert amount(out,G)>=20
+    assert total(world,out)==total(world,start)
+
+
+def test_no_unrealized_profit_or_forged_source():
+    world,start=case(demand=0)
+    market=advance(world,start,60)
+    state,event=payout(world,market)
+    assert event is None and cap._payment(state,"equity") is None
+    assert amount(state,H)==amount(start,H)
+
+
+def test_reject_duplicate_payment_and_forged_balance_in_cas():
+    world,start=case()
+    market=advance(world,start,60)
+    out,event=payout(world,market)
+    assert event
+    forged=out.model_copy(deep=True)
+    forged.entity_attributes[H.storage_key]["money"]+=1
+    with pytest.raises(ValueError,match="conserved"):
+        cap.validate_continuation(world,market,forged)
+    erased=out.model_copy(deep=True)
+    row=next(x for x in erased.entity_states if x.ref.kind==u.KIND)
+    row.components[u.STATE].data.pop("capital")
+    with pytest.raises(ValueError,match="deleted"):
+        cap.validate_continuation(world,out,erased)
+
+
+def test_reject_subsidy_as_distributable_earnings():
+    with pytest.raises(ValueError,match="without subsidy"):
+        case(cash_flows=[dict(faction="guild",actor="worker",direction="market_to_faction",amount=20)])
+
+
+@pytest.mark.parametrize("saved",[False,True])
+def test_http_passive_shareholder_income_without_office(offline,monkeypatch,saved):
+    world,state=case()
+    ticks=iter([60,15,15])
+    async def story(*args,**kwargs):
+        return OPENING,StateDelta(time_advance_minutes=next(ticks)),"local-fallback",CacheMetrics()
+    monkeypatch.setattr(api,"direct_story_turn",story)
+    if saved:
+        sid=create_session(world,OPENING)["session_id"]
+        state=get_session(sid)["world_state"]
+        endpoint=f"/api/sessions/{sid}/turns"
+    else:
+        endpoint="/api/game/turn"
+    initial=amount(state,H)
+    def call():
+        nonlocal state
+        body={"player_action":"观察","director_preference":"no_intervention"}
+        if not saved:
+            body.update(world=world.model_dump(mode="json"),world_state=state.model_dump(mode="json"))
+        r=offline.post(endpoint,json=body)
+        assert r.status_code==200,r.text
+        state=WorldState.model_validate(r.json()["world_state"])
+        return r.json()
+    call()
+    assert amount(state,H)==initial
+    call()
+    assert amount(state,H)==initial+14
+    assert cap._payment(state,"equity").amount==24
+    call()
+    assert amount(state,H)==initial+14
+    if saved:
+        assert get_session(sid)["world_state"]==state
