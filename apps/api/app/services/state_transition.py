@@ -1069,6 +1069,23 @@ class StateTransitionService:
             return current_state, None
 
     @staticmethod
+    def apply_oae2_order_opportunity(world,previous_state,current_state):
+        from app.services.oae2_order_opportunity import candidate_state
+        from app.services.npl3_orders import validate_snapshot as validate_orders
+        if _historical_event_rejection(current_state) is not None:
+            return current_state,None
+        try:
+            expected,event=candidate_state(world,previous_state,current_state)
+            if event is not None:
+                validate_orders(world,expected)
+                validate_extension_entity_states(world,expected)
+                if _historical_event_rejection(expected) is not None:
+                    return current_state,None
+            return expected,event
+        except (ValueError,TypeError,KeyError,AttributeError,StopIteration):
+            return current_state,None
+
+    @staticmethod
     def apply_oae2_opportunity(world,previous_state,current_state,*,scope):
         from app.services.oae2_opportunity import candidate_state
         if _historical_event_rejection(current_state) is not None:
