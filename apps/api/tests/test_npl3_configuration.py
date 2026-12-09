@@ -62,6 +62,7 @@ def test_real_local_design_preview_confirm_use_and_panel(offline,monkeypatch,sav
     proposal=reply.json()
     assert proposal["status"]=="exact" and proposal["revision"]==state.turn_index
     assert proposal["usage"]["pending_calls"]==0
+    assert proposal["trial"]["status"]=="accepted"
     assert panel(state)["items"]==[]
     if saved:
         assert get_session(sid)["world_state"]==state
@@ -139,3 +140,15 @@ def test_rejected_ai_configuration_is_billed_without_grant_and_panel_hides_npc(o
     assert response.json()["offer"] is None and response.json()["usage"]["pending_calls"]==1
     assert fake.calls==1
     assert get_session(sid)["world_state"]==before["world_state"]
+
+
+def test_deterministic_trial_reports_blocked_without_state_change(offline,monkeypatch):
+    monkeypatch.setattr(main_module,"JevClient",OfflineJev)
+    world,state=world_case()
+    body={"world":world.model_dump(mode="json"),"world_state":state.model_dump(mode="json"),
+          "key":"too-much","text":"主动使用时减少100资金"}
+    reply=offline.post("/api/game/mechanisms/design",json=body)
+    assert reply.status_code==200,reply.text
+    proposal=reply.json()
+    assert proposal["offer"] and proposal["trial"]["status"]=="blocked"
+    assert WorldState.model_validate(proposal["world_state"]).entity_attributes==state.entity_attributes
