@@ -195,7 +195,8 @@ def select_local_organization_actions(world, state, *, local_actions=(),
                 if benefit <= 0 or action not in office.actions:
                     continue
                 label = "调整内部分工" if action == "internal_reform" else "动员并加强准备"
-                add(_utility(actor, state, policy, action, benefit), faction_id,
+                from app.services.urs_foundation import delegated_utility
+                add(_utility(actor, state, policy, action, benefit)+delegated_utility(world,state,faction_id,actor.id,benefit), faction_id,
                     actor, sources[0], action, f"{names[faction_id]}由{actor.name}发起{label}。",
                     influence_delta=influence, cohesion_delta=cohesion)
             if "trade" not in office.actions:
