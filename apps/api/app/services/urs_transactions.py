@@ -413,8 +413,7 @@ def _check(world,state,key,term,principal,actor,*,autonomous):
         raise ValueError("succession requires actual death")
     if any(r.principal.storage_key not in required or _signer(world,state,s,t,r.principal)!=r.actor for r in old):
         raise ValueError("earlier consent no longer authorized")
-    if quote and (state.entity_attributes[t.recipient.storage_key][s.cash_attribute]-t.cash<s.investment_policy.investor_reserve
-        or state.entity_attributes[s.target.storage_key][s.cash_attribute]+t.cash>s.investment_policy.cash_target):
+    if quote and not investment.eligible(state,s,t):
         raise ValueError("investment budget no longer valid")
     complete=_ready(world,s,t,{r.principal.storage_key for r in old}|{principal.storage_key})
     if not complete and len(journal)>=MAX_SIGNATURES-1:
