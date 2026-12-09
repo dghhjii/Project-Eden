@@ -1212,9 +1212,10 @@ async def coordinate_turn(
         from app.services.oae2_governance import visible_notices as governance_notices
         from app.services.oae2_opportunity import PREFIX as WORK_PREFIX
         from app.services.oae2_order_opportunity import PREFIX as ORDER_WORK_PREFIX
+        from app.services.oae2_authority import PREFIX as AUTHORITY_PREFIX
         from app.services.oae2_lifecycle import _player
         work_notices=[e.summary for e in next_state.events if e.turn_index==next_state.turn_index
-                      and e.id.startswith((WORK_PREFIX,ORDER_WORK_PREFIX)) and _player(request.world) in e.known_by_character_ids]
+                      and e.id.startswith((WORK_PREFIX,ORDER_WORK_PREFIX,AUTHORITY_PREFIX)) and _player(request.world) in e.known_by_character_ids]
         notices = [notice for notice in visible_shift_notices(request.world, next_state)+visible_notices(request.world,next_state)+social_notices(request.world,next_state)+governance_notices(request.world,next_state)+work_notices
                    if notice not in turn.narration]
         if notices:
