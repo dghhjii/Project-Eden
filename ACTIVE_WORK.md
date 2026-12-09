@@ -1,5 +1,51 @@
 # Project Eden — ACTIVE_WORK
 
+## 2026-12-09 — OAE2 D01–D09 ACCEPTANCE_RUNNING (L3)
+- 用户明确要求执行统一全量验收，取代上一条暂停全量的指令。重开 PR #321，base `03f8cec44981abdf40ebacc38630d72f97451a73`，原候选 `ec6bfdc6c58be66f86ef4e27061e4b15688c1b63`；本次仅交接记录触发正式 CI，不改变已专项通过的生产/测试树。原候选的最后提交含 [skip ci]，重开 PR 未发现工作流，因此使用本次非跳过提交触发；以实际远端新 HEAD 及测试合并树为验收身份。
+- 既有 CI 三项并行：后端 pytest 全量、Web typecheck/test/review-page/product-flow/build、Windows 启动/SQLite/备份恢复/重启/幂等/停止。仅合成数据和模拟 provider；未取得实测结果前不合并、不退出、不开始 WCS。按 G06 失败增量复验，禁止机械重跑。
+
+## 2026-12-09 — OAE2 D08/D09 TARGETED_ACCEPTED / D01–D09 READY_FOR_UNIFIED_ACCEPTANCE（待用户指令）
+- 用户最新明确：完成 D08/D09，中途不要停在报告，不进行全量验收。唯一分支 `oae2/dynamic-organizations-20261209`；接续 `6050c6800b35d4edd29fae26cff548db41396237`。旧 PR #321 保持关闭，main 未修改，不提前 WCS。
+- D08：现有 Office/OrganizationPolicy 增加分领域独占实际控制、有效期委托与撤销、成员和职位变化永久使旧授予失效；名义职位/法定票权不变，实际权限、可调资源与真实上下级/忠诚影响 D03。NPC 依自己信任自主委托、撤销；保留秘密知情。D09：职位行动与目标组织管辖、资源资金单次实际扣减上限、本人/父组织更高职位限期批准、最多8跳有效审批链，上游失效立即阻断。实际约束接入 F2/F3 群体行动、贸易双方、经营班次、URE机会、NPL3订单、组织分合/联盟/竞争/任免；保留固定合同，旧世界默认不启用。无第二资金、库存、名册、时钟或模型。
+- 生产树 `d619ac80113fb3e76a8b60bb5507864d0fed6972`，[CI 48251764127](https://github.com/dghhjii/Project-Eden/actions/runs/48251764127)：152 passed / 1 failed / 1 warning，30.07s；唯一失败为自主委托夹具未控制综合信任。最终候选 `a549cb03f45a18371f5e57772a18062108e4f540`，[CI 48251969351](https://github.com/dghhjii/Project-Eden/actions/runs/48251969351)，job 148124299629：20 passed / 0 failed / 1 warning，6.73s。compare 确认仅测试夹具与定向工作流差异，无生产代码变更。早期141/8与150/1失败记录见专项§12；不同SHA不累加。四题材真实 saved/ephemeral、权限与实际资源结算、三层审批、失效与不复活、直接F2、真实订单与 D01–D07 回归。未做本轮全量、Web、Windows、真实 provider、真实玩家存档、规模长跑。
+- 边界：128授权回执、限期站立批准和单次额度，非累计周期预算、无界官僚命令或自动非法夺权；动态新组织不自动继承不相容的制度；WCS/UI2 后续配置和界面。D01–D09 有界开发完成、专项验证通过；**下一唯一动作：等用户明确要求再启动 OAE2 一次统一全量验收；不自动开启 PR/CI、不合并、不进入 WCS。** 详见 docs/OAE_2_ARCHITECTURE.md §12。
+
+## 2026-12-09 — OAE2 D06/D07 TARGETED_ACCEPTED / D08-D09 PROPOSED
+- 用户最新明确：完成 D06/D07，不在中途停下来报告、不执行全量验收。唯一分支 `oae2/dynamic-organizations-20261209`；接续 `db3d54b487a3640d05cbe55f2870fb5e542c1860`。旧 D01–D05 PR #321 在本轮前的 CI 48244248380 已 success；本轮关闭未合并 PR #321 防止同步触发全量，保留历史证据。main 未修改。
+- D06 审核通用机会按实际缺口/净收益/人格/能力/风险/权限自主发现，跨回合 URE U07 真实生产消耗/产出/失败损失；复用 NPL3 站立采购合同自主计算订单量、买方货款托管、交付与现金实收、取消退款和精确订单保护，双方实际效用正，不替玩家作决定。D07 真实收益派生功绩与负责任、已知报告、D03 实际/感知声望、D04/D05 晋升/任命/独立票决及权限解锁。固定交易代理人仅在不变更当事人和保留交易权限时可合法提拔；N03 不放松。无第二资金/库存/名册或新时钟、模型调用；旧世界默认关闭。
+- 最终源码/测试/定向工作流候选 `41e5fd0cd556bd88ac201491292927471fc27599`，[CI 48249434423](https://github.com/dghhjii/Project-Eden/actions/runs/48249434423)，job 148115877129，125 passed/0 failed/1 warning，28.69s。首轮 116 passed 21.76s，SHA 不同不累加。实际四题材 saved/ephemeral、URE 正反例、订单实收/退款、功绩升职及旧 NPL3/D01–D05/OAE1 回归；未做本轮全量/前端/Windows/真实 provider/真实玩家存档/规模长跑。后续文档提交不改变此源码候选。
+- 边界：生产历史128/活动8；订单历史64/活动4，合计每回合至多一个发展阶段，订单优先；审核模板和既有合同内动态发现机会，不自动创造未审核合同；D07 只针对 D06 真实成果，未自动对所有历史旧经营/其他动作计分。D08 实际控制、D09 多层级制度权限尚未开发，不擅自进入 WCS。下一步按用户明确指令开发 D08/D09 或统一验收，不自动全量。详见 docs/OAE_2_ARCHITECTURE.md §11。
+
+## 2026-12-09 — OAE2 D05 TARGETED_ACCEPTED / OAE2 READY_FOR_ACCEPTANCE
+- 唯一分支 `oae2/dynamic-organizations-20261209`；D05 接续 `942b5a233c297d837de1dc2c93e41e966cd38f9a`；最终源码/测试/工作流候选 `a8f592a6d214192928030c3e173e63b06797d952`，后续仅文档。远端实际 HEAD 为准。
+- D05：审核 campaign 绑定既有 F6 活动目标，NPC 自主选择合法职位争取对象、准备、独立接触与真实有向信任变化、可选实际经营资源门槛、D04 提案与独立票决/实力结果、真实权限反馈、失败冷却重试、条件失效放弃；原 F6 计划/目标与 F7 已接受事件消费者，防模型伪造及 CAS 历史改写，无新增数据库/时钟/模型。计划模式限定 vote/strength，任命制仍由 D04；16历史/4活动/96回执、每项最多3接触，满额不截断。商业资源等待复用既有经营，非新任意业务生成器。
+- [CI 48243846535](https://github.com/dghhjii/Project-Eden/actions/runs/48243846535)，job 148097301058，精确候选：100 passed/0 failed/1 warning，12.22s。四题材真实 saved/ephemeral 跨回合无玩家指令争权链、失败重试、资源不足不造资源、回执和投影、D01–D04/OAE1 回归。未独立覆盖所有 F7/NPL 组合及资源门槛正向长跑；不得把专项冒充正式全量。
+- 下一唯一动作：OAE2 整体 PR 集中验收（API 全量/Web/Windows），读取精确候选及实际测试合并树，按结果修复、确认后正式退出并进入 WCS。未合并 main，未真实 provider/真实玩家存档。详见 docs/OAE_2_ARCHITECTURE.md §10。
+
+## 2026-12-09 — OAE2 D04 TARGETED_ACCEPTED / D05 READY
+- 唯一分支 `oae2/dynamic-organizations-20261209`；D04 接续 `d73b87b75a4730f5455d4c2205bc764569004f3e`，最终源码/测试/工作流候选 `8c0b65519c12c2a5fa077f20f790dd0a63f13c55`，此后仅文档，以实际远端 HEAD 为准。
+- D04 新增审核 GovernancePolicy 三种制度（加权表决、现任授权任免、URE 实力挑战），真实独立提案/表决/候选同意/结果、期限与资格重验、赞成/反对/弃权、秘密知情边界。成功真实改变既有职位/权限与动态组织 leader；和 D01/D02 按时间重放，禁旧直接继任绕过审核。支持审核经营暂停/恢复议案及实际生产消费者，NPC 自主发起，玩家亲自投票。复用 F3/F4/SQLite/OAE/F6/URE，未建第二权限表。边界：每组织一种模式、32名选民、4项待决、256治理回执；不执行任意自然语言议案或无限制夺权。
+- 首验 [CI 48241959773](https://github.com/dghhjii/Project-Eden/actions/runs/48241959773) 84 passed/3 failed/1 warning，9.84s；三个自主候选夹具的 worker 为 background，调整为实际独立模拟的 core，保留断言。最终 [CI 48242462881](https://github.com/dghhjii/Project-Eden/actions/runs/48242462881)，job 148092628559，精确候选 SHA：89 passed/0 failed/1 warning，9.60s。包括四题材 saved/ephemeral、重复任免、动态继任、资格失效、URE 胜负、真实经营决议、授权 NPC 自主任命及 D01–D03/OAE1 回归；各 SHA 不累加。
+- 下一唯一动作 D05：长期政治计划与集成，优先复用 F6/NPL/F7/现有组织机制，不重做 D01–D04，不抢先 WCS/UI2。D05 完整后才 OAE2 统一全量及正式退出。未全量、未真实 provider/真实存档、未合并 main。详见 docs/OAE_2_ARCHITECTURE.md §9。
+
+## 2026-12-09 — OAE2 D03 TARGETED_ACCEPTED / D04 READY
+- 唯一分支 `oae2/dynamic-organizations-20261209`；D03 接续 `2fdc340433a6068eb402e023814f1e69c392b12d`，最终源码/测试/工作流候选 `83b5fcc333772a916e6437ab0d8fe7e4589bd257`，此后仅文档，以实际远端 HEAD 为准。
+- D03 实现审核 PoliticalPolicy、主观利益/野心/风险决策与真实权力竞争，复用 F6/OAE 效用、D01/D02 真实支持、URE 精确概率和重放、F3/F4/SQLite。八项场景权重含本人知悉的已接受情报；成功/失败真实转移影响力，零影响力可承担凝聚力损失；防重复计权、秘密泄漏给无关角色、伪造候选和重放。无新数据库/时钟/模型，旧世界默认不启用。D03 不越权修改职位或库存，任免/提案/表决与权力交接留 D04，长期谋划留 D05。
+- [CI 48239962325](https://github.com/dghhjii/Project-Eden/actions/runs/48239962325)：`81f650eed3d5787514e9c4ac134161bd16ef4b60`，70 passed/0 failed/1 warning，11.82s（D03 与 D01/D02/OAE 直接回归）；[CI 48240261676](https://github.com/dghhjii/Project-Eden/actions/runs/48240261676)：`f927bed997184ec0b556599bca88c76e36d38e35`，10 passed/0 failed/1 warning，1.85s；[CI 48240514621](https://github.com/dghhjii/Project-Eden/actions/runs/48240514621)：最终候选精确 SHA，11 passed/0 failed/1 warning，1.94s。各次证据不累加为全量。
+- 下一唯一动作 D04 提案、表决、人事任免及合法夺权；完整 OAE2 后才全量。未执行全量、前端、Windows、真实 provider/真实玩家存档验收，未合并 main。详见 docs/OAE_2_ARCHITECTURE.md §8。
+
+## 2026-12-09 — OAE2 D02 TARGETED_ACCEPTED / D03 READY
+- 接续唯一分支 `oae2/dynamic-organizations-20261209`，D01 起点 `b6a1768e5cabbf5389ab35c81bd541c1b204dd08`。D02 源码/测试/工作流最终候选 `689232e9f5972777cac5268caae9ce5c0da1935a`，此后仅文档。以实际远端 HEAD 为准。
+- D02：审核 RootPolicy.membership；NPC 自主邀请、独立接受/拒绝、重复邀请和拒绝冷却、真实加入/退出/多重成员/倒戈撤职、外部或成员秘密支持/撤回、双边临时联盟与解盟/到期。D01/D02 按时间顺序统一重放成员/职位变化；复用 FactionState、现有 F6 有向关系、F3/F4/SQLite。支持与制度权限分离；power_profile 新增真实支持和联盟数，玩家仅获本人知情记录。每接受回合最多一项组织结构或社会操作、最多8待回应提议/128社会回执；固定 N03 及 NPL3 交易代表绑定保守保护；动态负责人离职需先交接。旧世界默认不启用新政策；WCS/UI2 后续完善。
+- [CI 48237410288](https://github.com/dghhjii/Project-Eden/actions/runs/48237410288)，`d6adb297a025486e394e259b6623c6b9335bb473`，38 passed/0 failed/1 warning，9.36s，四题材 saved/ephemeral HTTP 和 D01/旧 OAE/实际订单直接回归。最终 [CI 48237674762](https://github.com/dghhjii/Project-Eden/actions/runs/48237674762)，`689232e9f5972777cac5268caae9ce5c0da1935a`，6 passed/0 failed/11 deselected/1 warning，2.68s：无玩家组织命令的 NPC 对 NPC 邀请→独立接受真实两回合（saved/ephemeral），外部支持与拒绝冷却等；各精确 SHA 分开记录，不累加。
+- 详见 docs/OAE_2_ARCHITECTURE.md §7。下一唯一动作 D03 通用权力与利益竞争：使用既有支持、职权、资源、个人实力、知情、目标与风险，复用 URE 竞争与既有 OAE 效用；不要重做 D01/D02 或抢先 D04/D05。未跑全量、未接真实 provider/真实存档、未合并 main；完整 OAE2 才统一验收。
+
+## 2026-12-09 — OAE2 D01 TARGETED_ACCEPTED / D02 READY
+- 用户批准 OAE2 强化朝堂式政治博弈，企业、社团、宗门等同一机制；要求本轮一次完成 D01，中途不停止报告。唯一分支 `oae2/dynamic-organizations-20261209`，main 基线 `03f8cec44981abdf40ebacc38630d72f97451a73`；源码/测试/工作流最终候选 `5c1f11d2987ba64406411fff2f0597f77f0394e3`，其后仅文档。以远端 HEAD 为准。
+- D01：稳定运行时组织 ID、正式/非正式类型、父子组织、实际创建/分裂/合并/解散/继承、现有成员/资源/权限与持久化消费者；F4 本地自主候选、独立同意、知情隔离、原子资源转移、退出身份保留与撤权。复用 NPL3/F1/FactionState/F3/F4/SQLite，不建第二账本。静态根可分裂；合并、解散、继承作用于动态组织。固定交易方等不可重绑定引用阻断结构变化而非擅自转移义务；上限16运行时组织（含退出）、64回执、50势力行、每回合一次生命周期。
+- [CI 48235204032](https://github.com/dghhjii/Project-Eden/actions/runs/48235204032)，精确 `d65111286bbb71724afa776ab8c2693a53d90dfa`，56 passed/0 failed/1 warning，5.94s；D01 四题材真实 saved/ephemeral HTTP、无模型创建、实际分裂/合并/解散/继承、权限/拒绝/守恒/防重放、OAE1/NPL3 直接回归。最终候选 [CI 48235831097](https://github.com/dghhjii/Project-Eden/actions/runs/48235831097)，2 passed/0 failed/13 deselected/1 warning，1.87s，验证空扩展快照伪造拒绝与真实已付款订单保护/交付。分别绑定各自精确 SHA，不累加。
+- 专项架构 `docs/OAE_2_ARCHITECTURE.md` §6 已更新。下一唯一动作 D02：动态成员、独立邀请/同意/拒绝/退出/倒戈、秘密支持与临时联盟；支持和制度权限分离，接续 D01，不重做 D01，不提前实现 D03–D05。完整 OAE2 后统一验收，才进入 WCS。未跑全量、未调用真实 provider、未访问真实玩家存档、未合并 main。
+
 ## 2026-12-09 — NPL3 COMPLETED / OAE2 READY
 - NPL3 正常 PR #320 已合并，main 产品冻结 `c18ae52a8aca772458e6567535d54400f80e5f18`；比较修复验收候选及文档 `962b1667f79d542bc6b04115ac35c5f0ee3925a7` 与 merge，文件差异为空，合并基线精确一致。后续仅文档。
 - 全量 CI 48225691369（API 5098 passed/17 failed/11 errors/3 skipped，Web/Windows PASS）+ 定向修复 CI 48231315102（132 passed/0 failed/1 warning，29.91s，覆盖全部原失败/错误及直接消费者）按 G06/G09 完成阶段退出。不再复跑全量，真实模型质量留 F10；不使用真实玩家存档。

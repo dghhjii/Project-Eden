@@ -871,6 +871,15 @@ class GroupOperationHandler:
                 target_resources=target_definition.resources if target_definition else None,
                 target_balances=target.resource_levels if target else None,
             )
+            from app.services.oae2_authority import operation_allowed,debit_map
+            if actor_id in configured and not all(operation_allowed(context.world,context.state,actor_id,
+                    ref.id,payload.operation_kind,target=target_id,debits=debit_map(changes))
+                    for ref in request.participant_refs):
+                return blocked("group_oae_jurisdiction_required")
+            if payload.operation_kind=="trade" and target_id in configured and not all(
+                    operation_allowed(context.world,context.state,target_id,key,"trade",
+                        target=actor_id,debits=debit_map(target_changes)) for key in representatives):
+                return blocked("group_oae_counterparty_jurisdiction_required")
             if actor_id in configured and payload.operation_kind != "trade" and any(
                     amount > 0 for amount in changes.values()):
                 return blocked("group_oae_unreviewed_resource_creation")

@@ -270,11 +270,13 @@ def _event_id(world,entity,receipt):
 
 
 def project_world(world,state):
+    from app.services.oae2_lifecycle import strip_projection,project as project_organizations
+    world=strip_projection(world,state)
     available=templates(world)
     if not available:
         if state is not None and any(r.ref.kind==KIND or bool({STATE,PENDING,CANCELLED}&set(r.components)) for r in state.entity_states):
             raise ValueError("unbound runtime activation")
-        return world
+        return project_organizations(world,state)
     active=[entry for entry in available.values() if _record(state,entry) is not None]
     expected={key:{} for key in _native(world)}
     orgs={}
@@ -301,7 +303,7 @@ def project_world(world,state):
     projected=world.model_copy(update={"world_bible":world.world_bible.model_copy(update=updates)})
     from app.services.oae_organization import policies
     policies(projected)
-    return projected
+    return project_organizations(projected,state)
 
 
 def _validate_delayed_evidence(world,state,entry,record,*,terminal,born=False):

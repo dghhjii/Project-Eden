@@ -171,6 +171,20 @@ def build_legacy_entity_catalog(world: WorldDefinition, state: WorldState | None
         from app.services.npl3_spawn import runtime_template_definitions
         definitions.extend(runtime_definitions(world, state))
         definitions.extend(runtime_template_definitions(world))
+        from app.services.oae2_lifecycle import runtime_definitions as lifecycle_definitions
+        definitions.extend(lifecycle_definitions(world,state))
+        from app.services.oae2_membership import runtime_definitions as social_definitions
+        definitions.extend(social_definitions(world,state))
+        from app.services.oae2_governance import runtime_definitions as governance_definitions
+        definitions.extend(governance_definitions(world,state))
+        from app.services.oae2_campaign import runtime_definitions as campaign_definitions
+        definitions.extend(campaign_definitions(world,state))
+        from app.services.oae2_opportunity import runtime_definitions as opportunity_definitions
+        definitions.extend(opportunity_definitions(world,state))
+        from app.services.oae2_order_opportunity import runtime_definitions as order_opportunity_definitions
+        definitions.extend(order_opportunity_definitions(world,state))
+        from app.services.oae2_authority import runtime_definitions as authority_definitions
+        definitions.extend(authority_definitions(world,state))
         from app.services.npl3_effects import runtime_assets, runtime_attribute_checkpoints
         definitions.extend(runtime_assets(world,state))
         definitions.extend(runtime_attribute_checkpoints(world,state))
@@ -203,6 +217,20 @@ def validate_extension_entity_states(
     state: WorldState,
 ) -> list[EntityState]:
     """Validate only extension state records; legacy state remains in legacy fields."""
+    from app.services.oae2_lifecycle import validate_snapshot as validate_lifecycle
+    validate_lifecycle(world,state)
+    from app.services.oae2_membership import validate_snapshot as validate_membership
+    validate_membership(world,state)
+    from app.services.oae2_governance import validate_snapshot as validate_governance
+    validate_governance(world,state)
+    from app.services.oae2_campaign import validate_snapshot as validate_campaign
+    validate_campaign(world,state)
+    from app.services.oae2_opportunity import validate_snapshot as validate_opportunity
+    validate_opportunity(world,state)
+    from app.services.oae2_order_opportunity import validate_snapshot as validate_order_opportunity
+    validate_order_opportunity(world,state)
+    from app.services.oae2_authority import validate_snapshot as validate_authority
+    validate_authority(world,state)
     if not world.world_bible.entities and not state.entity_states:
         return []
     from app.services.ure_cohort_initialization import validate_cohort_snapshot

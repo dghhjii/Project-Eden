@@ -164,10 +164,15 @@ def validate_snapshot(world,state):
                     raise ValueError("order receipt mismatch")
 
 
-def apply_step(world,baseline,state,mechanism,owner,step,identity,index,receipt):
+def apply_step(world,baseline,state,mechanism,owner,step,identity,index,receipt,*,order_id=None,automatic_cancel=False):
     from app.services.npl3_mechanism import evaluate,number
     entity,spec,fp=contracts(world)[step.template_id]
-    if owner!=spec.seller_actor or not permitted(world,state,spec.seller_faction,owner,"trade"):
+    from app.services.oae2_order_opportunity import reserved_orders
+    reserved=reserved_orders(state)
+    if (order_id is not None and (step.kind not in {"order_deliver","order_cancel"} or order_id not in reserved)
+            or automatic_cancel and (step.kind!="order_cancel" or order_id is None)):
+        raise ValueError("automatic order settlement requires exact accepted project")
+    if owner!=spec.seller_actor or not automatic_cancel and not permitted(world,state,spec.seller_faction,owner,"trade"):
         raise ValueError("current seller trade authority required")
     if step.kind=="order_open" and not permitted(world,state,spec.buyer_faction,spec.buyer_actor,"trade"):
         raise ValueError("reviewed standing buyer authority no longer active")
@@ -176,11 +181,17 @@ def apply_step(world,baseline,state,mechanism,owner,step,identity,index,receipt)
     buyer=state.entity_attributes["faction:"+spec.buyer_faction]
     seller=state.entity_attributes["faction:"+spec.seller_faction]
     key=spec.cash_attribute
+    from app.services.oae2_authority import operation_allowed
     if step.kind=="order_open":
         quantity=number(evaluate(step.amount,world,baseline,owner,receipt=receipt))
         if not 1<=quantity<=spec.max_quantity or len(book.records)>=MAX_RECORDS:
             raise ValueError("order quantity or retained-book capacity")
         amount=quantity*spec.unit_price
+        if (not operation_allowed(world,state,spec.seller_faction,owner,"trade",
+                    target=spec.buyer_faction,debits={spec.goods:quantity})
+                or not operation_allowed(world,state,spec.buyer_faction,spec.buyer_actor,"trade",
+                    target=spec.seller_faction,debits={key:amount})):
+            raise ValueError("order exceeds reviewed jurisdiction or debit ceiling")
         record=Order(id=_id(world,entity,identity,index),occurrence=identity,index=index,
                      quantity=quantity,opened_turn=state.turn_index)
         if any(r.id==record.id for r in book.records):
@@ -190,9 +201,13 @@ def apply_step(world,baseline,state,mechanism,owner,step,identity,index,receipt)
         _receipt(state,entity,spec,record.id,state.turn_index,"open")
         label=f"新增订单{quantity}单位，预留货款{amount}，尚未确认收入"
     else:
-        record=next(r for r in book.records if r.status=="open" and r.opened_turn<state.turn_index)
+        record=next(r for r in book.records if r.status=="open" and r.opened_turn<state.turn_index
+                    and (r.id==order_id if order_id is not None else r.id not in reserved))
         amount=record.quantity*spec.unit_price
         if step.kind=="order_deliver":
+            if not operation_allowed(world,state,spec.seller_faction,owner,"trade",
+                    target=spec.buyer_faction,debits={spec.goods:record.quantity}):
+                raise ValueError("delivery exceeds current seller authority")
             src=next(r for r in state.faction_states if r.faction_id==spec.seller_faction)
             dst=next(r for r in state.faction_states if r.faction_id==spec.buyer_faction)
             goods=spec.goods

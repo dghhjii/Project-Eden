@@ -118,10 +118,13 @@ def _candidate(world, previous, state, faction_id, policy, boundary, scope):
                and _at_shift(people[key], shift.location_id, start, boundary, state.npc_travel)]
     if len(workers) < shift.minimum_members:
         return None
+    from app.services.oae2_authority import operation_allowed
     representatives = [people[key] for key in workers
                        if key in offices and offices.get(key) == before_offices.get(key)
                        and people[key].simulation_tier != "background"
                        and "other" in policy.offices[offices[key]].actions
+                       and operation_allowed(world,state,faction_id,key,"other",debits=shift.inputs)
+                       and operation_allowed(world,previous,faction_id,key,"other",debits=shift.inputs)
                        and _utility(people[key], state, policy.decision, "other", shift.benefit) > 0]
     if not representatives:
         return None

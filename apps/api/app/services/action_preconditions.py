@@ -231,7 +231,9 @@ def _check_entity_reference(
     code: str,
     field: str,
 ) -> None:
-    if ref is not None and ref.storage_key not in context.entities_by_key:
+    from app.services.oae2_lifecycle import retired
+    if ref is not None and (ref.storage_key not in context.entities_by_key
+            or ref.kind=="faction" and retired(context.state,ref.id)):
         _add_issue(
             issues,
             code=code,
@@ -1472,7 +1474,10 @@ def validate_group_operation(
             continue
         member = context.characters_by_id.get(member_ref.id)
         if actor_ref.id in configured:
-            if not permitted(context.world, context.state, actor_ref.id, member_ref.id, operation_kind):
+            from app.services.oae2_authority import operation_allowed,debit_map
+            target_id=next((r.id for r in request.target_refs if r.kind=="faction"),None)
+            if not operation_allowed(context.world,context.state,actor_ref.id,member_ref.id,operation_kind,
+                    target=target_id,debits=debit_map({x.resource_key:x.amount for x in proposal.payload.resource_deltas})):
                 _add_issue(output, code="group_oae_authority_required",
                            field=f"proposal.participant_refs[{index}]", subject_ref=member_ref,
                            message="The organization representative lacks explicit current office authority.")

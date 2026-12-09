@@ -168,6 +168,9 @@ class ReviewWorkspace:
                 from app.repositories.npl3_checkpoints import policies as rewind_policies
                 if origin!="manual_edit" and any(p.reset_trigger is not None for p in rewind_policies(world).values()):
                     raise ValueError("automatic loop requires explicit manual review")
+                from app.services.oae2_lifecycle import CONFIG as LIFECYCLE_CONFIG
+                if origin!="manual_edit" and LIFECYCLE_CONFIG in world.world_bible.mechanics:
+                    raise ValueError("organization lifecycle requires explicit review")
                 validate_npl3_definitions(world)
             except (ValueError, TypeError, KeyError) as error:
                 raise ReviewConflict("自定义机制须绑定合法的审核对象、触发与整数效果。") from error

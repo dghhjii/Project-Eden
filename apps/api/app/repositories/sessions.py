@@ -457,6 +457,20 @@ def append_turn(
         from app.repositories.npl3_checkpoints import policies as rewind_policies,validate_loop_binding,maybe_reset_after_accepted_turn
         previous_state=WorldState.model_validate_json(existing["world_state_json"])
         validate_loop_continuation(previous_state,projected_state)
+        from app.services.oae2_lifecycle import validate_continuation as validate_lifecycle_continuation
+        validate_lifecycle_continuation(previous_state,projected_state)
+        from app.services.oae2_membership import validate_continuation as validate_membership_continuation
+        validate_membership_continuation(previous_state,projected_state)
+        from app.services.oae2_governance import validate_continuation as validate_governance_continuation
+        validate_governance_continuation(previous_state,projected_state,scope=("saved",session_id))
+        from app.services.oae2_campaign import validate_continuation as validate_campaign_continuation
+        validate_campaign_continuation(previous_state,projected_state)
+        from app.services.oae2_opportunity import validate_continuation as validate_opportunity_continuation
+        validate_opportunity_continuation(previous_state,projected_state,scope=("saved",session_id))
+        from app.services.oae2_order_opportunity import validate_continuation as validate_order_opportunity_continuation
+        validate_order_opportunity_continuation(previous_state,projected_state)
+        from app.services.oae2_authority import validate_continuation as validate_authority_continuation
+        validate_authority_continuation(previous_state,projected_state)
         automatic_loop=any(p.reset_trigger is not None for p in rewind_policies(world_for_state).values())
         if automatic_loop:
             validate_loop_binding(connection,session_id,world_for_state,previous_state)

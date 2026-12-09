@@ -170,8 +170,10 @@ def select_local_organization_actions(world, state, *, local_actions=(),
         reps[faction_id] = sorted(eligible, key=lambda item: (-item[1].rank, item[0].id))[:4]
     ranked = []
 
+    from app.services.oae2_authority import operation_allowed,debit_map
     def add(score, faction_id, actor, source, action, summary, *, proposal_id=None, **kwargs):
-        if score <= 0:
+        if score <= 0 or not operation_allowed(world,state,faction_id,actor.id,action,
+                target=kwargs.get("target_faction_id"),debits=debit_map(kwargs.get("resource_deltas",{}))):
             return
         key = sha256(repr((state.turn_index, faction_id, actor.id, source.id,
                            action, kwargs)).encode()).hexdigest()[:32]
@@ -232,6 +234,9 @@ def select_local_organization_actions(world, state, *, local_actions=(),
                                 trade_utility(other, state, target_policy, target.resource_levels,
                                               {give: 1, receive: -1}, relation),
                             ]
+                            if not operation_allowed(world,state,target_id,other.id,"trade",
+                                    target=faction_id,debits={receive:1}):
+                                continue
                             add(min(scores), faction_id, actor, shared, "trade",
                                 f"{names[faction_id]}与{names[target_id]}交换一单位{give}与一单位{receive}。",
                                 target_faction_id=target_id, target_character_ids=[other.id],

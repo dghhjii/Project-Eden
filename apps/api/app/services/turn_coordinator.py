@@ -296,6 +296,78 @@ async def coordinate_turn(
         return CandidateTurn(turn, state, [], "local-rule-engine", CacheMetrics(), runtime, final_route="local")
 
     from app.services.oae_management import parse_command, render_view, command_choices, visible_shift_notices
+    if structured_route is None and (request.player_action.strip()=="组织权限" or request.player_action.strip().startswith("组织权限 ")):
+        baseline=StateTransitionService.apply_with_outcome(request.world,current_state,
+            StateDelta(time_advance_minutes=0),turn_index,player_action=request.player_action,
+            replay_scope=replay_scope)
+        if baseline.status!="accepted":
+            raise TurnRejected("primary_rejected")
+        state,event=StateTransitionService.apply_oae2_authority(request.world,current_state,baseline.state,
+            player_action=request.player_action)
+        if event is None:
+            raise TurnRejected("primary_rejected")
+        if runtime is not None:
+            state=project_runtime_metadata_to_legacy_state(state,runtime)
+        turn=StoryTurn(chapter="组织权限",narration=event.summary,
+            speaker_name=request.world.protagonist_name,speaker_role=request.world.protagonist_role,
+            dialogue="组织授权已结算。",choices=command_choices(request.world,state))
+        turn=turn.model_copy(update={"story_result":StateTransitionService.project_story_result(request.world,state)})
+        turn=normalize_scene_plan(request.world,state,turn)
+        return CandidateTurn(turn,state,[],"local-rule-engine",CacheMetrics(),runtime,final_route="local")
+    if structured_route is None and (request.player_action.strip()=="组织治理" or request.player_action.strip().startswith("组织治理 ")):
+        baseline=StateTransitionService.apply_with_outcome(request.world,current_state,
+            StateDelta(time_advance_minutes=0),turn_index,player_action=request.player_action,
+            replay_scope=replay_scope)
+        if baseline.status!="accepted":
+            raise TurnRejected("primary_rejected")
+        state,event=StateTransitionService.apply_oae2_governance(request.world,current_state,baseline.state,
+            player_action=request.player_action,scope=replay_scope or ("ephemeral","ephemeral"))
+        if event is None:
+            raise TurnRejected("primary_rejected")
+        if runtime is not None:
+            state=project_runtime_metadata_to_legacy_state(state,runtime)
+        turn=StoryTurn(chapter="组织治理",narration=event.summary,
+            speaker_name=request.world.protagonist_name,speaker_role=request.world.protagonist_role,
+            dialogue="治理行动已结算。",choices=command_choices(request.world,state))
+        turn=turn.model_copy(update={"story_result":StateTransitionService.project_story_result(request.world,state)})
+        turn=normalize_scene_plan(request.world,state,turn)
+        return CandidateTurn(turn,state,[],"local-rule-engine",CacheMetrics(),runtime,final_route="local")
+    if structured_route is None and (request.player_action.strip()=="组织关系" or request.player_action.strip().startswith("组织关系 ")):
+        baseline=StateTransitionService.apply_with_outcome(request.world,current_state,
+            StateDelta(time_advance_minutes=0),turn_index,player_action=request.player_action,
+            replay_scope=replay_scope)
+        if baseline.status!="accepted":
+            raise TurnRejected("primary_rejected")
+        state,event=StateTransitionService.apply_oae2_membership(request.world,current_state,baseline.state,
+            player_action=request.player_action)
+        if event is None:
+            raise TurnRejected("primary_rejected")
+        if runtime is not None:
+            state=project_runtime_metadata_to_legacy_state(state,runtime)
+        turn=StoryTurn(chapter="组织关系",narration=event.summary,
+            speaker_name=request.world.protagonist_name,speaker_role=request.world.protagonist_role,
+            dialogue="组织关系已结算。",choices=command_choices(request.world,state))
+        turn=turn.model_copy(update={"story_result":StateTransitionService.project_story_result(request.world,state)})
+        turn=normalize_scene_plan(request.world,state,turn)
+        return CandidateTurn(turn,state,[],"local-rule-engine",CacheMetrics(),runtime,final_route="local")
+    if structured_route is None and request.player_action.strip().startswith("组织演化 "):
+        baseline=StateTransitionService.apply_with_outcome(request.world,current_state,
+            StateDelta(time_advance_minutes=0),turn_index,player_action=request.player_action,
+            replay_scope=replay_scope)
+        if baseline.status!="accepted":
+            raise TurnRejected("primary_rejected")
+        state,event=StateTransitionService.apply_oae2_lifecycle(request.world,current_state,baseline.state,
+            player_action=request.player_action)
+        if event is None:
+            raise TurnRejected("primary_rejected")
+        if runtime is not None:
+            state=project_runtime_metadata_to_legacy_state(state,runtime)
+        turn=StoryTurn(chapter="组织演化",narration=event.summary,
+            speaker_name=request.world.protagonist_name,speaker_role=request.world.protagonist_role,
+            dialogue="组织状态已结算。",choices=command_choices(request.world,state))
+        turn=turn.model_copy(update={"story_result":StateTransitionService.project_story_result(request.world,state)})
+        turn=normalize_scene_plan(request.world,state,turn)
+        return CandidateTurn(turn,state,[],"local-rule-engine",CacheMetrics(),runtime,final_route="local")
     command = (parse_command(request.player_action) if structured_route is None
                and request.world.world_bible.mechanics.get("eden_oae_organizations") is not None else None)
     if command is not None:
@@ -855,6 +927,19 @@ async def coordinate_turn(
         from app.services.npl3_mechanism import apply_due as apply_mechanisms
         next_state = apply_mechanisms(request.world, current_state, next_state, receipts=outcome.receipts,
             scope=replay_scope or ("ephemeral","ephemeral"),phase="regular")
+        next_state,_=StateTransitionService.apply_oae2_authority(request.world,current_state,next_state)
+        next_state,_=StateTransitionService.apply_oae2_order_opportunity(request.world,current_state,next_state)
+        next_state,_=StateTransitionService.apply_oae2_opportunity(request.world,current_state,next_state,
+            scope=replay_scope or ("ephemeral","ephemeral"))
+        next_state,_=StateTransitionService.apply_oae2_governance(request.world,current_state,next_state,
+            scope=replay_scope or ("ephemeral","ephemeral"))
+        next_state,_=StateTransitionService.apply_oae2_campaign(request.world,current_state,next_state,
+            scope=replay_scope or ("ephemeral","ephemeral"))
+        next_state,_=StateTransitionService.apply_oae2_lifecycle(request.world,current_state,next_state)
+        next_state,_=StateTransitionService.apply_oae2_membership(request.world,current_state,next_state)
+        from app.services.oae2_politics import apply_due as apply_politics
+        next_state=apply_politics(request.world,current_state,next_state,
+            scope=replay_scope or ("ephemeral","ephemeral"))
 
     # Derive E02 only from the final post-social primary evidence. A local
     # director may select a legally configured opportunity, never a character
@@ -1120,9 +1205,18 @@ async def coordinate_turn(
     # entries only for actual members.
     if request.world.world_bible.mechanics.get("eden_oae_organizations") is not None:
         choices = [choice for choice in choices if not choice.id.startswith("oae-command-")
-                   and parse_command(choice.label) is None]
+                   and parse_command(choice.label) is None and not choice.label.strip().startswith(("组织演化 ","组织关系 ","组织治理 ","组织权限 "))]
         choices.extend(command_choices(request.world, next_state))
-        notices = [notice for notice in visible_shift_notices(request.world, next_state)
+        from app.services.oae2_lifecycle import visible_notices
+        from app.services.oae2_membership import visible_notices as social_notices
+        from app.services.oae2_governance import visible_notices as governance_notices
+        from app.services.oae2_opportunity import PREFIX as WORK_PREFIX
+        from app.services.oae2_order_opportunity import PREFIX as ORDER_WORK_PREFIX
+        from app.services.oae2_authority import PREFIX as AUTHORITY_PREFIX
+        from app.services.oae2_lifecycle import _player
+        work_notices=[e.summary for e in next_state.events if e.turn_index==next_state.turn_index
+                      and e.id.startswith((WORK_PREFIX,ORDER_WORK_PREFIX,AUTHORITY_PREFIX)) and _player(request.world) in e.known_by_character_ids]
+        notices = [notice for notice in visible_shift_notices(request.world, next_state)+visible_notices(request.world,next_state)+social_notices(request.world,next_state)+governance_notices(request.world,next_state)+work_notices
                    if notice not in turn.narration]
         if notices:
             turn = turn.model_copy(update={"narration": turn.narration + "\n\n" + "\n".join(notices)})

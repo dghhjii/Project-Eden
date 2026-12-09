@@ -34,8 +34,27 @@ def organization_view(world, state, faction_id):
     row = next(r for r in state.faction_states if r.faction_id == faction_id)
     manage = permitted(world, state, faction_id, player, "internal_reform")
     ref = EntityRef(kind="faction", id=faction_id)
-    known = [e for e in state.events if e.actor_ref == ref and player in e.known_by_character_ids]
-    return {"name": next(f.name for f in world.world_bible.factions if f.id == faction_id),
+    known = [e for e in state.events if (e.actor_ref == ref or ref in e.target_refs) and player in e.known_by_character_ids]
+    from app.services.oae2_membership import active_support,active_alliances
+    from app.services.oae2_opportunity import merit
+    authority_view={}
+    if configured[faction_id].institution:
+        from app.services.oae2_authority import control_profile
+        authority_view={"own_authority":{action:control_profile(world,state,faction_id,player,action)
+            for action in configured[faction_id].offices[offices[player]].actions} if player in offices else {}}
+        # A view of one's own authority cannot disclose an unknown delegate.
+        for profile in authority_view["own_authority"].values():
+            if profile["exclusive_controller"]!=player:
+                profile.pop("exclusive_controller")
+            # Incoming private trust is not necessarily known by its target.
+            profile.pop("subordinate_count",None)
+    return {**authority_view,**({"known_merit":{x:merit(state,faction_id,x,viewer=player) for x in sorted(members)}}
+               if configured[faction_id].merit else {}),
+            "known_supporters":list(active_support(world,state,faction_id,viewer=player)),
+            "known_allies":[next(f.name for f in world.world_bible.factions if f.id==other)
+                            for pair in active_alliances(world,state,viewer=player) if faction_id in pair
+                            for other in pair if other!=faction_id],
+            "name": next(f.name for f in world.world_bible.factions if f.id == faction_id),
             "office": configured[faction_id].offices[offices[player]].title if player in offices else "普通成员",
             "can_manage": manage,
             "members": len(members) if manage else None,
@@ -118,6 +137,8 @@ def settle_command(world, state, command):
     participants = [player]
     causes = []
     if action in {"暂停", "恢复"}:
+        if policy.governance and policy.governance.operating_decisions:
+            raise ValueError("该经营决策必须由治理议案批准。")
         if policy.operating_shift is None:
             raise ValueError("该组织没有审核经营班次。")
         if action == "暂停":
@@ -166,6 +187,18 @@ def render_view(view):
         lines.append(f"成员：{view['members']}；凝聚力：{view['cohesion']}；影响力：{view['influence']}。")
         lines.append("库存：" + "、".join(f"{k} {v}" for k, v in sorted(view["resources"].items())))
         lines.append("经营状态：" + ("暂停" if view["paused"] else "正常"))
+    if view.get("known_supporters"):
+        lines.append("本人已知的私下支持："+str(len(view["known_supporters"]))+"人。")
+    if view.get("known_allies"):
+        lines.append("本人已知的有效联盟："+ "、".join(view["known_allies"])+"。")
+    if view.get("own_authority"):
+        lines.append("本人制度权限："+"、".join(f"{action}：名义有权，实际{'可行使' if p['effective_authority'] else '受限'}"
+            for action,p in view["own_authority"].items()))
+        for action,p in view["own_authority"].items():
+            if p["debit_limits"] is not None:
+                lines.append(f"{action}单次支出上限："+"、".join(f"{k} {v}" for k,v in p["debit_limits"].items()))
+    if view.get("known_merit"):
+        lines.append("已知个人功绩："+"、".join(f"{actor} {points:+d}" for actor,points in view["known_merit"].items()))
     lines.extend(view["known_events"] or ["暂无本人已知的组织事件。"])
     return "\n".join(lines)
 
@@ -175,7 +208,10 @@ def command_choices(world, state, *, faction_id=None):
     from app.services.npl3_spawn import project_world
     world=project_world(world,state)
     from app.schemas import Choice
-    choices = []
+    from app.services.oae2_membership import player_choices
+    from app.services.oae2_governance import player_choices as governance_choices
+    from app.services.oae2_authority import player_choices as authority_choices
+    choices = governance_choices(world,state)+player_choices(world,state)+authority_choices(world,state)
     for fid in sorted(policies(world)):
         if faction_id is not None and fid != faction_id:
             continue
@@ -185,8 +221,22 @@ def command_choices(world, state, *, faction_id=None):
         actions = ["查看"]
         if faction_id is not None and view["can_manage"]:
             actions.append("会议")
-            if policies(world)[fid].operating_shift is not None:
-                actions.append("恢复" if view["paused"] else "暂停")
+            policy=policies(world)[fid]
+            if policy.operating_shift is not None:
+                if policy.governance and policy.governance.operating_decisions:
+                    from app.services.oae2_governance import _motion,history
+                    motions,_,closed=history(state)
+                    op="resume" if view["paused"] else "pause"
+                    if not any(k not in closed and o.faction==fid for k,o in motions.items()):
+                        try:
+                            _motion(world,state,_player(world),op,(fid,))
+                            label="恢复经营" if op=="resume" else "暂停经营"
+                            choices.append(Choice(id="oae-command-"+digest([fid,op])[:32],
+                                label=f"组织治理 {label} {fid}",intent="organization"))
+                        except (ValueError,TypeError,KeyError,AttributeError,StopIteration):
+                            pass
+                else:
+                    actions.append("恢复" if view["paused"] else "暂停")
         if view["can_manage"]:
             from app.services.npl_social_information import definitions
             for definition in definitions(world):

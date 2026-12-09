@@ -1069,6 +1069,169 @@ class StateTransitionService:
             return current_state, None
 
     @staticmethod
+    def apply_oae2_authority(world,previous_state,current_state,*,player_action=None):
+        from app.services.oae2_authority import autonomous_candidate,parse_command,settle
+        from app.services.oae2_lifecycle import _player
+        if (_historical_event_rejection(current_state) is not None
+                or current_state.turn_index!=previous_state.turn_index+1):
+            return current_state,None
+        try:
+            if player_action is None:
+                candidate=autonomous_candidate(world,previous_state,current_state)
+                if candidate is None:
+                    return current_state,None
+                actor,command=candidate
+            else:
+                actor,command=_player(world),parse_command(player_action)
+                if actor is None or command is None:
+                    return current_state,None
+            expected,event=settle(world,current_state,actor,command)
+            validate_extension_entity_states(world,expected)
+            if _historical_event_rejection(expected) is not None:
+                return current_state,None
+            return expected,event
+        except (ValueError,TypeError,KeyError,AttributeError,StopIteration):
+            return current_state,None
+
+    @staticmethod
+    def apply_oae2_order_opportunity(world,previous_state,current_state):
+        from app.services.oae2_order_opportunity import candidate_state
+        from app.services.npl3_orders import validate_snapshot as validate_orders
+        if _historical_event_rejection(current_state) is not None:
+            return current_state,None
+        try:
+            expected,event=candidate_state(world,previous_state,current_state)
+            if event is not None:
+                validate_orders(world,expected)
+                validate_extension_entity_states(world,expected)
+                if _historical_event_rejection(expected) is not None:
+                    return current_state,None
+            return expected,event
+        except (ValueError,TypeError,KeyError,AttributeError,StopIteration):
+            return current_state,None
+
+    @staticmethod
+    def apply_oae2_opportunity(world,previous_state,current_state,*,scope):
+        from app.services.oae2_opportunity import candidate_state
+        if _historical_event_rejection(current_state) is not None:
+            return current_state,None
+        try:
+            expected,event=candidate_state(world,previous_state,current_state,scope=scope)
+            if event is not None:
+                validate_extension_entity_states(world,expected)
+                if _historical_event_rejection(expected) is not None:
+                    return current_state,None
+            return expected,event
+        except (ValueError,TypeError,KeyError,AttributeError,StopIteration):
+            return current_state,None
+
+    @staticmethod
+    def apply_oae2_campaign(world,previous_state,current_state,*,scope):
+        from app.services.oae2_campaign import candidate_state
+        if _historical_event_rejection(current_state) is not None:
+            return current_state,None
+        try:
+            expected,event=candidate_state(world,previous_state,current_state,scope=scope)
+            if event is not None:
+                validate_extension_entity_states(world,expected)
+                if _historical_event_rejection(expected) is not None:
+                    return current_state,None
+            return expected,event
+        except (ValueError,TypeError,KeyError,AttributeError,StopIteration):
+            return current_state,None
+
+    @staticmethod
+    def apply_oae2_governance(world,previous_state,current_state,*,scope,player_action=None):
+        from app.services.oae2_governance import autonomous_candidate,parse_command,settle
+        from app.services.oae2_lifecycle import _player
+        if _historical_event_rejection(current_state) is not None:
+            return current_state,None
+        try:
+            if current_state.turn_index!=previous_state.turn_index+1:
+                return current_state,None
+            if player_action is None:
+                candidate=autonomous_candidate(world,previous_state,current_state)
+                if candidate is None:
+                    return current_state,None
+                actor,command=candidate
+            else:
+                command=parse_command(player_action)
+                if command is None:
+                    return current_state,None
+                actor=_player(world)
+                if actor is None:
+                    return current_state,None
+            expected,event=settle(world,current_state,actor,command,scope=scope,autonomous=player_action is None)
+            validate_extension_entity_states(world,expected)
+            if _historical_event_rejection(expected) is not None:
+                return current_state,None
+            return expected,event
+        except (ValueError,TypeError,KeyError,AttributeError,StopIteration):
+            return current_state,None
+
+    @staticmethod
+    def apply_oae2_politics(world,previous_state,current_state,proposal,*,scope):
+        from app.services.oae2_politics import candidate_state
+        if _historical_event_rejection(current_state) is not None:
+            return current_state,None
+        try:
+            expected,event=candidate_state(world,previous_state,current_state,proposal,scope=scope)
+            validate_extension_entity_states(world,expected)
+            if _historical_event_rejection(expected) is not None:
+                return current_state,None
+            return expected,event
+        except (ValueError,TypeError,KeyError,AttributeError,StopIteration):
+            return current_state,None
+
+    @staticmethod
+    def apply_oae2_membership(world,previous_state,current_state,*,player_action=None):
+        from app.services.oae2_membership import autonomous_candidate,parse_command,settle,_player
+        try:
+            if current_state.turn_index!=previous_state.turn_index+1:
+                return current_state,None
+            if player_action is None:
+                candidate=autonomous_candidate(world,previous_state,current_state)
+                if candidate is None:
+                    return current_state,None
+                actor,command=candidate
+            else:
+                command=parse_command(player_action)
+                if command is None:
+                    return current_state,None
+                actor=_player(world)
+            expected,event=settle(world,current_state,actor,command,autonomous=player_action is None)
+            validate_extension_entity_states(world,expected)
+            if _historical_event_rejection(expected) is not None:
+                return current_state,None
+            return expected,event
+        except (ValueError,TypeError,KeyError,AttributeError,StopIteration):
+            return current_state,None
+
+    @staticmethod
+    def apply_oae2_lifecycle(world,previous_state,current_state,*,player_action=None):
+        from app.services.oae2_lifecycle import autonomous_candidate,parse_command,settle,_player
+        try:
+            if current_state.turn_index!=previous_state.turn_index+1:
+                return current_state,None
+            if player_action is None:
+                candidate=autonomous_candidate(world,previous_state,current_state)
+                if candidate is None:
+                    return current_state,None
+                actor,command=candidate
+            else:
+                command=parse_command(player_action)
+                if command is None:
+                    return current_state,None
+                actor=_player(world)
+            expected,event=settle(world,current_state,actor,command,autonomous=player_action is None)
+            validate_extension_entity_states(world,expected)
+            if _historical_event_rejection(expected) is not None:
+                return current_state,None
+            return expected,event
+        except (ValueError,TypeError,KeyError,AttributeError,StopIteration):
+            return current_state,None
+
+    @staticmethod
     def apply_oae_player_command(world, current_state, player_action, *, scope):
         from app.services.oae_management import parse_command, settle_command, approval_proposal, organization_view
         command = parse_command(player_action)
@@ -2609,8 +2772,10 @@ class StateTransitionService:
                 continue
 
             target_faction_id = (proposal.target_faction_id or "").strip() or None
+            from app.services.oae2_lifecycle import retired as retired_organization
             if target_faction_id and (
                 target_faction_id not in faction_definitions or target_faction_id == faction_id
+                or retired_organization(state,target_faction_id)
             ):
                 warnings.append("忽略了无效或指向自身的目标势力。")
                 continue
@@ -4306,6 +4471,11 @@ class StateTransitionService:
             character_id = proposal.character_id.strip()
             goal_id = proposal.goal_id.strip()
             goal_key = (character_id, goal_id)
+            from app.services.oae2_campaign import is_campaign_plan
+            if any(is_campaign_plan(p) and p.status=="active" and (p.character_id,p.goal_id)==goal_key
+                   for p in state.npc_plans):
+                report_warning("政治计划绑定的目标仅由已接受的政治行动推进。")
+                return False
             if character_id not in character_ids or goal_key not in goal_definitions:
                 report_warning("忽略了引用未知人物或未知人物目标的进度更新。")
                 return False
@@ -4422,6 +4592,10 @@ class StateTransitionService:
         plans_by_id = {plan.id: plan for plan in state.npc_plans}
         for proposal_index, update in enumerate(delta.npc_plan_status_updates):
             plan = plans_by_id.get(update.plan_id.strip())
+            from app.services.oae2_campaign import is_campaign_plan
+            if plan is not None and is_campaign_plan(plan):
+                warnings.append("政治计划状态仅由实际治理反馈更新。")
+                continue
             if not valid_plan_record(plan):
                 warnings.append("忽略了引用不存在、重复或超前版本的 NPC 计划状态更新。")
                 continue
@@ -4472,7 +4646,11 @@ class StateTransitionService:
             if plan.status in {"active", "paused"}
         }
         from app.services.ure_npc_recipe import is_recipe_plan
+        from app.services.oae2_campaign import is_campaign_plan
         for proposal_index, proposal in enumerate(delta.npc_plan_creations):
+            if is_campaign_plan(proposal):
+                warnings.append("保留的政治计划身份不可由模型创建。")
+                continue
             if is_recipe_plan(proposal) and proposal not in _npc_recipe_admissions:
                 warnings.append("未授权的数学组合计划已拒绝。")
                 continue
@@ -4627,6 +4805,9 @@ class StateTransitionService:
             plan = plans_by_id.get(proposal.plan_id.strip())
             if not valid_plan_record(plan) or plan.character_id != character_id or plan.status != "active":
                 warnings.append("NPC 行动没有引用该人物拥有的活动计划。")
+                continue
+            if is_campaign_plan(plan):
+                warnings.append("政治计划只能由本地治理消费者执行。")
                 continue
             if is_recipe_plan(plan):
                 warnings.append("数学组合计划只能由本地求解器执行。")
