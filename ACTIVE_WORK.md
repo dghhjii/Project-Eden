@@ -1,5 +1,12 @@
 # Project Eden — ACTIVE_WORK
 
+## 2026-12-09 — NPL3 NPC TIME-LOOP EXTENSION TARGETED_ACCEPTED / NPL3-04 IN_PROGRESS
+- 用户新增需求：全世界重置，只有指定 NPC 保留记忆。继续唯一分支 `npl3/custom-mechanisms-20261208`，实际完成有界的 NPC 自动开局轮回及私有记忆继承。最后生产/前端类型候选 `aef0f0799310821701b3c084c7fbe6c9e441d9bd`；追加真实审核测试及专项 workflow 候选 `9f06954244c9c1d01adfd5ea38ac686eb48bdde8`；后续仅文档。以实际远端 HEAD 为准。
+- 审核 `rewind_policy` 支持 owner_death / player_death / elapsed，1–8名非玩家NPC，持有人必须选中，死亡须有真实生命策略。F5 世界审核专用面板显式修订；无未经授权的编译模型授予。复用 E17 开局锚点与原 SQLite 事务，真实接受回合触发后自动恢复开局世界/历史/演出，保留技术费用账本、消费次数、拒绝旧请求。无新增 schema 或平行时间引擎。
+- 每位指定 NPC 最多32条有来源的跨轮回主观回忆，优先重要及最近事件；导演每人最多6条、JEV每人最多4条，分角色输入；仅原已知经历，不是当前因果事实，玩家和其他 NPC 无继承，不保留修为、财产、位置、客观关系或任务。普通游戏面板不显示隐蔽策略；原始 API/存档仍可能查看，不保证生成模型永不泄露或一定采取某项自主行动。最多8次、单轮最多1024回合并受1024请求墓碑总容量限制，不是无限循环或完整逐字记忆。临时快照不能伪造轮回档案。
+- 首验 [CI 48211475220](https://github.com/dghhjii/Project-Eden/actions/runs/48211475220) 40 passed/1 failed（测试换行误用）。修复并追加世界审核 UI 与多继承者后 [CI 48212084877](https://github.com/dghhjii/Project-Eden/actions/runs/48212084877)，精确 `aef0f0799310821701b3c084c7fbe6c9e441d9bd`，42 passed/0 failed/1 warning/3.16s，job 147990593306；Web typecheck PASS job 147990593756。新增真实 F5 审核→新存档→自动回溯 [CI 48212360393](https://github.com/dghhjii/Project-Eden/actions/runs/48212360393)，精确 `9f06954244c9c1d01adfd5ea38ac686eb48bdde8`，1 passed/0 failed/6 deselected/1 warning/2.18s，job 147991517473。各次精确 SHA 独立，不累加。详见专项 §13.4。
+- 未跑全量、未接真实 provider、未访问真实玩家存档、未合并 main；新增审核面板仅类型检查和真实后端审核链验证，未专门跑浏览器。下一步仍是原 E01–E20 的剩余集成证据、跨题材与长程/性能收口；NPL3 整体完成后才统一全量验收，正式退出后进 OAE2。不要重复已完成 NPC 轮回。
+ 
 ## 2026-12-09 — NPL3-04 IN_PROGRESS / E05 E10 E17 AND LIVE BROWSER TARGETED_ACCEPTED
 - 延续唯一分支 `npl3/custom-mechanisms-20261208`；用户继续开发，仍仅 NPL3 整体完成后全量。实际修复 E05 组织成长反馈、配置消费者目录、E17 回档面板/历史恢复、E10 临时能力复制漏洞。本次最后源码/测试/定向工作流冻结 `cf753cf95e306565f57d41ec0d6ce37e1616db08`，之后仅文档。以实际远端 HEAD 为准。
 - E05：新 `member_growth` / `member_delta` 复用真实 F3 接受成长回执；需既有审核组织政策、前后均为合法组织成员和管理权限、明确属性读取授权；不含自己/外人/死亡成员，派生反馈不递归，不以累计余额冒充增长。复用亲属反馈。配置目录提供实际订单、空间/生产、生命、洞察、原生实体及资产能力审核绑定，有权管理组织、可见/已知 ID，不发送私有正文；面板不再构造完整规划目录。
