@@ -137,8 +137,47 @@ def catalogue(world,state,*,all_information=False):
     for e in state.events:
         if actor in e.known_by_character_ids:
             known_people.update(e.participant_character_ids)
+    # Governance can be exercised by external shareholders / sovereigns /
+    # authorized representatives without membership or management privileges.
+    # Bound expensive motion probes across the whole menu.
+    from app.services import urs_governance as ug
+    remaining=128
+    def motion(fid,op,args,label,command):
+        nonlocal remaining
+        if remaining<=0 or len(out["actions"])>=96:
+            return
+        remaining-=1
+        try:
+            gov._motion(world,state,actor,op,args)
+        except (ValueError,TypeError,KeyError,AttributeError,StopIteration):
+            return
+        add("治理与表决",label,command)
     for fid,policy in sorted(configs.items()):
         view=mg.organization_view(world,state,fid)
+        if policy.governance and remaining>0:
+            members,offices=organization_roster(world,state,fid)
+            bound=ug.binding(world,fid,state)
+            if view is not None or bound is not None:
+                eligible=set(policy.offices)
+                if bound is not None and policy.governance.mode=="vote":
+                    eligible={office for office in eligible
+                              if actor in (ug.electorate(world,state,fid,office,members,offices,policy.governance) or {})}
+                # For formation mandates, the reviewed motion gate may
+                # admit a representative's known candidate outside this roster.
+                candidates=known_people if bound is not None else members&known_people
+                title=factions.get(fid,fid)
+                for incumbent in sorted(set(offices)&known_people)[:16]:
+                    if offices[incumbent] not in eligible:
+                        continue
+                    motion(fid,"revoke",(fid,incumbent),f"{title} · 提议罢免 {names.get(incumbent,incumbent)}",
+                           f"组织治理 罢免 {fid} {incumbent}")
+                    for cid in sorted(candidates-{incumbent})[:8]:
+                        motion(fid,"transfer",(fid,incumbent,cid),f"{title} · {names.get(incumbent,incumbent)} 交接职位给 {names.get(cid,cid)}",
+                               f"组织治理 交接 {fid} {incumbent} {cid}")
+                for office in sorted(eligible):
+                    for cid in sorted(candidates)[:16]:
+                        motion(fid,"appoint",(fid,office,cid),f"{title} · 提名 {names.get(cid,cid)} 为 {policy.offices[office].title}",
+                               f"组织治理 任命 {fid} {office} {cid}")
         if view is None:
             continue
         for choice in mg.command_choices(world,state,faction_id=fid):
@@ -164,31 +203,6 @@ def catalogue(world,state,*,all_information=False):
                         add("治理与表决",f"{factions.get(fid,fid)} · 提案{op}经营",f"组织治理 {op}经营 {fid}")
                 else:
                     add("组织管理",f"{factions.get(fid,fid)} · {op}经营",f"组织 {fid} {op}")
-        if policy.governance:
-            # Known candidates only. _motion is the reviewed institutional
-            # eligibility gate; submitting still revalidates votes and rights.
-            for office in sorted(policy.offices):
-                for cid in sorted(members & known_people)[:16]:
-                    try:
-                        gov._motion(world,state,actor,"appoint",(fid,office,cid))
-                    except (ValueError,TypeError,KeyError,AttributeError,StopIteration):
-                        continue
-                    add("治理与表决",f"{factions.get(fid,fid)} · 提名 {names.get(cid,cid)} 为 {policy.offices[office].title}",
-                        f"组织治理 任命 {fid} {office} {cid}")
-            for incumbent in sorted(set(offices)&known_people)[:16]:
-                try:
-                    gov._motion(world,state,actor,"revoke",(fid,incumbent))
-                except (ValueError,TypeError,KeyError,AttributeError,StopIteration):
-                    pass
-                else:
-                    add("治理与表决",f"{factions.get(fid,fid)} · 提议罢免 {names.get(incumbent,incumbent)}",f"组织治理 罢免 {fid} {incumbent}")
-                for cid in sorted((members & known_people)-{incumbent})[:8]:
-                    try:
-                        gov._motion(world,state,actor,"transfer",(fid,incumbent,cid))
-                    except (ValueError,TypeError,KeyError,AttributeError,StopIteration):
-                        continue
-                    add("治理与表决",f"{factions.get(fid,fid)} · {names.get(incumbent,incumbent)} 交接职位给 {names.get(cid,cid)}",
-                        f"组织治理 交接 {fid} {incumbent} {cid}")
         root=roots.get(groups.get(fid,{}).get("root",fid))
         if root and fid not in closed and actor in members:
             kinds=[k for k in root.kinds if k not in ("organization","department") or view["can_manage"]]

@@ -462,7 +462,7 @@ async def coordinate_turn(
         # Reserved exact text does not authorize a target or a reviewed action.
         raise TurnRejected("primary_rejected")
     interface_turn = None
-    if structured_route is None and (request.player_action.strip()=="界面行动" or request.player_action.strip().startswith("界面行动 ")):
+    if structured_route is None and request.player_action.strip().split(maxsplit=1)[:1]==["界面行动"]:
         from app.services.ui_actions import local_turn
         try:
             interface_turn=local_turn(request.world,current_state,request.player_action)

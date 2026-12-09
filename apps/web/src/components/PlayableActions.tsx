@@ -54,7 +54,7 @@ export function PlayableActions(props:Props){
   void requestUiActions(world,apiState,sessionId,all,ctl.signal).then(value=>{if(ctl.signal.aborted)return;props.onContact();if(value.revision!==(state?.turn_index??0))throw Error("回合已经变化，请刷新。");setData({state,all,world,sessionId,value});setMessage("");}).catch(e=>{if(!ctl.signal.aborted)setMessage(e instanceof Error?e.message:"行动读取失败");});return()=>ctl.abort();
  },[world,state,apiState,sessionId,online,all,busy,refresh,tab]);
  const current=data?.state===state&&data?.all===all&&data?.world===world&&data?.sessionId===sessionId?data.value:null;
- const commandGroups=tab==="organizations"?["组织管理","治理与表决","授权审批","组织关系","组织演化"]:tab==="economy"||tab==="resources"?["权益交易"]:tab==="actions"?null:[];
+ const commandGroups=tab==="organizations"?["组织管理","治理与表决","授权审批","组织关系","组织演化"]:tab==="economy"?["权益交易","治理与表决"]:tab==="resources"?["权益交易"]:tab==="actions"?null:[];
  const commands=(current?.actions??[]).filter(a=>commandGroups===null||commandGroups.includes(a.group));
  const groups=[...new Set(commands.map(a=>a.group))];
  if(tab==="relations")return <RelationNetwork world={world} state={state} all={all}/>;

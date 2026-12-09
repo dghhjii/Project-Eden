@@ -56,3 +56,27 @@ def test_map_visibility_and_exact_move(offline):
     assert state.model_dump(mode="json")==before
     with pytest.raises(ValueError):
         local_turn(world,state,f"界面行动 {state.turn_index} 移动 ui-hidden")
+
+
+@pytest.mark.parametrize("genre,root",[("现代企业",False),("古代朝堂",True),("修仙宗门",True),("校园学生会",False)])
+def test_external_governance_is_playable_without_management(offline,genre,root):
+    from test_urs_integration import governance_world
+    from app.services import oae2_governance as gov
+    from app.schemas import WorldState
+    world,state=governance_world(genre,root)
+    before=state.model_dump(mode="json")
+    known=catalogue(world,state)
+    full=catalogue(world,state,all_information=True)
+    assert known["actions"]==full["actions"]
+    commands={a["command"] for a in known["actions"]}
+    assert "组织治理 罢免 guild worker" in commands
+    assert "组织治理 罢免 guild mira" not in commands
+    assert "组织 guild 召开会议" not in commands
+    assert not any(f["organization"]=="guild" for f in known["forms"])
+    assert state.model_dump(mode="json")==before
+    result=offline.post("/api/game/turn",json={"world":world.model_dump(mode="json"),
+        "world_state":before,"player_action":"组织治理 罢免 guild worker",
+        "director_preference":"no_intervention"})
+    assert result.status_code==200,result.text
+    after=WorldState.model_validate(result.json()["world_state"])
+    assert gov.records(after)[-1].motion.electorate=={"hero":1 if root else 100}
