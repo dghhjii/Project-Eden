@@ -40,7 +40,9 @@ class Term(DomainModel):
 
 class StandingDistribution(DomainModel):
     """Explicit reviewed mandate, never inferred from ownership or cash alone."""
-    market: str = Field(min_length=1, max_length=64)
+    market: str | None = Field(default=None,min_length=1,max_length=64)
+    interval_minutes: int = Field(default=60,ge=15,le=10080)
+    action: Literal["trade","internal_reform","other"] = "trade"
     rate_bp: int = Field(ge=1, le=10000)
     cash_reserve: int = Field(default=0, ge=0, le=MAX_UNITS)
     max_payment: int = Field(ge=1, le=MAX_UNITS)
@@ -48,18 +50,23 @@ class StandingDistribution(DomainModel):
 
 class InvestmentPolicy(DomainModel):
     """Reviewed opportunity bounds, not a fixed deal or pre-signed consent."""
-    market: str = Field(min_length=1, max_length=64)
+    market: str | None = Field(default=None,min_length=1,max_length=64)
+    signal_attribute: str | None = None
+    candidate_attribute: str | None = None
+    minimum_candidate_value: int = Field(default=0,ge=0,le=MAX_UNITS)
+    interval_minutes: int = Field(default=60,ge=15,le=10080)
+    action: Literal["trade","internal_reform","other"] = "trade"
     subscribers: list[EntityRef] = Field(min_length=1, max_length=8)
     issue_units: int = Field(ge=1, le=MAX_UNITS)
-    min_payment: int = Field(ge=1, le=MAX_UNITS)
-    max_payment: int = Field(ge=1, le=MAX_UNITS)
-    cash_target: int = Field(ge=1, le=MAX_UNITS)
+    min_payment: int = Field(ge=0, le=MAX_UNITS)
+    max_payment: int = Field(ge=0, le=MAX_UNITS)
+    cash_target: int = Field(default=MAX_UNITS,ge=1,le=MAX_UNITS)
     investor_reserve: int = Field(default=0, ge=0, le=MAX_UNITS)
-    min_yield_bp: int = Field(default=500, ge=1, le=10000)
+    min_yield_bp: int = Field(default=500, ge=0, le=10000)
 
     @model_validator(mode="after")
     def bounds(self):
-        if self.min_payment>self.max_payment or len({r.storage_key for r in self.subscribers})!=len(self.subscribers):
+        if bool(self.market)==bool(self.signal_attribute) or self.min_payment>self.max_payment or len({r.storage_key for r in self.subscribers})!=len(self.subscribers):
             raise ValueError("invalid investment policy bounds")
         return self
 
