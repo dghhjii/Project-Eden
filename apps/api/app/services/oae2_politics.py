@@ -30,7 +30,20 @@ class Contest:
     score: int
 
 
-def _policy_power(world, state, fid, actor, *, viewer=None, excluded=()):
+def _intelligence(state,actor,against):
+    """Only retained, personally known accepted evidence about the rival.
+    Unrelated events, hidden opponent records and inferred secrets add nothing.
+    """
+    from app.services.actor_evidence import actor_known_events
+    if not against:
+        return 0
+    ref=EntityRef(kind="faction",id=against)
+    known={e.id for e in actor_known_events(state,actor)
+        if e.actor_ref==ref or ref in e.target_refs}
+    return min(8,len(known))*5
+
+
+def _policy_power(world, state, fid, actor, *, against=None, viewer=None, excluded=()):
     policy = policies(world)[fid]
     rule = policy.politics
     profile = power_profile(world, state, fid, actor, rule.action)
@@ -46,6 +59,7 @@ def _policy_power(world, state, fid, actor, *, viewer=None, excluded=()):
     reputation = profile["support"] if viewer is None else 0
     dims = {
         "reputation": reputation,
+        "intelligence": _intelligence(state,actor,against),
         "authority": profile["office_rank"] or 0,
         "strength": max(0, min(MAX_POWER, profile["strength"] or 0)),
         "support": len(pledges)*10,
@@ -63,8 +77,8 @@ def actual_power(world, state, contest):
     """
     common = set(active_support(world,state,contest.source)) & set(active_support(world,state,contest.target))
     excluded = common | {contest.actor, contest.opponent}
-    return (_policy_power(world,state,contest.source,contest.actor,excluded=excluded),
-            _policy_power(world,state,contest.target,contest.opponent,excluded=excluded))
+    return (_policy_power(world,state,contest.source,contest.actor,against=contest.target,excluded=excluded),
+            _policy_power(world,state,contest.target,contest.opponent,against=contest.source,excluded=excluded))
 
 
 def _chance(a,b,exponent):
@@ -154,7 +168,7 @@ def proposals_for(world, previous, state):
                         continue
                     # A subjective estimate uses the actor's own power and own
                     # relationship, not the opponent's secret backers or assets.
-                    own=_policy_power(world,state,fid,actor,viewer=actor,excluded={opponent})
+                    own=_policy_power(world,state,fid,actor,against=target,viewer=actor,excluded={opponent})
                     estimate=1+rule.opponent_prior+max(0,-attitude)
                     chance=_chance(own,estimate,rule.exponent)
                     expected_personal=(chance.numerator*rule.personal_reward
