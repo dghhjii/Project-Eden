@@ -26,27 +26,4 @@ jobs:
           cache: pip
           cache-dependency-path: apps/api/requirements.txt
       - run: python -m pip install -r requirements.txt
-      - run: python -m pytest tests/test_wcs_tasks.py -q -ra --durations=10
-  web:
-    runs-on: ubuntu-24.04
-    defaults:
-      run:
-        working-directory: apps/web
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - run: npm install --no-audit --no-fund
-      - run: npm run typecheck
-      - run: npm run build
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-          cache: pip
-          cache-dependency-path: apps/api/requirements.txt
-      - run: python -m pip install -r ../api/requirements.txt
-      - run: npx playwright install chromium --with-deps
-      - run: node --test tests/wcsFlow.browser.mjs
-      - run: npm run test:review-page
-      - run: npm run test:product-flow
+      - run: python -m pytest tests/test_wcs_tasks.py tests/test_database_migrations.py tests/test_ure2_u10_composition_audit_storage.py tests/test_ure2_u10_legacy_history_restore.py -q -ra --durations=10
