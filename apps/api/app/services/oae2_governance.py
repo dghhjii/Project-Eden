@@ -130,7 +130,7 @@ def history(state):
                     or (m.operation in OPERATING and (m.office!="operating_shift"
                         or m.incumbent is not None or m.candidate is not None or m.prior_office is not None))
                     or m.candidate is not None and m.candidate==m.incumbent
-                    or any(not 1<=w<=100 for w in m.electorate.values())
+                    or any(not 1<=w<=10**9 for w in m.electorate.values())
                     or (m.mode=="vote")!=bool(m.electorate)
                     or m.mode=="strength" and (m.operation!="transfer" or r.actor!=m.candidate)):
                 raise ValueError("invalid governance motion")
@@ -186,10 +186,20 @@ def validate_continuation(before,after,*,scope=None):
         raise ValueError("governance contest replay scope mismatch")
 
 
-def _config(world,fid):
+def _config(world,fid,office=None):
     from app.services.oae_organization import policies
     p=policies(world).get(fid)
-    return p.governance if p else None
+    rule=p.governance if p else None
+    if office is not None:
+        from app.services.urs_governance import rule_for
+        return rule_for(world,fid,office,rule)
+    return rule
+
+
+def _electorate_for(world,state,fid,office,members,offices,rule):
+    from app.services.urs_governance import electorate
+    derived=electorate(world,state,fid,office,members,offices,rule)
+    return _electorate(world,state,members,rule) if derived is None else derived
 
 
 def _electorate(world,state,members,rule):
@@ -205,12 +215,14 @@ def _binding(world,state,fid,m,proposer):
     from app.services.npl3_life import dead
     from app.services.oae_operations import digest
     p=policies(world).get(fid)
-    rule=p.governance if p else None
-    if rule is None or retired(state,fid) or digest(rule.model_dump(mode="json"))!=m.commitment:
+    from app.services.urs_governance import binding as rights_binding, commitment
+    rule=_config(world,fid,m.office)
+    rights=rights_binding(world,fid)
+    if rule is None or retired(state,fid) or commitment(world,fid,m.office,rule)!=m.commitment:
         return False
     members,offices=organization_roster(world,state,fid)
     row=next((r for r in state.faction_states if r.faction_id==fid),None)
-    if row is None or set(row.member_character_ids)!=members or proposer not in members or dead(world,state,proposer):
+    if row is None or set(row.member_character_ids)!=members or (rights is None and proposer not in members) or dead(world,state,proposer):
         return False
     if m.operation in OPERATING:
         from app.services.oae_operations import pause_key
@@ -221,9 +233,11 @@ def _binding(world,state,fid,m,proposer):
                 or m.operation=="pause" and key not in state.flags and len(state.flags)>=200):
             return False
         if rule.mode=="vote":
-            return proposer in m.electorate and m.electorate==_electorate(world,state,members,rule)
+            return proposer in m.electorate and m.electorate==_electorate_for(world,state,fid,m.office,members,offices,rule)
         return permitted(world,state,fid,proposer,"internal_reform")
     if m.office not in p.offices or rule.offices and m.office not in rule.offices:
+        return False
+    if rights is not None and (sum(o==m.office for o in offices.values()) != (0 if m.operation=="appoint" else 1)):
         return False
     if m.incumbent is not None and (m.incumbent not in members or offices.get(m.incumbent)!=m.office):
         return False
@@ -236,7 +250,7 @@ def _binding(world,state,fid,m,proposer):
     if fid.startswith(LIFE_PREFIX) and (m.operation!="transfer" or m.office!="leader"):
         return False
     if rule.mode=="vote":
-        return proposer in m.electorate and m.electorate==_electorate(world,state,members,rule)
+        return proposer in m.electorate and m.electorate==_electorate_for(world,state,fid,m.office,members,offices,rule)
     if rule.mode=="appointment":
         own=p.offices.get(offices.get(proposer,""))
         return bool(own and own.rank>=p.offices[m.office].rank
@@ -301,15 +315,17 @@ def _motion(world,state,actor,op,args):
         incumbent=args[1]
         office=offices.get(incumbent)
         candidate=args[2] if op=="transfer" else None
-    if not office or actor not in members or not _location(world,state,actor):
+    from app.services.urs_governance import binding as rights_binding, commitment
+    rule=_config(world,fid,office)
+    if not office or rule is None or (rights_binding(world,fid) is None and actor not in members) or not _location(world,state,actor):
         raise ValueError("invalid governance participants")
-    electorate=_electorate(world,state,members,rule) if rule.mode=="vote" else {}
+    electorate=_electorate_for(world,state,fid,office,members,offices,rule) if rule.mode=="vote" else {}
     if rule.mode=="vote" and (not electorate or len(electorate)>MAX_VOTERS):
         raise ValueError("reviewed electorate unavailable or exceeds capacity")
     m=Motion(operation=op,office=office,incumbent=incumbent,candidate=candidate,
         prior_office=offices.get(candidate),electorate=electorate,mode=rule.mode,
         approval_bp=rule.approval_bp,quorum_bp=rule.quorum_bp,deadline=clock(state)+rule.voting_minutes,
-        commitment=digest(rule.model_dump(mode="json")),secret=rule.secret_ballot,exponent=rule.strength_exponent)
+        commitment=commitment(world,fid,office,rule),secret=rule.secret_ballot,exponent=rule.strength_exponent)
     if not _binding(world,state,fid,m,actor):
         raise ValueError("motion lacks current institutional authority")
     if rule.mode=="strength":
@@ -406,7 +422,7 @@ def settle(world,state,actor,command,*,scope,autonomous=False):
             r=Receipt(turn=state.turn_index,minute=now,faction=fid,kind="resolution",proposal=key,status=status,
                 location=original.location)
             if status=="passed" and m.mode=="strength":
-                rule=_config(world,fid)
+                rule=_config(world,fid,m.office)
                 if not _location(world,state,m.candidate) or _location(world,state,m.candidate)!=_location(world,state,m.incumbent):
                     r.status="stale"
                 else:
@@ -529,6 +545,13 @@ def autonomous_candidate(world,previous,state):
                     continue
         from app.services.oae2_opportunity import merit,merit_bonus,active_actors
         working=active_actors(state) if p.opportunities or p.order_opportunities else set()
+        from app.services.urs_governance import binding as rights_binding, autonomous_candidates as rights_candidates
+        if rights_binding(world,fid) is not None:
+            candidates.extend(rights_candidates(world,state,fid,members,offices,player=player,people=people,working=working))
+            if candidates:
+                _,actor,cmd=min(candidates)
+                return actor,cmd
+            continue
         if p.merit and rule.mode=="vote":
             # A productive member can seek a higher vacant office through
             # the real electorate without inventing hostility to an incumbent.
@@ -648,15 +671,16 @@ def validate_snapshot(world,state):
     events={e.id:e for e in state.events}
     for key,o in motions.items():
         m=o.motion
-        rule=_config(world,o.faction)
-        if (rule is None or digest(rule.model_dump(mode="json"))!=m.commitment
+        from app.services.urs_governance import commitment, historical_weights_valid
+        rule=_config(world,o.faction,m.office)
+        if (rule is None or commitment(world,o.faction,m.office,rule)!=m.commitment
                 or rule.mode!=m.mode or rule.approval_bp!=m.approval_bp or rule.quorum_bp!=m.quorum_bp
                 or rule.secret_ballot!=m.secret or rule.strength_exponent!=m.exponent
                 or m.deadline!=o.minute+rule.voting_minutes
                 or m.mode=="vote" and o.actor not in m.electorate
                 or m.operation in OPERATING and not rule.operating_decisions
                 or not set(audience(o,m))<=people
-                or any(w!=rule.weights.get(x,rule.default_weight) for x,w in m.electorate.items())):
+                or not historical_weights_valid(world,state,o.faction,m.office,rule,m,o.turn)):
             raise ValueError("unreviewed governance motion")
         close=closed.get(key)
         if close and close.proof:
