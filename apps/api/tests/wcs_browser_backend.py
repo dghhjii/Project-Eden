@@ -23,7 +23,7 @@ def products(genre):
     from test_urs_rights import pool,ref
     title,role,speaker,building,room,action=CASES[genre]
     root=genre=="古代朝堂"
-    rights=pool("charter",ref("faction","guild"),[(ref("character","hero"),1 if root else 60)],
+    rights=pool("charter",ref("faction","guild"),[(ref("character","hero"),60 if genre=="现代企业" else 1)],
         ["root_authority"] if root else (["ownership","vote"] if genre=="现代企业" else ["use"]),
         "exclusive" if root else ("share" if genre=="现代企业" else "eligibility"))
     org={"eden_oae_organizations":{"version":1,"organizations":{"guild":{"offices":{"manager":{"title":role,"actions":["internal_reform"],"rank":60}},"assignments":{"hero":"manager"}}}}}
