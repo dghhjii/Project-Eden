@@ -96,6 +96,8 @@ def validate_locations(locations):
 
 def validate_opening(world):
     b=world.world_bible
+    if not (world.opening_location_id or world.opening_speaker_id or world.opening_present_ids or any(l.location_level or l.parent_location_id or l.connections for l in b.locations)):
+        return
     locations=validate_locations(b.locations)
     if not (world.opening_location_id or world.opening_speaker_id or world.opening_present_ids):
         return
