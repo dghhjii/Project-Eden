@@ -526,7 +526,7 @@ def autonomous_candidate(world,previous,state):
                 except (ValueError,TypeError,KeyError,AttributeError,StopIteration):
                     continue
         from app.services.oae2_opportunity import merit,merit_bonus,active_actors
-        working=active_actors(state) if p.opportunities else set()
+        working=active_actors(state) if p.opportunities or p.order_opportunities else set()
         if p.merit and rule.mode=="vote":
             # A productive member can seek a higher vacant office through
             # the real electorate without inventing hostility to an incumbent.
