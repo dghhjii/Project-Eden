@@ -36,7 +36,10 @@ def organization_view(world, state, faction_id):
     ref = EntityRef(kind="faction", id=faction_id)
     known = [e for e in state.events if (e.actor_ref == ref or ref in e.target_refs) and player in e.known_by_character_ids]
     from app.services.oae2_membership import active_support,active_alliances
-    return {"known_supporters":list(active_support(world,state,faction_id,viewer=player)),
+    from app.services.oae2_opportunity import merit
+    return {**({"known_merit":{x:merit(state,faction_id,x,viewer=player) for x in sorted(members)}}
+               if configured[faction_id].merit else {}),
+            "known_supporters":list(active_support(world,state,faction_id,viewer=player)),
             "known_allies":[next(f.name for f in world.world_bible.factions if f.id==other)
                             for pair in active_alliances(world,state,viewer=player) if faction_id in pair
                             for other in pair if other!=faction_id],
