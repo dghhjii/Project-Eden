@@ -1,5 +1,11 @@
 # Project Eden — ACTIVE_WORK
 
+## 2026-12-09 — OAE2 D05 TARGETED_ACCEPTED / OAE2 READY_FOR_ACCEPTANCE
+- 唯一分支 `oae2/dynamic-organizations-20261209`；D05 接续 `942b5a233c297d837de1dc2c93e41e966cd38f9a`；最终源码/测试/工作流候选 `a8f592a6d214192928030c3e173e63b06797d952`，后续仅文档。远端实际 HEAD 为准。
+- D05：审核 campaign 绑定既有 F6 活动目标，NPC 自主选择合法职位争取对象、准备、独立接触与真实有向信任变化、可选实际经营资源门槛、D04 提案与独立票决/实力结果、真实权限反馈、失败冷却重试、条件失效放弃；原 F6 计划/目标与 F7 已接受事件消费者，防模型伪造及 CAS 历史改写，无新增数据库/时钟/模型。计划模式限定 vote/strength，任命制仍由 D04；16历史/4活动/96回执、每项最多3接触，满额不截断。商业资源等待复用既有经营，非新任意业务生成器。
+- [CI 48243846535](https://github.com/dghhjii/Project-Eden/actions/runs/48243846535)，job 148097301058，精确候选：100 passed/0 failed/1 warning，12.22s。四题材真实 saved/ephemeral 跨回合无玩家指令争权链、失败重试、资源不足不造资源、回执和投影、D01–D04/OAE1 回归。未独立覆盖所有 F7/NPL 组合及资源门槛正向长跑；不得把专项冒充正式全量。
+- 下一唯一动作：OAE2 整体 PR 集中验收（API 全量/Web/Windows），读取精确候选及实际测试合并树，按结果修复、确认后正式退出并进入 WCS。未合并 main，未真实 provider/真实玩家存档。详见 docs/OAE_2_ARCHITECTURE.md §10。
+
 ## 2026-12-09 — OAE2 D04 TARGETED_ACCEPTED / D05 READY
 - 唯一分支 `oae2/dynamic-organizations-20261209`；D04 接续 `d73b87b75a4730f5455d4c2205bc764569004f3e`，最终源码/测试/工作流候选 `8c0b65519c12c2a5fa077f20f790dd0a63f13c55`，此后仅文档，以实际远端 HEAD 为准。
 - D04 新增审核 GovernancePolicy 三种制度（加权表决、现任授权任免、URE 实力挑战），真实独立提案/表决/候选同意/结果、期限与资格重验、赞成/反对/弃权、秘密知情边界。成功真实改变既有职位/权限与动态组织 leader；和 D01/D02 按时间重放，禁旧直接继任绕过审核。支持审核经营暂停/恢复议案及实际生产消费者，NPC 自主发起，玩家亲自投票。复用 F3/F4/SQLite/OAE/F6/URE，未建第二权限表。边界：每组织一种模式、32名选民、4项待决、256治理回执；不执行任意自然语言议案或无限制夺权。
