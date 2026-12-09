@@ -180,3 +180,62 @@ def test_compacted_save_backup_and_rewind(offline, monkeypatch):
     restored = execute(sid,"rewind","回溯",request_id="compact-rewind")
     assert restored["world_state"] == anchor["world_state"]
     assert work.merit(restored["world_state"],"guild","worker",viewer="mira") == 0
+
+
+def test_original_production_capacity_does_not_end_autonomy():
+    from test_oae2_opportunity import work as step
+    from app.services.oae2_compaction import compact_saved_state
+    world,state = work_case(report=False, second=False)
+    p = world.world_bible.mechanics[CONFIG]["organizations"]["guild"]
+    p["governance"]["autonomous"] = False
+    p["opportunities"]["local"].update(inputs={"原料":1}, outputs={"成果":1},
+        demand={"成果":100}, cooldown=15)
+    state.faction_states[0].resource_levels = {"原料":100, "成果":0}
+    for _ in range(300):
+        state,_ = step(world,state,30)
+        state = compact_saved_state(world,state)
+        if stocks(state)["成果"] >= 66:
+            break
+    assert stocks(state)["成果"] >= 66
+    assert len(work.records(state)) < work.MAX_RECEIPTS
+    assert work.merit(state,"guild","worker") == 4*stocks(state)["成果"]
+    assert work.merit(state,"guild","worker",viewer="mira") == 0
+    assert merit_bases(state)[("guild","worker")].points > 0
+
+
+def test_live_grant_survives_structural_compaction(offline, monkeypatch):
+    monkeypatch.setattr(life,"MAX_RECEIPTS",4)
+    world,initial = auth_case(term=120)
+    _,call = saved(offline,monkeypatch,world,initial)
+    state = call("组织权限 委托 guild worker other")
+    grant = auth.identity(auth.records(state)[-1])
+    assert permitted(world,state,"guild","worker","other")
+    state = call("组织演化 创建 guild organization 第一公司")
+    first = life.records(state)[-1].target
+    state = call("组织演化 创建 guild organization 第二公司")
+    assert first in roster_bases(state)
+    assert not life.records(state)
+    assert grant in auth.active_grants(world,state)
+    assert permitted(world,state,"guild","worker","other")
+    state = call("组织权限 撤销 "+grant)
+    assert grant not in auth.active_grants(world,state)
+
+
+def test_terminal_campaign_can_be_compacted_with_its_start_event_retained(offline,monkeypatch):
+    from app.services import oae2_campaign as campaign
+    from test_oae2_campaign import case as campaign_case
+    monkeypatch.setattr(campaign,"MAX_CAMPAIGNS",2)
+    world,initial = campaign_case("现代企业")
+    _,call = saved(offline,monkeypatch,world,initial)
+    key = None
+    for _ in range(32):
+        state = call()
+        runs = campaign.histories(state)
+        if runs and key is None:
+            key = next(iter(runs))
+        if key and not runs and permitted(world,state,"guild","worker","trade"):
+            break
+    assert key and key not in campaign.histories(state)
+    assert not any(p.id == key for p in state.npc_plans)
+    assert any(e.id == key for e in state.events)
+    assert permitted(world,state,"guild","worker","trade")

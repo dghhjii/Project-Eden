@@ -207,16 +207,29 @@ def _compact_economy(world, state):
     merits = merit_bases(state)
     changed = False
     # A running political plan can consume productive receipts as evidence.
-    active_factions = {run[0].faction for run in campaign.histories(state).values()
-                       if run[-1].stage not in {"won", "lost", "abandon"}}
+    from app.services.actor_evidence import actor_known_events
     starts, ends = work.history(state)
+    pinned = set()
+    for run in campaign.histories(state).values():
+        first = run[0]
+        policy = configs.get(first.faction)
+        rule = policy.campaign if policy else None
+        if (not rule or not rule.resource
+                or run[-1].stage in {"won", "lost", "abandon", "submit"}):
+            continue
+        known = {e.id for e in actor_known_events(state, first.actor)
+                 if e.turn_index >= first.turn}
+        pinned.update(key for key, end in ends.items()
+                      if end.faction == first.faction and end.stage == "success"
+                      and end.net > 0 and end.changes.get(rule.resource, 0) > 0
+                      and work.identity(end) in known)
     if len(starts) + len(ends) >= work.MAX_RECEIPTS // 2:
         drop = set()
         for key, end in ends.items():
             start = starts[key]
             policy = configs.get(start.faction)
             rule = policy.opportunities.get(start.opportunity) if policy else None
-            if (not rule or start.faction in active_factions
+            if (not rule or key in pinned
                     or now - end.minute < rule.cooldown or end.turn >= state.turn_index):
                 continue
             _roll(merits, end)
@@ -273,7 +286,9 @@ def _compact_politics(world, state):
             if isinstance(value, dict):
                 return any(refs(v, ident) for v in value.values())
             return False
-        other = state.model_dump(mode="json", exclude={"entity_states", "npc_plans"})
+        # The campaign's start event shares its identifier with the plan.
+        # Retaining ordinary event/memory text is not a live plan dependency.
+        other = state.model_dump(mode="json", exclude={"entity_states", "npc_plans", "events", "npc_memories"})
         discard = set()
         for key, run in runs.items():
             p = configs.get(run[0].faction)
@@ -293,16 +308,13 @@ def _compact_politics(world, state):
     journal = auth.records(state)
     active_grants = auth.active_grants(world, state, configs)
     current_grant = any(r.turn == state.turn_index for r in journal)
-    busy = any(run[-1].stage not in {"won", "lost", "abandon"} for run in runs.values())
-    pending = any(k not in closed for k in motions) or any(k not in answers and o.expires > now for k,o in offers.items())
     pressure = (len(life_rows) >= life.MAX_RECEIPTS // 2
         or len(social_rows) >= social.MAX_RECEIPTS // 2
         or len(gov_rows) >= gov.MAX_RECEIPTS // 2)
-    # A grant can have been invalidated permanently by an old office change.
-    # Never remove that historical evidence while a live grant relies on it;
-    # remove inactive grants as whole chains before rebasing that history.
-    rebase = pressure and not active_grants and not current_grant and not busy and not pending
-    if not current_grant and (len(journal) >= auth.MAX_RECORDS // 2 or rebase):
+    # Drop permanently invalidated grants before removing their structural
+    # evidence; effective grants and pending agreements remain exactly intact.
+    rebase = pressure
+    if rebase or (not current_grant and len(journal) >= auth.MAX_RECORDS // 2):
         _drop(state, auth.KIND, {auth.identity(r) for r in journal
                                if auth.identity(r) not in active_grants})
     if rebase:
@@ -370,13 +382,21 @@ def _political_facts(world, state):
     from app.services.oae_operations import clock
     overlay = {}
     groups, removed, closed = _replay(world, state, overlay=overlay)
-    _, _, support, alliances = history(state)
+    from app.services.oae2_governance import history as governance_history
+    from app.services.oae2_campaign import histories
+    offers, answers, support, alliances = history(state)
+    motions, ballots, closed_motions = governance_history(state)
+    pending_motions = {k:(v, ballots[k]) for k,v in motions.items() if k not in closed_motions}
+    pending_offers = {k:v for k,v in offers.items() if k not in answers and v.expires > clock(state)}
+    running_campaigns = {k:v for k,v in histories(state).items()
+                         if v[-1].stage not in {"won", "lost", "abandon"}}
     def nonempty(m):
         return {k:v for k,v in m.items() if v}
     return (groups, nonempty(removed), closed,
             {k:nonempty(v) for k,v in overlay.items()},
             active_grants(world,state), support,
-            {k:v for k,v in alliances.items() if v.expires > clock(state)})
+            {k:v for k,v in alliances.items() if v.expires > clock(state)},
+            pending_motions, pending_offers, running_campaigns)
 
 
 def compact_saved_state(world, original):
@@ -384,7 +404,7 @@ def compact_saved_state(world, original):
     if not needs_compaction(original):
         return original
     from app.services.npl3_spawn import project_world
-    from app.services.oae2_opportunity import merit
+    from app.services import oae2_opportunity as work, oae2_order_opportunity as orders
     from app.services.state_transition import migrate_world_state
     from app.services.npl3_orders import validate_snapshot as validate_orders
     projected = project_world(world, original)
@@ -404,8 +424,14 @@ def compact_saved_state(world, original):
             for base in (before_bases.get((faction, actor)), after_bases.get((faction, actor))):
                 if base:
                     viewers.update(base.known)
-            if any(merit(original,faction,actor,viewer=v) != merit(state,faction,actor,viewer=v)
-                   for v in viewers):
+            def raw(current, viewer):
+                return (points(current, faction, actor, viewer)
+                        + orders.earned_points(current, faction, actor, viewer)
+                        + sum(r.merit for r in work.records(current)
+                              if r.faction == faction and r.actor == actor
+                              and r.stage in {"success", "failure"}
+                              and (viewer is None or viewer in r.audience)))
+            if any(raw(original,v) != raw(state,v) for v in viewers):
                 raise ValueError("compaction changed earned or known merit")
         if (state.faction_states != original.faction_states
                 or state.entity_attributes != original.entity_attributes):
