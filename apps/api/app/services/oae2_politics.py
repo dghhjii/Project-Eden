@@ -181,7 +181,9 @@ def candidate_state(world,previous,state,proposal,*,scope):
     chance=_chance(a,b,rule.exponent)
     identity=ReplayIdentity(world.id,scope[0],scope[1],proposal.event_id,
         "character:"+proposal.actor,"political-influence",2,
-        digest([proposal.source,proposal.target,proposal.actor,proposal.opponent,a,b,proposal.stake]),
+        digest([proposal.source,proposal.target,proposal.actor,proposal.opponent,a,b,proposal.stake,
+                [(row.faction_id,row.influence,row.cohesion) for row in sorted(state.faction_states,key=lambda r:r.faction_id)
+                    if row.faction_id in {proposal.source,proposal.target}]]),
         digest(rule.model_dump(mode="json")))
     sample=sample_replay(chance,identity)
     expected=state.model_copy(deep=True)
