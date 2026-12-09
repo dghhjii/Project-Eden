@@ -578,8 +578,22 @@ def metric(world,state,owner,market,key,*,before=False):
             and permitted(world,state,fid,owner,"internal_reform") for fid in fids):
         raise ValueError("market metric requires actual connected organization management authority")
     p=_pool(state,e,s,fp)
-    if before and p.last and p.last.turn==state.turn_index and p.last.prior_metrics is not None:
-        return p.last.prior_metrics[key]
+    if p.last and p.last.prior_metrics is not None:
+        if before is True and p.last.turn==state.turn_index:
+            return p.last.prior_metrics[key]
+        if isinstance(before,tuple) and len(before)==2:
+            # NPL3 supplies its own consumed-turn and creation boundary.
+            # Preserve the latest edge over zero-time commands, not over
+            # an arbitrary later interval. No duplicate payout or old edge.
+            consumed_turn,created_minute=before
+            eid=_event_id(world,e,p.last.period)
+            source=next((ev for ev in state.events if ev.id==eid),None)
+            if (source is not None and source.turn_index==p.last.turn
+                    and source.source_action_id==eid and source.actor_ref==e.ref
+                    and p.last.turn>consumed_turn
+                    and (source.day_index-1)*1440+source.minute_of_day==clock(state)
+                    and clock(state)>created_minute):
+                return p.last.prior_metrics[key]
     return _metrics(p)[key]
 
 

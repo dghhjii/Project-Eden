@@ -13,3 +13,8 @@
 - 饱和事件容量仅尝试恢复真实 prior 事件作精确逆向重放，无法重放时保留旧安全排他路径。
 - 最新真实市场交易受众投影进入 F7 导演提示和 OAE2 政治情报；AME、OAE2 政治候选复用 URS 委派效用，不授予权限。NPL3 市场条件保持下一回合消费。
 - 第二切片待专项验证，无全量验收。
+
+## WSI01/02 候选封存
+- 第二切片 [CI 48319794401](https://github.com/dghhjii/Project-Eden/actions/runs/48319794401) 82 passed。第三切片 2053283 [CI 48321172678](https://github.com/dghhjii/Project-Eden/actions/runs/48321172678) 198 passed：普通及 NPC 数学等待复用 OAE2 调度，后者覆盖有界 N03/N04/N05/N10、NPL3、AME/URS、F7/N09；新 NPC composition audit v5 绑定集成重放，旧 v4 独立保留原有投影及市场评分，不迁移 SQLite 表。
+- 第四切片：UR​​S 常设分配回执仅在真实共同知情且市场来源可核验时引用实际前期 AME 事件；F7 直接因果图消费，不扩张知情范围，旧无因果回执兼容。NPL3 市场边缘在同一游戏分钟的零时间命令后仍可消费；机制自身 last_turn / acquisition / transfer / creation 约束禁止重复及回溯授予。
+- 验收范围：正常/专用/等待回合、真实 F7/NPL/OAE/AME/URS 消费、保存复算；不保证任意动态配置/任意战斗与市场效果自动相连。复杂历史裁剪无法精确复算时继续安全排他；全局跨回合性能、动态实体/时间循环及五题材组合由 WSI03/04 验证。

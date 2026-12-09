@@ -116,3 +116,82 @@ def test_market_report_scoped_to_actual_actor_and_director():
     stripped=state.model_copy(update={"events":[e for e in state.events if e.id!=reports[0]["event_id"]]})
     assert known_trade_reports(world,stripped,"worker")==[]
     assert _intelligence(stripped,"worker","guild",world=world)==0
+
+
+
+def test_market_payment_has_real_scoped_causal_edge():
+    from app.services.event_semantics import retained_event_semantics
+    from app.services.story_graph import build_story_graph,character_event_graph
+    world,state=case(period_minutes=15)
+    one,_=settle_economic_tail(world,state,primary(world,state,15))
+    two,event=settle_economic_tail(world,one,primary(world,one,15))
+    assert event is not None
+    source=next(e for e in one.events if e.id.startswith("ame-period-"))
+    assert event.caused_by_event_ids==[source.id]
+    semantic=next(e for e in retained_event_semantics(world,two) if e.event_id==event.id)
+    assert len(semantic.causal_links)==1
+    assert semantic.causal_links[0].source_event_id==source.id
+    assert "worker" in semantic.causal_links[0].joint_known_by_character_ids
+    assert "hero" not in semantic.causal_links[0].joint_known_by_character_ids
+    graph=build_story_graph(world,two)
+    assert any(e.kind=="recorded_cause" and e.source==("event",source.id)
+        and e.target==("event",event.id) for e in character_event_graph(graph,"worker").edges)
+    assert not any(e.source==("event",source.id) and e.target==("event",event.id)
+        for e in character_event_graph(graph,"hero").edges)
+    forged=two.model_copy(deep=True)
+    next(e for e in forged.events if e.id==event.id).caused_by_event_ids=[]
+    with pytest.raises(ValueError):
+        validate_economic_tail(world,one,forged)
+
+
+@pytest.mark.parametrize("saved",[False,True])
+def test_market_npl_rights_and_zero_time_command_real_flow(offline,monkeypatch,saved):
+    from app.domain.entities import EntityDefinition,EntityRef,ComponentInstance,EntityProvenance
+    from app.services import npl3_mechanism as npl
+    from app.services.state_engine import create_initial_world_state
+    from test_npl3_mechanism import const
+    world,_=case(period_minutes=15)
+    spec={"owner_id":"worker","authority":"external_grant","attribute_id":"skill",
+          "amount":const(3),"max_delta":10,"max_executions":10,
+          "trigger":{"kind":"condition","condition":{"op":"gte","args":[
+              {"op":"market_metric","scope":"local","key":"unmet"},const(2)]}}}
+    world.world_bible.entities.append(EntityDefinition(ref=EntityRef(kind=npl.KIND,id="shortage"),
+        name="审核市场应对",provenance=EntityProvenance(note="synthetic reviewed condition"),
+        components={npl.CONFIG:ComponentInstance(type_id=npl.CONFIG,data=spec)}))
+    state=create_initial_world_state(world,OPENING)
+    async def story(*args,**kwargs):
+        return OPENING,StateDelta(time_advance_minutes=15),"local-fallback",CacheMetrics()
+    monkeypatch.setattr(api,"direct_story_turn",story)
+    if saved:
+        sid=create_session(world,OPENING)["session_id"]
+        state=get_session(sid)["world_state"]
+        endpoint=f"/api/sessions/{sid}/turns"
+    else:
+        endpoint="/api/game/turn"
+    def call(action):
+        nonlocal state
+        body={"player_action":action,"director_preference":"no_intervention"}
+        if not saved:
+            body.update(world=world.model_dump(mode="json"),world_state=state.model_dump(mode="json"))
+        response=offline.post(endpoint,json=body)
+        assert response.status_code==200,response.text
+        state=WorldState.model_validate(response.json()["world_state"])
+    initial=amount(state,H)
+    skill=state.entity_attributes["character:worker"]["skill"]
+    cash_total=total(world,state)
+    call("观察")
+    call("观察")
+    assert pool(world,state).last.unmet==2
+    minute=(state.day_index,state.minute_of_day)
+    call("权益 查看")
+    assert (state.day_index,state.minute_of_day)==minute
+    assert state.entity_attributes["character:worker"]["skill"]==skill
+    call("观察")
+    assert state.entity_attributes["character:worker"]["skill"]==skill+3
+    assert amount(state,H)==initial+24
+    assert pool(world,state).last.period==3
+    assert total(world,state)==cash_total
+    call("观察")
+    assert state.entity_attributes["character:worker"]["skill"]==skill+3
+    if saved:
+        assert get_session(sid)["world_state"]==state

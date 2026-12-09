@@ -842,10 +842,13 @@ def _proposal(world, previous, state, key, config, *, manual=None, receipts=(), 
         elif period <= cursor.last_period or previous_period >= period:
             return None
     elif tr.kind == "condition":
-        # AME settles after ordinary NPL consumers. Compare its authenticated
-        # immediately preceding period edge on the next accepted turn, once.
+        # AME settles after ordinary NPL consumers. Preserve the exact edge
+        # through zero-time commands, bounded by the same game minute and
+        # this mechanism's acquisition/last-settlement cursor.
         has_market="market_metric" in expression_ops(tr.condition)
-        if evaluate(tr.condition, world, previous, owner, market_before=has_market) or not evaluate(tr.condition, world, state, owner):
+        market_edge=(max(cursor.last_turn,cursor.acquired_turn or 0,cursor.transfer_turn or 0),
+                     cursor.created_minute) if has_market else False
+        if evaluate(tr.condition, world, previous, owner, market_before=market_edge) or not evaluate(tr.condition, world, state, owner):
             return None
     elif tr.event_type in {"descendant_growth","member_growth"}:
         from app.services.npl3_growth import feedback_receipt
