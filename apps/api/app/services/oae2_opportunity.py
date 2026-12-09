@@ -269,6 +269,7 @@ def candidate_state(world,previous,state,*,scope):
     from app.services.oae_organization import policies,organization_roster,permitted
     from app.services.oae_local_decision import _utility
     from app.services.oae_operations import clock,pause_key
+    from app.services.oae2_authority import operation_allowed
     from app.services.ure_production_batches import probe_production
     if state.turn_index!=previous.turn_index+1 or not 0<clock(state)-clock(previous)<=720:
         return state,None
@@ -298,7 +299,7 @@ def candidate_state(world,previous,state,*,scope):
         ability=_ability(state,s.actor,rule) if rule else None
         if (rule is None or s.configuration!=_configuration(rule,p.merit) or retired(state,s.faction)
                 or dead(world,state,s.actor) or office!=s.office
-                or not permitted(world,state,s.faction,s.actor,rule.action)
+                or not operation_allowed(world,state,s.faction,s.actor,rule.action,debits=rule.inputs)
                 or ability is None or ability<rule.minimum_ability
                 or state.flags.get(pause_key(s.faction))=="paused"
                 or now>s.minute+rule.minutes+720):
@@ -349,7 +350,7 @@ def candidate_state(world,previous,state,*,scope):
                 person=people[actor]
                 if (actor==player or actor in busy or actor in committed or person.simulation_tier=="background"
                         or dead(world,state,actor) or _location(world,state,actor)!=rule.location_id
-                        or not permitted(world,state,fid,actor,rule.action)):
+                        or not operation_allowed(world,state,fid,actor,rule.action,debits=rule.inputs)):
                     continue
                 ability=_ability(state,actor,rule)
                 if ability is None or ability<rule.minimum_ability:
