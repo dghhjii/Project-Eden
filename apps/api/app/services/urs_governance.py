@@ -176,6 +176,8 @@ def validate_continuation(world,before,after):
         candidate.entity_states=[x for x in candidate.entity_states if not (
             x.ref.kind==gov.KIND and x.ref.id==gov.identity(receipt))]
         candidate.events=[e for e in candidate.events if e.id!=gov.identity(receipt)]
+        from app.services.urs_transactions import restore_replay_event_pressure
+        restore_replay_event_pressure(before,after,candidate)
         projected_before=project_world(world,candidate)
         valid=gov._binding(projected_before,candidate,original.faction,original.motion,original.actor)
         if receipt.kind=="resolution":
