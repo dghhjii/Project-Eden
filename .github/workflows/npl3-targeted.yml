@@ -33,7 +33,7 @@ jobs:
         run: npm ci
       - working-directory: apps/web
         run: npx playwright install --with-deps chromium
-      - name: Record exact SHA and run only new NPL3 live browser flow
+      - name: Record exact SHA and retest accessible mechanism browser flow
         working-directory: apps/web
         run: |
           git rev-parse HEAD
