@@ -1,5 +1,11 @@
 # Project Eden — ACTIVE_WORK
 
+## 2026-12-09 — NPL3 ACCEPTANCE_FAILED / RECHECK_RUNNING
+- 用户已授权整阶段全量，PR #320（https://github.com/dghhjii/Project-Eden/pull/320），原冻结 HEAD `cecb14bc607d18549efc0dec82c3c264a6de58e0`，基线 main `caf4fe6ac442d7310368847fc6b1756a244b5908`，实际 PR 合并树 d1246c5。全量 [CI 48225691369](https://github.com/dghhjii/Project-Eden/actions/runs/48225691369)：Web job 148036707523 PASS（请求37、审核4、产品流1，typecheck/build均成功）；Windows job 148036708092 PASS；API job 148036707902 **5098 passed /17 failed /11 errors /3 skipped /81 warnings，827.69s，exit 1**。未合并，不得正式退出。
+- 根因：旧版迁移构造夹具保留了新版 v13 回档运行时证明表，CREATE TABLE 重名；另旧版断言仍绑定11/12。参照 v12 现有规则对 v13 使用 IF NOT EXISTS，保留严格结构、外键验证和原事务版本推进；修正两处过期断言，新增不存在/已有合法/已有畸形三类迁移用例。没有修改游戏消费者、前端或 Windows，未删弱失败断言。
+- 为避免 PR synchronize 自动重跑全量，唯一当前修复分支 `npl3/acceptance-repair-20261209` 自原冻结 SHA 分出；原 PR #320 保持不动。修复代码/测试/定向工作流精确候选 `84452937f73388d5b2bfd7bd5979e94fe7ef8456`，[CI 48231315102](https://github.com/dghhjii/Project-Eden/actions/runs/48231315102) 已启动、截至此记录未确认通过。覆盖所有失败测试文件及数据库迁移、原回档、NPC轮回；仅 fake/mock、临时数据库。后续仅文档。
+- 下一步读取该 run 实际结果；修复仍失败项。通过后核对 diff/实际合并树与基线、影响范围及必要保护检查，按 G06/G09 复用有效旧证据、记录新证据并办理 PR #320 正式合并（若平台要求新全量必须遵守，不绕过保护）；在正式通过并合并前不进入 OAE2。禁止机械重跑已经有效且不受影响的5098项。原分支无其他写入者，当前仅修复分支写入。
+
 ## 2026-12-09 — NPL3 NPC TIME-LOOP EXTENSION TARGETED_ACCEPTED / NPL3-04 IN_PROGRESS
 - 用户新增需求：全世界重置，只有指定 NPC 保留记忆。继续唯一分支 `npl3/custom-mechanisms-20261208`，实际完成有界的 NPC 自动开局轮回及私有记忆继承。最后生产/前端类型候选 `aef0f0799310821701b3c084c7fbe6c9e441d9bd`；追加真实审核测试及专项 workflow 候选 `9f06954244c9c1d01adfd5ea38ac686eb48bdde8`；后续仅文档。以实际远端 HEAD 为准。
 - 审核 `rewind_policy` 支持 owner_death / player_death / elapsed，1–8名非玩家NPC，持有人必须选中，死亡须有真实生命策略。F5 世界审核专用面板显式修订；无未经授权的编译模型授予。复用 E17 开局锚点与原 SQLite 事务，真实接受回合触发后自动恢复开局世界/历史/演出，保留技术费用账本、消费次数、拒绝旧请求。无新增 schema 或平行时间引擎。
