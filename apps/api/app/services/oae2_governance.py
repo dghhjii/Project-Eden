@@ -408,11 +408,16 @@ def settle(world,state,actor,command,*,scope,autonomous=False):
                 if not _location(world,state,m.candidate) or _location(world,state,m.candidate)!=_location(world,state,m.incumbent):
                     r.status="stale"
                 else:
-                    r.powers=[_strength(state,m.candidate,rule),_strength(state,m.incumbent,rule)]
-                    r.scope=list(scope)
-                    sample=_sample(world,key,r,m)
-                    r.proof=sample.commitment()
-                    r.status="passed" if sample.accepted else "rejected"
+                    try:
+                        powers=[_strength(state,m.candidate,rule),_strength(state,m.incumbent,rule)]
+                    except ValueError:
+                        r.status="stale"
+                    else:
+                        r.powers=powers
+                        r.scope=list(scope)
+                        sample=_sample(world,key,r,m)
+                        r.proof=sample.commitment()
+                        r.status="passed" if sample.accepted else "rejected"
         else:
             raise ValueError("unsupported governance command")
     result=state.model_copy(deep=True)
