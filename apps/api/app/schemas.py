@@ -244,6 +244,17 @@ class WorldBible(BaseModel):
         return self
 
 
+class ReviewedInitialRelation(BaseModel):
+    """Explicit review-authored initialization, never a model-set live state."""
+    model_config = ConfigDict(extra="forbid")
+    kind: Literal["player","npc","faction"]
+    source_id: str = Field(min_length=1,max_length=64)
+    target_id: str = Field(min_length=1,max_length=64)
+    label: str = Field(min_length=1,max_length=40)
+    score: StrictInt = Field(default=0,ge=-100,le=100)
+    note: str = Field(default="",max_length=240)
+
+
 class WorldDefinition(BaseModel):
     id: str
     title: str
@@ -257,6 +268,7 @@ class WorldDefinition(BaseModel):
     opening_location_id: str | None = Field(default=None,max_length=64)
     opening_speaker_id: str | None = Field(default=None,max_length=64)
     opening_present_ids: list[str] = Field(default_factory=list,max_length=5)
+    initial_relations: list[ReviewedInitialRelation] = Field(default_factory=list,max_length=128)
     choices: list[Choice] = Field(default_factory=list)
     # Default keeps saves created before World Bible support readable.
     world_bible: WorldBible = Field(default_factory=WorldBible)
