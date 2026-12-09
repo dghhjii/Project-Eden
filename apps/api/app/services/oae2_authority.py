@@ -94,8 +94,7 @@ def validate_policies(world,configs):
                     source=configs.get(p.parent_id) if rule.parent_approval else p
                     approver=source.offices.get(rule.approver_office) if source else None
                     if (approver is None or "internal_reform" not in approver.actions
-                            or not rule.parent_approval and approver.rank<=o.rank
-                            or approver.jurisdictions.get("internal_reform") is not None):
+                            or not rule.parent_approval and approver.rank<=o.rank):
                         raise ValueError("approver must have independent supervisory authority")
 
 
@@ -277,18 +276,26 @@ def _control_allows(world,state,configs,fid,actor,action):
 
 
 def authorized(world,state,configs,fid,actor,office_id,action):
-    p=configs[fid]
-    if p.institution is None:
-        return True
-    if not _control_allows(world,state,configs,fid,actor,action):
-        return False
-    rule=p.offices[office_id].jurisdictions.get(action)
-    if rule is None or rule.approver_office is None:
-        return True
-    grant=next((r for r in active_grants(world,state,configs).values()
-                if r.kind=="approve" and r.faction==fid and r.recipient==actor and r.action==action),None)
-    # A supervisor must still control their own internal reform channel.
-    return grant is not None and _control_allows(world,state,configs,grant.issuer_faction,grant.issuer,"internal_reform")
+    active=None
+    # Each hop is either a higher-ranked office in the same organization
+    # or a direct parent. A finite chain, not implicit inherited authority.
+    for _ in range(8):
+        p=configs[fid]
+        if p.institution is None:
+            return True
+        if not _control_allows(world,state,configs,fid,actor,action):
+            return False
+        rule=p.offices[office_id].jurisdictions.get(action)
+        if rule is None or rule.approver_office is None:
+            return True
+        if active is None:
+            active=active_grants(world,state,configs)
+        grant=next((r for r in active.values()
+                    if r.kind=="approve" and r.faction==fid and r.recipient==actor and r.action==action),None)
+        if grant is None:
+            return False
+        fid,actor,office_id,action=grant.issuer_faction,grant.issuer,grant.issuer_office,"internal_reform"
+    return False
 
 
 def operation_allowed(world,state,fid,actor,action,*,target=None,debits=None):
