@@ -21,6 +21,7 @@ from app.services.rule_engine import checked_integer_add
 from app.services.world_profile import resolve_world_profile
 from app.services.oae_organization import permitted
 from app.services.opportunity_rules import clock
+from app.services.npl3_presentation import Presentation
 
 KIND = "custom_mechanism"
 CONFIG = "eden_npl3_mechanism"
@@ -134,6 +135,7 @@ class Mechanism(DomainModel):
     bundle: EffectBundle | None = None
     modifiers: list[ParameterModifier] | None = Field(default=None, min_length=1, max_length=8)
     auto_rule_ids: list[StrictStr] | None = Field(default=None,min_length=1,max_length=8)
+    presentation: Presentation | None = None
     # Explicit authored read authority; player-created simple mechanisms do not acquire it.
     member_reads: list[StrictStr] = Field(default_factory=list, max_length=8)
     trigger: Trigger
@@ -219,7 +221,7 @@ def runtime_definitions(world, state):
 def canonical_spec(spec):
     data = spec.model_dump(mode="json")
     # Preserve the exact 01 configuration fingerprint for old simple saves.
-    for key in ("bundle", "modifiers", "auto_rule_ids"):
+    for key in ("bundle", "modifiers", "auto_rule_ids", "presentation"):
         if data[key] is None:
             data.pop(key)
     # Keep historical fingerprints byte-for-byte stable: absent optional
@@ -503,6 +505,8 @@ def configs(world, state=None):
                 or e.provenance.source_kind != "creative_addition" or not e.provenance.note.strip()):
             raise ValueError("mechanism requires reviewed definition")
         spec = Mechanism.model_validate(e.components[CONFIG].data)
+        from app.services.npl3_presentation import validate_spec as validate_presentation
+        validate_presentation(world,spec)
         if e.ref.storage_key in runtime_keys and (spec.acquire_event_id is not None or
                 not set(spec.member_reads).issubset(authored_reads.get(spec.owner_id, set()))):
             raise ValueError("runtime definition has unauthorized reviewed read or acquisition grant")
@@ -622,6 +626,8 @@ def validate_snapshot(world, state):
     from app.services.npl3_life import validate_snapshot as validate_life
     validate_life(world,state)
     conf = configs(world, state)
+    from app.services.npl3_presentation import validate_snapshot as validate_disclosure
+    validate_disclosure(world,state,conf)
     from app.services.npl3_effects import validate_attribute_checkpoints
     validate_attribute_checkpoints(world, state, conf)
     for row in state.entity_states:
@@ -940,8 +946,9 @@ def candidate_state(world, previous, state, proposal, *, manual=None, receipts=(
         if growth is None:
             raise ValueError("missing accepted growth sources")
         causes=list(growth.sources)
+    from app.services.npl3_presentation import render,append_disclosure
     event = WorldEventRecord(id=proposal.identity, turn_index=state.turn_index,
-        event_type="story_event", summary=f"{entity.name}：{summary}"[:500],
+        event_type="story_event", summary=render(entity,spec,summary),
         actor_ref=entity.ref, target_refs=targets, inventory_effects=inventory_effects,
         source_action_id=proposal.identity, known_by_character_ids=[owner],
         caused_by_event_ids=causes,
@@ -949,6 +956,7 @@ def candidate_state(world, previous, state, proposal, *, manual=None, receipts=(
         world_time=state.world_time, importance=2)
     from app.services.oae_operations import append_receipt
     append_receipt(expected, event)
+    append_disclosure(world,expected,entity,spec,owner,event)
     validate_snapshot(world, expected)
     return expected, event
 
@@ -1157,7 +1165,8 @@ def control(world, state, key, action):
               else "待领取" if spec.acquire_event_id and cursor.acquired_turn is None
               else "次数已用尽" if cursor.count >= spec.max_executions or (spec.trigger.kind == "delay" and cursor.count)
               else "启用" if cursor.enabled else "暂停")
-    details = f"{entity.name}｜{status}｜已结算 {cursor.count} 次（上限{spec.max_executions}）"
+    from app.services.npl3_presentation import name
+    details = f"{name(entity,spec)}｜{status}｜已结算 {cursor.count} 次（上限{spec.max_executions}）"
     if spec.authority=="automation":
         details+="｜按优先顺序自动选择合法普通行动（每次一个）"
     if spec.bundle and spec.bundle.growth:
