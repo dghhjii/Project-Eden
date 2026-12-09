@@ -1,10 +1,14 @@
 # 当前阶段状态（2026-12-09）
 
-2026-12-08 最新用户决定：F11 → OAE 1.0 → NPL 3.0 → OAE 2.0 → 世界构筑升级（WCS）→ UI 2.0 → F10。各项功能依次开发并正式退出；F10仍为全部功能完成后的最终真实模型验收，不是新增功能开发。此前冲突排期均为历史。
+2026-12-08 最新用户决定：F11 → OAE 1.0 → NPL 3.0 → OAE 2.0 → OAE 2.1 → 世界构筑升级（WCS）→ UI 2.0 → F10。各项功能依次开发并正式退出；F10仍为全部功能完成后的最终真实模型验收，不是新增功能开发。此前冲突排期均为历史。
 
-F11、OAE1、NPL3、OAE2 均已正式有界退出。当前下一唯一阶段：世界构筑升级 WCS。详见本节正式验收记录。
+F11、OAE1、NPL3、OAE2、OAE2.1 均已正式有界退出。当前下一唯一阶段：世界构筑升级 WCS。详见本节正式验收记录。
 
 # Project Eden 当前进度与聊天交接状态
+
+## OAE2.1 — GITHUB_ACCEPTED / COMPLETED（2026-12-09）
+
+OAE 2.1 D10–D13 正式有界退出：PR #322 已合并，实际合并提交 `a98ce6029563ff692abc987fd2425a1db46f1411`；冻结 head `007a883e69c334921284224aea775ec0c4073ba6`，原 main `5e3fdf025a1ab2e9f49d441ecba5dee4464fb989`；三个 job 实际 checkout `6f823292ff87db56d8f361501acc5cdf1bfa2419`。[CI 48263352798](https://github.com/dghhjii/Project-Eden/actions/runs/48263352798) 全部 success。API job 148162479330：5255 passed / 0 failed / 3 skipped / 81 warnings，974.80s；既有 opt-in U05 benchmark 1、未声明 effect flag evidence 2 跳过。Web job 148162479893：typecheck、请求身份、Review browser、F8 synthetic product flow、生产构建通过。Windows job 148162480163：PowerShell 兼容、进程身份、启动、SQLite、备份恢复、重启、幂等及关闭通过。compare 核实 head→测试快照、测试快照→实际合并均无文件差异。合并及文档交接使用 [skip ci] 避免重复全量，不宣称另一次 main CI 通过。既有 D12/D13 定向 130 passed，8组织72生产结算36回合、峰值60回执、最终189537 bytes、规则及压缩5.34s，16同时生产项目、17动态组织；不同候选数字不累加。边界：32动态组织、8活动订单未满载实测，100角色/50组织全局边界未扩大；政治仍原调度，手工订单和必要回合历史仍保留，不承诺无限规模、数据库恒定或用户电脑性能。无真实 provider、真实玩家存档。下一唯一阶段 WCS，尚未开始。
 
 ## OAE2 — GITHUB_ACCEPTED / COMPLETED（2026-12-09）
 
