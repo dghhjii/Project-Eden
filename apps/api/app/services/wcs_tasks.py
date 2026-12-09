@@ -60,7 +60,7 @@ class Task(BaseModel):
     owner: str=Field(pattern=r"^[0-9a-f]{32}$")
     generation: int=Field(ge=0)
     request: WorldCompileRequest|None
-    status: Literal["queued","running","stage_ready","failed","budget_stopped","interrupted","discarded"]="queued"
+    status: Literal["queued","running","stage_ready","completed","failed","budget_stopped","interrupted","discarded"]="queued"
     stages: list[Literal["pending","running","completed","failed","budget_stopped","interrupted"]]=Field(default_factory=lambda:["pending"]*7,min_length=7,max_length=7)
     products: dict[str,Any]=Field(default_factory=dict,max_length=7)
     charges: list[Charge]=Field(default_factory=list,max_length=8)
@@ -89,6 +89,8 @@ class Task(BaseModel):
             raise ValueError("uncompleted stage product")
         if any(self.stages[i]=="completed" and str(i+1) not in self.products for i in range(7)):
             raise ValueError("missing completed stage product")
+        if self.status=="completed" and self.stages!=["completed"]*7:
+            raise ValueError("incomplete construction")
         if self.status=="discarded" and (self.request is not None or self.products):
             raise ValueError("discarded task retains content")
         return self
@@ -150,7 +152,7 @@ def validate_saved_tasks(db):
 
 
 def _recover(db,t):
-    if t.status in {"queued","running"} and (t.owner!=INSTANCE or t.generation!=get_database_generation()):
+    if t.status in {"queued","running","stage_ready"} and (t.owner!=INSTANCE or t.generation!=get_database_generation()):
         for c in t.charges:
             if c.source=="reserved":
                 c.charged=c.reserved
@@ -189,7 +191,7 @@ def start(req:StartRequest):
             if db.execute("SELECT COUNT(*) FROM wcs_tasks").fetchone()[0]>=MAX_TASKS:
                 raise TaskConflict("构筑任务容量已满。")
             existing=[_recover(db,_decode(r[0])) for r in db.execute("SELECT payload_json FROM wcs_tasks").fetchall()]
-            if sum(t.status in {"queued","running","stage_ready"} for t in existing)>=MAX_ACTIVE:
+            if sum(t.status in {"queued","running","stage_ready","completed"} for t in existing)>=MAX_ACTIVE:
                 raise TaskConflict("待处理构筑任务过多。")
             t=Task(task_id=req.task_id,digest=_digest(request),owner=INSTANCE,generation=generation,request=request)
             _log(t,"created")
@@ -208,7 +210,7 @@ def get(task_id):
 def discard(task_id):
     with get_connection() as db:
         t=_recover(db,_load(db,task_id))
-        if t.status in {"queued","running"}:
+        if t.status in {"queued","running","stage_ready"}:
             raise TaskConflict("构筑运行期间只读，结束后方可丢弃。")
         if t.status!="discarded":
             t.request=None
@@ -261,60 +263,74 @@ def _intent_messages(request):
     return [{"role":"system","content":system},{"role":"user","content":user}],manifest
 
 
-async def run_intent(task_id,generation):
+async def run_stage(task_id,generation,stage):
     # Claim and reserve before calling the existing provider port, no DB lock across await.
     with get_connection() as db:
         try:
             t=_owned(db,task_id,generation)
         except (KeyError,TaskConflict):
             return
-        if t.status!="queued":
-            return
+        expected="queued" if stage==1 else "stage_ready"
+        if t.status!=expected or t.stages[stage-1]!="pending" or any(s!="completed" for s in t.stages[:stage-1]):
+            return False
         client=OpenAICompatibleClient()
         pricing=load_budget_config().primary
-        messages,manifest=_intent_messages(t.request)
+        from app.services import wcs_pipeline as pipeline
+        if stage==1:
+            messages,manifest=_intent_messages(t.request)
+        else:
+            messages=pipeline.messages(t,stage)
+            manifest=None
         ceiling=sum(len(m["content"].encode("utf-8")) for m in messages)+512
         reserve=_cost(pricing,ceiling,MAX_OUTPUT_TOKENS)
-        if reserve is None or reserve+AUDIT_RESERVE>LIMIT:
+        spent=sum(c.charged for c in t.charges)
+        audit_reserve=AUDIT_RESERVE if stage<6 else 0
+        if reserve is None or spent+reserve+audit_reserve>LIMIT:
             t.status="budget_stopped"
-            t.stages[0]="budget_stopped"
+            t.stages[stage-1]="budget_stopped"
             t.error="模型单价未完整配置或剩余预算不足；未发起模型调用。"
-            _log(t,"budget_stopped",1)
+            _log(t,"budget_stopped",stage)
             _write(db,t)
             return
         if not client.configured:
             t.status="failed"
-            t.stages[0]="failed"
+            t.stages[stage-1]="failed"
             t.error="模型服务未配置；未生成默认世界。"
-            _log(t,"failed",1)
+            _log(t,"failed",stage)
             _write(db,t)
             return
         t.status="running"
-        t.stages[0]="running"
-        t.charges.append(Charge(stage=1,model=client.model,input_ceiling=ceiling,
+        t.stages[stage-1]="running"
+        t.charges.append(Charge(stage=stage,model=client.model,input_ceiling=ceiling,
                                 output_ceiling=MAX_OUTPUT_TOKENS,reserved=reserve))
-        _log(t,"reserved",1)
-        _log(t,"started",1)
+        _log(t,"reserved",stage)
+        _log(t,"started",stage)
         _write(db,t)
     result=None
     product=None
     error=None
     try:
         result=await client.complete(messages,max_tokens=MAX_OUTPUT_TOKENS)
-        raw=IntentProduct.model_validate(parse_json_content(result.content))
-        bound=bind_extraction(manifest,raw.extraction)
-        product={**raw.model_dump(mode="json",exclude={"extraction"}),"evidence":asdict(bound),
-                 "extraction":raw.extraction}
+        raw=parse_json_content(result.content)
+        if stage==1:
+            intent=IntentProduct.model_validate(raw)
+            bound=bind_extraction(manifest,intent.extraction)
+            # JSON-safe representation of literal bound mentions, not Pydantic objects.
+            product={**intent.model_dump(mode="json",exclude={"extraction"}),
+                     "evidence":{"coverage":bound.input_coverage,"completeness":bound.completeness,
+                         "candidate_count":bound.candidate_count},"extraction":intent.extraction}
+        else:
+            product=pipeline.accept(t,stage,raw)
     except (Exception, asyncio.CancelledError):
         # Raw provider exceptions may include private source content or secrets.
-        error="意图或来源证据生成失败；未生成默认世界。"
+        error=f"第 {stage} 阶段结构或来源校验失败；未生成默认世界。"
     with get_connection() as db:
         try:
             t=_owned(db,task_id,generation)
         except (KeyError,TaskConflict):
             return
-        if t.status!="running" or len(t.charges)!=1:
-            return
+        if t.status!="running" or len(t.charges)!=stage or t.charges[-1].stage!=stage:
+            return False
         c=t.charges[-1]
         counts=_counts(result.usage) if result is not None else None
         if counts is None:
@@ -324,21 +340,32 @@ async def run_intent(task_id,generation):
             c.input_tokens,c.output_tokens=counts
             c.charged=_cost(pricing,*counts)
             c.source="reported_usage"
-        _log(t,"settled",1)
-        if counts is None or c.charged>c.reserved or c.charged+AUDIT_RESERVE>LIMIT:
+        _log(t,"settled",stage)
+        if counts is None or c.charged>c.reserved or (counts and (counts[0]>c.input_ceiling or counts[1]>c.output_ceiling)) or spent+c.charged+audit_reserve>LIMIT:
             t.status="budget_stopped"
             t.error="用量缺失或超出安全预留；保留成本记录并停止后续调用。"
         elif error:
             t.status="failed"
             t.error=error
         else:
-            t.status="stage_ready"
+            t.status="completed" if stage==7 else "stage_ready"
         if product is not None:
-            t.products["1"]=product
-            t.stages[0]="completed"
-            _log(t,"completed",1)
+            t.products[str(stage)]=product
+            t.stages[stage-1]="completed"
+            _log(t,"completed",stage)
         else:
-            t.stages[0]="budget_stopped" if t.status=="budget_stopped" else "failed"
-        if t.status!="stage_ready":
-            _log(t,t.status,1)
+            t.stages[stage-1]="budget_stopped" if t.status=="budget_stopped" else "failed"
+        if t.status not in {"stage_ready","completed"}:
+            _log(t,t.status,stage)
         _write(db,t)
+        return t.status=="stage_ready"
+
+
+async def run_intent(task_id,generation):
+    return await run_stage(task_id,generation,1)
+
+
+async def run_pipeline(task_id,generation):
+    for stage in range(1,8):
+        if not await run_stage(task_id,generation,stage):
+            break
