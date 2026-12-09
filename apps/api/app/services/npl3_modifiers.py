@@ -90,6 +90,9 @@ def slot_registry(world, package, rule_id):
 
 
 def validate_modifier(world,package,spec,modifier):
+    if modifier.slot.startswith("system."):
+        from app.services.npl31_incentives import validate_modifier as validate_system
+        return validate_system(world,spec,modifier)
     from app.services.npl3_effects import _expression
     slots=slot_registry(world,package,modifier.rule_id)
     if modifier.slot not in slots:
@@ -213,7 +216,7 @@ def project_package(world,state,package,owner,rule_id,*,graded_source=False):
         if effective_owner(spec,cursor)!=owner or not cursor.enabled or cursor.retired or expires(spec,cursor,state):
             continue
         for index,modifier in enumerate(spec.modifiers):
-            if modifier.rule_id!=rule_id:
+            if modifier.rule_id!=rule_id or modifier.slot.startswith("system."):
                 continue
             amount=number(evaluate(modifier.amount,world,state,owner))
             if abs(amount)>10**9:

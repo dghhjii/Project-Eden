@@ -390,7 +390,9 @@ def _action(world,previous,state,*,scope):
                     continue
                 own=p.offices.get(offices.get(actor,""))
                 gain=p.offices[office].rank-(own.rank if own else 0)
-                score=gain+_personal(people[actor],state,"internal_reform")-p.decision.action_cost+max(0,earned)
+                from app.services.npl31_incentives import scaled
+                perceived=scaled(world,state,actor,fid,"system.organization.campaign_gain_bp",gain)
+                score=perceived+_personal(people[actor],state,"internal_reform")-p.decision.action_cost+max(0,earned)
                 if score>0:
                     candidates.append((-score,fid,actor,incumbent,office,rule.goal_id))
     if not candidates:

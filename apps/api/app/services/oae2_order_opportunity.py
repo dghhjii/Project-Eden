@@ -314,8 +314,11 @@ def candidate_state(world,previous,state):
             continue
         seller_gain=quantity*(spec.unit_price-rule.unit_cost)
         buyer_gain=quantity*(rule.buyer_unit_value-spec.unit_price)
-        score=min(_utility(people[actor],state,orgs[fid].decision,"trade",seller_gain),
-                  _utility(people[buyer_actor],state,orgs[buyer].decision,"trade",buyer_gain))
+        from app.services.npl31_incentives import scaled
+        seller_perceived=scaled(world,state,actor,fid,"system.organization.order_gain_bp",seller_gain)
+        buyer_perceived=scaled(world,state,buyer_actor,buyer,"system.organization.order_gain_bp",buyer_gain)
+        score=min(_utility(people[actor],state,orgs[fid].decision,"trade",seller_perceived),
+                  _utility(people[buyer_actor],state,orgs[buyer].decision,"trade",buyer_perceived))
         if score>0:
             candidates.append((-score,key,quantity))
     if not candidates:

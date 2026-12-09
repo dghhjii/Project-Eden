@@ -106,3 +106,65 @@ def test_nominal_and_effective_authority_queries_and_mechanism_delegation():
     assert bridge.organization_metric(world,after,"hero","guild","effective_other")==0
     assert bridge.organization_metric(world,after,"worker","guild","effective_other")==1
     assert migrate_world_state(world,after.model_dump(mode="json"))[0]==after
+
+
+def test_scoped_market_quantity_and_actual_receipt_value():
+    from test_ame_market import base, pool as market_pool
+    world,_=market_case(base(traders=[dict(faction="guild",actor="worker",side="sell",
+        quantity=10,limit_price=1,unit_value=1)]))
+    from app.services.oae_organization import CONFIG
+    world.world_bible.mechanics[CONFIG]["organizations"]["guild"]["decision"]={"action_cost":1}
+    world.world_bible.entities.extend([
+        EntityDefinition(ref=EntityRef(kind=m.KIND,id="quantity"),name="交易意愿",
+            provenance=EntityProvenance(note="Synthetic reviewed modifier"),
+            components={m.CONFIG:ComponentInstance(type_id=m.CONFIG,data={
+                "owner_id":"worker","authority":"modifier","trigger":{"kind":"manual"},
+                "modifiers":[{"rule_id":"local","slot":"system.market.quantity_bp","mode":"override","amount":const(5000)}]})}),
+        EntityDefinition(ref=EntityRef(kind=m.KIND,id="trade_value"),name="成交奖励",
+            provenance=EntityProvenance(note="Synthetic reviewed listener"),
+            components={m.CONFIG:ComponentInstance(type_id=m.CONFIG,data={
+                "owner_id":"worker","attribute_id":"money","authority":"external_grant","max_delta":100,
+                "trigger":{"kind":"event","event_type":"market_trade","event_scope":"local"},
+                "amount":{"op":"system_event_value","key":"quantity"}})})])
+    before=create_initial_world_state(world)
+    end=advance(world,before)
+    quantity=market_pool(world,end).last.bought
+    assert quantity==5
+    after=m.apply_due(world,before,end)
+    assert balance(after,"worker")==balance(end,"worker")+quantity
+    assert m.apply_due(world,before,after)==after
+    assert migrate_world_state(world,after.model_dump(mode="json"))[0]==after
+
+
+def test_npc_incentive_changes_real_choice_not_objective_outcome():
+    from test_oae2_opportunity import case as work_case,work,stocks
+    from app.services.oae_organization import CONFIG
+    from app.services.oae2_opportunity import records
+    world,state=work_case(second=False)
+    world.world_bible.mechanics[CONFIG]["organizations"]["guild"]["decision"]={
+        "organization_weight":1,"personal_weight":0,"allied_weight":0,"action_cost":35}
+    baseline,event=work(world,state)
+    assert event is None and not records(baseline)
+    world.world_bible.entities.extend([
+        EntityDefinition(ref=EntityRef(kind=m.KIND,id="ambition"),name="经营激励",
+            provenance=EntityProvenance(note="Synthetic reviewed modifier"),
+            components={m.CONFIG:ComponentInstance(type_id=m.CONFIG,data={
+                "owner_id":"worker","authority":"modifier","trigger":{"kind":"manual"},
+                "modifiers":[{"rule_id":"guild","slot":"system.organization.opportunity_gain_bp",
+                    "mode":"override","amount":const(20000)}]})}),
+        EntityDefinition(ref=EntityRef(kind=m.KIND,id="earned_reward"),name="真实功绩奖励",
+            provenance=EntityProvenance(note="Synthetic reviewed listener"),
+            components={m.CONFIG:ComponentInstance(type_id=m.CONFIG,data={
+                "owner_id":"worker","attribute_id":"money","authority":"external_grant","max_delta":100,
+                "trigger":{"kind":"event","event_type":"organization_achievement","event_scope":"guild"},
+                "amount":{"op":"system_event_value","key":"merit"}})})])
+    state,event=work(world,state)
+    assert event is not None and records(state)[0].stage=="start"
+    assert stocks(state)=={"原料":50,"成果":20}
+    before=state
+    state,event=work(world,state,30)
+    assert event is not None and records(state)[-1].stage=="success"
+    assert records(state)[-1].merit==23 and stocks(state)=={"原料":48,"成果":25}
+    after=m.apply_due(world,before,state)
+    assert balance(after,"worker")==balance(state,"worker")+23
+    assert m.apply_due(world,before,after)==after

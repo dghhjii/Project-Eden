@@ -373,7 +373,9 @@ def candidate_state(world,previous,state,*,scope):
                 expected,need=_score(rule,stocks,ability)
                 if expected<=0 or probe_production(_request(rule,stocks,actor,fid,ability)[0]).batches!=1:
                     continue
-                score=_utility(person,state,p.decision,rule.action,expected, risk=max(0,rule.failure_weight-ability)//10)
+                from app.services.npl31_incentives import scaled
+                perceived=scaled(world,state,actor,fid,"system.organization.opportunity_gain_bp",expected)
+                score=_utility(person,state,p.decision,rule.action,perceived, risk=max(0,rule.failure_weight-ability)//10)
                 from app.services.urs_foundation import delegated_utility
                 score+=delegated_utility(world,state,fid,actor,expected)
                 if score>0:
