@@ -16,6 +16,8 @@ SCOPE=("ephemeral","ephemeral")
 
 def case(genre="古代朝堂",mode="vote",**settings):
     world,state=life_case(genre,autonomous=False)
+    # Active political contenders must be simulated individually, not background extras.
+    next(c for c in world.world_bible.characters if c.id=="worker").simulation_tier="core"
     org=world.world_bible.mechanics[CONFIG]["organizations"]["guild"]
     org["offices"]["manager"]["rank"]=80
     org["governance"]={"mode":mode,"autonomous":False,"interval_minutes":15,
