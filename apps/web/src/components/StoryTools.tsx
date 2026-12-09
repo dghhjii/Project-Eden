@@ -37,8 +37,8 @@ export function MessageCenter({world,state,all}:{world:WorldDefinition;state:Wor
  </section>;
 }
 
-type HistoryProps={sessionId:string|null;revision:number;local:DialogueHistoryEntry[];busy:boolean;current:StoryTurn};
-export function DialogueHistory({sessionId,revision,local,busy,current}:HistoryProps){
+type HistoryProps={sessionId:string|null;revision:number;snapshot:WorldState|null;local:DialogueHistoryEntry[];busy:boolean;current:StoryTurn};
+export function DialogueHistory({sessionId,revision,snapshot,local,busy,current}:HistoryProps){
  const [page,setPage]=useState<{revision:number;entries:DialogueHistoryEntry[];next:number|null}|null>(null);
  const [before,setBefore]=useState<number|null>(null);
  const [error,setError]=useState("");
@@ -46,7 +46,7 @@ export function DialogueHistory({sessionId,revision,local,busy,current}:HistoryP
  const [playing,setPlaying]=useState(false);
  const [index,setIndex]=useState(0);
  const loaded=useRef<number|null>(null);
- useEffect(()=>{setPage(null);setBefore(null);setPlaying(false);loaded.current=null;},[sessionId,revision]);
+ useEffect(()=>{setPage(null);setBefore(null);setPlaying(false);loaded.current=null;},[sessionId,revision,snapshot]);
  useEffect(()=>{if(!sessionId||busy)return;
  const ctl=new AbortController();
  void requestDialogueHistory(sessionId,before,ctl.signal).then(value=>{
@@ -57,10 +57,11 @@ export function DialogueHistory({sessionId,revision,local,busy,current}:HistoryP
   loaded.current=revision;setError("");
  }).catch(e=>{if(!ctl.signal.aborted)setError(e instanceof Error?e.message:"历史读取失败");});
  return()=>ctl.abort();
- },[sessionId,revision,before,busy,retry]);
+ },[sessionId,revision,snapshot,before,busy,retry]);
  const entries=sessionId?(page?.revision===revision?page.entries:[]):local.filter(x=>x.turn_index<=revision).slice().reverse();
  const chronological=entries.slice().reverse();
  const selected=chronological[index];
+ useEffect(()=>{if(busy)setPlaying(false)},[busy]);
  useEffect(()=>{if(!playing)return;if(!selected){setPlaying(false);return;}
   const timer=window.setTimeout(()=>{if(index+1>=chronological.length)setPlaying(false);else setIndex(i=>i+1)},Math.min(10000,Math.max(1800,(selected.turn.narration.length+selected.turn.dialogue.length)*35)));
   return()=>window.clearTimeout(timer);

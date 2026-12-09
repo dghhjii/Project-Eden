@@ -54,3 +54,27 @@ def test_history_pagination_and_missing(offline):
     assert [x["turn_index"] for x in b["entries"]]==[1] and b["next_before"] is None
     assert get_session(sid)["turn_count"]==3
     assert offline.get("/api/sessions/missing/history").status_code==404
+
+
+def test_fork_database_backup_and_restore(offline):
+    from app.database import create_database_backup,restore_database_backup
+    world=world_case()
+    source=create_session(world,OPENING)["session_id"]
+    for index in range(1,3):
+        original=get_session(source)
+        candidate=StateTransitionService.apply_with_outcome(world,original["world_state"],StateDelta(time_advance_minutes=1),index)
+        assert candidate.status=="accepted"
+        assert append_turn(source,str(index),OPENING,[str(index)],candidate.state,index-1)==index
+    response=offline.post(f"/api/sessions/{source}/snapshot",json={"title":"副本","expected_revision":2})
+    assert response.status_code==200,response.text
+    new=response.json()["session_id"]
+    original=get_session(source)
+    copied=get_session(new)
+    assert original["world_state"]==copied["world_state"]
+    backup=create_database_backup()
+    assert backup.startswith(b"SQLite format 3")
+    restore_database_backup(backup)
+    assert get_session(new)["world_state"]==copied["world_state"]
+    assert get_session(source)["world_state"]==original["world_state"]
+    assert offline.delete(f"/api/sessions/{new}").status_code==200
+    assert get_session(source)["world_state"]==original["world_state"]

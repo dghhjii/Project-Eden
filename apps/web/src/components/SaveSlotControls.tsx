@@ -13,7 +13,7 @@ export function SaveSlotControls({id,title,revision,disabled,manage}:{id:string;
  <button type="button" disabled={disabled||running} onClick={()=>{setKind("snapshot");setName((title+" · 第"+revision+"回合副本").slice(0,80));setMessage("")}}>创建独立存档</button></div>
  {kind&&<div className="ui-story-buttons"><input aria-label={kind==="rename"?"新存档名称":"独立存档名称"} maxLength={80} value={name} disabled={running} onChange={e=>setName(e.target.value)}/><button type="button" disabled={disabled||running||!name.trim()} onClick={()=>void run()}>{kind==="rename"?"确认重命名":"确认创建副本"}</button><button type="button" disabled={running} onClick={()=>setKind(null)}>取消</button></div>}
  {message&&<p role={error?"alert":"status"}>{message}</p>}
- <small>独立副本不会覆盖原存档。会话绑定审计或回溯记录存在时，请使用设置中的完整数据库备份。</small>
+ <small>独立副本不会覆盖原存档，保留当前真实状态与既有对白。新副本对当前及以后回合生成新身份承诺；原档历史证据不变。会话绑定审计或回溯记录存在时，请使用完整数据库备份。</small>
  </div>;
 }
 export function HelpPanel(){return <section className="ui-story-tools" aria-label="本地玩法帮助">

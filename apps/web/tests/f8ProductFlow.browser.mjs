@@ -205,7 +205,7 @@ test("F8 live browser: import, review, play, feedback, save and restore", { time
     await page.getByText("已创建独立存档：测试独立副本（原存档不变）",{exact:true}).waitFor();
     const slots=(await read("/api/sessions")).sessions;
     const copy=slots.find(s=>s.title==="测试独立副本");
-    assert.ok(copy&&copy.session_id!==sessionId);
+    assert.ok(copy&&copy.session_id!==sid);
     assert.deepEqual((await read("/api/sessions/"+copy.session_id)).world_state,sixth.world_state);
     assert.equal((await read(sessionPath)).turn_count,6);
   } catch (error) {
