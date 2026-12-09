@@ -1069,6 +1069,30 @@ class StateTransitionService:
             return current_state, None
 
     @staticmethod
+    def apply_oae2_lifecycle(world,previous_state,current_state,*,player_action=None):
+        from app.services.oae2_lifecycle import autonomous_candidate,parse_command,settle,_player
+        try:
+            if current_state.turn_index!=previous_state.turn_index+1:
+                return current_state,None
+            if player_action is None:
+                candidate=autonomous_candidate(world,previous_state,current_state)
+                if candidate is None:
+                    return current_state,None
+                actor,command=candidate
+            else:
+                command=parse_command(player_action)
+                if command is None:
+                    return current_state,None
+                actor=_player(world)
+            expected,event=settle(world,current_state,actor,command,autonomous=player_action is None)
+            validate_extension_entity_states(world,expected)
+            if _historical_event_rejection(expected) is not None:
+                return current_state,None
+            return expected,event
+        except (ValueError,TypeError,KeyError,AttributeError,StopIteration):
+            return current_state,None
+
+    @staticmethod
     def apply_oae_player_command(world, current_state, player_action, *, scope):
         from app.services.oae_management import parse_command, settle_command, approval_proposal, organization_view
         command = parse_command(player_action)
@@ -2609,8 +2633,10 @@ class StateTransitionService:
                 continue
 
             target_faction_id = (proposal.target_faction_id or "").strip() or None
+            from app.services.oae2_lifecycle import retired as retired_organization
             if target_faction_id and (
                 target_faction_id not in faction_definitions or target_faction_id == faction_id
+                or retired_organization(state,target_faction_id)
             ):
                 warnings.append("忽略了无效或指向自身的目标势力。")
                 continue
