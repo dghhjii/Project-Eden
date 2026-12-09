@@ -27,7 +27,7 @@ jobs:
           cache: pip
           cache-dependency-path: apps/api/requirements.txt
       - run: python -m pip install -r requirements.txt
-      - name: D08/D09 authority, loyal subordinates, role invalidation and direct consumers
+      - name: D08/D09 authority, three-level approvals, contract-safe scope and direct consumers
         run: |
           git rev-parse HEAD
           export EDEN_DATABASE_PATH="$RUNNER_TEMP/eden-oae2-d08-d09.sqlite3"
