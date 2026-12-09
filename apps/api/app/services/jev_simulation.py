@@ -778,7 +778,7 @@ def build_social_decision_batch(
         if character.id in unavailable or character.name == world.protagonist_name:
             continue
         previous_timeline=private_recollections(state,character.id,limit=4)
-        if character.simulation_tier!="supporting" and not (character.simulation_tier=="core" and previous_timeline):
+        if character.simulation_tier!="supporting" and not previous_timeline:
             continue
         known_events = _known_events(state, character.id)
         goals = [
