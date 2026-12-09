@@ -362,7 +362,8 @@ def settle(world,state,actor,command,*,scope,autonomous=False):
     from app.services.oae_operations import clock,append_receipt
     world=project_world(world,state)
     journal=records(state)
-    if (len(journal)>=MAX_RECEIPTS or any(r.turn==state.turn_index for r in [*journal,*life_records(state),*social_records(state)])
+    if (any(e.turn_index==state.turn_index and e.id.startswith("oae2-authority-") for e in state.events)
+            or len(journal)>=MAX_RECEIPTS or any(r.turn==state.turn_index for r in [*journal,*life_records(state),*social_records(state)])
             or actor is not None and (dead(world,state,actor) or autonomous!=(actor!=_player(world)))):
         raise ValueError("governance turn unavailable")
     op,args=command
