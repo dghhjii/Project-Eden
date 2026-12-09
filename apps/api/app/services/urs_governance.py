@@ -37,6 +37,11 @@ def commitment(world,fid,office,rule):
     # both new policies are absent/default, including pending saved motions.
     if s.standing_distribution is None:
         spec.pop("standing_distribution",None)
+    elif s.standing_distribution.market and s.standing_distribution.interval_minutes==60 and s.standing_distribution.action=="trade":
+        spec["standing_distribution"].pop("interval_minutes",None)
+        spec["standing_distribution"].pop("action",None)
+    if s.investment_policy is None:
+        spec.pop("investment_policy",None)
     if s.financial_approval=="unanimous":
         spec.pop("financial_approval",None)
     return digest([rule.model_dump(mode="json"),key,office,spec])
