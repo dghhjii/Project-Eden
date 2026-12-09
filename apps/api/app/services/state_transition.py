@@ -1266,6 +1266,8 @@ class StateTransitionService:
                 actor=_player(world)
             expected,event=settle(world,current_state,actor,command,autonomous=player_action is None)
             validate_extension_entity_states(world,expected)
+            from app.services.urs_foundation import validate_continuation as validate_formation
+            validate_formation(world,previous_state,expected)
             if _historical_event_rejection(expected) is not None:
                 return current_state,None
             return expected,event
