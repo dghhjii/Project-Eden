@@ -1,6 +1,6 @@
 # Project Eden — ACTIVE_WORK
 
-## 2026-12-09 — WSI01 IN_PROGRESS / economic tail candidate
+## 2026-12-09 — WSI01/02 IN_PROGRESS / bounded cross-system feedback candidate
 
 - 用户明确要求启动全系统集成；WCS 已正式退出。独立分支 `wsi/world-system-integration-20261209`，基线 `6510b20a2e983ef05a3474ec2e8844756dbe21bc`；实际远端 HEAD 为准。UI2 与 F10 暂不启动，先完成 WSI。详见 [WSI](docs/WORLD_SYSTEM_INTEGRATION.md)。
 - 首次切片：正常回合有序尝试 URS 后 AME、保留全部市场周期及 F3/CAS 精确逆向重放；无法安全联合结算时保持旧排他行为。新增 saved/ephemeral HTTP、资金守恒和伪造拒绝测试候选；初验 [CI 48317839729](https://github.com/dghhjii/Project-Eden/actions/runs/48317839729) 77 passed / 3 failed，三项新增联动断言均未取得权益回执。候选修复：逆向市场数量重放不能复原 AME 库存写入附带的 last_updated_turn；仅对真实市场回执涉及方规范化该非经济时间戳，保留其他状态精确比较；新增直接中间态断言以定位后续失败。未宣称修复通过。下一动作：核实精确 SHA 的 WSI 专项，之后继续 WSI01 专用命令及跨回合调度。不得全量验收或合并尚未完成的 WSI。
@@ -238,3 +238,5 @@
 - 事件驱动出生首轮复验发现手动 spawn 路径的 source_action_id 未初始化，导致既有手动激活回归失败；事件出生本身的测试通过。已为手动路径显式设空值，保留事件路径的真实 ActionRequest 身份。新 SHA 待测。
 
 - 最新事件出生复验 CI 48101200743：219 passed / 1 failed，根因是验证父母引用时将不可哈希 EntityRef 放入 set；已改为按列表逐项比较。此前直接候选/F3扩展目录/历史因果诊断均已执行，修复版待专项复验。
+
+WSI01 首次修复候选 5f645eb [CI 48318330497](https://github.com/dghhjii/Project-Eden/actions/runs/48318330497) 80 passed / 0 failed。第二切片：经济尾部前移到 F7/N09，专用命令派生收束，饱和历史有界复算、真实知情交易报告及 URS 委派效用消费。待专项结果，不宣称 WSI01/02 正式退出。下一动作核实精确 SHA，修复真实缺陷。

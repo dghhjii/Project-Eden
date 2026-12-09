@@ -71,3 +71,48 @@ def test_continuous_market_does_not_starve_rights(offline,monkeypatch,saved):
     assert amount(state,H)==initial+14
     if saved:
         assert get_session(sid)["world_state"]==state
+
+
+
+def test_saturated_history_keeps_both_market_and_rights():
+    from app.schemas import WorldEventProposal
+    from app.services.state_transition import StateTransitionService as F3,MAX_WORLD_EVENTS
+    world,start=case(period_minutes=15)
+    state=start
+    for _ in range(MAX_WORLD_EVENTS//8+1):
+        delta=StateDelta(time_advance_minutes=0,events=[
+            WorldEventProposal(id=f"routine-{n}",summary="例行记录",
+                participant_character_ids=["hero"],known_by_character_ids=["hero"])
+            for n in range(8)])
+        outcome=F3.apply_with_outcome(world,state,delta,state.turn_index+1)
+        assert outcome.status=="accepted",outcome.warnings
+        state=outcome.state
+    assert len(state.events)==MAX_WORLD_EVENTS
+    one,event=settle_economic_tail(world,state,primary(world,state,15))
+    assert event is None and pool(world,one).last.period==1
+    two,event=settle_economic_tail(world,one,primary(world,one,15))
+    assert event is not None
+    assert len(two.events)==MAX_WORLD_EVENTS and pool(world,two).last.period==2
+    assert amount(two,H)==amount(state,H)+14
+    assert total(world,two)==total(world,state)
+    validate_economic_tail(world,one,two)
+
+
+def test_market_report_scoped_to_actual_actor_and_director():
+    from app.schemas import GameTurnRequest
+    from app.services.ame_market import known_trade_reports
+    from app.services.oae2_politics import _intelligence
+    from app.services.prompt_builder import build_story_messages
+    world,start=case(period_minutes=15)
+    state,_=settle_economic_tail(world,start,primary(world,start,15))
+    reports=known_trade_reports(world,state,"worker")
+    assert len(reports)==1 and reports[0]["faction_id"]=="guild"
+    assert reports[0]["net"]==48
+    assert known_trade_reports(world,state,"hero")==[]
+    assert _intelligence(state,"worker","guild",world=world)==5
+    assert _intelligence(state,"hero","guild",world=world)==0
+    messages=build_story_messages(GameTurnRequest(world=world,world_state=state,player_action="观察"))
+    assert any("director_market_trade_reports" in m["content"] and reports[0]["event_id"] in m["content"] for m in messages)
+    stripped=state.model_copy(update={"events":[e for e in state.events if e.id!=reports[0]["event_id"]]})
+    assert known_trade_reports(world,stripped,"worker")==[]
+    assert _intelligence(stripped,"worker","guild",world=world)==0

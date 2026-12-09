@@ -36,21 +36,19 @@ def validate_economic_tail(world,before,after):
 
 
 def settle_economic_tail(world,before,state):
-    from app.services.state_transition import StateTransitionService as F3, MAX_WORLD_EVENTS
+    from app.services.state_transition import StateTransitionService as F3
     from app.services.rule_engine import RuleError
 
     # Preserve the old exact result if no legal joint settlement exists.
     market=F3.apply_ame_market_periods(world,before,state)
     if market==state:
         return _rights(world,before,state)
-    if len(market.events)+1>=MAX_WORLD_EVENTS:
-        return market,None
     institutional,event=_rights(world,before,state)
     if event is None:
         return market,None
     try:
         combined=F3.apply_ame_market_periods(world,before,institutional)
-        if combined==institutional or len(combined.events)>=MAX_WORLD_EVENTS:
+        if combined==institutional:
             return market,None
         # All markets that settled on the original path must still settle.
         # Balances/quantities can differ because the earlier legal transfer
@@ -69,3 +67,20 @@ def settle_economic_tail(world,before,state):
         return combined,event
     except (ValueError,TypeError,KeyError,AttributeError,StopIteration,RuleError):
         return market,None
+
+
+
+def reconcile_local_command(world,before,state):
+    """Feed accepted zero-time facts to F7/N09, not the periodic scheduler."""
+    from app.schemas import StateDelta
+    from app.services.narrative_consistency import newly_accepted_event_ids
+    from app.services.state_transition import StateTransitionService as F3
+    events=newly_accepted_event_ids(before,state)
+    if not events:
+        return state, []
+    updated,warnings=F3.apply_story_thread_reconciliation(
+        world,before,state,StateDelta(time_advance_minutes=0),(),
+        frozenset(),events,defer_npl_reconciliation=True)
+    updated,process_warnings=F3.apply_npl_program_instance_reconciliation(
+        world,before,updated,())
+    return updated,list(warnings)+list(process_warnings)

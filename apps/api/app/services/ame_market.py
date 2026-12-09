@@ -775,6 +775,8 @@ def _choose(world,previous,state,e,candidates,maximum,key,price,side):
             continue
         person=next(c for c in world.world_bible.characters if c.id==b.actor)
         score=_utility(person,state,policies(world)[b.faction].decision,"trade",net)
+        from app.services.urs_foundation import delegated_utility
+        score+=delegated_utility(world,state,b.faction,b.actor,net)
         if score>0:
             options.append((-score,-qty,b.actor,b))
     if not options:
@@ -1036,8 +1038,8 @@ def before_market_for_rights(world,before,after):
     """WSI01: URS may settle before AME on a normal accepted turn.
 
     The caller must independently validate AME continuation. Remove only its
-    verified current receipts; at the event retention boundary, fall back to
-    the legacy exclusive schedule rather than guessing evicted evidence.
+    verified current receipts. Restore genuine prior events for detached
+    replay only; the scheduler requires equality with the actual intermediate.
     """
     if not any(e.turn_index==after.turn_index and e.id.startswith("urs-")
                for e in after.events):
@@ -1046,14 +1048,54 @@ def before_market_for_rights(world,before,after):
     if not changed:
         return after
     from app.services.state_transition import MAX_WORLD_EVENTS
-    if len(after.events)>=MAX_WORLD_EVENTS:
-        raise ValueError("joint market/rights settlement exceeds replay capacity")
     ids={_event_id(world,entries[k][0],new[k].last.period) for k in changed}
     present={e.id for e in reconstructed.events if e.turn_index==after.turn_index}
     if not ids<=present:
         raise ValueError("joint settlement lacks current market receipts")
     reconstructed.events=[e for e in reconstructed.events if e.id not in ids]
+    if len(after.events)==MAX_WORLD_EVENTS:
+        retained={e.id for e in reconstructed.events}
+        missing=[e for e in before.events if e.id not in retained]
+        restored=missing[-min(len(ids),len(missing)):] if missing else []
+        order={e.id:i for i,e in enumerate(before.events)}
+        old=[e for e in reconstructed.events if e.id in order]
+        current=[e for e in reconstructed.events if e.id not in order]
+        reconstructed.events=sorted(old+[e.model_copy(deep=True) for e in restored],
+                                    key=lambda e:order[e.id])+current
+        if len(reconstructed.events)>MAX_WORLD_EVENTS:
+            raise ValueError("invalid reconstructed evidence capacity")
+        check=candidate_state(world,before,reconstructed,emit=True)
+        if check.events!=after.events:
+            raise ValueError("joint market receipt retention does not replay")
     return reconstructed
+
+
+def known_trade_reports(world,state,viewer=None):
+    """Latest accepted trade evidence, scoped to its individually known audience."""
+    from app.services.actor_evidence import eligible_retained_events
+    retained={e.id:e for e in eligible_retained_events(state)}
+    rows=[]
+    for key,(e,s,_,fp) in sorted(configurations(world).items()):
+        try:
+            p=_pool(state,e,s,fp)
+        except (ValueError,TypeError,KeyError,AttributeError):
+            continue
+        if p.last is None:
+            continue
+        eid=_event_id(world,e,p.last.period)
+        event=retained.get(eid)
+        if (event is None or event.actor_ref!=e.ref or event.turn_index!=p.last.turn
+                or event.source_action_id!=eid or event.event_type!="story_event"):
+            continue
+        for fid,trade in sorted(p.last.trades.items()):
+            audience=sorted(set(trade.audience)&set(event.known_by_character_ids))
+            if not audience or viewer is not None and viewer not in audience:
+                continue
+            rows.append({"event_id":eid,"turn":event.turn_index,"market_id":key,
+                "faction_id":fid,"actor_id":trade.actor,"side":trade.side,
+                "quantity":trade.quantity,"net":trade.net,"points":trade.points,
+                "known_by_character_ids":audience})
+    return sorted(rows,key=lambda row:(-row["turn"],row["market_id"],row["faction_id"]))[:16]
 
 
 def organization_markets(world,state,faction,viewer):
