@@ -2,12 +2,14 @@
 from __future__ import annotations
 
 import json
+from typing import Literal
 from pydantic import Field
 from app.domain.entities import DomainModel, EntityRef, ComponentInstance, EntityState
 from app.schemas import WorldEventRecord, Choice
 from app.services import urs_rights as u
 
 MAX_SIGNATURES = 64
+CONSENT_TTL_MINUTES = 1440
 
 
 class Signature(DomainModel):
@@ -17,6 +19,12 @@ class Signature(DomainModel):
     turn: int = Field(ge=1)
     minute: int = Field(ge=0)
     settled: bool
+    reset: Literal["stale", "expired", "withdrawn"] | None = None
+
+
+def _signature_data(r):
+    # Preserve IDs and stored JSON of pre-reset receipts.
+    return r.model_dump(mode="json", exclude_none=True)
 
 
 def _account(world, key):
@@ -163,7 +171,7 @@ def _cash_deltas(s, t):
 def _row(e, s, signatures):
     row = u._initial(e, s)
     if signatures:
-        row.components[u.STATE].data["signatures"] = [r.model_dump(mode="json") for r in signatures]
+        row.components[u.STATE].data["signatures"] = [_signature_data(r) for r in signatures]
     return row
 
 
@@ -191,14 +199,17 @@ def _read(world, state):
 
 def _event_id(pool, r):
     from app.services.oae_operations import digest
-    return "urs-" + digest([pool, r.model_dump(mode="json")])[:40]
+    return "urs-" + digest([pool, _signature_data(r)])[:40]
 
 
 def _event(state, e, s, r):
     term = s.terms[r.term]
     audience = sorted({r.actor, *(x.id for x in _required(s,term).values() if x.kind=="character")})
+    message = ("旧同意已失效，须重新独立确认。" if r.reset in {"stale","expired"} else
+               "已撤回待签事项，未发生权益或资金转移。" if r.reset=="withdrawn" else
+               "已真实结算。" if r.settled else "已独立同意，等待其他权利人。")
     return WorldEventRecord(id=_event_id(e.ref.id,r), turn_index=r.turn, event_type="story_event",
-        summary=f"权益事项 {e.name} / {r.term}：" + ("已真实结算。" if r.settled else "已独立同意，等待其他权利人。"),
+        summary=f"权益事项 {e.name} / {r.term}：" + message,
         actor_ref=EntityRef(kind="character",id=r.actor), target_refs=[e.ref,s.target],
         source_action_id=_event_id(e.ref.id,r), participant_character_ids=audience, known_by_character_ids=audience,
         day_index=state.day_index, minute_of_day=state.minute_of_day, world_time=state.world_time, importance=3)
@@ -211,7 +222,7 @@ def replay(world,state,*,through_turn=None):
         return {}
     current = dict(entries)
     snapshot = None
-    seen, completed, used_turns = {}, set(), set()
+    seen, started, completed, used_turns = {}, {}, set(), set()
     people = {c.id for c in world.world_bible.characters}
     timeline = sorted((r.turn,key,r) for key, rs in journals.items() for r in rs)
     events = {ev.id:ev for ev in state.events}
@@ -230,15 +241,24 @@ def replay(world,state,*,through_turn=None):
         if any(k[0]==key and k!=pair and k not in completed for k in seen):
             raise ValueError("overlapping pending rights terms")
         prior = seen.setdefault(pair,{})
-        if r.principal.storage_key not in required or r.principal.storage_key in prior:
+        if r.reset:
+            if (not prior or r.settled or r.principal.storage_key not in required
+                or r.reset=="expired" and r.minute<started[pair]+CONSENT_TTL_MINUTES
+                or r.reset in {"stale","expired"} and prior.get(r.principal.storage_key)!=r.actor):
+                raise ValueError("invalid pending rights reset")
+        elif r.principal.storage_key not in required or r.principal.storage_key in prior:
             raise ValueError("duplicate or unbound consent")
         if r.principal.kind=="character" and r.actor!=r.principal.id:
             raise ValueError("person cannot be impersonated")
         if r.principal.kind=="faction" and r.principal.id not in s.representatives:
             raise ValueError("unbound organizational consent")
-        prior[r.principal.storage_key] = r.actor
-        if not set(prior)<=set(required) or r.settled != (set(prior)==set(required)):
-            raise ValueError("invalid consent completion")
+        if not r.reset:
+            if not prior:
+                started[pair]=r.minute
+            prior[r.principal.storage_key] = r.actor
+            if (not set(prior)<=set(required) or r.settled != (set(prior)==set(required))
+                or r.minute>=started[pair]+CONSENT_TTL_MINUTES):
+                raise ValueError("invalid consent completion or expired consent")
         event=events.get(_event_id(key,r))
         if event is None and (len(state.events)<200 or turn==state.turn_index):
             raise ValueError("missing rights event")
@@ -249,7 +269,10 @@ def replay(world,state,*,through_turn=None):
                 or event.actor_ref!=expected.actor_ref or event.target_refs!=expected.target_refs
                 or event.summary!=expected.summary or event.known_by_character_ids!=expected.known_by_character_ids):
                 raise ValueError("invalid rights event")
-        if r.settled:
+        if r.reset:
+            seen.pop(pair)
+            started.pop(pair)
+        elif r.settled:
             current[key]=(e,_units(s,t))
             u._reject_cycles(u._ownership_edges(current))
             completed.add(pair)
@@ -281,6 +304,34 @@ def _signer(world,state,s,t,principal):
                      target=s.target.id,debits=debits)
 
 
+def _active(journal):
+    """Only the current attempt; reset records never count as signatures."""
+    active={}
+    for r in journal:
+        if r.reset or r.settled:
+            active.pop(r.term,None)
+        else:
+            active.setdefault(r.term,[]).append(r)
+    return active
+
+
+def _reset_reason(world,state,s,t,old):
+    from app.services.oae_operations import clock
+    if clock(state)>=old[0].minute+CONSENT_TTL_MINUTES:
+        return "expired"
+    required=_required(s,t)
+    if any(r.principal.storage_key not in required or _signer(world,state,s,t,r.principal)!=r.actor for r in old):
+        return "stale"
+    return None
+
+
+def _turn_available(state,journals,journal):
+    from app.services.oae2_governance import records as governance_records
+    return (len(journal)<MAX_SIGNATURES
+        and not any(r.turn==state.turn_index for rs in journals.values() for r in rs)
+        and not any(r.turn==state.turn_index for r in governance_records(state)))
+
+
 def _check(world,state,key,term,principal,actor,*,autonomous):
     from app.services.oae2_lifecycle import _player
     from app.services.npl3_life import dead
@@ -289,15 +340,16 @@ def _check(world,state,key,term,principal,actor,*,autonomous):
     t=s.terms[term]
     _,_,journals=_read(world,state)
     journal=journals[key]
-    from app.services.oae2_governance import records as governance_records
-    if (len(journal)>=MAX_SIGNATURES or any(r.turn==state.turn_index for rs in journals.values() for r in rs)
-        or any(r.turn==state.turn_index for r in governance_records(state))):
+    if not _turn_available(state,journals,journal):
         raise ValueError("rights turn or journal unavailable")
-    old=[r for r in journal if r.term==term]
-    # A different partially signed term may not race the current cap table.
-    done={r.term for r in journal if r.settled}
-    if any(r.term!=term and r.term not in done for r in journal):
+    active=_active(journal)
+    old=active.get(term,[])
+    if any(r.term==term and r.settled for r in journal):
+        raise ValueError("reviewed term already completed")
+    if set(active)-{term}:
         raise ValueError("another rights term is pending")
+    if old and _reset_reason(world,state,s,t,old):
+        raise ValueError("pending consent must reset")
     required=_required(s,t)
     if (principal.storage_key not in required or any(r.settled or r.principal==principal for r in old)
         or not actor or autonomous!=(actor!=_player(world))
@@ -310,6 +362,8 @@ def _check(world,state,key,term,principal,actor,*,autonomous):
     if any(r.principal.storage_key not in required or _signer(world,state,s,t,r.principal)!=r.actor for r in old):
         raise ValueError("earlier consent no longer authorized")
     complete={r.principal.storage_key for r in old}|{principal.storage_key}==set(required)
+    if not complete and len(journal)>=MAX_SIGNATURES-1:
+        raise ValueError("reserve final journal slot for completion or reset")
     updated=_units(s,t)
     entries=replay(world,state)
     entries[key]=(e,updated)
@@ -325,17 +379,20 @@ def _check(world,state,key,term,principal,actor,*,autonomous):
 
 def parse_command(text):
     parts=text.strip().split()
-    if len(parts)!=5 or parts[:2]!=["权益","同意"]:
+    if len(parts)!=5 or parts[0]!="权益" or parts[1] not in {"同意","撤回"}:
         return None
     kind,sep,ident=parts[4].partition(":")
     if not sep:
         return None
-    return parts[2],parts[3],EntityRef(kind=kind,id=ident)
+    command=(parts[2],parts[3],EntityRef(kind=kind,id=ident))
+    return (*command,"withdrawn") if parts[1]=="撤回" else command
 
 
 def settle(world,state,actor,command,*,autonomous=False):
     from app.services.oae_operations import append_receipt
     from app.services.rule_engine import checked_integer_add
+    if len(command)==4:
+        return _reset(world,state,actor,command,autonomous=autonomous)
     key,term,principal=command
     e,s,t,journal,updated,changes,r=_check(world,state,key,term,principal,actor,autonomous=autonomous)
     out=state.model_copy(deep=True)
@@ -343,6 +400,38 @@ def settle(world,state,actor,command,*,autonomous=False):
         for (p,k),v in changes.items():
             out.entity_attributes[p][k]=checked_integer_add(_account(world,k),out.entity_attributes[p][k],v)
     out.entity_states=[x for x in out.entity_states if x.ref!=e.ref]+[_row(e,updated if r.settled else s,[*journal,r])]
+    event=_event(state,e,s,r)
+    append_receipt(out,event)
+    replay(world,out)
+    return out,event
+
+
+def _reset(world,state,actor,command,*,autonomous):
+    from app.services.oae2_lifecycle import _player
+    from app.services.oae_operations import clock, append_receipt
+    key,term,principal,reason=command
+    e,s=replay(world,state)[key]
+    t=s.terms[term]
+    _,_,journals=_read(world,state)
+    journal=journals[key]
+    old=_active(journal).get(term,[])
+    if not old or not _turn_available(state,journals,journal):
+        raise ValueError("no resettable pending term")
+    if reason=="withdrawn":
+        if (autonomous or actor!=_player(world) or principal.storage_key not in _required(s,t)
+            or _signer(world,state,s,t,principal)!=actor):
+            raise ValueError("withdrawal requires current principal")
+    else:
+        # System expiry/invalidation records the prior signer as evidence,
+        # not a new consent or simulated voluntary action by that person.
+        if (not autonomous or actor is not None or reason!=_reset_reason(world,state,s,t,old)
+            or principal!=old[0].principal):
+            raise ValueError("no objective stale or expired consent")
+        actor=old[0].actor
+    r=Signature(term=term,principal=principal,actor=actor,turn=state.turn_index,
+        minute=clock(state),settled=False,reset=reason)
+    out=state.model_copy(deep=True)
+    out.entity_states=[x for x in out.entity_states if x.ref!=e.ref]+[_row(e,s,[*journal,r])]
     event=_event(state,e,s,r)
     append_receipt(out,event)
     replay(world,out)
@@ -357,6 +446,14 @@ def autonomous_candidate(world,previous,state):
     entries=replay(world,state)
     if not entries:
         return None
+    _,_,journals=_read(world,state)
+    for key,(_,s) in sorted(entries.items()):
+        if not _turn_available(state,journals,journals[key]):
+            continue
+        for term,old in _active(journals[key]).items():
+            reason=_reset_reason(world,state,s,s.terms[term],old)
+            if reason:
+                return None,(key,term,old[0].principal,reason)
     keys=sorted(entries)
     offset=state.turn_index%len(keys)
     for key in (keys[offset:]+keys[:offset])[:4]:
@@ -382,7 +479,16 @@ def player_choices(world,state):
     player=_player(world)
     from app.services.urs_governance import player_view
     out=[Choice(id="urs-view",label="权益 查看",intent="organization")] if player_view(world,state) else []
+    _,_,journals=_read(world,state)
     for key,(_,s) in replay(world,state).items():
+        for term in _active(journals[key]):
+            for principal in _required(s,s.terms[term]).values():
+                if _signer(world,state,s,s.terms[term],principal)==player and player:
+                    from app.services.oae_operations import digest
+                    label=f"权益 撤回 {key} {term} {principal.storage_key}"
+                    out.append(Choice(id="urs-"+digest(label)[:32],label=label,intent="organization"))
+                    if len(out)>=3:
+                        return out
         for term,t in s.terms.items():
             for principal in _required(s,t).values():
                 try:
@@ -428,6 +534,11 @@ def validate_continuation(world,before,after):
         for (p,k),v in _cash_deltas(s,t).items():
             candidate.entity_attributes[p][k]-=v
     from app.services.oae2_lifecycle import _player
-    check,event=settle(world,candidate,r.actor,(key,r.term,r.principal),autonomous=r.actor!=_player(world))
+    if r.reset:
+        system=r.reset!="withdrawn"
+        check,event=settle(world,candidate,None if system else r.actor,
+            (key,r.term,r.principal,r.reset),autonomous=system)
+    else:
+        check,event=settle(world,candidate,r.actor,(key,r.term,r.principal),autonomous=r.actor!=_player(world))
     if {x.ref.id:x for x in check.entity_states if x.ref.kind==u.KIND}!={x.ref.id:x for x in after.entity_states if x.ref.kind==u.KIND} or check.entity_attributes!=after.entity_attributes:
         raise ValueError("rights continuation fails replay")
