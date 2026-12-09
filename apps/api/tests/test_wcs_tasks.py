@@ -206,6 +206,8 @@ def test_v13_backup_migrates_without_losing_existing_session(fake,tmp_path):
     legacy=tmp_path/"legacy-v13.sqlite"
     legacy.write_bytes(create_database_backup())
     with sqlite3.connect(legacy) as db:
+        # Export the actual modified main file, not a stale image with a live WAL.
+        db.execute("PRAGMA journal_mode=DELETE")
         db.execute("DROP TABLE wcs_tasks")
         db.execute("PRAGMA user_version=13")
     assert restore_database_backup(legacy.read_bytes())==1
@@ -251,9 +253,13 @@ def test_corrupt_task_backup_rejected_atomically(fake,tmp_path):
     bad=tmp_path/"bad.sqlite"
     bad.write_bytes(create_database_backup())
     with sqlite3.connect(bad) as db:
+        # Export the actual modified main file, not a stale image with a live WAL.
+        db.execute("PRAGMA journal_mode=DELETE")
         raw=json.loads(db.execute("SELECT payload_json FROM wcs_tasks WHERE id=?",(t["task_id"],)).fetchone()[0])
         raw["digest"]="0"*64
         db.execute("UPDATE wcs_tasks SET payload_json=? WHERE id=?",(json.dumps(raw),t["task_id"]))
+    with sqlite3.connect(bad) as check:
+        assert json.loads(check.execute("SELECT payload_json FROM wcs_tasks").fetchone()[0])["digest"]=="0"*64
     with pytest.raises(ValueError):
         restore_database_backup(bad.read_bytes())
     assert wcs.get(t["task_id"])==t
