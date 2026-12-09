@@ -32,7 +32,14 @@ def commitment(world,fid,office,rule):
     if b is None:
         return digest(rule.model_dump(mode="json"))
     key,s=b
-    return digest([rule.model_dump(mode="json"),key,office,s.model_dump(mode="json")])
+    spec=s.model_dump(mode="json")
+    # R05 additions are opt-in; preserve existing R01-R04 commitments when
+    # both new policies are absent/default, including pending saved motions.
+    if s.standing_distribution is None:
+        spec.pop("standing_distribution",None)
+    if s.financial_approval=="unanimous":
+        spec.pop("financial_approval",None)
+    return digest([rule.model_dump(mode="json"),key,office,spec])
 
 
 def electorate(world,state,fid,office,members,offices,rule):
