@@ -463,3 +463,43 @@ def test_board_actually_appoints_manager_with_nonshareholder_vote():
     assert event and gov.records(state)[-1].status=="passed"
     assert permitted(world,state,"guild","mira","trade")
     assert not permitted(world,state,"guild","hero","trade")
+
+
+def test_sale_changes_voting_control_and_stales_old_electorate():
+    world,state=governance_world()
+    # External owner transfers majority to a different person while a
+    # director-removal motion is open. The old electorate cannot resolve it.
+    raw=world.world_bible.entities[0].components[u.CONFIG].data
+    raw["transfer_rule"]="consent"
+    raw["cash_attribute"]="money"
+    raw["terms"]={"sale":term("transfer",H,M,60,8,{"mira":20})}
+    state=create_initial_world_state(world,OPENING)
+    assert ug.majority_control(world,state,H,G)
+    state=command(world,state,"组织治理 罢免 guild worker")
+    original=gov.records(state)[-1]
+    key=gov.identity(original)
+    state=consent(world,state,"charter","sale",H)
+    state=consent(world,state,"charter","sale",M)
+    assert not ug.majority_control(world,state,H,G)
+    assert ug.majority_control(world,state,M,G)
+    command(world,state,f"组织治理 表决 {key} 赞成",ok=False)
+    state,event=tick(world,state)
+    assert event and gov.history(state)[2][key].status=="stale"
+    assert permitted(world,state,"guild","worker","internal_reform")
+    state=command(world,state,"组织治理 罢免 guild worker")
+    assert gov.records(state)[-1].motion.electorate=={"hero":40,"mira":60}
+
+
+def test_maximum_configured_pool_count_is_bounded_and_sparse():
+    world=individual_world()
+    from app.domain.entities import EntityDefinition,EntityProvenance
+    assets=[EntityDefinition(ref=ref("asset",f"a{n}"),name=f"资产{n}",
+             provenance=EntityProvenance(note="Synthetic reviewed resource")) for n in range(u.MAX_POOLS+1)]
+    world.world_bible.entities=assets+[
+        pool(f"p{n}",a.ref,[(H,1)],["ownership"],mode="exclusive")
+        for n,a in enumerate(assets[:u.MAX_POOLS])]
+    # Test actual configuration capacity, not a fictional unlimited world.
+    assert len(u.configurations(world))==u.MAX_POOLS
+    world.world_bible.entities.append(pool("overflow",assets[-1].ref,[(H,1)],["ownership"],mode="exclusive"))
+    with pytest.raises(ValueError,match="capacity"):
+        u.configurations(world)
