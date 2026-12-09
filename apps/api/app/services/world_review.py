@@ -84,6 +84,7 @@ class PendingReview:
     world: WorldDefinition
     history: tuple[RevisionIdentity, ...]
     candidates: dict[str, Any]
+    construction_task_id: str | None = None
 
 
 def _request(request: WorldCompileRequest) -> WorldCompileRequest:
@@ -147,8 +148,13 @@ class ReviewWorkspace:
             raise ReviewConflict("审核版本已过期、被修订或已确认。若刚提交确认，请先检查存档列表，再开始新的审核。")
         return draft
 
-    def _install(self, request, world, candidates, generation, draft_id, expected, origin):
+    def _install(self, request, world, candidates, generation, draft_id, expected, origin, construction_task_id=None):
         with self.lock:
+            from app.services.wcs_pipeline import validate_opening
+            try:
+                validate_opening(world)
+            except ValueError as error:
+                raise ReviewConflict("地点层级或开局引用无效。") from error
             if self._prune() != generation:
                 raise ReviewConflict("数据库已恢复，请重新构筑世界。")
             prior = self._current(draft_id, expected) if draft_id else None
@@ -160,6 +166,8 @@ class ReviewWorkspace:
             from app.services.ure_composition_review import (
                 has_composition_review_marker,
             )
+            if origin != "manual_edit" and world.initial_relations:
+                raise ReviewConflict("初始关系必须由玩家明确修订。")
             if origin != "manual_edit" and (has_contest_review_marker(world)
                                             or has_composition_review_marker(world)):
                 raise ReviewConflict("模型不能提交已审核的竞赛/组合绑定记录。")
@@ -186,7 +194,8 @@ class ReviewWorkspace:
             revision = _revision(world, request, history[-1] if history else None, origin)
             draft = PendingReview(draft_id or uuid.uuid4().hex, generation,
                                   time.monotonic() + DRAFT_TTL_SECONDS, request,
-                                  world.model_copy(deep=True), (*history, revision), candidates)
+                                  world.model_copy(deep=True), (*history, revision), candidates,
+                                  prior.construction_task_id if prior else construction_task_id)
             self.drafts[draft.draft_id] = draft
             return _preview(draft)
 
@@ -197,6 +206,8 @@ class ReviewWorkspace:
                 raise ReviewConflict("待审核草稿过多，请等待旧草稿过期或完成审核。")
             if request.draft_id:
                 prior = self._current(request.draft_id, request.expected_revision_id)
+                if prior.construction_task_id:
+                    raise ReviewConflict("构筑工作台草稿不得通过旧接口重新调用模型。")
                 if len(prior.history) >= MAX_REVIEW_REVISIONS:
                     raise ReviewConflict("已达到本次审核的修订上限。")
         compiled_request = _request(request)
@@ -436,7 +447,10 @@ class ReviewWorkspace:
 
     def discard(self, draft_id, expected_revision_id):
         with self.lock:
-            self._current(draft_id, expected_revision_id)
+            draft=self._current(draft_id, expected_revision_id)
+            if draft.construction_task_id:
+                from app.services.wcs_tasks import discard
+                discard(draft.construction_task_id)
             del self.drafts[draft_id]
             return {"discarded": True}
 
@@ -449,16 +463,16 @@ class ReviewWorkspace:
                                          confirmed_revision_id=request.expected_revision_id,
                                          history=draft.history)
             world = draft.world
-            opening = StoryTurn(chapter="序章 · 第一束信号", narration=world.opening_narration,
-                                speaker_name=world.protagonist_name, speaker_role=world.protagonist_role,
-                                dialogue=world.opening_line, choices=world.choices)
+            from app.services.wcs_pipeline import opening_turn
+            opening = opening_turn(world)
             # The database epoch is checked again inside the DB transaction.
             # Leave the draft retryable on failure, consume only after commit.
             try:
                 created = create_session(world, opening, world.title,
                                          draft.request.source_text, draft.request.source_name,
                                          review_receipt=receipt,
-                                         expected_database_generation=draft.generation)
+                                         expected_database_generation=draft.generation,
+                                         **({"construction_task_id":draft.construction_task_id} if draft.construction_task_id else {}))
             except ValueError as error:
                 raise ReviewConflict("审核存档未提交，请重新检查当前版本。") from error
             del self.drafts[draft_id]

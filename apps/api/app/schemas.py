@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field, SecretStr, StrictBool, StrictInt, StrictStr, model_validator, ConfigDict
+from pydantic import BaseModel, Field, SecretStr, StrictBool, StrictInt, StrictStr, model_validator, model_serializer, ConfigDict
 
 from app.domain.entities import EntityDefinition, EntityRef, EntityState, LEGACY_ENTITY_KINDS
 
@@ -50,7 +50,21 @@ class WorldLocation(BaseModel):
     description: str
     atmosphere: str = ""
     key_features: list[str] = Field(default_factory=list)
+    location_level: Literal["world","region","city","building","floor","room"] | None = None
+    parent_location_id: str | None = Field(default=None,max_length=64)
+    connections: list[str] = Field(default_factory=list,max_length=32)
     provenance: Provenance = Field(default_factory=Provenance)
+
+    @model_serializer(mode="wrap")
+    def _serialize_location(self, handler):
+        data = handler(self)
+        # Preserve the exact pre-WCS canonical shape for old audit digests.
+        # Never omit a meaningful hierarchy or connection.
+        for key in ("location_level", "parent_location_id", "connections"):
+            if data.get(key) is None or data.get(key) == []:
+                data.pop(key, None)
+        return data
+
 
 
 class WorldFaction(BaseModel):
@@ -241,6 +255,17 @@ class WorldBible(BaseModel):
         return self
 
 
+class ReviewedInitialRelation(BaseModel):
+    """Explicit review-authored initialization, never a model-set live state."""
+    model_config = ConfigDict(extra="forbid")
+    kind: Literal["player","npc","faction"]
+    source_id: str = Field(min_length=1,max_length=64)
+    target_id: str = Field(min_length=1,max_length=64)
+    label: str = Field(min_length=1,max_length=40)
+    score: StrictInt = Field(default=0,ge=-100,le=100)
+    note: str = Field(default="",max_length=240)
+
+
 class WorldDefinition(BaseModel):
     id: str
     title: str
@@ -251,9 +276,23 @@ class WorldDefinition(BaseModel):
     protagonist_role: str
     opening_narration: str
     opening_line: str
+    opening_location_id: str | None = Field(default=None,max_length=64)
+    opening_speaker_id: str | None = Field(default=None,max_length=64)
+    opening_present_ids: list[str] = Field(default_factory=list,max_length=5)
+    initial_relations: list[ReviewedInitialRelation] = Field(default_factory=list,max_length=128)
     choices: list[Choice] = Field(default_factory=list)
     # Default keeps saves created before World Bible support readable.
     world_bible: WorldBible = Field(default_factory=WorldBible)
+
+    @model_serializer(mode="wrap")
+    def _serialize_world(self, handler):
+        data = handler(self)
+        # Neutral WCS additions must not change confirmed legacy world hashes
+        # or invalidate archived URE proofs. Meaningful new values stay bound.
+        for key in ("opening_location_id", "opening_speaker_id", "opening_present_ids", "initial_relations"):
+            if data.get(key) is None or data.get(key) == []:
+                data.pop(key, None)
+        return data
 
 
 SceneMood = Literal["mystery", "warm", "tension", "somber", "serene"]

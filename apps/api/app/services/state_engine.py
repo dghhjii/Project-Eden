@@ -68,7 +68,9 @@ def create_initial_world_state(
     validate_oae_policies(world)
     from app.services.npl3_mechanism import validate_definitions
     validate_definitions(world)
-    first_location_id = (
+    from app.services.wcs_pipeline import validate_opening
+    validate_opening(world)
+    first_location_id = world.opening_location_id or (
         world.world_bible.locations[0].id if world.world_bible.locations else None
     )
     state = WorldState(
@@ -91,13 +93,15 @@ def create_initial_world_state(
     initialize_markets(world,state)
     from app.services.urs_rights import initialize as initialize_rights
     initialize_rights(world, state)
+    from app.services.wcs_pipeline import apply_initial_relations
+    apply_initial_relations(world,state)
 
     if opening_turn is None:
         return state
 
     speaker_id = _character_id_by_name(world, opening_turn.speaker_name)
-    participant_ids = [speaker_id] if speaker_id else []
-    known_by_ids = [speaker_id] if speaker_id else []
+    participant_ids = list(world.opening_present_ids) if world.opening_location_id else ([speaker_id] if speaker_id else [])
+    known_by_ids = list(participant_ids)
     event = WorldEventRecord(
         id="opening-scene",
         turn_index=0,

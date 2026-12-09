@@ -68,6 +68,7 @@ def create_session(
     source_name: str = "",
     *, review_receipt: WorldReviewReceipt | None = None,
     expected_database_generation: int | None = None,
+    construction_task_id: str | None = None,
 ) -> dict[str, Any]:
     now = _now()
     session_id = "session-" + uuid.uuid4().hex[:16]
@@ -77,6 +78,8 @@ def create_session(
     from app.services.npl_dsl_compiler import validate_creation
     validate_creation(world, review_receipt)
     validate_world_source_spans(world, source_text)
+    if world.initial_relations and review_receipt is None:
+        raise ValueError("Initial relations require explicit world review")
     world_json = _json(world.model_dump(mode="json"))
     # A caller or opening generator cannot predeclare a settled result.
     opening_turn = opening_turn.model_copy(update={"story_result": None})
@@ -156,6 +159,9 @@ def create_session(
         )
         if review_receipt is not None and source_text and source_index is None:
             raise ValueError("Reviewed source indexing failed")
+        if construction_task_id:
+            from app.services.wcs_tasks import consume
+            consume(connection,construction_task_id,world,review_receipt)
 
     return {
         "session_id": session_id,

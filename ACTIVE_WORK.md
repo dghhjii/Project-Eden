@@ -1,5 +1,17 @@
 # Project Eden — ACTIVE_WORK
 
+## 2026-12-09 — WCS01–04 FROZEN / FULL_ACCEPTANCE_REQUESTED
+
+- 用户批准 S4 开发；五题材真实 Chromium 浏览器与实际 FastAPI/SQLite，合成模型端口，实际七阶段、层级地图、关系与制度候选选择、审核 CAS、确认存档、刷新与预算停止丢弃。后端新增 v13 迁移到 v14、备份恢复及运行任务中断、损坏备份拒绝、最终候选失败测试；修复末阶段校验失败误标完成和累计成果容量问题。
+- 初验 CI 48307131935：API 10 passed / 1 failed（测试 WAL 未进入备份主文件）；浏览器企业/朝堂通过，修仙用例的加权资格输入被 URS 正确拒绝。已修复合成用例及上述生产缺陷，未放宽旧契约。最新候选 `b7494a88616d9a3f1249943e101448063fac321f`，[CI 48307618120](https://github.com/dghhjii/Project-Eden/actions/runs/48307618120)：API job 148316053682，12 passed / 0 failed / 1 warning，2.92s；Web job 148316053260 success，typecheck/build（5.33s）通过，真实五题材 WCS browser 1/1（五题材全部确认），既有 review/F8 4/4 与 product-flow 1/1。详见 [WCS](docs/WORLD_CONSTRUCTION_STUDIO.md) §10。
+- 用户明确授权统一全量验收。WCS01–04 有界范围冻结；compare 核实 main 基线 40840caa0912ed26d683221bce2f36004613f9ef 无落后，专项通过候选之后仅 CI 调度与文档修改。下一动作：创建 PR，核实实际全量测试树和三个任务结论；通过前不得合并。已将验证通过的 WCS browser 套件接入正式 CI（1d224b262d7b19d4da34cc2bede547cfe95fe4d0，仅 CI 调度修改）；全量须核实实际 PR 测试树与 API/Web/Windows 三任务。未合并 main、未调用真实 provider、未接真实存档；不提前 UI2/F10。
+
+## 2026-12-09 — WCS02/03 IMPLEMENTED / TARGETED_PASS
+
+- 用户要求开发 S2、S3（WCS02、WCS03）。唯一分支 `wcs/world-construction-20261209`，base main `40840caa0912ed26d683221bce2f36004613f9ef`；URS 已正式退出，不重开。WCS01 [CI 48298191764](https://github.com/dghhjii/Project-Eden/actions/runs/48298191764) 6 passed。七阶段执行、0.50 应用侧预算与部分成果保护、一次结构化审查修复、实际开局和已有审核 CAS，工作台轮询/恢复/地图/关系及费用界面已接通。现有候选规则和关系必须玩家明确审核，确认和任务消费同一 SQLite 事务。
+- 第一轮 WCS02/03 [CI 48304027540](https://github.com/dghhjii/Project-Eden/actions/runs/48304027540)，`d596aca74960893e8207aef3705ca098153843b8`：API 8 passed / 0 failed / 1 warning，2.27s；Web typecheck/build success。后续加固关系选择及初始化、实际开场在场、OAE/AME/URS 配置提示、浏览器失败恢复。CI 48304946934：API 8 passed / 0 failed / 1 warning，1.43s；Web 初验发现既有 NPC 轮回审核面板的实体数组类型交叉冲突，已将候选实体 JSON 类型限制在工作台编辑器内修复。最新生产/测试候选 `3fa97dae4762699c3914765b9356daa1d6a826fe`，[CI 48305250122](https://github.com/dghhjii/Project-Eden/actions/runs/48305250122)：API job 148307833750，8 passed / 0 failed / 1 warning，1.55s；Web job 148307832688，typecheck/build success，build 3.57s。已核实。后续仅文档。未全量，未合并 main，无真实 provider、真实存档。
+- 下一动作：WCS04 五题材实际浏览器、旧存档及 v14 迁移恢复、预算中断和重连、候选修订/确认/丢弃闭环，整体功能就绪且获授权后统一全量。详见 [WCS](docs/WORLD_CONSTRUCTION_STUDIO.md) §9。现有 F5 内存审核在 API 进程重启/TTL 后可能丢失未确认手动修订，完成的构筑产物仍可恢复；不伪造模型调用、成本或真实浏览器验收。UI2/F10 不提前。
+
 ## 2026-12-09 — URS COMPLETED / WCS READY
 
 - URS R01–R05E 已正式有界退出：[PR #324](https://github.com/dghhjii/Project-Eden/pull/324) 已合并，实际合并提交 `ed15a269377acc220d39d6526b12f977ac474141`；冻结 PR head `eef4103293e3c15a2258a7df9e5ac072d04e4954`，原 main `1a844ff6a1a0578efad891e0f3671ec21bba159d`，实际 checkout `7f678c4150056cb6c0b7606c7186647a0018c6e1`。[CI 48292854200](https://github.com/dghhjii/Project-Eden/actions/runs/48292854200) 三任务全部 success；API job 148264553728：5352 passed / 0 failed / 3 skipped / 81 warnings，1197.01s，既有 U05 opt-in 1、未声明 effect flag 2；Web job 148264552860、Windows job 148264553508 均 success。compare 核实冻结 head→测试快照及 head→实际合并无文件差异。合并及后续纯文档更新 [skip ci]，不冒充重复 main CI。既有专项 144 passed（不累加）。限制见 URS_ARCHITECTURE：共同持有不强制共同出资，动态权益机会有界，委派效用不覆盖全部剧情类型，不新增自动奖惩；未接真实 provider 或真实存档。下一唯一阶段 WCS。

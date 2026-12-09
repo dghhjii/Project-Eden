@@ -28,6 +28,9 @@ export interface HistoricalEvent {
 
 export interface WorldLocation {
   id: string;
+  location_level?: "world" | "region" | "city" | "building" | "floor" | "room" | null;
+  parent_location_id?: string | null;
+  connections?: string[];
   name: string;
   description: string;
   atmosphere: string;
@@ -139,6 +142,7 @@ export interface WorldBible {
   story_hooks: StoryHook[];
   story_result_rules?: StoryResultRule[];
   story_anchor_links?: StoryAnchorLink[];
+  mechanics?: Record<string, unknown>;
   unresolved_questions: string[];
 }
 
@@ -150,6 +154,10 @@ export interface Choice {
 
 export interface WorldDefinition {
   id: string;
+  opening_location_id?: string | null;
+  opening_speaker_id?: string | null;
+  opening_present_ids?: string[];
+  initial_relations?: { kind: "player" | "npc" | "faction"; source_id: string; target_id: string; label: string; score: number; note: string }[];
   title: string;
   tagline: string;
   premise: string;
@@ -589,6 +597,7 @@ export interface ReviewDraft {
     };
     unreviewed_links?: { items: { owner_kind: string; owner_id: string; owner_name: string; field: string; value: string; status: string }[]; omitted_count: number } | null;
     previous_model_candidates_invalidated?: boolean;
+    wcs_proposals?: Record<string, unknown>;
   };
 }
 

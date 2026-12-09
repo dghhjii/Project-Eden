@@ -17,7 +17,7 @@ from app.domain.world_review import WorldReviewReceipt, validate_review_snapshot
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 DEFAULT_DATABASE_PATH = PROJECT_ROOT / ".eden" / "data" / "eden.db"
-CURRENT_SCHEMA_VERSION = 13
+CURRENT_SCHEMA_VERSION = 14
 MAX_DATABASE_BACKUP_BYTES = 100 * 1024 * 1024
 DATABASE_LOCK = threading.RLock()
 # Process-local epoch for the supported single-process local API. It is not
@@ -380,13 +380,34 @@ def _ensure_schema(connection: sqlite3.Connection) -> None:
                 connection.execute("CREATE TABLE IF NOT EXISTS npl3_rewind_runtime (session_id TEXT NOT NULL REFERENCES game_sessions(id) ON DELETE CASCADE, turn_index INTEGER NOT NULL, anchor_state_json TEXT NOT NULL, runtime_json TEXT NOT NULL, PRIMARY KEY(session_id,turn_index))")
                 _validate_rewind_runtime_table(connection)
                 connection.execute("PRAGMA user_version = 13")
-            elif locked_version != 13:
+            elif locked_version not in range(13,CURRENT_SCHEMA_VERSION+1):
                 raise sqlite3.DatabaseError("Unexpected v13 migration version")
             connection.commit()
         except Exception:
             connection.rollback()
             raise
     _validate_rewind_runtime_table(connection)
+    if current_version < 14:
+        connection.execute("BEGIN IMMEDIATE")
+        try:
+            locked_version = int(connection.execute("PRAGMA user_version").fetchone()[0])
+            if locked_version == 13:
+                connection.execute("CREATE TABLE IF NOT EXISTS wcs_tasks (id TEXT PRIMARY KEY NOT NULL, payload_json TEXT NOT NULL)")
+                _validate_wcs_task_table(connection)
+                connection.execute("PRAGMA user_version = 14")
+            elif locked_version != 14:
+                raise sqlite3.DatabaseError("Unexpected v14 migration version")
+            connection.commit()
+        except Exception:
+            connection.rollback()
+            raise
+    _validate_wcs_task_table(connection)
+
+
+def _validate_wcs_task_table(connection):
+    rows=connection.execute("PRAGMA table_info(wcs_tasks)").fetchall()
+    if tuple((r[1],r[2].upper(),r[3],r[5]) for r in rows)!=(("id","TEXT",1,1),("payload_json","TEXT",1,0)):
+        raise sqlite3.DatabaseError("Invalid WCS task storage")
 
 
 def _validate_rewind_runtime_table(connection):
@@ -649,6 +670,8 @@ def restore_database_backup(data: bytes) -> int:
                     validate_saved_composition_audits(connection)
                     from app.repositories.npl3_checkpoints import validate_saved_checkpoints
                     validate_saved_checkpoints(connection)
+                    from app.services.wcs_tasks import validate_saved_tasks
+                    validate_saved_tasks(connection)
                     _check_audit_backup_capacity(connection)
                 except (ValueError, TypeError, KeyError, OverflowError, RecursionError):
                     # Private codec/parser failures may include original inputs.

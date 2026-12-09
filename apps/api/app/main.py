@@ -10,7 +10,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[3]
 ENV_PATH = PROJECT_ROOT / ".env"
 load_dotenv(dotenv_path=ENV_PATH)
 
-from fastapi import FastAPI, HTTPException, Request, Response
+from fastapi import BackgroundTasks, FastAPI, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.domain.source_provenance import SourceSpanMismatch
@@ -428,6 +428,48 @@ async def test_jev_connection_endpoint() -> JevTestResponse:
 async def compile_world_endpoint(request: WorldCompileRequest) -> WorldCompileResponse:
     world, model, cache = await compile_world(request)
     return WorldCompileResponse(world=world, model=model, cache=cache)
+
+
+# WCS is separate from the legacy one-shot preview; neither creates a save.
+from app.services import wcs_tasks
+
+@app.post("/api/worlds/construction")
+def start_construction(request: wcs_tasks.StartRequest, background: BackgroundTasks):
+    try:
+        result,created,generation=wcs_tasks.start(request)
+        if created:
+            background.add_task(wcs_tasks.run_pipeline,request.task_id,generation)
+        return result
+    except wcs_tasks.TaskConflict as error:
+        raise HTTPException(status_code=409,detail=str(error)) from None
+
+
+@app.get("/api/worlds/construction/{task_id}")
+def get_construction(task_id: str):
+    try:
+        return wcs_tasks.get(task_id)
+    except KeyError:
+        raise HTTPException(status_code=404,detail="构筑任务不存在。") from None
+
+
+@app.post("/api/worlds/construction/{task_id}/review")
+def review_construction(task_id: str):
+    try:
+        return wcs_tasks.review(task_id)
+    except KeyError:
+        raise HTTPException(status_code=404,detail="构筑任务不存在。") from None
+    except (wcs_tasks.TaskConflict, ReviewConflict) as error:
+        raise HTTPException(status_code=409,detail=str(error)) from None
+
+
+@app.post("/api/worlds/construction/{task_id}/discard")
+def discard_construction(task_id: str):
+    try:
+        return wcs_tasks.discard(task_id)
+    except KeyError:
+        raise HTTPException(status_code=404,detail="构筑任务不存在。") from None
+    except wcs_tasks.TaskConflict as error:
+        raise HTTPException(status_code=409,detail=str(error)) from None
 
 
 @app.post("/api/worlds/review/compile")
