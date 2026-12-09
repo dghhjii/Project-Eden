@@ -240,6 +240,16 @@ def _can_join(world,state,faction,actor):
             and len(_roster(world,state,faction)[0])<100 and not _fixed_binding(world,state,faction,actor))
 
 
+def _known_faction(world,state,actor,faction):
+    from app.services.oae2_lifecycle import PREFIX as LIFE_PREFIX
+    if not faction.startswith(LIFE_PREFIX):
+        return True
+    if actor in _roster(world,state,faction)[0]:
+        return True
+    ref=EntityRef(kind="faction",id=faction)
+    return any(ref in e.target_refs and actor in e.known_by_character_ids for e in state.events)
+
+
 def _summary(r,world,state):
     names={f.id:f.name for f in world.world_bible.factions}
     actors={c.id:c.name for c in world.world_bible.characters}
@@ -278,9 +288,11 @@ def validate_snapshot(world,state):
     if not journal:
         return
     from app.services.npl3_spawn import project_world
-    from app.services.oae2_lifecycle import records as life_records,configured
+    from app.services.oae2_lifecycle import records as life_records,configured,_replay
     world=project_world(world,state)
-    if not configured(world):
+    roots=configured(world)
+    groups,_,_=_replay(world,state)
+    if not roots:
         raise ValueError("unreviewed organization social journal")
     offers,answers,_,_=history(state)
     if {r.turn for r in journal}&{r.turn for r in life_records(state)}:
@@ -289,6 +301,9 @@ def validate_snapshot(world,state):
     factions={f.id for f in world.world_bible.factions}
     events={e.id:e for e in state.events}
     for r in journal:
+        root=groups[r.faction]["root"] if r.faction in groups else r.faction
+        if root not in roots or roots[root].membership is None:
+            raise ValueError("unreviewed organization social history")
         if (r.actor not in people or r.recipient is not None and r.recipient not in people
                 or r.faction not in factions or r.other is not None and r.other not in factions
                 or r.autonomous!=(r.actor!=_player(world))):
@@ -302,10 +317,10 @@ def validate_snapshot(world,state):
             continue
         if (ev.turn_index!=r.turn or (ev.day_index-1)*1440+ev.minute_of_day!=r.minute
                 or ev.event_type!="faction_action" or ev.source_action_id!=ev.id
-                or ev.actor_ref!=EntityRef(kind="character",id=r.actor) or ev.target_refs!=_refs(r)
+                or ev.location_id!=r.location or ev.actor_ref!=EntityRef(kind="character",id=r.actor) or ev.target_refs!=_refs(r)
                 or ev.known_by_character_ids!=_audience(r) or ev.participant_character_ids!=_audience(r)):
             raise ValueError("invalid organization social event evidence")
-    for _,fid,_,_ in membership_changes(state):
+    for fid in {fid for _,fid,_,_ in membership_changes(state)}:
         members,_=_roster(world,state,fid)
         rows=[r for r in state.faction_states if r.faction_id==fid]
         if len(rows)!=1 or sorted(rows[0].member_character_ids)!=sorted(members):
@@ -351,7 +366,10 @@ def settle(world,state,actor,command,*,autonomous=False):
             if o.operation=="invite":
                 if not _can_join(world,state,faction,actor) or other and (not p.allow_defection or not _can_leave(world,state,other,actor)):
                     raise ValueError("membership change no longer legal")
-                if autonomous and _trust(state,actor,recipient)<p.min_trust:
+                threshold=p.min_trust
+                if other:
+                    threshold=max(threshold,_trust(state,actor,_rep(world,state,other,exclude=actor))+15)
+                if autonomous and _trust(state,actor,recipient)<threshold:
                     raise ValueError("independent NPC declined")
                 if other:
                     changes.append((other,False))
@@ -379,7 +397,7 @@ def settle(world,state,actor,command,*,autonomous=False):
             other=args[1]
             q=policy_for(world,state,other)
             if (other==faction or not p.allow_alliance or q is None or not q.allow_alliance
-                    or not _permitted(world,state,faction,actor)):
+                    or not _known_faction(world,state,actor,other) or not _permitted(world,state,faction,actor)):
                 raise ValueError("illegal alliance offer")
             recipient=_rep(world,state,other,exclude=actor,near=actor)
             if recipient is None:
@@ -394,8 +412,8 @@ def settle(world,state,actor,command,*,autonomous=False):
             recipient=_rep(world,state,faction,exclude=actor,near=actor)
             changes.append((faction,False))
         elif op=="support":
-            if not p.allow_secret_support:
-                raise ValueError("support disabled")
+            if not p.allow_secret_support or not _known_faction(world,state,actor,faction):
+                raise ValueError("support disabled or organization unknown")
             recipient=_rep(world,state,faction,exclude=actor,near=actor)
             if recipient is None or (actor,faction) in support or autonomous and _trust(state,actor,recipient)<p.min_trust:
                 raise ValueError("support unavailable")
@@ -543,6 +561,11 @@ def autonomous_candidate(world,previous,state):
         for (actor,f),r in support.items():
             if f==fid and actor!=player and _live(world,state,actor) and _trust(state,actor,r.recipient)<0:
                 candidates.append((80,actor,("withdraw",(fid,))))
+        for actor in sorted(people)[:32]:
+            if (actor!=rep and actor!=player and actor not in members and (actor,fid) not in support
+                    and p.allow_secret_support and _live(world,state,actor) and _known_faction(world,state,actor,fid)
+                    and _present(world,state,actor,rep) and _trust(state,actor,rep)>=p.min_trust):
+                candidates.append((p.min_trust-1,actor,("support",(fid,))))
         if rep==player or not _live(world,state,rep):
             continue
         # Only own relationships and shared physical presence guide invitations.
