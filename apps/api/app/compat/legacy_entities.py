@@ -239,6 +239,8 @@ def validate_extension_entity_states(
     validate_compacted(world,state)
     from app.services.ame_market import validate_snapshot as validate_markets
     validate_markets(world,state)
+    from app.services.urs_rights import validate_snapshot as validate_rights
+    validate_rights(world, state)
     if not world.world_bible.entities and not state.entity_states:
         return []
     from app.services.ure_cohort_initialization import validate_cohort_snapshot
