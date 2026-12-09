@@ -1,7 +1,9 @@
 # Project Eden — ACTIVE_WORK
 
-## 2026-12-09 — OAE2.1 D10/D11 IN_PROGRESS（未验收）
-- 用户新增长期自治、规模扩展、存档瘦身专项；OAE2 已正式退出，不重做。唯一分支 `oae21/long-run-scale-20261209`，基线 `5e3fdf025a1ab2e9f49d441ecba5dee4464fb989`，实际 HEAD 以远端为准。D10/D11 初始压缩代码已接入，待定向测试及修复；见 [OAE2.1 专项](docs/OAE_21_LONG_RUN.md)。不启动全量、WCS、D12/D13 或真实 provider/真实玩家存档；下一动作完成 D10/D11 依赖和定向验证。
+## 2026-12-09 — OAE2.1 D10/D11 TARGETED_ACCEPTED / D12 READY
+- 用户要求一次完成 D10/D11，不执行全量；唯一分支 `oae21/long-run-scale-20261209`，main 仍为 `5e3fdf025a1ab2e9f49d441ecba5dee4464fb989`。D10 生产/订单已结算回执压缩、精确有符号及按知情者功绩累计，保留资产、冷却、活动项目、未结托管与政治计划真实生产证据；D11 已结治理/关系/授权/计划回执压缩、真实组织名册/职位基线、有效委托/待决议案/邀约/活动政治计划保留。复用 F3/F4、SQLite、现有 NPL/URE，不新增模型调用。
+- 最终实测生产/测试候选 `cb923f1f49607e700a366f4e3624f7d6fbfa6bd2`，[CI 48260572905](https://github.com/dghhjii/Project-Eden/actions/runs/48260572905)，job 148153117569：**125 passed / 0 failed / 1 warning，55.87s**，checkout SHA 精确匹配。11 个直接相关测试文件；真实保存 HTTP、私密/公开功绩、订单交付、动态身份/名册/治理、有效授权穿越压缩及撤销、已结政治计划与保留事件、备份恢复/回档、原生产容量128（至少66次真实结算、累计132起止回执）跨越测试。早期 122 passed 与 123 passed/2 failed 属不同候选，不累加；后者两个缺陷/夹具问题已修复。
+- 边界：当前仅已提交存档回合压缩，不接收临时客户端伪造基线；手工 NPL3 普通订单不纳入自治订单压缩；不删除 session_turns（幂等/审计/回档依赖），保守保留无法安全清理的引用，不承诺全部历史或数据库总体恒定。含 URE 审计的回合延迟压缩。未扩大活跃规模、未测真实玩家存档/provider、未运行全量 API/Web/Windows。D10/D11 有界开发与专项通过；下一步仅按指令启动 D12，然后 D13，扩展完成后再统一验收；不擅自合并或启动 WCS。详见 [专项](docs/OAE_21_LONG_RUN.md)。
 
 ## 2026-12-09 — OAE2 COMPLETED / WCS READY
 - OAE 2.0 D01–D09 正式有界退出：PR #321 已合并，实际合并提交 `a828ee6c954cc73a43a55e1cfc1e1091d39b4a1e`；冻结 PR head `dffd666f2e361d2eae37702faae564fd0d5959bb`，基线 `03f8cec44981abdf40ebacc38630d72f97451a73`，三项工作实际 checkout 合并快照 `a0190383f14923f88e76a2f741671757918da165`。[CI 48252664035](https://github.com/dghhjii/Project-Eden/actions/runs/48252664035) 三任务 success；API job 148126751674：5240 passed / 0 failed / 3 skipped / 81 warnings，1068.64s；Web job 148126752781：typecheck、request identity、review browser、F8 synthetic product flow、production build 通过；Windows job 148126752189：启动、进程身份、SQLite、备份恢复、重启、幂等及关闭通过。三个 skip 为既有 U05 opt-in benchmark 1、未声明 effect 的 flag evidence 2。compare 核实 head→实际 merge 和 head→测试快照均无文件差异。合并提交 [skip ci] 避免重复全量，不宣称另一次 main CI 已通过。真实 provider、真实玩家存档未使用；OAE2 专门超长规模压力测试及无限自由行政模拟不在已实测范围。下一唯一阶段 WCS，尚未开始编码。
