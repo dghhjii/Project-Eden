@@ -83,6 +83,9 @@ def test_rewind_preserves_billed_calls_original_commitment_and_replayed_turn_ids
     from app.schemas import StateDelta
 
     world=world_case()
+    world.world_bible.entities.append(EntityDefinition(ref=EntityRef(kind=KIND,id="alternate"),name="备用锚点",
+        provenance=EntityProvenance(note="Synthetic reviewed alternate rewind policy"),
+        components={CONFIG:ComponentInstance(type_id=CONFIG,data={"owner_id":"hero","max_turn_distance":8})}))
     sid=create_session(world,OPENING)["session_id"]
 
     def advance(*,bill=False):
@@ -108,6 +111,7 @@ def test_rewind_preserves_billed_calls_original_commitment_and_replayed_turn_ids
 
     anchor=advance()
     execute(sid,"rewind","锚定",request_id="fee-anchor")
+    execute(sid,"alternate","锚定",request_id="fee-alt-anchor")
     with get_connection() as db:
         original=db.execute("SELECT accepted_state_commitment FROM session_turns WHERE session_id=? AND turn_index=1",(sid,)).fetchone()[0]
     advance()
@@ -126,6 +130,11 @@ def test_rewind_preserves_billed_calls_original_commitment_and_replayed_turn_ids
     with get_connection() as db:
         assert db.execute("SELECT accepted_state_commitment FROM session_turns WHERE session_id=? AND turn_index=1",(sid,)).fetchone()[0]==original
         assert db.execute("SELECT COUNT(*) FROM npl3_rewind_runtime WHERE session_id=?",(sid,)).fetchone()[0]==1
+        assert db.execute("SELECT snapshot_json FROM npl3_checkpoints WHERE session_id=? AND policy_id='alternate'",(sid,)).fetchone()[0] is None
+        from app.repositories.composition_audits import _baseline_commitment
+        from app.services.turn_state_commitment import build_state_commitment
+        assert _baseline_commitment(db,sid,2,restored["world_state"])==build_state_commitment(world.id,sid,1,restored["world_state"])
+        assert _baseline_commitment(db,sid,2,restored["world_state"])!=original
     assert restore_database_backup(create_database_backup())==1
     advance(bill=True)
     repeated=advance(bill=True)["runtime_metadata"]
