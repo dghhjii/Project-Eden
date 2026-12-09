@@ -1,7 +1,11 @@
 # Project Eden — ACTIVE_WORK
 
-## 2026-12-09 — AME E03/E04 IMPLEMENTED / TARGETED_PENDING
-- 用户要求一次完成 E03/E04、不全量。接续唯一分支 `ame/abstract-market-20261209`，起点 `e884c83ddcc1160c7845e743933929e036535a59`，实际 HEAD 以远端为准。新增有界延迟产能、工资/就业/需求反馈、供给冲击、滞后产业依赖、有限跨市场实体贸易、NPC 有效权限/收益效用选人及真实成交累计功绩、管理视图，首验 CI 48271019566 精确候选 d59cf851cdd3d852226b6b6d29ce1b5295db1d25：46 passed / 3 failed（同一合成交易效用为12，低于默认行动成本15），保留原断言，明确正效用夹具并扩展 NPL3 条件、实际治理晋升、替补、规模及累计验证；最终候选待定向。仅临时合成存档、fake/mock；不合并、不启动 WCS 或全量。
+## 2026-12-09 — AME E01–E04 TARGETED_ACCEPTED / UNIFIED_ACCEPTANCE_READY
+- 用户要求一次完成 E03/E04、不得全量。唯一开发分支 `ame/abstract-market-20261209`，本轮接续 `e884c83ddcc1160c7845e743933929e036535a59`；最终生产/测试候选 `282657abbd10c50af04d6a1155c91da57b57ab05`，后续仅文档，实际 HEAD 以远端为准。main 尚未合并。
+- E03：可选宏观策略，延迟单项产能承诺、真实积压/供需缺口/工资未付驱动就业、需求、扩缩产、过剩与衰退/复苏分类；审核供给冲击与上游实际消费缺口滞后影响生产；同商品同货币、两端周期到期的有限区域贸易，真实市场商品和现金双向转移及互证。E04：审核非玩家候选、权限/额度/活动任务/效用/位置判断与真实成交，按既有 MeritPolicy 累计并分报告对象保存功绩，OAE 晋升读取；组织查看关联市场，NPL3 typed DSL 只读市场指标及下一接受回合条件边沿触发。全部本地计算，复用 F3/F4、URE U08、OAE、NPL3、EntityState、SQLite 原子提交与复算。
+- 最终 [CI 48271589080](https://github.com/dghhjii/Project-Eden/actions/runs/48271589080)，job 148190536669，checkout/git rev-parse 精确 `282657abbd10c50af04d6a1155c91da57b57ab05`，**53 passed / 0 failed / 1 warning，12.49s**。命令 `python -m pytest tests/test_ame_market.py tests/test_ame_dynamics.py tests/test_npl3_orders.py tests/test_oae2_order_opportunity.py tests/test_oae2_authority.py -q -ra --durations=10`。实测 saved/ephemeral 双 HTTP、产能延迟与积压、工资/需求反馈、产业依赖/物理跨市场贸易、D09、真实成交功绩及晋升、NPL3 条件边沿/知情权限、替补与累计、48期单市场和28期8市场（224次市场周期，事件≤200、世界快照<350000 bytes）。8市场长跑测试耗时1.79s（CI测试函数含验证，并非用户电脑或独立生产计算基准）。首验 46 passed/3 failed（CI 48271019566，旧 SHA d59cf851cdd3d852226b6b6d29ce1b5295db1d25）：交易效用12低于默认行动成本15；保留断言，审核夹具设为正效用；不同候选不累加。
+- 边界：最多32市场、每市场16交易方及8入站路线，组织单项资源仍≤100；宏观为聚合近似，不模拟个体人口、实际资本投资支出、债务/银行、任意宏观金融危机或自动破产；重要组织仍使用原 URE 生产及建设规则，跨行业依赖为滞后指数而非物理投入；自主交易仅审核的商品、组织及代表，不是自由合同生成。尚未实测32市场满载、浏览器/Windows/全量/真实玩家存档及真实 provider；WCS 自动构筑/UI2 新面板仍属后续阶段。未改变正式基线。
+- 下一唯一动作：等待用户明确指令执行 AME 整体统一验收，完成必要验收与正式退出后再进入 WCS；不擅自全量、不合并、不启动 WCS。新聊天接续此分支和记录。详见 [AME 专项](docs/AME_ARCHITECTURE.md)。
 
 ## 2026-12-09 — AME E01/E02 TARGETED_ACCEPTED / E03 READY
 - 用户明确批准在 OAE2.1 后插入 AME E01–E04，本轮一次完成 E01/E02，不执行全量。唯一开发分支 `ame/abstract-market-20261209`，基线 `2a71479b8e68a34096e98e99f413d8fbeca024ad`，最终源码/测试候选 `9f119d18749d9610f3978147616db7f276b4fe25`，后续仅文档；以实际远端 HEAD 为准。
