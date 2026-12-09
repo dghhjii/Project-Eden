@@ -546,7 +546,7 @@ def configs(world, state=None):
             validate_expr(tr.condition, package, world, member_reads=spec.member_reads)
             if expression_unit(tr.condition, package) is not None or "event_delta" in expression_ops(tr.condition):
                 raise ValueError("condition must be dimensionless and independent of event receipts")
-        from app.services.npl3_growth import FEEDBACK_EVENTS,FEEDBACK_OPS
+        from app.services.npl3_growth import FEEDBACK_OPS
         growth_ops=set(expression_ops(spec.amount))&FEEDBACK_OPS
         expected={"descendant_growth":{"descendant_delta"},"member_growth":{"member_delta"}}.get(tr.event_type,set())
         if growth_ops!=expected or (growth_ops and spec.authority!="external_grant"):
