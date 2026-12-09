@@ -344,6 +344,14 @@ async def compile_world_candidate(request: WorldCompileRequest) -> CompilationCa
                                 or (isinstance(components, dict) and
                                     ({"eden_npl3_mechanism", "eden_npl3_mechanism_state", "eden_npl3_runtime_definition", "eden_npl3_asset_template", "eden_npl3_asset_state"} & set(components)))):
                             continue
+                        # Hidden whole-world reset is an explicit author choice,
+                        # never an unsolicited compiler-granted NPC power.
+                        if (isinstance(components,dict) and
+                                ("eden_npl3_loop_memory" in components or
+                                 isinstance(components.get("eden_npl3_rewind_policy"),dict)
+                                 and isinstance(components["eden_npl3_rewind_policy"].get("data"),dict)
+                                 and components["eden_npl3_rewind_policy"]["data"].get("reset_trigger") is not None)):
+                            continue
                         if isinstance(components, dict) and "eden_npl_item_lifecycle" in components:
                             continue
                         if ((isinstance(ref, dict) and ref.get("kind") == "npl_program")
