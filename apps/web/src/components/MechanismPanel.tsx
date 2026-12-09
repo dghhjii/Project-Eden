@@ -67,7 +67,7 @@ export function MechanismPanel(props: Props) {
       {error && <p role="alert" className="form-error">{error}</p>}
       {props.online && !data && !error && <small>正在读取权威机制状态……</small>}
       {data && data.revision===revision && <>
-        {data.items.length===0 && <small>目前没有归你持有的机制。</small>}
+        {data.items.length===0 && data.rewinds.length===0 && <small>目前没有归你持有的机制。</small>}
         {data.items.map(item=><div key={item.key} className="world-state-relationship">
           <b>{item.name}</b><small>{item.details}</small>
           {item.last_reward && <small>最近奖励：{item.last_reward}</small>}
@@ -79,6 +79,16 @@ export function MechanismPanel(props: Props) {
               setPresentation(previous ?? {name:null,style:"system",tone:"neutral",visibility:"private",recipients:[]});
             }}>修改配置</button>}
           <details><summary>实际配置</summary><pre style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}>{JSON.stringify(item.configuration,null,2)}</pre></details>
+        </div>)}
+        {data.rewinds.map(item=><div key={"rewind-"+item.key} className="world-state-relationship">
+          <b>{item.name} · 存档回溯</b>
+          <small>锚点：{item.anchor_turn===null?"未设置":("第 "+item.anchor_turn+" 回合")}｜剩余回档 {item.remaining} 次｜最远 {item.max_turn_distance} 回合</small>
+          {item.pending_usage && <small>存在待结算的模型调用，需先完成结算才能回档。</small>}
+          {item.commands.map(command=><button type="button" key={command} className="button-quiet"
+            disabled={locked} onClick={()=>{
+              if (command==="回溯" && !window.confirm("回到锚点会放弃之后的游戏进度，已产生的模型费用不会退回。确认回溯？")) return;
+              setOffer(null);void props.onAction("机制 "+item.key+" "+command);
+            }}>{command==="锚定"?"设置回档锚点":"回溯至锚点"}</button>)}
         </div>)}
         {data.family.map(item=><p key={item.template_id}><small>已受理家庭生育计划 · 剩余 {item.remaining_minutes} 游戏分钟</small></p>)}
         {data.available && <div className="world-state-relationship">
