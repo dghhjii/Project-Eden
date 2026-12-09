@@ -542,7 +542,7 @@ def autonomous_candidate(world,previous,state):
                             candidates.append((-abs(trust),proposer,(op,args)))
                         except (ValueError,TypeError,KeyError,AttributeError,StopIteration):
                             continue
-        for incumbent,office in sorted(offices.items())[:8]:
+        for incumbent,office in ([] if p.campaign else sorted(offices.items())[:8]):
             for actor in sorted(members)[:16]:
                 if (actor==player or actor==incumbent or offices.get(actor)==office
                         or dead(world,state,actor) or people[actor].simulation_tier=="background"):
