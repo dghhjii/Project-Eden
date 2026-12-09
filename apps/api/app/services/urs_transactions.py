@@ -70,6 +70,12 @@ def validate_terms(world, entries, people, organizations):
                 or not p.governance.offices and offices != set(p.offices)):
                 raise ValueError("invalid or incomplete rights governance binding")
             bound.add(s.target.id)
+        if s.financial_approval=="charter":
+            p=orgs.get(s.target.id) if s.target.kind=="faction" else None
+            if (not p or not p.governance or p.governance.mode!="vote"
+                or s.mode!="share" or "vote" not in s.rights
+                or not s.governs_offices):
+                raise ValueError("financial charter needs actual URS voting pool and reviewed D04 governance")
         for key, t in s.terms.items():
             if not key or len(key) > 48 or any(c.isspace() for c in key):
                 raise ValueError("invalid term identity")
@@ -121,6 +127,28 @@ def _required(s, t):
         if s.transfer_rule == "approved":
             refs.append(s.target)
     return {r.storage_key: r for r in refs}
+
+
+def _ready(world,s,t,principals):
+    eligible=set(_required(s,t))
+    signed=set(principals)
+    if not signed<=eligible:
+        return False
+    if s.financial_approval!="charter" or t.operation not in {"issue","distribute"}:
+        return signed==eligible
+    from app.services.oae_organization import policies
+    from app.services.oae2_governance import weighted_approval
+    # The issuer and a subscriber must each give independent consent even
+    # when a controlling shareholder already approves the financial decision.
+    mandatory={s.target.storage_key}
+    if t.operation=="issue":
+        mandatory.add(t.recipient.storage_key)
+    if not mandatory<=signed:
+        return False
+    rule=policies(world)[s.target.id].governance
+    weights={h.holder.storage_key:h.units for h in s.holders}
+    votes={k:"yes" for k in signed if k in weights}
+    return weighted_approval(weights,votes,approval_bp=rule.approval_bp,quorum_bp=rule.quorum_bp)
 
 
 def _units(s, t):
@@ -266,7 +294,7 @@ def replay(world,state,*,through_turn=None):
             if not prior:
                 started[pair]=r.minute
             prior[r.principal.storage_key] = r.actor
-            if (not set(prior)<=set(required) or r.settled != (set(prior)==set(required))
+            if (not set(prior)<=set(required) or r.settled != _ready(world,s,t,prior)
                 or r.minute>=started[pair]+CONSENT_TTL_MINUTES):
                 raise ValueError("invalid consent completion or expired consent")
         event=events.get(_event_id(key,r))
@@ -371,7 +399,7 @@ def _check(world,state,key,term,principal,actor,*,autonomous):
         raise ValueError("succession requires actual death")
     if any(r.principal.storage_key not in required or _signer(world,state,s,t,r.principal)!=r.actor for r in old):
         raise ValueError("earlier consent no longer authorized")
-    complete={r.principal.storage_key for r in old}|{principal.storage_key}==set(required)
+    complete=_ready(world,s,t,{r.principal.storage_key for r in old}|{principal.storage_key})
     if not complete and len(journal)>=MAX_SIGNATURES-1:
         raise ValueError("reserve final journal slot for completion or reset")
     updated=_units(s,t)
@@ -429,8 +457,9 @@ def _reset(world,state,actor,command,*,autonomous):
         raise ValueError("no resettable pending term")
     if reason=="withdrawn":
         if (autonomous or actor!=_player(world) or principal.storage_key not in _required(s,t)
-            or _signer(world,state,s,t,principal)!=actor):
-            raise ValueError("withdrawal requires current principal")
+            or _signer(world,state,s,t,principal)!=actor
+            or principal not in {r.principal for r in old}):
+            raise ValueError("withdrawal requires current signing principal")
     else:
         # System expiry/invalidation records the prior signer as evidence,
         # not a new consent or simulated voluntary action by that person.
@@ -493,7 +522,8 @@ def player_choices(world,state):
     for key,(_,s) in replay(world,state).items():
         for term in _active(journals[key]):
             for principal in _required(s,s.terms[term]).values():
-                if _signer(world,state,s,s.terms[term],principal)==player and player:
+                if (player and _signer(world,state,s,s.terms[term],principal)==player
+                    and principal in {r.principal for r in _active(journals[key])[term]}):
                     from app.services.oae_operations import digest
                     label=f"权益 撤回 {key} {term} {principal.storage_key}"
                     out.append(Choice(id="urs-"+digest(label)[:32],label=label,intent="organization"))
