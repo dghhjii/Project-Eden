@@ -8,6 +8,7 @@ from typing import Literal
 from pydantic import Field, model_validator
 from app.domain.entities import DomainModel,EntityRef,EntityDefinition,EntityProvenance,ComponentInstance
 from app.services import urs_rights as u
+from app.services.oae_organization import Office
 
 
 class FormationPolicy(DomainModel):
@@ -16,6 +17,14 @@ class FormationPolicy(DomainModel):
     representative_office: str = Field(min_length=1,max_length=64)
     mode: Literal["share","exclusive","eligibility"] = "exclusive"
     initial_units: int = Field(default=1,ge=1,le=u.MAX_UNITS)
+    # Explicit reviewed initial grants; no involuntary contribution by recipients.
+    coholders: list[u.Holding] = Field(default_factory=list,max_length=16)
+    coholder_representatives: dict[str,str] = Field(default_factory=dict,max_length=16)
+    offices: dict[str,Office] = Field(default_factory=dict,max_length=16)
+    board_offices: list[str] = Field(default_factory=list,max_length=8)
+    managed_offices: list[str] = Field(default_factory=list,max_length=8)
+    delegation: bool = False
+    responsibility_weight: int = Field(default=3,ge=0,le=10)
     resource_attribute: str | None = None
     resource_action: Literal["trade","internal_reform","other"] = "trade"
     initial_amount: int = Field(default=0,ge=0,le=u.MAX_UNITS)
@@ -24,10 +33,19 @@ class FormationPolicy(DomainModel):
     @model_validator(mode="after")
     def check(self):
         if (len(set(self.rights))!=len(self.rights)
-            or self.mode!="share" and self.initial_units!=1
+            or self.mode=="exclusive" and self.initial_units!=1
             or "root_authority" in self.rights and (self.rights!=["root_authority"] or self.mode!="exclusive")
             or "ownership" in self.rights and self.mode=="eligibility"
-            or bool(self.resource_attribute)!=bool(self.initial_amount)):
+            or bool(self.resource_attribute)!=bool(self.initial_amount)
+            or self.coholders and (self.mode=="exclusive" or sum(h.units for h in self.coholders)>=self.initial_units)
+            or len({h.holder.storage_key for h in self.coholders})!=len(self.coholders)
+            or self.mode=="eligibility" and (self.initial_units!=1+len(self.coholders) or any(h.units!=1 for h in self.coholders))
+            or self.offices and ("leader" not in self.offices or not {"vote","root_authority"}&set(self.rights))
+            or bool(self.board_offices)!=bool(self.managed_offices)
+            or len(set(self.board_offices))!=len(self.board_offices) or len(set(self.managed_offices))!=len(self.managed_offices)
+            or not set(self.board_offices+self.managed_offices)<=set(self.offices)
+            or set(self.board_offices)&set(self.managed_offices) or "leader" in self.managed_offices
+            or self.delegation and not {"vote","root_authority"}&set(self.rights)):
             raise ValueError("invalid explicit formation rights")
         return self
 
@@ -42,6 +60,18 @@ def validate_policy(world,root,spec,p):
            and (not p.governance or p.governance.mode!="vote")
         or mandate.resource_attribute and mandate.resource_action not in p.offices[mandate.representative_office].actions):
         raise ValueError("formation mandate requires reviewed authority")
+    from app.services.oae_organization import policies
+    orgs=policies(world)
+    people={c.id for c in world.world_bible.characters}
+    for h in mandate.coholders:
+        if h.holder.kind=="character" and h.holder.id in people:
+            continue
+        if (h.holder.kind!="faction" or h.holder.id==root or h.holder.id not in orgs
+            or mandate.coholder_representatives.get(h.holder.id) not in orgs[h.holder.id].offices):
+            raise ValueError("invalid reviewed founding coholder")
+    for office in mandate.offices.values():
+        if office.reports_to and office.reports_to not in mandate.offices:
+            raise ValueError("unbound formation reporting office")
     if mandate.resource_attribute:
         from app.services.urs_transactions import _account
         _account(world,mandate.resource_attribute)
@@ -67,12 +97,14 @@ def entries(world,state):
             raise ValueError("retired organization has unsettled founding rights")
         owner=g["parent"]
         key="formation-"+fid
-        governs=["leader"] if {"vote","root_authority"} & set(p.rights) else []
+        governs=sorted(set(p.offices or {"leader":None})-set(p.managed_offices)) if {"vote","root_authority"} & set(p.rights) else []
+        if any(h.holder.storage_key=="faction:"+owner for h in p.coholders):
+            raise ValueError("duplicate founding principal")
         spec=u.RightsPool(target=EntityRef(kind="faction",id=fid),mode=p.mode,
             rights=p.rights,issued_units=p.initial_units,
-            holders=[u.Holding(holder=EntityRef(kind="faction",id=owner),units=p.initial_units)],
-            representatives={owner:"leader" if owner.startswith(life.PREFIX) else p.representative_office},
-            governs_offices=governs)
+            holders=[u.Holding(holder=EntityRef(kind="faction",id=owner),units=p.initial_units-sum(h.units for h in p.coholders)),*p.coholders],
+            representatives={**p.coholder_representatives,owner:"leader" if owner.startswith(life.PREFIX) else p.representative_office},
+            governs_offices=governs,board_offices=p.board_offices,managed_offices=p.managed_offices)
         e=EntityDefinition(ref=EntityRef(kind=u.KIND,id=key),name=g["name"]+" 初始权益",
             provenance=EntityProvenance(note="F3 accepted reviewed formation mandate"),
             components={u.CONFIG:ComponentInstance(type_id=u.CONFIG,data=spec.model_dump(mode="json"))})
@@ -168,3 +200,63 @@ def validate_continuation(world,before,after):
             or after.entity_attributes["faction:"+r.source][k]!=prior-p.initial_amount
             or after.entity_attributes["faction:"+r.target][k]!=p.initial_amount):
             raise ValueError("formation resources not conserved")
+
+
+def mandate_for(world,state,fid):
+    if not mandates_enabled(world):
+        return None
+    from app.services import oae2_lifecycle as life
+    g=life._replay(world,state)[0].get(fid)
+    if not g:
+        return None
+    p=life.configured(world)[g["root"]].formation_rights
+    return (g,p) if p and p.kind==g["kind"] else None
+
+
+def nomination_source(world,state,fid,office,proposer,candidate):
+    """An explicit reviewed principal may nominate a living member of its own organization."""
+    bound=mandate_for(world,state,fid)
+    if not bound or not candidate:
+        return None
+    g,p=bound
+    if not p.delegation or office in p.managed_offices:
+        return None
+    from app.services.urs_transactions import actor_for
+    from app.services.oae_organization import organization_roster
+    from app.services.npl3_life import dead
+    _,s=entries(world,state)["formation-"+fid]
+    for h in s.holders:
+        if h.holder.kind!="faction" or actor_for(world,state,s,h.holder,target=fid)!=proposer:
+            continue
+        members,_=organization_roster(world,state,h.holder.id)
+        if candidate in members and not dead(world,state,candidate):
+            return h.holder.id
+    return None
+
+
+def delegated_interest(world,state,fid,actor,candidate,incumbent):
+    """Signed sponsor preference from actual source relationships and known merit."""
+    bound=mandate_for(world,state,fid)
+    if not bound:
+        return 0
+    g,p=bound
+    sponsor=g.get("delegates",{}).get(actor)
+    if not sponsor or not p.responsibility_weight:
+        return 0
+    from app.services.urs_transactions import actor_for
+    from app.services.oae2_membership import _trust
+    from app.services.oae2_opportunity import merit_bonus
+    from app.services.oae_organization import organization_roster
+    _,s=entries(world,state)["formation-"+fid]
+    representative=actor_for(world,state,s,EntityRef(kind="faction",id=sponsor),target=fid)
+    if not representative:
+        return 0
+    members,_=organization_roster(world,state,sponsor)
+    # Positive and negative relations permit resistance; loyalty is not obedience.
+    loyalty=_trust(state,actor,representative)-50 if actor!=representative else 50
+    def value(person):
+        if not person:
+            return 0
+        return (_trust(state,representative,person)-50 if person!=representative else 50)+(
+            20 if person in members else 0)+merit_bonus(state,sponsor,person,representative,1)
+    return max(-100,min(100,p.responsibility_weight*loyalty*(value(candidate)-value(incumbent))//100))
