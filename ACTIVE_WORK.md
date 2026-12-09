@@ -1,10 +1,10 @@
 # Project Eden — ACTIVE_WORK
 
-## 2026-12-09 — WSI03 IMPLEMENTED / WSI04 targeted final candidate
+## 2026-12-09 — WSI01–04 FROZEN / READY_FOR_FULL_ACCEPTANCE
 
-- 用户要求完成 WSI01/02，已完成有界实现。唯一分支 `wsi/world-system-integration-20261209`，WCS 已验收基线 `6510b20a2e983ef05a3474ec2e8844756dbe21bc`。源码/测试冻结候选 `61015318130339f23ae108e1f40fa4933ec51ca7`，[CI 48322063043](https://github.com/dghhjii/Project-Eden/actions/runs/48322063043) API job 148366985145 精确 checkout，201 passed / 0 failed / 1 warning（25.17s）。先前 80/82/198 项专项仅历史证据，不累加。
-- WSI01：普通回合与 NPC 数学等待共用 OAE2 结算，NPC 等待补 N03/N04/N05/N10、F7/N09；七类专用零时间命令接入已接受事实的派生收束；URS 与 AME 同回合有序结算、CAS 分离复算、饱和事件回执有界恢复；NPC composition audit 新 v5，旧 v4 保持原投影。WSI02：真实市场交易知情投影进入 F7 与 OAE2 政治情报；URS 委派效用进入交易与政治评分；市场→权益收益真实共同知情因果边；NPL3 市场条件跨零时间命令有界消费。全部仍使用同一世界状态/时钟/事务，不新增 provider 或 SQLite 表。
-- 边界：复杂历史剪裁无法精确逆向时保留原安全排他；不保证任意动态配置、任意战斗和市场均有因果闭环；没有运行全量、Web、Windows 或真实 provider。WSI03 接续动态实体、组织、市场、权益、特殊机制/回档及存档兼容；WSI04 五题材真实组合、长程/性能和整体统一验收；之后才 UI2/F10。详见 [WSI](docs/WORLD_SYSTEM_INTEGRATION.md)。不得重开已通过的 WSI01/02，若后续组合发现真实缺陷则定向修复。当前交接纯文档 [skip ci]，不冒充新的测试树。
+- 用户批准 WSI03/04，四个子项有界源码及完整专项已完成。唯一分支 `wsi/world-system-integration-20261209`，正式 main 基线 `6510b20a2e983ef05a3474ec2e8844756dbe21bc`；专项测试精确源码树 `3b29af2caf76b2ac5f1f03e3a628f052d04d39ec`。[CI 48325157975](https://github.com/dghhjii/Project-Eden/actions/runs/48325157975) API job 148378121696：251 passed / 0 failed / 1 warning（104.27s）；其中真实正式存档 100 回合 49.07s，含 F5 review、实际 FastAPI/SQLite、事件饱和、资金守恒、权益不丢、机制成长上限、512 KiB 状态上限及备份恢复。五题材分别采用同一审核通用制度场景、各 saved/ephemeral 8 回合，非五套独立大型题材脚本。轮回跨动态组织、市场、权益和机制全部恢复，只有指定 NPC 保留知情私有记忆。
+- WSI01/02 已有 201 项定向证据（6101531 / CI 48322063043），WSI03 已有 236 项定向证据（ce91b73 / CI 48324506405），均纳入最终专项，不累加。新增 AME formation_traders 仅绑定审核 D01/URS 权益组织与具名候选，真实前后权限及实际资金库存结算，无新表、时钟、模型。WCS 暴露既有生命周期和市场契约，明确人工审核，拒绝无绑定模板。保留旧存档 NPC composition audit v4、新 v5 集成重放，复杂裁剪无法精确逆向时保留安全排他。动态角色已有 NPL3 原消费者，未宣称每种任意动态角色/战斗/市场组合验证或任意世界规则自动生效。
+- 当前交接纯文档，源代码和测试与专项树不变。下一动作：开唯一 WSI→main PR，触发 G09 整体后端/Web/Windows 正式全量一次；核实实际 merge 测试树、全部 job、日志与影响范围后才正式退出。未经通过不得合并、开启 UI2、执行真实 provider 或访问真实玩家数据。详见 [WSI](docs/WORLD_SYSTEM_INTEGRATION.md)。
 
 ## 历史 2026-12-09 — WCS COMPLETED / 原 UI2 READY（已由 WSI 插入决定替代）
 
