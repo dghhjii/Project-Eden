@@ -131,6 +131,24 @@ def _replay(world,state,*,overlay=None):
     revoked={}
     office_overrides={}
     closed=set()
+    from app.services.oae2_compaction import roster_bases
+    bases=roster_bases(state)
+    cutoff=next(iter(bases.values())).through_turn if bases else 0
+    for key,base in bases.items():
+        if base.group is not None:
+            g=base.group.model_dump(mode="python")
+            g["members"]=set(g["members"])
+            groups[key]=g
+        if base.closed:
+            closed.add(key)
+        if base.added:
+            added[key]=set(base.added)
+        if base.removed:
+            removed[key]=set(base.removed)
+        if base.revoked:
+            revoked[key]=set(base.revoked)
+        if base.offices:
+            office_overrides[key]=dict(base.offices)
     people={c.id for c in world.world_bible.characters}
     native={f.id:f for f in world.world_bible.factions if not f.id.startswith(PREFIX)}
     from app.services.oae2_membership import membership_changes
@@ -139,7 +157,9 @@ def _replay(world,state,*,overlay=None):
     from app.services.oae2_governance import office_changes
     timeline=([(r.turn,0,r) for r in records(state)]+[(t,1,(fid,actor,join)) for t,fid,actor,join in changes]
               +[(t,2,(fid,motion)) for t,fid,motion in office_changes(state)])
-    for _,kind,item in sorted(timeline,key=lambda x:(x[0],x[1])):
+    for turn,kind,item in sorted(timeline,key=lambda x:(x[0],x[1])):
+        if turn<=cutoff:
+            continue
         if kind==2:
             fid,m=item
             if fid in closed:
@@ -263,7 +283,8 @@ def _replay(world,state,*,overlay=None):
 
 def strip_projection(world,state):
     """Remove only this module's derived native profiles before NPL3 projects."""
-    ids={r.target for r in records(state) if r.operation in {"create","split"}}
+    from app.services.oae2_compaction import roster_bases
+    ids={r.target for r in records(state) if r.operation in {"create","split"}}|{k for k,r in roster_bases(state).items() if r.group is not None}
     b=world.world_bible
     present={f.id for f in b.factions if f.id.startswith(PREFIX)}
     affiliations={f for c in b.characters for f in c.faction_ids if f.startswith(PREFIX)}
@@ -285,7 +306,8 @@ def strip_projection(world,state):
 def project(world,state):
     world=strip_projection(world,state)
     roots=configured(world)
-    if not records(state):
+    from app.services.oae2_compaction import roster_bases
+    if not records(state) and not roster_bases(state):
         return world
     groups,_,closed=_replay(world,state)
     b=world.world_bible
@@ -322,7 +344,8 @@ def project(world,state):
 def roster_overlay(world,state,faction_id,members,offices):
     from app.services.oae2_membership import records as social_records
     from app.services.oae2_governance import records as governance_records
-    if not records(state) and not social_records(state) and not governance_records(state):
+    from app.services.oae2_compaction import roster_bases
+    if not records(state) and not social_records(state) and not governance_records(state) and not roster_bases(state):
         return members,offices
     overlay={}
     groups,removed,closed=_replay(world,state,overlay=overlay)
@@ -343,11 +366,15 @@ def roster_overlay(world,state,faction_id,members,offices):
 def retired(state,faction_id):
     if not faction_id.startswith(PREFIX):
         return False
-    return any(r.source==faction_id and r.operation in {"merge","dissolve"} for r in records(state))
+    from app.services.oae2_compaction import roster_bases
+    base=roster_bases(state).get(faction_id)
+    return bool(base and base.closed) or any(r.source==faction_id and r.operation in {"merge","dissolve"} for r in records(state))
 
 
 def validate_snapshot(world,state):
-    if not records(state):
+    from app.services.oae2_compaction import roster_bases
+    bases=roster_bases(state)
+    if not records(state) and not bases:
         if (any(r.faction_id.startswith(PREFIX) for r in state.faction_states)
                 or any(k.startswith("faction:"+PREFIX) for k in state.entity_attributes)):
             raise ValueError("unaccepted organization account")
@@ -358,7 +385,7 @@ def validate_snapshot(world,state):
     rows={r.faction_id:r for r in state.faction_states}
     if len(rows)!=len(state.faction_states) or {k for k in rows if k.startswith(PREFIX)}!=set(groups):
         raise ValueError("runtime organization account identity mismatch")
-    for key in set(groups)|set(removed):
+    for key in set(groups)|set(removed)|set(bases):
         row=rows.get(key)
         members,_=organization_roster(projected,state,key)
         if row is None or set(row.member_character_ids)!=members or len(row.member_character_ids)!=len(members):
@@ -437,7 +464,8 @@ def _referenced(world,state,ident):
     if any(contains(e.model_dump(mode="json")) for e in world.world_bible.entities):
         return True
     from app.services.oae2_membership import KIND as SOCIAL_KIND
-    return any(r.ref.kind not in {KIND,SOCIAL_KIND} and contains(r.model_dump(mode="json")) for r in state.entity_states)
+    from app.services.oae2_compaction import KINDS as COMPACTED_KINDS
+    return any(r.ref.kind not in {KIND,SOCIAL_KIND,*COMPACTED_KINDS} and contains(r.model_dump(mode="json")) for r in state.entity_states)
 
 
 def _row(state,fid):
