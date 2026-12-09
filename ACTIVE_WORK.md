@@ -1,5 +1,12 @@
 # Project Eden — ACTIVE_WORK
 
+## 2026-12-09 — NPL3-04 IN_PROGRESS / E05 E10 E17 AND LIVE BROWSER TARGETED_ACCEPTED
+- 延续唯一分支 `npl3/custom-mechanisms-20261208`；用户继续开发，仍仅 NPL3 整体完成后全量。实际修复 E05 组织成长反馈、配置消费者目录、E17 回档面板/历史恢复、E10 临时能力复制漏洞。本次最后源码/测试/定向工作流冻结 `cf753cf95e306565f57d41ec0d6ce37e1616db08`，之后仅文档。以实际远端 HEAD 为准。
+- E05：新 `member_growth` / `member_delta` 复用真实 F3 接受成长回执；需既有审核组织政策、前后均为合法组织成员和管理权限、明确属性读取授权；不含自己/外人/死亡成员，派生反馈不递归，不以累计余额冒充增长。复用亲属反馈。配置目录提供实际订单、空间/生产、生命、洞察、原生实体及资产能力审核绑定，有权管理组织、可见/已知 ID，不发送私有正文；面板不再构造完整规划目录。
+- E17：真实存档锚点/剩余回档次数/最大距离/待费用结算/命令；临时游戏隐藏回档；玩家确认后原事务回档，响应携带真实历史，React 不追加废弃时间线。E10：复制必须有合法永久源资产，不允许租用能力永久化；独立能力身份和真实规则消费。
+- 上一浏览器失败已修复并实测 [CI 48207540124](https://github.com/dghhjii/Project-Eden/actions/runs/48207540124)，`6a3a53a1fb1bfbc245640cc554f23f775aeab447`，1 passed。新增 E05/配置/E17/亲属 [CI 48208815375](https://github.com/dghhjii/Project-Eden/actions/runs/48208815375)，`2d0ee563187e388eaecfe7a1d8620ce6a75f933b`，19 passed/0 failed/1 warning/4.85s，Web typecheck PASS。扩展真实浏览器 [CI 48209024747](https://github.com/dghhjii/Project-Eden/actions/runs/48209024747)，`0daa1650e4028da976be3593765fa1b9ca7cb238`，1 pass/0 fail，含锚定/取消和确认回溯/历史恢复/耗尽次数/重新执行。最后 E10 定向 [CI 48209265175](https://github.com/dghhjii/Project-Eden/actions/runs/48209265175)，`cf753cf95e306565f57d41ec0d6ce37e1616db08`，3 passed/0 failed/15 deselected/1 warning/2.03s。各精确 SHA 不累加。
+- 专项文档 §13.2–13.3 记录实际实现及 E01–E20 既有消费者/测试索引（非全量通过表）。下一步用共享 saved HTTP 场景驱动器补尚缺的中文配置→真实执行→查询/呈现→存档链路，复用各既有业务夹具和断言，不做二十套专属功能；然后按原退出要求完成跨题材/长跑/性能证据与一次统一全量。当前未执行全量、未调用真实 provider、未访问真实玩家存档、未合并 main，NPL3 尚未正式退出；OAE2 未开始。
+
 ## 2026-12-09 — NPL3-04 BROWSER FOLLOW-UP
 - 初次浏览器 [CI 48207188082](https://github.com/dghhjii/Project-Eden/actions/runs/48207188082)，候选 `7c0f10cf67f3b551efa659a94ccff77522d2ac32`，在表现方式 select 的精确可访问名称定位超时，0通过1失败，尚未执行完整流程。
 - 已为操作/表现方式/语气/知情范围 select 添加显式 aria-label，生产 UI 提交 `86e4a44f43ced2c6442b2f0f0bb11b7071338bd8`；新浏览器候选 `6a3a53a1fb1bfbc245640cc554f23f775aeab447`，[CI 48207540124](https://github.com/dghhjii/Project-Eden/actions/runs/48207540124) 已启动，仅新增浏览器场景；截至本次交接未确认最终结果。不能称浏览器验收通过。先查这一运行结果，修复实际失败后继续 E01–E20 证据收口，不做全量。
