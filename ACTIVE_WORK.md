@@ -1,11 +1,11 @@
 # Project Eden — ACTIVE_WORK
 
-## 2026-12-09 — URS R05 GENERAL INSTITUTION AUTONOMY / TARGETED_PENDING
+## 2026-12-09 — URS R05 GENERAL INSTITUTION AUTONOMY / TARGETED_PASS
 - 用户要求恢复通用抽象原则，R05 改为动态权益与制度自治。继续唯一分支 `urs/rights-governance-20261209`，不改 main、不全量验收、不提前 WCS/UI2。
 - R05A/B：AME 变成可选收益信号；任意审核资源账户及额度、时钟与通用操作权限驱动周期分配；章程批准与独立同意分离。R05B 初验 109 passed / 2 failed，EntityRef 哈希回归修复，后续 CI 已绿。
 - R05C：通用制度信号、候选资格、周期、成本、行动效用，支持零成本非产权资格发行，保留 AME 投资适配。R05D：D01 真实成立组织，明确制度授予初始权益、可选真实资源转移、D04 动态治理绑定、CAS/恢复；不把负责人和权益归属混同。四题材已测。新组织初始权益静态绑定，暂不支持自由融资及任意动态市场接入；现有动态机会主要为发行，不宣称完整多维定价。
 - 已确认 [CI 48288127127](https://github.com/dghhjii/Project-Eden/actions/runs/48288127127) 113 passed / 0 failed；[CI 48288774965](https://github.com/dghhjii/Project-Eden/actions/runs/48288774965) 133 passed / 0 failed / 1 warning，12.95s，源码/测试候选 `cefedd3bfb201fd4ccdd4ec3c7337507a2709215`。
-- 最新生产/测试候选 `1205bac3fecb2d2fa3e1eab95367fb7a17f41553`，[CI 48289074613](https://github.com/dghhjii/Project-Eden/actions/runs/48289074613) 尚待结果。新增资源操作分类及新组织账户检查、NPC 非市场自主资格、市场适配动态发行、实际双 HTTP 非商业组织自治测试。后续仅文档提交。下一动作：核实此候选实际日志、修复真实失败后冻结通用 R05 范围；不得宣称最新候选已通过或全量退出。详见 [URS_ARCHITECTURE](docs/URS_ARCHITECTURE.md) 最新修订节。
+- 最新生产/测试候选 `1205bac3fecb2d2fa3e1eab95367fb7a17f41553`，[CI 48289074613](https://github.com/dghhjii/Project-Eden/actions/runs/48289074613) job 148251448416：137 passed / 0 failed / 1 warning，20.56s，已确认通过。新增资源操作分类及新组织账户检查、NPC 非市场自主资格、市场适配动态发行、实际双 HTTP 非商业组织自治测试。后续仅文档提交。下一动作：依据已明确的有界通用 R05 范围进行最终范围核查；用户批准后统一全量验收并正式退出。不得宣称全量验收或自由融资、任意动态市场已实现。详见 [URS_ARCHITECTURE](docs/URS_ARCHITECTURE.md) 最新修订节。
 
 ## 2026-12-09 — URS R05 CAPITAL AUTONOMY / IN_PROGRESS
 - 用户批准 R05；继续唯一分支 `urs/rights-governance-20261209`，不重复 R01–R04。R04 最后候选 `33d9242b035b48f2a52eba2fcbae746b6039fc38`，[CI 48282142624](https://github.com/dghhjii/Project-Eden/actions/runs/48282142624) 99 passed / 0 failed / 1 warning，15.37s，已核实；无全量、main 未合并。
