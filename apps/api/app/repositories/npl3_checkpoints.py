@@ -178,6 +178,42 @@ def validate_saved_checkpoints(connection):
         raise ValueError("rewound request reused")
 
 
+def panel(session):
+    """Read the same reviewed policy/anchor authority used by execute."""
+    from app.services.ure_recipe_preview_usage import load_pending
+    from app.services.npl3_life import dead
+    world=session["world"]
+    configured=policies(world)
+    if not configured:
+        return []
+    sid=session["session_id"]
+    current=session["turn_count"]
+    _,journal=load_pending(sid,session)
+    result=[]
+    with DATABASE_LOCK,get_connection() as con:
+        row=con.execute("SELECT turn_count,world_state_json FROM game_sessions WHERE id=?",(sid,)).fetchone()
+        if (row is None or row[0]!=current or session["database_generation"]!=get_database_generation()
+                or WorldState.model_validate_json(row[1])!=session["world_state"]):
+            raise ValueError("rewind panel snapshot changed")
+        for key,spec in sorted(configured.items()):
+            stored=con.execute("SELECT turn_index,snapshot_json,fingerprint,uses FROM npl3_checkpoints WHERE session_id=? AND policy_id=?",(sid,key)).fetchone()
+            anchor=None
+            uses=stored[3] if stored else 0
+            if stored is not None and _validate_row(con,world,sid,key,*stored,current) is not None:
+                anchor=stored[0]
+            commands=[]
+            if journal is None and uses<spec.max_restores:
+                if not dead(world,session["world_state"]):
+                    commands.append("锚定")
+                if anchor is not None and 1<=current-anchor<=spec.max_turn_distance:
+                    commands.append("回溯")
+            entity=next(e for e in world.world_bible.entities if e.ref.kind==KIND and e.ref.id==key)
+            result.append({"key":key,"name":entity.name,"anchor_turn":anchor,
+                "remaining":spec.max_restores-uses,"max_turn_distance":spec.max_turn_distance,
+                "pending_usage":journal is not None,"commands":commands})
+    return result
+
+
 def execute(sid,key,action,*,request_id=None):
     from app.repositories.sessions import get_session,_now,_check_turn_request,_request_hash
     from app.services.ure_recipe_preview_usage import load_pending
