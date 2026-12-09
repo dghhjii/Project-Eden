@@ -291,3 +291,116 @@ def test_completed_rights_journal_stays_bounded_over_48_real_clock_turns():
     assert [x.model_dump(mode="json") for x in state.entity_states if x.ref.kind==u.KIND]==rows
     assert migrate_world_state(world,state.model_dump(mode="json"))[0]==state
     assert u.direct_fraction(world,state,H,G,"ownership")==Fraction(3,5)
+
+
+def _pending_world():
+    world=individual_world()
+    world.world_bible.entities=[pool("equity",G,[(M,100)],["ownership","vote"],transfer_rule="consent",
+        cash_attribute="money",terms={"sale":term("transfer",M,H,60,8,{"mira":20})})]
+    return world,create_initial_world_state(world,OPENING)
+
+
+def test_player_withdrawal_requires_current_principal_and_fresh_consent():
+    world,start=_pending_world()
+    state=consent(world,start,"equity","sale",H)
+    candidate=primary(world,state,0)
+    denied,event=F3.apply_urs_rights(world,state,candidate,
+        player_action="权益 撤回 equity sale character:mira")
+    assert denied==candidate and event is None
+    reset,event=F3.apply_urs_rights(world,state,candidate,
+        player_action="权益 撤回 equity sale character:hero")
+    assert event is not None
+    assert amount(reset,H)==amount(start,H)
+    assert u.direct_fraction(world,reset,H,G,"ownership")==0
+    assert migrate_world_state(world,reset.model_dump(mode="json"))[0]==reset
+    state=consent(world,reset,"equity","sale",M)
+    assert u.direct_fraction(world,state,H,G,"ownership")==0
+    state=consent(world,state,"equity","sale",H)
+    assert u.direct_fraction(world,state,H,G,"ownership")==Fraction(3,5)
+
+
+def test_expired_pending_signatures_reset_without_cash_or_impersonation():
+    world,start=_pending_world()
+    state=consent(world,start,"equity","sale",H)
+    for _ in range(2):
+        state=primary(world,state,720)
+    candidate=primary(world,state,1)
+    reset,event=F3.apply_urs_rights(world,state,candidate)
+    assert event is not None and "失效" in event.summary
+    assert tx._read(world,reset)[2]["equity"][-1].reset=="expired"
+    assert not tx._active(tx._read(world,reset)[2]["equity"])
+    assert amount(reset,H)==amount(start,H)
+    state=consent(world,reset,"equity","sale",M)
+    assert u.direct_fraction(world,state,H,G,"ownership")==0
+    state=consent(world,state,"equity","sale",H)
+    assert amount(state,H)==amount(start,H)-8
+
+
+def test_representative_replacement_invalidates_previous_consent():
+    world=individual_world()
+    for c in world.world_bible.characters:
+        if c.id=="worker":
+            c.faction_ids=list(set(c.faction_ids)|{"buyer"})
+    org=world.world_bible.mechanics[CONFIG]["organizations"]["buyer"]
+    org["offices"]["manager"]["rank"]=80
+    org["governance"]={"mode":"vote","autonomous":False,"voting_minutes":240}
+    world.world_bible.entities=[
+        pool("parent",B,[(H,100)],["ownership","vote"],governs_offices=["manager"]),
+        pool("subsidiary",G,[(B,100)],["ownership","vote"],transfer_rule="consent",
+             cash_attribute="money",representatives={"buyer":"manager"},
+             terms={"sale":term("transfer",B,H,60,8,{"mira":30,"worker":30})})]
+    start=create_initial_world_state(world,OPENING)
+    state=consent(world,start,"subsidiary","sale",B,"mira")
+    state=command(world,state,"组织治理 交接 buyer mira worker")
+    motion=gov.records(state)[-1]
+    state=command(world,state,f"组织治理 表决 {gov.identity(motion)} 赞成")
+    for _ in range(4):
+        state,event=tick(world,state)
+        if event and gov.records(state)[-1].kind=="resolution":
+            break
+    assert gov.records(state)[-1].status=="passed"
+    assert organization_roster(world,state,"buyer")[1]=={"worker":"manager"}
+    candidate=primary(world,state,0)
+    denied,event=F3.apply_urs_rights(world,state,candidate,player_action="权益 同意 subsidiary sale character:hero")
+    assert denied==candidate and event is None
+    candidate=primary(world,state,1)
+    state,event=F3.apply_urs_rights(world,state,candidate)
+    assert event and tx._read(world,state)[2]["subsidiary"][-1].reset=="stale"
+    assert amount(state,H)==amount(start,H)
+    state=consent(world,state,"subsidiary","sale",H)
+    assert u.direct_fraction(world,state,H,G,"ownership")==0
+    state=consent(world,state,"subsidiary","sale",B,"worker")
+    assert u.direct_fraction(world,state,H,G,"ownership")==Fraction(3,5)
+    assert amount(state,B)==amount(start,B)+8
+
+
+def test_real_checkpoint_rolls_back_units_cash_and_pending_signatures(offline,monkeypatch):
+    from app.domain.entities import EntityDefinition,EntityProvenance,ComponentInstance
+    from app.repositories import npl3_checkpoints as ck
+    world,_=_pending_world()
+    world.world_bible.entities.append(EntityDefinition(ref=ref(ck.KIND,"rewind"),name="回溯",
+        provenance=EntityProvenance(note="Synthetic reviewed checkpoint"),
+        components={ck.CONFIG:ComponentInstance(type_id=ck.CONFIG,data={"owner_id":"hero","max_turn_distance":8})}))
+    async def story(*args,**kwargs):
+        return OPENING,StateDelta(time_advance_minutes=15),"local-fallback",CacheMetrics()
+    monkeypatch.setattr(api,"direct_story_turn",story)
+    sid=create_session(world,OPENING)["session_id"]
+    endpoint=f"/api/sessions/{sid}/turns"
+    def call(action):
+        response=offline.post(endpoint,json={"player_action":action,"director_preference":"no_intervention"})
+        assert response.status_code==200,response.text
+        return get_session(sid)["world_state"]
+    anchor=get_session(sid)["world_state"]
+    call("机制 rewind 锚定")
+    state=call("权益 同意 equity sale character:hero")
+    assert u.direct_fraction(world,state,H,G,"ownership")==0
+    for _ in range(3):
+        state=call("观察")
+        if u.direct_fraction(world,state,H,G,"ownership")>0:
+            break
+    assert u.direct_fraction(world,state,H,G,"ownership")==Fraction(3,5)
+    assert amount(state,H)==amount(anchor,H)-8
+    restored=call("机制 rewind 回溯")
+    assert u.direct_fraction(world,restored,H,G,"ownership")==0
+    assert amount(restored,H)==amount(anchor,H)
+    assert tx._read(world,restored)[2]["equity"]==[]
