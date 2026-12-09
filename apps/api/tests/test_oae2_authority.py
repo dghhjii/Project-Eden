@@ -292,6 +292,7 @@ def test_npc_can_delegate_control_without_transferring_title():
     world,state=case()
     p=world.world_bible.mechanics[CONFIG]["organizations"]["guild"]
     p["assignments"].update(hero="manager",mira="sovereign")
+    p["institution"]["interval_minutes"]=15
     p["institution"]["controls"]["other"].update(autonomous=True,trust_threshold=50)
     next(r for r in state.npc_relationships if r.source_character_id=="mira" and r.target_character_id=="worker").trust=80
     baseline=primary(world,state,15)
@@ -301,3 +302,51 @@ def test_npc_can_delegate_control_without_transferring_title():
     assert organization_roster(world,state,"guild")[1]["mira"]=="sovereign"
     assert not permitted(world,state,"guild","mira","other")
     assert permitted(world,state,"guild","worker","other")
+
+
+def test_three_level_approval_chain_enforces_current_upstream_authority():
+    world,old=parent_case(npc=True)
+    world.world_bible.factions.append(WorldFaction(id="central",name="最高机构",goal="监督"))
+    next(c for c in world.world_bible.characters if c.id=="hero").faction_ids.append("central")
+    orgs=world.world_bible.mechanics[CONFIG]["organizations"]
+    orgs["central"]={"offices":{"chief":{"title":"最高主管","actions":["internal_reform"],"rank":100}},
+        "assignments":{"hero":"chief"}}
+    orgs["hq"]["parent_id"]="central"
+    orgs["hq"]["institution"]={}
+    orgs["hq"]["offices"]["board"]["jurisdictions"]={"internal_reform":{
+        "approver_office":"chief","parent_approval":True,"approval_minutes":240}}
+    state=create_initial_world_state(world,OPENING)
+    state.faction_states[0].resource_levels={"原料":50,"成果":20}
+    state.entity_attributes["character:worker"]["money"]=80
+    state.npc_relationships=old.npc_relationships
+    assert not permitted(world,state,"hq","mira","internal_reform")
+    baseline=primary(world,state,15)
+    state,event=StateTransitionService.apply_oae2_authority(world,state,baseline)
+    assert event is None
+    state,_=command(world,state,"组织权限 审批 hq mira internal_reform")
+    upper=records(state)[-1]
+    assert permitted(world,state,"hq","mira","internal_reform")
+    baseline=primary(world,state,15)
+    state,event=StateTransitionService.apply_oae2_authority(world,state,baseline)
+    assert event and records(state)[-1].issuer=="mira"
+    assert permitted(world,state,"guild","worker","other")
+    state,_=command(world,state,"组织权限 撤销 "+identity(upper))
+    assert not permitted(world,state,"hq","mira","internal_reform")
+    assert not permitted(world,state,"guild","worker","other")
+    state,_=work(world,state)
+    assert not work_records(state) and stocks(state)["成果"]==20
+
+
+def test_fixed_contract_promotion_cannot_strip_trade_jurisdiction():
+    from app.services.oae2_membership import contract_safe_office_change
+    world,state=order_case()
+    org=world.world_bible.mechanics[CONFIG]["organizations"]["guild"]
+    org["institution"]={}
+    scope={"targets":["buyer"],"debit_limits":{"goods":4}}
+    org["offices"]["senior"]["jurisdictions"]={"trade":scope}
+    assert contract_safe_office_change(world,state,"guild","worker","senior")
+    scope["debit_limits"]["goods"]=1
+    assert not contract_safe_office_change(world,state,"guild","worker","senior")
+    scope["debit_limits"]["goods"]=4
+    scope["targets"]=[]
+    assert not contract_safe_office_change(world,state,"guild","worker","senior")
