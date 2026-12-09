@@ -158,6 +158,10 @@ def test_review_handoff_reuses_revision_and_atomic_confirmation(fake):
     assert client.post("/api/worlds/review/compile",json={"prompt":"new","draft_id":did,"expected_revision_id":revision}).status_code==409
     world=draft["world"]
     world["title"]="审核后青山宗"
+    world["initial_relations"]=[{"kind":"player","source_id":"hero","target_id":"missing","label":"无效","score":10}]
+    rejected=client.post(f"/api/worlds/review/{did}/edit",json={"world":world,"expected_revision_id":revision})
+    assert rejected.status_code==409,rejected.text
+    world["initial_relations"]=[{"kind":"player","source_id":"hero","target_id":"mentor","label":"师徒","score":20}]
     edited=client.post(f"/api/worlds/review/{did}/edit",json={"world":world,"expected_revision_id":revision})
     assert edited.status_code==200,edited.text
     new=edited.json()
@@ -168,6 +172,9 @@ def test_review_handoff_reuses_revision_and_atomic_confirmation(fake):
     result=confirmed.json()
     assert result["world_state"]["current_location_id"]=="hall"
     assert result["opening_turn"]["speaker_name"]=="周长老"
+    assert {p["character_id"] for p in result["world_state"]["npc_presence"] if p["location_id"]=="hall"}=={"hero","mentor"}
+    assert result["world_state"]["relationships"][0]["character_id"]=="mentor"
+    assert result["world_state"]["relationships"][0]["score"]==20
     assert set(result["world_state"]["events"][0]["participant_character_ids"])=={"hero","mentor"}
     assert client.get("/api/worlds/construction/"+t["task_id"]).json()["status"]=="confirmed"
     assert client.post(url,json={}).status_code==409
