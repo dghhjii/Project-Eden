@@ -329,6 +329,7 @@ async def run_stage(task_id,generation,stage):
                 pipeline.candidate(probe)
     except (Exception, asyncio.CancelledError):
         # Raw provider exceptions may include private source content or secrets.
+        product=None
         error=f"第 {stage} 阶段结构或来源校验失败；未生成默认世界。"
     with get_connection() as db:
         try:
@@ -355,6 +356,11 @@ async def run_stage(task_id,generation,stage):
             t.error=error
         else:
             t.status="completed" if stage==7 else "stage_ready"
+        if product is not None and len(t.model_dump_json().encode("utf-8"))+len(json.dumps(product,ensure_ascii=False).encode("utf-8"))+4096>4_000_000:
+            product=None
+            if t.status!="budget_stopped":
+                t.status="failed"
+                t.error="构筑成果超出私有任务容量；保留此前成果与已结算费用。"
         if product is not None:
             t.products[str(stage)]=product
             t.stages[stage-1]="completed"
