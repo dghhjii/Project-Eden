@@ -145,7 +145,9 @@ def catalogue(world,state):
     present=m.select_refs(world,state,owner,m.ScopeSelector(kind="co_present")) if state.current_location_id else ()
     present_ids={r.id for r in present}
     known_events=[{"id":e.id,"type":e.event_type} for e in actor_known_events(state,owner)[-12:]]
+    from app.services.npl31_bridge import catalogue as system_catalogue
     return {"owner_id":owner,"attributes":attrs,"rules":rules,
+            "system_capabilities":system_catalogue(world,state,owner),
             "reviewed_templates":reviewed[:48],"member_reads":grants,
             "organizations":organizations[:16],
             "present_actors":[{"id":c.id,"name":c.name} for c in world.world_bible.characters

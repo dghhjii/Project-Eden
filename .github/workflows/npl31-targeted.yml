@@ -1,0 +1,28 @@
+name: NPL31 targeted
+on:
+  push:
+    branches: ["npl31/system-capability-orchestration-20261209"]
+    paths:
+      - "apps/api/**"
+      - ".github/workflows/npl31-targeted.yml"
+permissions:
+  contents: read
+concurrency:
+  group: npl31-targeted-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  api:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: apps/api
+    steps:
+      - uses: actions/checkout@v4
+      - run: git rev-parse HEAD
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: apps/api/requirements.txt
+      - run: python -m pip install -r requirements.txt
+      - run: python -m pytest tests/test_npl31_bridge.py tests/test_npl3_mechanism.py tests/test_urs_rights.py tests/test_ame_market.py -q -ra --durations=10
