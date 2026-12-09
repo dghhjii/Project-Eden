@@ -1614,12 +1614,12 @@ interface GameViewProps {
 function GameView(props: GameViewProps) {
   const [tab,setTab]=useState<InformationTab>("overview");
   const [dynamicOpen,setDynamicOpen]=useState(true);
+  const all=props.preferences.information==="all";
   const [target,setTarget]=useState("");
   const [hideInterface,setHideInterface]=useState(false);
   const present=visibleCharacters(props.world,props.worldState,false).filter(c=>c.presence&&c.presence.location_id===props.worldState?.current_location_id);
   const contacts=playerContacts(props.world,props.worldState);
   const major=eventProjection(props.world,props.worldState,all).recent.filter(x=>x.event.turn_index===props.worldState?.turn_index&&x.event.importance>=4);
-  const all=props.preferences.information==="all";
   const topAttributes=ownAttributes(props.world,props.worldState).slice(0,4);
   const tabs=informationTabs(props.world,props.worldState,all);
   const currentTab=tabs.some(t=>t.id===tab)?tab:"overview";

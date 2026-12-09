@@ -78,3 +78,22 @@ def test_fork_database_backup_and_restore(offline):
     assert get_session(source)["world_state"]==original["world_state"]
     assert offline.delete(f"/api/sessions/{new}").status_code==200
     assert get_session(source)["world_state"]==original["world_state"]
+
+
+def test_snapshot_refuses_real_rewind_anchor_without_mutation(offline):
+    from test_npl3_checkpoints import world_case as checkpoint_world
+    from app.database import get_connection
+    world=checkpoint_world()
+    sid=create_session(world,OPENING)["session_id"]
+    anchor=offline.post(f"/api/sessions/{sid}/turns",json={"player_action":"机制 rewind 锚定","request_id":"ui-anchor"})
+    assert anchor.status_code==200,anchor.text
+    before=get_session(sid)
+    with get_connection(read_only=True) as con:
+        evidence=[tuple(r) for r in con.execute("SELECT * FROM npl3_checkpoints WHERE session_id=?",(sid,))]
+    result=offline.post(f"/api/sessions/{sid}/snapshot",json={"title":"禁止复制","expected_revision":before["turn_count"]})
+    assert result.status_code==409,result.text
+    assert "时间回溯" in result.json()["detail"]
+    assert get_session(sid)["world_state"]==before["world_state"]
+    with get_connection(read_only=True) as con:
+        assert [tuple(r) for r in con.execute("SELECT * FROM npl3_checkpoints WHERE session_id=?",(sid,))]==evidence
+        assert con.execute("SELECT COUNT(*) FROM game_sessions").fetchone()[0]==1
