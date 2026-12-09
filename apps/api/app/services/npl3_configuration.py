@@ -29,6 +29,7 @@ class DesignInput(DomainModel):
     action: Literal["create","edit"]="create"
     key: StrictStr=Field(pattern=r"^[A-Za-z0-9_-]{1,48}$")
     text: StrictStr=Field(min_length=1,max_length=1000)
+    presentation: m.Presentation | None=None
     request_id: StrictStr|None=Field(default=None,min_length=1,max_length=96)
 
 
@@ -107,6 +108,7 @@ def panel(world,state):
     owner=m.player(world)
     from app.services.npl3_life import dead
     from app.services.npl3_spawn import templates,_stage_record,PENDING
+    from app.services.npl3_presentation import name
     items=[]
     for key,(entity,spec,_,fp) in sorted(m.configs(world,state).items()):
         cursor=m.cursor_for(state,entity,fp)
@@ -139,7 +141,7 @@ def panel(world,state):
             from app.services.npl3_life import revival_spec
             if revival_spec(spec,owner) and cursor.enabled and cursor.count<spec.max_executions:
                 commands.append("使用")
-        items.append({"key":key,"name":entity.name,"details":details,
+        items.append({"key":key,"name":name(entity,spec),"details":details,
                       "commands":commands,"editable":key.startswith("live-") and not cursor.retired
                         and not expired and cursor.holder_id is None and any(
                             r.ref==entity.ref and m.RUNTIME in r.components for r in state.entity_states),
@@ -152,7 +154,10 @@ def panel(world,state):
             family.append({"template_id":entry[0].ref.id,"remaining_minutes":max(
                 0,pending.conceived_minute+entry[1].gestation_minutes-m.clock(state))})
     return {"revision":state.turn_index,"available":catalogue(world,state) is not None,
-            "items":items,"family":family}
+            "items":items,"family":family,
+            "disclosure_recipients":[{"id":c.id,"name":c.name} for c in world.world_bible.characters
+                if c.id!=owner and any(p.character_id==c.id and p.location_id==state.current_location_id
+                    for p in state.npc_presence) and not dead(world,state,c.id)]}
 
 
 def _admit(world,state,command):
@@ -216,7 +221,8 @@ async def propose(world,state,request,runtime,port):
     cat=catalogue(world,state)
     if cat is None:
         return DesignResult(explanation="当前世界没有可用规则包。")
-    key=m.digest([_snapshot(world,state),request.action,request.key,request.text.strip(),cat])
+    key=m.digest([_snapshot(world,state),request.action,request.key,request.text.strip(),cat,
+        request.presentation.model_dump(mode="json") if request.presentation is not None else None])
     with _LOCK:
         cached=_CACHE.get(key)
     if cached is not None:
@@ -227,6 +233,8 @@ async def propose(world,state,request,runtime,port):
             pass
     command=_local(request,cat)
     if command is not None:
+        if request.presentation is not None:
+            command=command.model_copy(update={"spec":command.spec.model_copy(update={"presentation":request.presentation})})
         try:
             _admit(world,state,command)
             result=DesignResult(command,"exact","本地语法已匹配；请确认实际配置。")
@@ -262,6 +270,14 @@ async def propose(world,state,request,runtime,port):
     try:
         result=_decode_answer(response.answers.get(QUESTION),request)
         if result.command is not None:
+            # The UI's explicit choice wins. Model-inferred disclosures are
+            # forbidden unless the player actually selected a visibility mode.
+            proposed=result.command.spec.presentation
+            if request.presentation is not None:
+                result.command=result.command.model_copy(update={"spec":result.command.spec.model_copy(
+                    update={"presentation":request.presentation})})
+            elif proposed is not None and proposed.visibility!="private":
+                raise ValueError("public disclosure requires explicit player scope")
             _admit(world,state,result.command)
             _bounded_put(_CACHE,key,result)
     except (ValueError,KeyError,TypeError,StopIteration,RecursionError):
