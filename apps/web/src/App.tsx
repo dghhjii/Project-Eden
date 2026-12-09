@@ -1579,8 +1579,9 @@ function GameView(props: GameViewProps) {
   const currentTab=tabs.some(t=>t.id===tab)?tab:"overview";
   const [settingsOpen,setSettingsOpen]=useState(false);
   const [navCollapsed,setNavCollapsed]=useState(false);
-  const [panelOpen,setPanelOpen]=useState(true);
+  const [panelOpen,setPanelOpen]=useState(props.preferences.layout!=="immersive");
   const [panelWide,setPanelWide]=useState(false);
+  useEffect(()=>{setPanelOpen(props.preferences.layout!=="immersive");setPanelWide(false);},[props.preferences.layout]);
   const [editingAppearance,setEditingAppearance] = useState(false);
   const [appliedAppearance,setAppliedAppearance] = useState<{scope:string;characterId:string;profile:FullPortraitProfile} | null>(null);
   const players=props.world.world_bible.characters.filter(c=>c.name===props.world.protagonist_name);

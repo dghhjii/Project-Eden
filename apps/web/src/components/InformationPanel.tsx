@@ -6,7 +6,8 @@ export type InformationTab="overview"|"player"|"characters"|"relationships"|"res
 export function informationTabs(world:WorldDefinition,state:WorldState|null,all:boolean):{id:InformationTab;label:string;icon:string}[]{
   const rows:{id:InformationTab;label:string;icon:string}[]=[{id:"overview",label:"总览",icon:"◈"},{id:"player",label:"人物状态",icon:"人"},{id:"characters",label:"人物档案",icon:"册"},{id:"relationships",label:"关系",icon:"联"},{id:"resources",label:"物品资源",icon:"箱"}];
   if(visibleTasks(world,state,all).length||(state?.npc_goals??[]).some(g=>all||g.character_id===visiblePlayerId(world)))rows.push({id:"tasks",label:"目标任务",icon:"✓"});
-  if(world.world_bible.factions.length||(state?.faction_states??[]).length)rows.push({id:"organizations",label:"组织势力",icon:"旗"},{id:"economy",label:"经济权益",icon:"币"});
+  if(world.world_bible.factions.length||(state?.faction_states??[]).length)rows.push({id:"organizations",label:"组织势力",icon:"旗"});
+  rows.push({id:"economy",label:"经济权益",icon:"币"});
   rows.push({id:"mechanisms",label:"机制",icon:"✦"});return rows;
 }
 function Rows({items}:{items:{label:string;value:string|number|boolean}[]}){
