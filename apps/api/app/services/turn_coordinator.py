@@ -893,6 +893,9 @@ async def coordinate_turn(
             scope=replay_scope or ("ephemeral","ephemeral"),phase="regular")
         next_state,_=StateTransitionService.apply_oae2_lifecycle(request.world,current_state,next_state)
         next_state,_=StateTransitionService.apply_oae2_membership(request.world,current_state,next_state)
+        from app.services.oae2_politics import apply_due as apply_politics
+        next_state=apply_politics(request.world,current_state,next_state,
+            scope=replay_scope or ("ephemeral","ephemeral"))
 
     # Derive E02 only from the final post-social primary evidence. A local
     # director may select a legally configured opportunity, never a character
