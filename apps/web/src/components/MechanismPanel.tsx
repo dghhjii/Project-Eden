@@ -83,7 +83,7 @@ export function MechanismPanel(props: Props) {
         {data.family.map(item=><p key={item.template_id}><small>已受理家庭生育计划 · 剩余 {item.remaining_minutes} 游戏分钟</small></p>)}
         {data.available && <div className="world-state-relationship">
           <b>设计机制（先审核，再确认）</b>
-          <label>操作 <select value={action} disabled={locked} onChange={event=>{setAction(event.currentTarget.value as "create"|"edit");setOffer(null);}}>
+          <label>操作 <select aria-label="操作" value={action} disabled={locked} onChange={event=>{setAction(event.currentTarget.value as "create"|"edit");setOffer(null);}}>
             <option value="create">创建</option><option value="edit">修改</option>
           </select></label>
           <label>机制标识 <input value={key} maxLength={48} placeholder="daily-reward" disabled={locked}
@@ -93,15 +93,15 @@ export function MechanismPanel(props: Props) {
           <details><summary>表现方式与知情范围</summary>
             <label>显示名称 <input value={presentation.name ?? ""} maxLength={40} disabled={locked}
               onChange={event=>changePresentation({name:event.currentTarget.value || null})} /></label>
-            <label>表现方式 <select value={presentation.style} disabled={locked}
+            <label>表现方式 <select aria-label="表现方式" value={presentation.style} disabled={locked}
               onChange={event=>changePresentation({style:event.currentTarget.value as MechanismPresentation["style"]})}>
               <option value="system">系统通知</option><option value="narrative">自然叙事</option><option value="persona">人格化提示</option>
             </select></label>
-            {presentation.style==="persona" && <label>语气 <select value={presentation.tone} disabled={locked}
+            {presentation.style==="persona" && <label>语气 <select aria-label="语气" value={presentation.tone} disabled={locked}
               onChange={event=>changePresentation({tone:event.currentTarget.value as MechanismPresentation["tone"]})}>
               <option value="neutral">中性</option><option value="warm">温和</option><option value="formal">正式</option>
             </select></label>}
-            <label>知情范围 <select value={presentation.visibility} disabled={locked}
+            <label>知情范围 <select aria-label="知情范围" value={presentation.visibility} disabled={locked}
               onChange={event=>changePresentation({visibility:event.currentTarget.value as MechanismPresentation["visibility"],recipients:[]})}>
               <option value="private">仅自己（隐藏）</option><option value="co_present">向实际在场人物公开</option><option value="selected">向指定在场人物公开</option>
             </select></label>
