@@ -162,6 +162,18 @@ def panel(world,state):
     from app.services.npl3_life import dead
     from app.services.npl3_spawn import templates,_stage_record,PENDING
     from app.services.npl3_presentation import name
+    from app.services.npl3_effects import level_for,owned_assets,templates as asset_templates
+    package=resolve_world_profile(world.world_bible).rule_package
+    now=m.clock(state)
+    owned=owned_assets(world,state,owner) if owner else ()
+    available_templates=asset_templates(world) if owned else {}
+    abilities=[{"id":row.ref.id,"name":available_templates[rec.template_id][0].name,
+                "remaining_minutes":None if rec.expires_minute is None else max(0,rec.expires_minute-now)}
+               for row,rec in owned if row.ref.kind=="ability"]
+    account=state.entity_attributes.get("character:"+owner,{}) if owner else {}
+    resources=[{"id":key,"label":attr.label,"value":account[key],"unit":attr.unit}
+               for key,attr in sorted(package.attributes.items())
+               if type(account.get(key)) is int] if package else []
     items=[]
     for key,(entity,spec,_,fp) in sorted(m.configs(world,state).items()):
         cursor=m.cursor_for(state,entity,fp)
@@ -170,12 +182,21 @@ def panel(world,state):
         _,details=m.control(world,state,key,"查看")
         commands=[]
         expired=m.expires(spec,cursor,state)
+        cooldown=max(0,cursor.last_minute+spec.trigger.cooldown_minutes-now) if cursor.count else 0
+        growth=spec.bundle.growth if spec.bundle else None
+        required_task=None
+        if growth and growth.required_task_id:
+            task=next((t for t in state.tasks if t.id==growth.required_task_id and owner in t.owner_character_ids),None)
+            required_task={"id":growth.required_task_id,"title":task.title if task else "任务尚不可用",
+                "progress":task.progress if task else None,"required_progress":growth.required_progress,
+                "status":task.status if task else "unavailable",
+                "rewarded":growth.required_task_id in cursor.rewarded_tasks}
         if not cursor.retired and not expired and not dead(world,state,owner):
             if spec.acquire_event_id and cursor.acquired_turn is None:
                 commands.append("领取")
             elif cursor.enabled:
                 if (spec.trigger.kind=="manual" and spec.authority!="modifier"
-                        and cursor.count<spec.max_executions):
+                        and cursor.count<spec.max_executions and not cooldown):
                     if spec.authority=="automation":
                         from app.services.npl3_automation import select
                         try:
@@ -192,22 +213,23 @@ def panel(world,state):
                 commands.append("删除")
         elif not cursor.retired and not expired and dead(world,state,owner):
             from app.services.npl3_life import revival_spec
-            if revival_spec(spec,owner) and cursor.enabled and cursor.count<spec.max_executions:
+            if revival_spec(spec,owner) and cursor.enabled and cursor.count<spec.max_executions and not cooldown:
                 commands.append("使用")
         items.append({"key":key,"name":name(entity,spec),"details":details,
                       "commands":commands,"editable":key.startswith("live-") and not cursor.retired
                         and not expired and cursor.holder_id is None and any(
                             r.ref==entity.ref and m.RUNTIME in r.components for r in state.entity_states),
                       "configuration":m.canonical_spec(spec),"count":cursor.count,"experience":cursor.experience,
-                      "last_reward":cursor.last_reward})
+                      "last_reward":cursor.last_reward,"level":level_for(growth,cursor.experience) if growth else None,
+                      "cooldown_remaining_minutes":cooldown,"required_task":required_task})
     family=[]
     for entry in templates(world).values():
         pending=_stage_record(state,entry,PENDING)
         if pending is not None and owner in pending.source_parent_ids:
             family.append({"template_id":entry[0].ref.id,"remaining_minutes":max(
                 0,pending.conceived_minute+entry[1].gestation_minutes-m.clock(state))})
-    return {"revision":state.turn_index,"available":owner is not None and resolve_world_profile(world.world_bible).rule_package is not None,
-            "items":items,"family":family,"rewinds":[],
+    return {"revision":state.turn_index,"available":owner is not None and package is not None,
+            "items":items,"family":family,"rewinds":[],"resources":resources,"abilities":abilities,
             "disclosure_recipients":[{"id":c.id,"name":c.name} for c in world.world_bible.characters
                 if c.id!=owner and any(p.character_id==c.id and p.location_id==state.current_location_id
                     for p in state.npc_presence) and not dead(world,state,c.id)]}
