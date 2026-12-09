@@ -196,7 +196,8 @@ def organization_roster(world, state, faction_id):
             offices[target] = spec.office_id
         else:
             offices.pop(target, None)
-    return members, offices
+    from app.services.oae2_lifecycle import roster_overlay
+    return roster_overlay(world,state,faction_id,members,offices)
 
 
 def permitted(world, state, faction_id, actor_id, action):
@@ -205,11 +206,12 @@ def permitted(world, state, faction_id, actor_id, action):
         from app.services.npl3_spawn import project_world,PREFIX
         world=project_world(world,state)
         from app.services.npl3_life import dead
-        if dead(world,state,actor_id):
+        from app.services.oae2_lifecycle import retired,PREFIX as OAE2_PREFIX
+        if retired(state,faction_id) or dead(world,state,actor_id):
             return False
         configured = policies(world)
         if faction_id not in configured:
-            return not faction_id.startswith(PREFIX)
+            return not faction_id.startswith((PREFIX,OAE2_PREFIX))
         policy = configured[faction_id]
         rows = [r for r in state.faction_states if r.faction_id == faction_id]
         if len(rows) != 1 or rows[0].member_character_ids.count(actor_id) != 1:
@@ -269,6 +271,8 @@ def power_profile(world, state, faction_id, actor_id, action):
     Influence is actual incoming positive trust/respect, not an invented rank.
     This is an internal projection, not a player/NPC knowledge payload.
     """
+    from app.services.npl3_spawn import project_world
+    world=project_world(world,state)
     policy = policies(world)[faction_id]
     members, assignments = organization_roster(world, state, faction_id)
     rows = [r for r in state.faction_states if r.faction_id == faction_id]
@@ -294,6 +298,8 @@ def power_profile(world, state, faction_id, actor_id, action):
 
 def perceived_power(world, state, faction_id, viewer_id, actor_id, action):
     """Only directly known relationship evidence; never expose hidden aggregate power."""
+    from app.services.npl3_spawn import project_world
+    world=project_world(world,state)
     actual = power_profile(world, state, faction_id, actor_id, action) if viewer_id == actor_id else None
     relations = [r for r in state.npc_relationships
                  if r.source_character_id == viewer_id and r.target_character_id == actor_id]
