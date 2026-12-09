@@ -482,6 +482,9 @@ def _turn_rejected_http_error(error: TurnRejected) -> HTTPException:
 
 
 def _ephemeral_snapshot(world, state):
+    from app.services.npl3_loop_memory import ARCHIVE
+    if any(ARCHIVE in row.components for row in state.entity_states):
+        raise HTTPException(status_code=409,detail="跨时间线记忆必须来自正式存档，临时快照不能提交轮回档案。")
     from app.services.npl_dsl_compiler import validate_snapshot as validate_n06_snapshot
     try:
         validate_n06_snapshot(world, state)
