@@ -187,6 +187,8 @@ def build_legacy_entity_catalog(world: WorldDefinition, state: WorldState | None
         definitions.extend(authority_definitions(world,state))
         from app.services.oae2_compaction import runtime_definitions as compacted_definitions
         definitions.extend(compacted_definitions(world,state))
+        from app.services.urs_foundation import runtime_definitions as formation_definitions
+        definitions.extend(formation_definitions(world,state))
         from app.services.npl3_effects import runtime_assets, runtime_attribute_checkpoints
         definitions.extend(runtime_assets(world,state))
         definitions.extend(runtime_attribute_checkpoints(world,state))
