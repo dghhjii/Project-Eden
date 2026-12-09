@@ -128,7 +128,7 @@ def test_legacy_database_migrates_and_session_remains_readable(tmp_path, monkeyp
             ("legacy-session",),
         ).fetchone()
 
-    assert version == CURRENT_SCHEMA_VERSION == 12
+    assert version == CURRENT_SCHEMA_VERSION == 13
     assert "world_state_json" in columns
     assert "source_documents" in tables
     assert "source_chunks" in tables
