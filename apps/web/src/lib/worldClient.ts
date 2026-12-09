@@ -87,6 +87,8 @@ export interface MechanismPanelData {
   items: { key: string; name: string; details: string; commands: string[]; editable: boolean;
     configuration: Record<string, unknown>; count: number; experience: number; last_reward: string | null }[];
   family: { template_id: string; remaining_minutes: number }[];
+  rewinds: {key:string;name:string;anchor_turn:number|null;remaining:number;max_turn_distance:number;
+    pending_usage:boolean;commands:("锚定"|"回溯")[]}[];
   disclosure_recipients: { id: string; name: string }[];
 }
 
@@ -116,6 +118,13 @@ export async function requestMechanismPanel(world: WorldDefinition, state: World
   const data = await response.json() as MechanismPanelData;
   if (!Number.isSafeInteger(data.revision) || data.revision < 0 || typeof data.available !== "boolean" ||
       !Array.isArray(data.items) || data.items.length > 16 || !Array.isArray(data.family) ||
+      !Array.isArray(data.rewinds) || data.rewinds.length>4 ||
+      data.rewinds.some(item=>!/^[A-Za-z0-9_-]{1,64}$/.test(item.key) || typeof item.name!=="string" ||
+        (item.anchor_turn!==null && (!Number.isSafeInteger(item.anchor_turn) || item.anchor_turn<0 || item.anchor_turn>data.revision)) ||
+        !Number.isSafeInteger(item.remaining) || item.remaining<0 || item.remaining>8 ||
+        !Number.isSafeInteger(item.max_turn_distance) || item.max_turn_distance<1 || item.max_turn_distance>128 ||
+        typeof item.pending_usage!=="boolean" || !Array.isArray(item.commands) ||
+        item.commands.some(command=>!["锚定","回溯"].includes(command))) ||
       !Array.isArray(data.disclosure_recipients) || data.disclosure_recipients.some(item=>typeof item.id!=="string" || typeof item.name!=="string") ||
       data.items.some(item => !/^[A-Za-z0-9_-]{1,64}$/.test(item.key) || typeof item.details !== "string" ||
         !Array.isArray(item.commands) || item.commands.some(command => !["使用","暂停","恢复","删除","领取"].includes(command)))) {
@@ -372,6 +381,11 @@ export async function requestSavedSessionTurn(
   if (selection) assertStructuredTurnIdentity(payload, selection, sessionId);
   if (payload.session_id !== sessionId || payload.turn_index !== validated.world_state.turn_index) {
     throw new Error("本机 API 返回的存档身份不一致。");
+  }
+  const rewindCommand=!selection && /^机制 [A-Za-z0-9_-]{1,64} (锚定|回溯)$/.test(playerAction.trim());
+  if (rewindCommand && (!Array.isArray(payload.rewind_history) ||
+      payload.rewind_history.some((value:unknown)=>typeof value!=="string"))) {
+    throw new Error("本机 API 未返回完整回档历史，请重新载入存档。");
   }
   return { ...payload, ...validated } as SessionTurnResult & RecipeTurnMetadata;
 }
