@@ -201,7 +201,7 @@ def _electorate(world,state,members,rule):
 def _binding(world,state,fid,m,proposer):
     from app.services.oae_organization import policies, organization_roster, permitted
     from app.services.oae2_lifecycle import retired, PREFIX as LIFE_PREFIX
-    from app.services.oae2_membership import _fixed_binding
+    from app.services.oae2_membership import contract_safe_office_change
     from app.services.npl3_life import dead
     from app.services.oae_operations import digest
     p=policies(world).get(fid)
@@ -230,7 +230,8 @@ def _binding(world,state,fid,m,proposer):
     if m.candidate is not None and (m.candidate not in members or dead(world,state,m.candidate)
             or offices.get(m.candidate)!=m.prior_office or m.prior_office==m.office):
         return False
-    if any(_fixed_binding(world,state,fid,x) for x in (m.incumbent,m.candidate) if x):
+    if (m.incumbent and not contract_safe_office_change(world,state,fid,m.incumbent,None)
+            or m.candidate and not contract_safe_office_change(world,state,fid,m.candidate,m.office)):
         return False
     if fid.startswith(LIFE_PREFIX) and (m.operation!="transfer" or m.office!="leader"):
         return False
