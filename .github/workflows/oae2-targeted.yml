@@ -10,7 +10,7 @@ concurrency:
   group: oae2-targeted-${{ github.ref }}
   cancel-in-progress: false
 jobs:
-  d05:
+  d06_d07:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     defaults:
@@ -27,8 +27,8 @@ jobs:
           cache: pip
           cache-dependency-path: apps/api/requirements.txt
       - run: python -m pip install -r requirements.txt
-      - name: D05 campaign and integrated organization verification
+      - name: D06/D07 opportunity and merit direct regressions
         run: |
           git rev-parse HEAD
-          export EDEN_DATABASE_PATH="$RUNNER_TEMP/eden-oae2-d05.sqlite3"
-          python -m pytest tests/test_oae2_campaign.py tests/test_oae2_governance.py tests/test_oae2_politics.py tests/test_oae2_membership.py tests/test_oae2_lifecycle.py tests/test_oae_organization.py tests/test_oae_operations.py -q -ra --durations=5
+          export EDEN_DATABASE_PATH="$RUNNER_TEMP/eden-oae2-d06-d07.sqlite3"
+          python -m pytest tests/test_oae2_opportunity.py tests/test_oae2_campaign.py tests/test_oae2_governance.py tests/test_oae2_politics.py tests/test_oae2_membership.py tests/test_oae2_lifecycle.py tests/test_oae_organization.py tests/test_oae_operations.py -q -ra --durations=5
