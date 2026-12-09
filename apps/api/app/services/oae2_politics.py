@@ -81,8 +81,9 @@ def proposals_for(world, previous, state):
         return ()
     # Avoid projecting old/unconfigured worlds merely for an optional consumer.
     raw=world.world_bible.mechanics.get("eden_oae_organizations",{})
-    if not isinstance(raw,dict) or not any(isinstance(p,dict) and p.get("politics")
-            for p in raw.get("organizations",{}).values()):
+    orgs=raw.get("organizations",{}) if isinstance(raw,dict) else {}
+    if not isinstance(orgs,dict) or not any(isinstance(p,dict) and p.get("politics")
+            for p in orgs.values()):
         return ()
     world = project_world(world,state)
     configured = {fid:p for fid,p in policies(world).items() if p.politics and not retired(state,fid)}
@@ -109,9 +110,10 @@ def proposals_for(world, previous, state):
         if set(rows[fid].member_character_ids)!=members:
             continue
         reps = [x for x in members if x in people and x not in unavailable and x not in busy
-                and people[x].simulation_tier!="background" and x in offices
-                and permitted(world,state,fid,x,p.politics.action)]
-        eligible[fid]=sorted(reps,key=lambda x:(-p.offices[offices[x]].rank,x))[:4]
+                and people[x].simulation_tier!="background" and offices.get(x) in p.offices
+                and p.politics.action in p.offices[offices[x]].actions]
+        eligible[fid]=[x for x in sorted(reps,key=lambda x:(-p.offices[offices[x]].rank,x))[:4]
+            if permitted(world,state,fid,x,p.politics.action)]
     fids=sorted(eligible)
     offset=state.turn_index%max(1,len(fids))
     rotated=fids[offset:]+fids[:offset]
@@ -129,7 +131,12 @@ def proposals_for(world, previous, state):
                     or q.stake!=rule.stake):
                 continue
             stake=rule.stake
-            if any(not stake<=rows[x].influence<=100-stake for x in (fid,target)):
+            # A newly founded faction starts at zero influence. It may still
+            # challenge a stronger group, risking cohesion for any shortfall
+            # in its loss stake. The actual influence pool remains conserved.
+            loss=min(stake,rows[fid].influence,100-rows[target].influence)
+            if (rows[target].influence<stake or rows[fid].influence>100-stake
+                    or rows[fid].cohesion<stake-loss):
                 continue
             for actor in eligible[fid]:
                 for opponent in eligible[target]:
@@ -179,9 +186,13 @@ def candidate_state(world,previous,state,proposal,*,scope):
     sample=sample_replay(chance,identity)
     expected=state.model_copy(deep=True)
     rows={r.faction_id:r for r in expected.faction_states}
-    signed=proposal.stake if sample.accepted else -proposal.stake
-    rows[proposal.source].influence+=signed
-    rows[proposal.target].influence-=signed
+    source,target=rows[proposal.source],rows[proposal.target]
+    loss=min(proposal.stake,source.influence,100-target.influence)
+    signed=proposal.stake if sample.accepted else -loss
+    cohesion_loss=0 if sample.accepted else proposal.stake-loss
+    source.influence+=signed
+    target.influence-=signed
+    source.cohesion-=cohesion_loss
     for fid in (proposal.source,proposal.target):
         rows[fid].last_event_id=proposal.event_id
         rows[fid].last_updated_turn=state.turn_index
@@ -189,7 +200,8 @@ def candidate_state(world,previous,state,proposal,*,scope):
     # Actual result, never hidden dimensions, secret identities or RNG.
     event=WorldEventRecord(id=proposal.event_id,turn_index=state.turn_index,
         summary=f"{names[proposal.source]}与{names[proposal.target]}展开影响力竞争，发起方"+
-            ("成功" if sample.accepted else "失利")+f"，影响力{signed:+d}。",
+            ("成功" if sample.accepted else "失利")+f"，影响力{signed:+d}"+
+            (f"，凝聚力-{cohesion_loss}" if cohesion_loss else "")+"。",
         event_type="faction_action",actor_ref=EntityRef(kind="faction",id=proposal.source),
         target_refs=[EntityRef(kind="faction",id=proposal.target)],
         location_id=proposal.location,participant_character_ids=[proposal.actor,proposal.opponent],
@@ -201,8 +213,11 @@ def candidate_state(world,previous,state,proposal,*,scope):
 
 def apply_due(world,previous,state,*,scope):
     from app.services.state_transition import StateTransitionService
-    for proposal in proposals_for(world,previous,state):
-        updated,event=StateTransitionService.apply_oae2_politics(world,previous,state,proposal,scope=scope)
-        if event is not None:
-            return updated
+    try:
+        for proposal in proposals_for(world,previous,state):
+            updated,event=StateTransitionService.apply_oae2_politics(world,previous,state,proposal,scope=scope)
+            if event is not None:
+                return updated
+    except (ValueError,TypeError,KeyError,AttributeError,StopIteration):
+        pass
     return state
