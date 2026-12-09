@@ -3,8 +3,6 @@
 FactionState owns the live roster and stock; the append-only typed occurrence
 records authorize its structural changes. No second organization database.
 """
-from hashlib import sha256
-import re
 from typing import Literal
 from pydantic import Field, StrictInt, StrictStr, StrictBool
 from app.domain.entities import DomainModel, EntityRef, EntityState, EntityDefinition, EntityProvenance, ComponentInstance
@@ -78,11 +76,16 @@ def configured(world):
     roots=LifecyclePolicy.model_validate(raw).roots
     orgs=policies(world)
     package=resolve_world_profile(world.world_bible).rule_package
+    if package is None:
+        raise ValueError("lifecycle requires a valid rule package")
     for key,spec in roots.items():
         if (key.startswith(PREFIX) or key not in orgs or len(set(spec.kinds))!=len(spec.kinds)
                 or len(set(spec.formal_actions))!=len(spec.formal_actions)
                 or len(set(spec.transferable_attributes))!=len(spec.transferable_attributes)):
             raise ValueError("invalid reviewed organization lifecycle root")
+        resources=next(f.resources for f in world.world_bible.factions if f.id==key)
+        if len(resources)>12 or len(set(resources))!=len(resources) or any(not x or x.strip()!=x for x in resources):
+            raise ValueError("invalid organization lifecycle resources")
         for attr in spec.transferable_attributes:
             a=package.attributes.get(attr) if package else None
             if (a is None or a.kind!="integer" or a.minimum!=0 or a.maximum is None
@@ -128,7 +131,7 @@ def _replay(world,state):
     native={f.id:f for f in world.world_bible.factions if not f.id.startswith(PREFIX)}
     for r in records(state):
         if (r.root not in roots or r.actor not in people or r.leader not in people
-                and r.leader is not None or not set(r.members)<=people or len(set(r.members))!=len(r.members)
+                and r.leader is not None or not set(r.members)<=set(people) or len(set(r.members))!=len(r.members)
                 or r.source in closed or r.minute>(state.day_index-1)*1440+state.minute_of_day
                 or any(v<0 or v>100 for v in r.stock.values())
                 or any(v<0 for v in r.accounts.values())):
@@ -466,11 +469,15 @@ def settle(world,state,actor,command,*,autonomous=False):
             stock,accounts=_transfer(world,result,source,target,spec,numerator=len(moved),denominator=len(members))
             _row(result,source).member_character_ids=sorted(members-set(moved))
     elif op=="inherit":
-        if (source not in groups or groups[source]["leader"]!=actor or arg not in members or arg==actor
-                or not permitted(world,state,source,actor,"internal_reform")):
-            raise ValueError("succession requires current leader and member successor")
-        if not _willing(world,state,arg,actor,spec,explicit_actor=actor):
-            raise ValueError("successor refused")
+        if source not in groups or arg not in members or "internal_reform" not in spec.formal_actions:
+            raise ValueError("succession requires a reviewed living member")
+        current=groups[source]["leader"]
+        if current!=actor and current and dead(world,state,current):
+            if arg!=actor or any(not _willing(world,state,x,actor,spec,explicit_actor=actor)
+                     for x in members if x!=actor and not dead(world,state,x)):
+                raise ValueError("vacant office lacks independent member support")
+        elif current!=actor or arg==actor or not permitted(world,state,source,actor,"internal_reform") or not _willing(world,state,arg,actor,spec,explicit_actor=actor):
+            raise ValueError("succession requires current leader and consenting successor")
         leader=arg
         moved=[arg]
     elif op in {"merge","dissolve"}:
@@ -546,14 +553,14 @@ def autonomous_candidate(world,previous,state):
     from app.services.npl3_life import dead
     world=project_world(world,state)
     groups,_,closed=_replay(world,state)
-    if len(records(state))>=MAX_RECEIPTS or len(groups)>=MAX_ORGS or any(r.turn==state.turn_index for r in records(state)):
+    if len(records(state))>=MAX_RECEIPTS or any(r.turn==state.turn_index for r in records(state)):
         return None
     now=(state.day_index-1)*1440+state.minute_of_day
     before=(previous.day_index-1)*1440+previous.minute_of_day
     people={c.id:c for c in world.world_bible.characters}
     candidates=[]
     for root,spec in sorted(configured(world).items()):
-        if not spec.autonomous or "faction" not in spec.kinds or now//spec.interval_minutes==before//spec.interval_minutes:
+        if not spec.autonomous or "faction" not in spec.kinds or len(groups)>=MAX_ORGS or now//spec.interval_minutes==before//spec.interval_minutes:
             continue
         if sum(g["root"]==root and k not in closed for k,g in groups.items())>=spec.max_children:
             continue
@@ -571,6 +578,42 @@ def autonomous_candidate(world,previous,state):
             if support and score>0:
                 name=c.name+"的派系-"+str(state.turn_index)
                 candidates.append((-score,root,actor,name))
+    # Structural changes use accepted cohesion, current authority and voluntary
+    # participation. D03/D04 will add political utility and constitutional votes.
+    structural=[]
+    for fid,g in sorted(groups.items()):
+        spec=configured(world)[g["root"]]
+        if fid in closed or not spec.autonomous or now//spec.interval_minutes==before//spec.interval_minutes:
+            continue
+        row=_row(state,fid)
+        leader=g["leader"]
+        living=sorted(x for x in g["members"] if not dead(world,state,x))
+        if leader and dead(world,state,leader):
+            for actor in living:
+                if actor!=_player(world) and all(_willing(world,state,x,actor,spec,explicit_actor=None) for x in living):
+                    structural.append((-100,fid,actor,("inherit",fid,actor,"",())))
+            continue
+        if not leader or leader==_player(world) or leader not in living:
+            continue
+        if row.cohesion<=15 and not _referenced(world,state,fid):
+            structural.append((-80,fid,leader,("dissolve",fid,"","",())))
+        if row.cohesion<=35:
+            for other,recipient in sorted(groups.items()):
+                if (other==fid or other in closed or recipient["root"]!=g["root"]
+                        or recipient["leader"]==_player(world) or _row(state,other).cohesion<=row.cohesion):
+                    continue
+                structural.append((-60,fid,leader,("merge",fid,other,"",())))
+            for member in living:
+                if member!=leader and member!=_player(world) and _willing(world,state,member,leader,spec,explicit_actor=None):
+                    structural.append((-40,fid,leader,("inherit",fid,member,"",())))
+                    if len(groups)<MAX_ORGS:
+                        structural.append((-30,fid,leader,("split",fid,g["kind"],people[member].name+"的组织-"+str(state.turn_index),(member,))))
+    for _,_,actor,cmd in sorted(structural)[:8]:
+        try:
+            settle(world,state,actor,cmd,autonomous=True)
+            return actor,cmd
+        except (ValueError,TypeError,KeyError,AttributeError,StopIteration):
+            continue
     if not candidates:
         return None
     _,root,actor,name=min(candidates)
