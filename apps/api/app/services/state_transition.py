@@ -1069,6 +1069,21 @@ class StateTransitionService:
             return current_state, None
 
     @staticmethod
+    def apply_oae2_campaign(world,previous_state,current_state,*,scope):
+        from app.services.oae2_campaign import candidate_state
+        if _historical_event_rejection(current_state) is not None:
+            return current_state,None
+        try:
+            expected,event=candidate_state(world,previous_state,current_state,scope=scope)
+            if event is not None:
+                validate_extension_entity_states(world,expected)
+                if _historical_event_rejection(expected) is not None:
+                    return current_state,None
+            return expected,event
+        except (ValueError,TypeError,KeyError,AttributeError,StopIteration):
+            return current_state,None
+
+    @staticmethod
     def apply_oae2_governance(world,previous_state,current_state,*,scope,player_action=None):
         from app.services.oae2_governance import autonomous_candidate,parse_command,settle
         from app.services.oae2_lifecycle import _player
@@ -4399,6 +4414,11 @@ class StateTransitionService:
             character_id = proposal.character_id.strip()
             goal_id = proposal.goal_id.strip()
             goal_key = (character_id, goal_id)
+            from app.services.oae2_campaign import is_campaign_plan
+            if any(is_campaign_plan(p) and p.status=="active" and (p.character_id,p.goal_id)==goal_key
+                   for p in state.npc_plans):
+                report_warning("政治计划绑定的目标仅由已接受的政治行动推进。")
+                return False
             if character_id not in character_ids or goal_key not in goal_definitions:
                 report_warning("忽略了引用未知人物或未知人物目标的进度更新。")
                 return False
@@ -4515,6 +4535,10 @@ class StateTransitionService:
         plans_by_id = {plan.id: plan for plan in state.npc_plans}
         for proposal_index, update in enumerate(delta.npc_plan_status_updates):
             plan = plans_by_id.get(update.plan_id.strip())
+            from app.services.oae2_campaign import is_campaign_plan
+            if plan is not None and is_campaign_plan(plan):
+                warnings.append("政治计划状态仅由实际治理反馈更新。")
+                continue
             if not valid_plan_record(plan):
                 warnings.append("忽略了引用不存在、重复或超前版本的 NPC 计划状态更新。")
                 continue
@@ -4565,7 +4589,11 @@ class StateTransitionService:
             if plan.status in {"active", "paused"}
         }
         from app.services.ure_npc_recipe import is_recipe_plan
+        from app.services.oae2_campaign import is_campaign_plan
         for proposal_index, proposal in enumerate(delta.npc_plan_creations):
+            if is_campaign_plan(proposal):
+                warnings.append("保留的政治计划身份不可由模型创建。")
+                continue
             if is_recipe_plan(proposal) and proposal not in _npc_recipe_admissions:
                 warnings.append("未授权的数学组合计划已拒绝。")
                 continue
@@ -4720,6 +4748,9 @@ class StateTransitionService:
             plan = plans_by_id.get(proposal.plan_id.strip())
             if not valid_plan_record(plan) or plan.character_id != character_id or plan.status != "active":
                 warnings.append("NPC 行动没有引用该人物拥有的活动计划。")
+                continue
+            if is_campaign_plan(plan):
+                warnings.append("政治计划只能由本地治理消费者执行。")
                 continue
             if is_recipe_plan(plan):
                 warnings.append("数学组合计划只能由本地求解器执行。")
