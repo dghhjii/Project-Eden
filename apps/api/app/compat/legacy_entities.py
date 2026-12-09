@@ -231,6 +231,8 @@ def validate_extension_entity_states(
     validate_opportunity(world,state)
     from app.services.oae2_order_opportunity import validate_snapshot as validate_order_opportunity
     validate_order_opportunity(world,state)
+    from app.services.oae2_batch import validate_snapshot as validate_economic_batch
+    validate_economic_batch(world,state)
     from app.services.oae2_authority import validate_snapshot as validate_authority
     validate_authority(world,state)
     from app.services.oae2_compaction import validate_snapshot as validate_compacted

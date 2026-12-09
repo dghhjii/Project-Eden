@@ -392,12 +392,27 @@ def _political_facts(world, state):
             pending_motions, pending_offers, running_campaigns)
 
 
+def _merit_totals(state):
+    """Linear aggregation: no repeated journal validation per actor/viewer."""
+    from app.services import oae2_opportunity as work, oae2_order_opportunity as orders
+    totals = Counter()
+    for (faction,actor),base in merit_bases(state).items():
+        totals[faction,actor,None] += base.points
+        for viewer,value in base.known.items():
+            totals[faction,actor,viewer] += value
+    for r in [*work.records(state),*orders.records(state)]:
+        if r.stage in {"success","failure","delivered"} and r.merit:
+            totals[r.faction,r.actor,None] += r.merit
+            for viewer in r.audience:
+                totals[r.faction,r.actor,viewer] += r.merit
+    return {key:value for key,value in totals.items() if value}
+
+
 def compact_saved_state(world, original):
     """Use the existing transaction and validated prior state, not caller totals."""
     if not needs_compaction(original):
         return original
     from app.services.npl3_spawn import project_world
-    from app.services import oae2_opportunity as work, oae2_order_opportunity as orders
     from app.services.state_transition import migrate_world_state
     from app.services.npl3_orders import validate_snapshot as validate_orders
     projected = project_world(world, original)
@@ -411,21 +426,8 @@ def compact_saved_state(world, original):
         new_world = project_world(world, state)
         if _political_facts(new_world, state) != facts:
             raise ValueError("compaction changed live organization facts")
-        before_bases, after_bases = merit_bases(original), merit_bases(state)
-        for faction, actor in set(before_bases) | set(after_bases):
-            viewers = {None}
-            for base in (before_bases.get((faction, actor)), after_bases.get((faction, actor))):
-                if base:
-                    viewers.update(base.known)
-            def raw(current, viewer):
-                return (points(current, faction, actor, viewer)
-                        + orders.earned_points(current, faction, actor, viewer)
-                        + sum(r.merit for r in work.records(current)
-                              if r.faction == faction and r.actor == actor
-                              and r.stage in {"success", "failure"}
-                              and (viewer is None or viewer in r.audience)))
-            if any(raw(original,v) != raw(state,v) for v in viewers):
-                raise ValueError("compaction changed earned or known merit")
+        if _merit_totals(original) != _merit_totals(state):
+            raise ValueError("compaction changed earned or known merit")
         if (state.faction_states != original.faction_states
                 or state.entity_attributes != original.entity_attributes):
             raise ValueError("compaction changed actual economic facts")

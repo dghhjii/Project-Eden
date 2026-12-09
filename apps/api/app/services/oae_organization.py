@@ -113,6 +113,7 @@ class OrganizationPolicy(DomainModel):
 
 class OrganizationPolicies(DomainModel):
     version: Literal[1] = 1
+    economic_batch_size: StrictInt | None = Field(default=None, ge=1, le=4)
     organizations: dict[StrictStr, OrganizationPolicy] = Field(max_length=50)
 
 

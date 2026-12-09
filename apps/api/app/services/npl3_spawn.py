@@ -298,7 +298,7 @@ def project_world(world,state):
     if any(key.startswith(PREFIX) and orgs.get(key)!=value for key,value in original.items()):
         raise ValueError("unaccepted runtime organization policy")
     if orgs:
-        mechanics[OAE]={"version":1,"organizations":{**original,**orgs}}
+        mechanics[OAE]={**existing,"organizations":{**original,**orgs}}
     updates["mechanics"]=mechanics
     projected=world.model_copy(update={"world_bible":world.world_bible.model_copy(update=updates)})
     from app.services.oae_organization import policies

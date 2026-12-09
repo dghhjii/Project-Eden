@@ -928,8 +928,8 @@ async def coordinate_turn(
         next_state = apply_mechanisms(request.world, current_state, next_state, receipts=outcome.receipts,
             scope=replay_scope or ("ephemeral","ephemeral"),phase="regular")
         next_state,_=StateTransitionService.apply_oae2_authority(request.world,current_state,next_state)
-        next_state,_=StateTransitionService.apply_oae2_order_opportunity(request.world,current_state,next_state)
-        next_state,_=StateTransitionService.apply_oae2_opportunity(request.world,current_state,next_state,
+        from app.services.oae2_batch import apply_due as apply_economic_batch
+        next_state=apply_economic_batch(request.world,current_state,next_state,
             scope=replay_scope or ("ephemeral","ephemeral"))
         next_state,_=StateTransitionService.apply_oae2_governance(request.world,current_state,next_state,
             scope=replay_scope or ("ephemeral","ephemeral"))

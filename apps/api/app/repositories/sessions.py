@@ -467,9 +467,11 @@ def append_turn(
         from app.services.oae2_campaign import validate_continuation as validate_campaign_continuation
         validate_campaign_continuation(previous_state,projected_state)
         from app.services.oae2_opportunity import validate_continuation as validate_opportunity_continuation
-        validate_opportunity_continuation(previous_state,projected_state,scope=("saved",session_id))
+        from app.services.oae2_batch import batch_limit
+        economic_limit=batch_limit(world_for_state)
+        validate_opportunity_continuation(previous_state,projected_state,scope=("saved",session_id),batch_limit=economic_limit)
         from app.services.oae2_order_opportunity import validate_continuation as validate_order_opportunity_continuation
-        validate_order_opportunity_continuation(previous_state,projected_state)
+        validate_order_opportunity_continuation(previous_state,projected_state,batch_limit=economic_limit)
         from app.services.oae2_authority import validate_continuation as validate_authority_continuation
         validate_authority_continuation(previous_state,projected_state)
         from app.services.oae2_compaction import validate_continuation as validate_compaction, compact_saved_state

@@ -15,7 +15,7 @@ KIND="oae_lifecycle"
 STATE="eden_oae2_lifecycle_receipt"
 PREFIX="oae2-org-"
 EVENT_PREFIX="oae2-life-"
-MAX_ORGS=16
+MAX_ORGS=32
 MAX_RECEIPTS=64
 OrganizationKind=Literal["organization","department","faction","alliance"]
 Operation=Literal["create","split","merge","dissolve","inherit"]
@@ -295,7 +295,7 @@ def strip_projection(world,state):
     if not (present or affiliations or projected):
         return world
     mechanics=dict(b.mechanics)
-    mechanics[OAE]={"version":1,"organizations":{k:v for k,v in raw.items() if k not in ids}}
+    mechanics[OAE]={**mechanics[OAE],"organizations":{k:v for k,v in raw.items() if k not in ids}}
     return world.model_copy(update={"world_bible":b.model_copy(update={
         "factions":[f for f in b.factions if f.id not in ids],
         "characters":[c.model_copy(update={"faction_ids":[x for x in c.faction_ids if x not in ids]})
@@ -337,7 +337,7 @@ def project(world,state):
             assignments={g["leader"]:"leader"} if g["leader"] else {}).model_dump(mode="json")
     chars=[c.model_copy(update={"faction_ids":[*c.faction_ids,
         *(key for key,g in groups.items() if c.id in g["members"])]}) for c in b.characters]
-    mechanics[OAE]={"version":1,"organizations":raw}
+    mechanics[OAE]={**mechanics[OAE],"organizations":raw}
     return world.model_copy(update={"world_bible":b.model_copy(update={"factions":factions,"characters":chars,"mechanics":mechanics})})
 
 
