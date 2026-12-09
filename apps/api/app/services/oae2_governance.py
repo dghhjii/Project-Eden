@@ -469,7 +469,11 @@ def autonomous_candidate(world,previous,state):
                 score=ambition+max(0,-_trust(state,actor,incumbent))+p.offices[office].rank
                 if score<=0:
                     continue
-                proposer=actor if rule.mode!="appointment" else incumbent
+                # An appointer must evaluate their own interest. Never turn
+                # another actor's rivalry into the incumbent's consent.
+                if rule.mode=="appointment":
+                    continue
+                proposer=actor
                 if proposer==player or dead(world,state,proposer):
                     continue
                 cmd=("transfer",(fid,incumbent,actor))
