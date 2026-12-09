@@ -37,7 +37,16 @@ def organization_view(world, state, faction_id):
     known = [e for e in state.events if (e.actor_ref == ref or ref in e.target_refs) and player in e.known_by_character_ids]
     from app.services.oae2_membership import active_support,active_alliances
     from app.services.oae2_opportunity import merit
-    return {**({"known_merit":{x:merit(state,faction_id,x,viewer=player) for x in sorted(members)}}
+    authority_view={}
+    if configured[faction_id].institution:
+        from app.services.oae2_authority import control_profile
+        authority_view={"own_authority":{action:control_profile(world,state,faction_id,player,action)
+            for action in configured[faction_id].offices[offices[player]].actions} if player in offices else {}}
+        # A view of one's own authority cannot disclose an unknown delegate.
+        for profile in authority_view["own_authority"].values():
+            if profile["exclusive_controller"]!=player:
+                profile.pop("exclusive_controller")
+    return {**authority_view,**({"known_merit":{x:merit(state,faction_id,x,viewer=player) for x in sorted(members)}}
                if configured[faction_id].merit else {}),
             "known_supporters":list(active_support(world,state,faction_id,viewer=player)),
             "known_allies":[next(f.name for f in world.world_bible.factions if f.id==other)
@@ -180,6 +189,12 @@ def render_view(view):
         lines.append("本人已知的私下支持："+str(len(view["known_supporters"]))+"人。")
     if view.get("known_allies"):
         lines.append("本人已知的有效联盟："+ "、".join(view["known_allies"])+"。")
+    if view.get("own_authority"):
+        lines.append("本人制度权限："+"、".join(f"{action}：名义有权，实际{'可行使' if p['effective_authority'] else '受限'}"
+            for action,p in view["own_authority"].items()))
+        for action,p in view["own_authority"].items():
+            if p["debit_limits"] is not None:
+                lines.append(f"{action}单次支出上限："+"、".join(f"{k} {v}" for k,v in p["debit_limits"].items()))
     if view.get("known_merit"):
         lines.append("已知个人功绩："+"、".join(f"{actor} {points:+d}" for actor,points in view["known_merit"].items()))
     lines.extend(view["known_events"] or ["暂无本人已知的组织事件。"])
@@ -193,7 +208,8 @@ def command_choices(world, state, *, faction_id=None):
     from app.schemas import Choice
     from app.services.oae2_membership import player_choices
     from app.services.oae2_governance import player_choices as governance_choices
-    choices = governance_choices(world,state)+player_choices(world,state)
+    from app.services.oae2_authority import player_choices as authority_choices
+    choices = governance_choices(world,state)+player_choices(world,state)+authority_choices(world,state)
     for fid in sorted(policies(world)):
         if faction_id is not None and fid != faction_id:
             continue
