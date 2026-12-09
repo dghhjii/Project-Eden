@@ -77,7 +77,7 @@ def test_real_saved_http_repeated_opening_reset_and_actor_isolation(offline):
         assert all(not meta["source_event_ids"] or set(meta["source_event_ids"])<={e.id for e in restored.events}
             for meta in metadata.values())
         messages=build_story_messages(GameTurnRequest(world=world,world_state=restored,player_action="观察"))
-        dynamic=json.loads(messages[2]["content"].split("\\n",1)[1])
+        dynamic=json.loads(messages[2]["content"].split("\n",1)[1])
         assert {item["character_id"] for item in dynamic["previous_timeline_memories_by_owner"]}=={"mira"}
         assert "hidden-loop" not in messages[1]["content"]
         assert offline.post(path+"/turns",json={"player_action":"练习","request_id":f"loop-{index}"}).status_code==409
