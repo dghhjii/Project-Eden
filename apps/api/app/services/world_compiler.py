@@ -100,6 +100,8 @@ def _normalize_world(world: WorldDefinition) -> WorldDefinition:
     bible.central_premise = bible.central_premise.strip() or world.premise
     from app.services.oae_organization import CONFIG as OAE_CONFIG, policies as oae_policies
     organization_config = bible.mechanics.get(OAE_CONFIG)
+    from app.services.oae2_lifecycle import CONFIG as LIFECYCLE_CONFIG
+    lifecycle_config=bible.mechanics.get(LIFECYCLE_CONFIG)
     organization_members = {}
     if OAE_CONFIG in bible.mechanics:
         organization_members = {fid: sorted(ch.id for ch in bible.characters if fid in ch.faction_ids)
@@ -113,6 +115,8 @@ def _normalize_world(world: WorldDefinition) -> WorldDefinition:
         bible.mechanics = profile.rule_package.model_dump(mode="json")
     if organization_config is not None:
         bible.mechanics[OAE_CONFIG] = organization_config
+    if lifecycle_config is not None:
+        bible.mechanics[LIFECYCLE_CONFIG]=lifecycle_config
 
     collections = [
         (bible.rules, "rule", "title"),
@@ -396,6 +400,8 @@ async def compile_world_candidate(request: WorldCompileRequest) -> CompilationCa
                     # or numerical organization templates. Manual review owns them.
                     from app.services.oae_organization import CONFIG as OAE_CONFIG
                     mechanics.pop(OAE_CONFIG, None)
+                    from app.services.oae2_lifecycle import CONFIG as LIFECYCLE_CONFIG
+                    mechanics.pop(LIFECYCLE_CONFIG,None)
                 actions = mechanics.get("actions") if isinstance(mechanics, dict) else None
                 if isinstance(actions, dict):
                     from app.services.opportunity_rules import rule_id, decline_rule_id
