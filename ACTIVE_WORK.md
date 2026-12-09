@@ -1,10 +1,10 @@
 # Project Eden — ACTIVE_WORK
 
-## 2026-12-09 — URS R05E MULTILEVEL GOVERNANCE AND DELEGATION / TARGETED_PASS
-- 用户确认直接补齐通用多主体初始权益、动态多职位治理、跨组织委派与利益责任。原 URS 分支 `urs/rights-governance-20261209`，未合并 main、未全量。形成明确审核的初始共同持有（例70/30），设立方实际资源投入；共同持有为审核授予，不强制共同持有人出资。
-- 动态组织继承审核职位、上级权利人选任治理席位、席位独立选任执行人员。D04 支持源组织真实成员跨组织提名，独立候选同意及加权表决后原子登记；委派来源进入既有回放/压缩基线；撤任终止责任。NPC 真实投票、OAE 工作与交换效用考虑委派方；授权监督仅呈现当前席位及已知功绩，不读取私人关系或未知账本。不实现自动奖金、任意共同融资或全行为效用覆盖。
-- 已核实 [CI 48291632724](https://github.com/dghhjii/Project-Eden/actions/runs/48291632724) job 148260367300，候选 `b4dd96a7b406ca51832a9f94e990fa5ffce10d9e` 142 passed / 0 failed / 1 warning，30.08s。企业/朝堂/宗门真实任命、拒绝、董事会任命执行负责人、撤换及委派效用测试通过。
-- 最新生产/测试候选 `4d03fedbc9de1e09b5904f0db96ad5afe59f6e34`，新增监督查询、实际保存与临时 HTTP、真实 D10 基线压缩验证，[CI 48291956939](https://github.com/dghhjii/Project-Eden/actions/runs/48291956939) job 148261469834：144 passed / 0 failed / 1 warning，27.90s，已通过。后续仅文档提交。R05E 有界范围冻结，待用户同意全量验收。详见 [URS_ARCHITECTURE](docs/URS_ARCHITECTURE.md) R05E 节。
+## 2026-12-09 — URS R01–R05E READY_FOR_ACCEPTANCE
+- 用户要求全部完成；本次按已冻结通用 URS 范围进入统一正式全量验收。唯一开发分支 `urs/rights-governance-20261209`，main 基线 `1a844ff6a1a0578efad891e0f3671ec21bba159d`；compare 确认开发分支无落后。最近生产/测试候选 `4d03fedbc9de1e09b5904f0db96ad5afe59f6e34`，[专项 CI 48291956939](https://github.com/dghhjii/Project-Eden/actions/runs/48291956939) job 148261469834，144 passed / 0 failed / 1 warning，27.90s。后续为文档修改，统一入口已登记 AME→URS→WCS→UI2→F10。
+- 冻结契约见 [URS_ARCHITECTURE](docs/URS_ARCHITECTURE.md)：权益与资源结算、通用动态机会、跨题材多主体初始权益、多层治理、跨组织委派、实际 NPC 利益决策、监督及存档恢复。共同持有不强制共同出资；动态权益机会有界；委派责任不是无条件服从、不覆盖全部剧情行为、不新增自动奖惩；不接真实 provider/玩家存档。WCS 自动构筑及 UI2 展示下游，不在本阶段提前实施。
+- 下一动作：以本提交后的准确 PR head 启动现有 CI 全量（API 全套 pytest、Web typecheck/unit/review/product-flow/build、Windows 启动与恢复），核对实际 PR 测试树、三个 job 的结论与日志；失败先修复真实问题，按 G06 复验。通过且树一致后合并 main、更新正式状态，再进入 WCS。当前尚无全量通过结论，不得预先标记 COMPLETED。
+
 
 ## 2026-12-09 — URS R05 GENERAL INSTITUTION AUTONOMY / TARGETED_PASS
 - 用户要求恢复通用抽象原则，R05 改为动态权益与制度自治。继续唯一分支 `urs/rights-governance-20261209`，不改 main、不全量验收、不提前 WCS/UI2。
