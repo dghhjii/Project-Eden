@@ -48,7 +48,9 @@ def organization_view(world, state, faction_id):
                 profile.pop("exclusive_controller")
             # Incoming private trust is not necessarily known by its target.
             profile.pop("subordinate_count",None)
-    return {**authority_view,**({"known_merit":{x:merit(state,faction_id,x,viewer=player) for x in sorted(members)}}
+    from app.services.ame_market import organization_markets
+    markets=organization_markets(world,state,faction_id,player) if manage else []
+    return {**({"markets":markets} if markets else {}),**authority_view,**({"known_merit":{x:merit(state,faction_id,x,viewer=player) for x in sorted(members)}}
                if configured[faction_id].merit else {}),
             "known_supporters":list(active_support(world,state,faction_id,viewer=player)),
             "known_allies":[next(f.name for f in world.world_bible.factions if f.id==other)
@@ -199,6 +201,11 @@ def render_view(view):
                 lines.append(f"{action}单次支出上限："+"、".join(f"{k} {v}" for k,v in p["debit_limits"].items()))
     if view.get("known_merit"):
         lines.append("已知个人功绩："+"、".join(f"{actor} {points:+d}" for actor,points in view["known_merit"].items()))
+    for market in view.get("markets",[]):
+        lines.append(f"市场：{market['name']}｜{market['resource']}参考价{market['price']}" + (f"｜{market['phase']}" if market['phase'] else ""))
+        if market['own_trade']:
+            t=market['own_trade']
+            lines.append(f"已知本期交易：{'出售' if t['side']=='sell' else '采购'}{t['quantity']}，净价值{t['net']}，功绩{t['points']}。")
     lines.extend(view["known_events"] or ["暂无本人已知的组织事件。"])
     return "\n".join(lines)
 

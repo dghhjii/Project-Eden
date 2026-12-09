@@ -1,4 +1,4 @@
-"""AME E01/E02: reviewed aggregate markets, spot settlement and self-use.
+"""AME E01–E04: reviewed aggregate markets, spot settlement and feedback.
 
 One market entity represents one commodity in one economic region. It owns
 only its background pool, not any organization account or inventory. All
@@ -32,6 +32,20 @@ class Trader(DomainModel):
     quantity: StrictInt = Field(ge=1, le=100)
     stock_target: StrictInt = Field(default=0, ge=0, le=100)
     limit_price: StrictInt = Field(ge=1, le=10**7)
+    # Optional autonomous candidate: seller's reviewed unit cost or buyer's
+    # reviewed unit use value. No merit for mere offers or ordinary transfers.
+    unit_value: StrictInt | None = Field(default=None, ge=0, le=10**7)
+    alternates: list[StrictStr] = Field(default_factory=list, max_length=3)
+    report_to: list[StrictStr] = Field(default_factory=list, max_length=4)
+    location_id: StrictStr | None = Field(default=None, min_length=1, max_length=64)
+
+    @model_validator(mode="after")
+    def candidate_rules(self):
+        if (len(set([self.actor,*self.alternates]))!=1+len(self.alternates)
+                or len(set(self.report_to))!=len(self.report_to)
+                or self.unit_value is None and (self.alternates or self.report_to or self.location_id)):
+            raise ValueError("invalid autonomous market representatives")
+        return self
 
 
 class CashFlow(DomainModel):
@@ -41,6 +55,7 @@ class CashFlow(DomainModel):
     amount: StrictInt = Field(default=0, ge=0, le=MAX_AMOUNT)
     units: StrictInt = Field(default=1, ge=1, le=MAX_AMOUNT)
     rate_bp: StrictInt = Field(default=0, ge=0, le=10000)
+    employment_scaled: Literal[False,True] = False
 
     @model_validator(mode="after")
     def fixed_or_rate(self):
@@ -79,6 +94,50 @@ class Background(DomainModel):
         return self
 
 
+class SupplyShock(DomainModel):
+    start: StrictInt = Field(ge=1)
+    end: StrictInt = Field(ge=1)
+    production_bp: StrictInt = Field(ge=0, le=20000)
+
+    @model_validator(mode="after")
+    def interval(self):
+        if self.end<self.start:
+            raise ValueError("invalid supply shock interval")
+        return self
+
+
+class MacroPolicy(DomainModel):
+    initial_capacity_bp: StrictInt = Field(default=10000, ge=0, le=20000)
+    min_capacity_bp: StrictInt = Field(default=2000, ge=0, le=20000)
+    max_capacity_bp: StrictInt = Field(default=20000, ge=0, le=20000)
+    step_bp: StrictInt = Field(default=2000, ge=1, le=10000)
+    investment_delay: StrictInt = Field(default=2, ge=1, le=12)
+    demand_floor_bp: StrictInt = Field(default=3000, ge=0, le=10000)
+    employment_step_bp: StrictInt = Field(default=2000, ge=1, le=10000)
+    # A prior real shortage in a configured upstream market limits current
+    # productivity. This is a lagged aggregate input index, not a second stock.
+    dependencies: list[StrictStr] = Field(default_factory=list, max_length=4)
+    shocks: list[SupplyShock] = Field(default_factory=list, max_length=12)
+
+    @model_validator(mode="after")
+    def bounds(self):
+        if (not self.min_capacity_bp<=self.initial_capacity_bp<=self.max_capacity_bp
+                or len(set(self.dependencies))!=len(self.dependencies)):
+            raise ValueError("invalid macro capacity or dependencies")
+        ordered=sorted(self.shocks,key=lambda s:s.start)
+        if any(a.end>=b.start for a,b in zip(ordered,ordered[1:])):
+            raise ValueError("overlapping supply shocks")
+        return self
+
+
+class ImportRoute(DomainModel):
+    source: StrictStr = Field(min_length=1, max_length=64)
+    quantity: StrictInt = Field(ge=1, le=MAX_AMOUNT)
+    target_stock: StrictInt = Field(ge=1, le=MAX_AMOUNT)
+    source_reserve: StrictInt = Field(default=0, ge=0, le=MAX_AMOUNT)
+    max_price: StrictInt = Field(ge=1, le=10**7)
+
+
 class Market(DomainModel):
     market_type: Literal["internal", "external"] = "internal"
     resource: StrictStr = Field(min_length=1, max_length=64)
@@ -97,6 +156,8 @@ class Market(DomainModel):
     traders: list[Trader] = Field(default_factory=list, max_length=MAX_PARTIES)
     cash_flows: list[CashFlow] = Field(default_factory=list, max_length=MAX_PARTIES)
     background: Background | None = None
+    macro: MacroPolicy | None = None
+    imports: list[ImportRoute] = Field(default_factory=list, max_length=8)
 
     @model_validator(mode="after")
     def limits(self):
@@ -105,7 +166,10 @@ class Market(DomainModel):
                 or self.market_type == "internal" and (self.external_cash or self.external_stock)
                 or (self.traders or self.cash_flows) and self.cash_attribute is None
                 or len({x.faction for x in self.traders}) != len(self.traders)
-                or len({x.faction for x in self.cash_flows}) != len(self.cash_flows)):
+                or len({x.faction for x in self.cash_flows}) != len(self.cash_flows)
+                or len({x.source for x in self.imports})!=len(self.imports)
+                or any(x.target_stock>self.stock_capacity for x in self.imports)
+                or self.macro is None and any(x.employment_scaled for x in self.cash_flows)):
             raise ValueError("invalid reviewed market boundaries")
         return self
 
@@ -113,6 +177,51 @@ class Market(DomainModel):
 class Change(DomainModel):
     goods: StrictInt = Field(default=0, ge=-100, le=100)
     cash: StrictInt = Field(default=0, ge=-2*MAX_AMOUNT, le=2*MAX_AMOUNT)
+
+
+class Transfer(DomainModel):
+    quantity: StrictInt = Field(ge=1, le=MAX_AMOUNT)
+    price: StrictInt = Field(ge=1, le=10**7)
+
+
+class Trade(DomainModel):
+    actor: StrictStr
+    side: Literal["sell","buy"]
+    quantity: StrictInt = Field(ge=1,le=100)
+    net: StrictInt = Field(default=0,ge=-MAX_AMOUNT,le=MAX_AMOUNT)
+    points: StrictInt = Field(default=0,ge=-100,le=100)
+    audience: list[StrictStr] = Field(min_length=1,max_length=5)
+
+
+class MeritTotal(DomainModel):
+    faction: StrictStr
+    actor: StrictStr
+    points: StrictInt = Field(ge=-10**15,le=10**15)
+    known: dict[StrictStr,StrictInt] = Field(default_factory=dict,max_length=5)
+
+
+class MacroCursor(DomainModel):
+    capacity_bp: StrictInt = Field(ge=0,le=20000)
+    employment_bp: StrictInt = Field(ge=0,le=10000)
+    pending_target_bp: StrictInt | None = Field(default=None,ge=0,le=20000)
+    pending_period: StrictInt | None = Field(default=None,ge=1)
+    phase: Literal["balanced","shortage","overproduction","recession","recovery"] = "balanced"
+
+    @model_validator(mode="after")
+    def pending(self):
+        if (self.pending_target_bp is None)!=(self.pending_period is None):
+            raise ValueError("incomplete capacity commitment")
+        return self
+
+
+class MacroPeriod(DomainModel):
+    capacity_bp: StrictInt = Field(ge=0,le=20000)
+    employment_bp: StrictInt = Field(ge=0,le=10000)
+    demand: StrictInt = Field(ge=0,le=MAX_AMOUNT)
+    shock_bp: StrictInt = Field(ge=0,le=20000)
+    input_bp: StrictInt = Field(ge=0,le=10000)
+    payroll_due: StrictInt = Field(default=0,ge=0,le=MAX_PARTIES*MAX_AMOUNT)
+    payroll_paid: StrictInt = Field(default=0,ge=0,le=MAX_PARTIES*MAX_AMOUNT)
 
 
 class Period(DomainModel):
@@ -141,6 +250,10 @@ class Period(DomainModel):
     consumed: StrictInt = Field(default=0, ge=0, le=MAX_AMOUNT)
     unmet: StrictInt = Field(default=0, ge=0, le=MAX_AMOUNT)
     changes: dict[str, Change] = Field(default_factory=dict, max_length=2*MAX_PARTIES+1)
+    macro: MacroPeriod | None = None
+    imports: dict[str, Transfer] = Field(default_factory=dict,max_length=8)
+    exports: dict[str, Transfer] = Field(default_factory=dict,max_length=MAX_MARKETS)
+    trades: dict[str, Trade] = Field(default_factory=dict,max_length=MAX_PARTIES)
 
 
 class Pool(DomainModel):
@@ -152,6 +265,8 @@ class Pool(DomainModel):
     external_cash_total: StrictInt = Field(default=0, ge=0, le=10**18)
     external_stock_total: StrictInt = Field(default=0, ge=0, le=10**18)
     last: Period | None = None
+    macro: MacroCursor | None = None
+    merit: dict[str, MeritTotal] = Field(default_factory=dict,max_length=4*MAX_PARTIES)
 
 
 def _account(world, spec):
@@ -195,17 +310,34 @@ def configurations(world):
             if (person.name == world.protagonist_name or person.simulation_tier == "background"
                     or b.faction not in person.faction_ids):
                 raise ValueError("market standing representative must be a named non-player member")
+            if isinstance(b,Trader):
+                if (any(a not in people or people[a].name==world.protagonist_name
+                            or people[a].simulation_tier=="background" or b.faction not in people[a].faction_ids
+                            for a in b.alternates)
+                        or any(a not in people or b.faction not in people[a].faction_ids for a in b.report_to)
+                        or b.location_id is not None and not any(l.id==b.location_id for l in world.world_bible.locations)):
+                    raise ValueError("unbound autonomous market candidates or reports")
             if not isinstance(b, CashFlow) and spec.resource not in factions[b.faction].resources:
                 raise ValueError("market resource not in canonical faction inventory")
         # The account schema participates in the binding, just as in NPL3 orders.
         fp = digest([e.model_dump(mode="json"), account.model_dump(mode="json") if account else None])
         result[e.ref.id] = (e, spec, account, fp)
+    for key,(_,spec,_,_) in result.items():
+        if spec.macro and any(dep not in result or dep==key for dep in spec.macro.dependencies):
+            raise ValueError("unbound upstream market")
+        for route in spec.imports:
+            src=result.get(route.source)
+            if (src is None or route.source==key or src[1].resource!=spec.resource
+                    or src[1].cash_attribute!=spec.cash_attribute or route.source_reserve>src[1].stock_capacity):
+                raise ValueError("incompatible physical market import")
     return result
 
 
 def _initial(spec, fp):
     return Pool(fingerprint=fp, cash=spec.initial_cash, stock=spec.initial_stock,
-                reserve=spec.background.initial_reserve if spec.background else 0, price=spec.base_price)
+                reserve=spec.background.initial_reserve if spec.background else 0, price=spec.base_price,
+                macro=MacroCursor(capacity_bp=spec.macro.initial_capacity_bp,
+                    employment_bp=min(10000,spec.macro.initial_capacity_bp)) if spec.macro else None)
 
 
 def _store(state, entity, pool):
@@ -241,6 +373,24 @@ def _pool(state,e,spec,fp):
             raise ValueError("unsettled market must equal initial endowment")
         return p
     r=p.last
+    if (p.macro is None)!=(spec.macro is None) or (r.macro is None)!=(spec.macro is None):
+        raise ValueError("macro binding mismatch")
+    if spec.macro:
+        m=spec.macro
+        if (not m.min_capacity_bp<=p.macro.capacity_bp<=m.max_capacity_bp
+                or p.macro.capacity_bp!=r.macro.capacity_bp or p.macro.employment_bp!=r.macro.employment_bp
+                or p.macro.pending_target_bp is not None and not m.min_capacity_bp<=p.macro.pending_target_bp<=m.max_capacity_bp
+                or p.macro.pending_period is not None and p.macro.pending_period<=r.period
+                or r.macro.payroll_paid>r.macro.payroll_due or r.macro.demand!=_macro_demand(spec,r.macro.employment_bp)
+                or r.macro.shock_bp!=_shock(spec,r.period)):
+            raise ValueError("invalid macro cursor")
+    _validate_merit(spec,p)
+    if not set(r.imports)<={x.source for x in spec.imports}:
+        raise ValueError("unreviewed import")
+    imported=sum(t.quantity for t in r.imports.values())
+    exported=sum(t.quantity for t in r.exports.values())
+    import_cost=sum(t.quantity*t.price for t in r.imports.values())
+    export_income=sum(t.quantity*t.price for t in r.exports.values())
     tax=spec.background.tax if spec.background else None
     parties={x.faction for x in [*spec.traders,*spec.cash_flows,*([tax] if tax else [])]}
     if (r.period>_period(spec,state) or r.turn>state.turn_index
@@ -248,17 +398,17 @@ def _pool(state,e,spec,fp):
             or p.external_cash_total<r.external_cash or p.external_stock_total<r.external_stock
             or spec.market_type=="internal" and (p.external_cash_total or p.external_stock_total)
             or r.cash_paid>r.cash_due or r.tax_paid>r.tax_due
-            or r.bought>r.offered or r.consumed+r.unmet!=spec.demand
+            or r.bought>r.offered or r.consumed+r.unmet!=(r.macro.demand if r.macro else spec.demand)
             or p.price!=_quote(spec,r.quote_demand,r.quote_supply)
-            or p.cash!=r.opening_cash+r.external_cash-sum(c.cash for c in r.changes.values())
-            or p.stock!=r.opening_stock+r.external_stock+r.surplus+r.bought-r.sold-r.consumed
+            or p.cash!=r.opening_cash+r.external_cash+export_income-import_cost-sum(c.cash for c in r.changes.values())
+            or p.stock!=r.opening_stock+r.external_stock+imported-exported+r.surplus+r.bought-r.sold-r.consumed
             or sum(c.goods for c in r.changes.values())!=r.tax_paid+r.sold-r.bought
             or p.reserve!=r.opening_reserve-r.seed_used+r.harvest-r.household_used-r.tax_paid-r.surplus-r.overflow):
         raise ValueError("market accounting invariant")
     if spec.background:
         b=spec.background
         expected_seed=min(r.opening_reserve,b.seed_need)
-        expected_harvest=b.production*expected_seed//b.seed_need if b.seed_need else b.production
+        expected_harvest=_harvest(b,expected_seed,r.macro)
         expected_tax=0 if tax is None else tax.amount or expected_harvest*tax.rate_bp//10000
         if (r.seed_used!=expected_seed or r.harvest!=expected_harvest
                 or r.household_used+r.household_shortfall!=b.self_use or r.tax_due!=expected_tax):
@@ -273,9 +423,24 @@ def validate_snapshot(world,state):
     rows=[r for r in state.entity_states if r.ref.kind==KIND or CONFIG in r.components or STATE in r.components]
     if len(rows)!=len(entries) or any(r.ref.kind!=KIND or r.ref.id not in entries for r in rows):
         raise ValueError("unbound market pool")
-    for e,spec,_,fp in entries.values():
-        p=_pool(state,e,spec,fp)
+    pools={key:_pool(state,e,spec,fp) for key,(e,spec,_,fp) in entries.items()}
+    for key,(e,spec,_,fp) in entries.items():
+        p=pools[key]
         if p.last is not None:
+            for source,t in p.last.imports.items():
+                route=next(x for x in spec.imports if x.source==source)
+                if t.quantity>route.quantity or t.price>route.max_price:
+                    raise ValueError("import exceeds reviewed route")
+                other=pools[source].last
+                if other is None or other.turn<p.last.turn or other.turn==p.last.turn and other.exports.get(key)!=t:
+                    raise ValueError("unpaired market import")
+            for dest,t in p.last.exports.items():
+                if dest not in pools or not any(x.source==key and t.quantity<=x.quantity and t.price<=x.max_price
+                        for x in entries[dest][1].imports):
+                    raise ValueError("unreviewed market export")
+                other=pools[dest].last
+                if other is None or other.turn<p.last.turn or other.turn==p.last.turn and other.imports.get(key)!=t:
+                    raise ValueError("unpaired market export")
             eid=_event_id(world,e,p.last.period)
             hits=[ev for ev in state.events if ev.id==eid]
             if (hits and (len(hits)!=1 or hits[0].actor_ref!=e.ref or hits[0].turn_index!=p.last.turn
@@ -372,12 +537,223 @@ def _shares(amount,limits):
     return {x.claimant_key.split(":",1)[1]:x.granted_ticks for x in result.shares if x.granted_ticks}
 
 
-def _settle(world,previous,state,e,spec,account,fp,*,emit):
+def _macro_demand(spec,employment):
+    floor=spec.macro.demand_floor_bp
+    return spec.demand*(floor+(10000-floor)*employment//10000)//10000
+
+
+def _shock(spec,period):
+    return next((s.production_bp for s in spec.macro.shocks if s.start<=period<=s.end),10000)
+
+
+def _harvest(b,seed,macro):
+    raw=b.production*seed//b.seed_need if b.seed_need else b.production
+    return min(MAX_AMOUNT,raw*macro.capacity_bp*macro.shock_bp*macro.input_bp//10**12) if macro else raw
+
+
+def _begin_macro(spec,p,period,prior):
+    m=spec.macro
+    if m is None:
+        return None
+    c=p.macro
+    if c.pending_period is not None and c.pending_period<=period:
+        c.capacity_bp=c.pending_target_bp
+        c.pending_period=c.pending_target_bp=None
+    # Aggregate employment reacts to the last real cash/payroll shortfall
+    # and inventory pressure; no person-level hiring or cash minting.
+    target=min(10000,c.capacity_bp)
+    old=p.last
+    if old and old.macro:
+        if old.macro.payroll_due:
+            target=min(target,10000*old.macro.payroll_paid//old.macro.payroll_due)
+        if c.phase in ("overproduction","recession"):
+            target=min(target,max(0,c.employment_bp-m.employment_step_bp))
+    c.employment_bp=max(c.employment_bp-m.employment_step_bp,min(c.employment_bp+m.employment_step_bp,target))
+    input_bp=10000
+    for dep in m.dependencies:
+        last=prior[dep].last
+        if last and last.consumed+last.unmet:
+            input_bp=min(input_bp,10000*last.consumed//(last.consumed+last.unmet))
+    return MacroPeriod(capacity_bp=c.capacity_bp,employment_bp=c.employment_bp,
+        demand=_macro_demand(spec,c.employment_bp),shock_bp=_shock(spec,period),input_bp=input_bp)
+
+
+def _end_macro(spec,p,r):
+    if r.macro is None:
+        return
+    m,c=spec.macro,p.macro
+    old_phase=c.phase
+    excess=(r.offered>r.bought or p.stock>max(1,r.macro.demand)
+            or r.overflow>0)
+    wage_gap=r.macro.payroll_paid<r.macro.payroll_due
+    shortage=r.unmet>0 or r.household_shortfall>0
+    if wage_gap or (c.employment_bp<5000 and (excess or r.macro.demand<spec.demand)):
+        c.phase="recession"
+    elif excess:
+        c.phase="overproduction"
+    elif shortage:
+        c.phase="shortage"
+    elif old_phase in ("recession","overproduction"):
+        c.phase="recovery"
+    else:
+        c.phase="balanced"
+    if c.pending_period is None:
+        # Don't cancel in-flight capacity decisions on a new price signal.
+        # A supply shock is not automatically treated as profitable expansion.
+        delta=(-m.step_bp if excess or wage_gap else
+               m.step_bp if shortage and not r.household_shortfall and r.macro.shock_bp>=10000
+               and r.macro.input_bp==10000 and r.quote_demand>r.quote_supply else 0)
+        target=max(m.min_capacity_bp,min(m.max_capacity_bp,c.capacity_bp+delta))
+        if target!=c.capacity_bp:
+            c.pending_target_bp=target
+            c.pending_period=r.period+m.investment_delay
+
+
+def _route_plan(entries,prior,due):
+    # One sorted pass with finite actual pool balances; both endpoint
+    # clocks must be due. No implicit transport or cross-currency conversion.
+    stock={k:p.stock for k,p in prior.items()}
+    cash={k:p.cash for k,p in prior.items()}
+    inbound={k:{} for k in entries}
+    outbound={k:{} for k in entries}
+    for dest in sorted(due):
+        spec=entries[dest][1]
+        for route in sorted(spec.imports,key=lambda x:x.source):
+            src=route.source
+            if src not in due:
+                continue
+            source=entries[src][1]
+            price=prior[src].price
+            if price>route.max_price:
+                continue
+            n=min(route.quantity,max(0,stock[src]-route.source_reserve),
+                  max(0,route.target_stock-stock[dest]),spec.stock_capacity-stock[dest],
+                  cash[dest]//price,(source.cash_capacity-cash[src])//price)
+            if n<=0:
+                continue
+            t=Transfer(quantity=n,price=price)
+            inbound[dest][src]=t
+            outbound[src][dest]=t
+            stock[src]-=n
+            stock[dest]+=n
+            cash[dest]-=n*price
+            cash[src]+=n*price
+    return inbound,outbound
+
+
+def _merit_key(faction,actor):
+    return digest([faction,actor])[:40]
+
+
+def _validate_merit(spec,p):
+    traders={t.faction:t for t in spec.traders}
+    for fid,trade in p.last.trades.items():
+        t=traders.get(fid)
+        if (t is None or trade.actor not in {t.actor,*t.alternates} or trade.side!=t.side
+                or trade.quantity>t.quantity or trade.audience!=sorted(set(trade.audience))
+                or trade.actor not in trade.audience or not set(trade.audience)<={trade.actor,*t.report_to}
+                or trade.net!=(trade.quantity*((p.price-t.unit_value) if t.side=="sell" else (t.unit_value-p.price))
+                    if t.unit_value is not None else 0)
+                or trade.points and (t.unit_value is None or trade.net<=0)):
+            raise ValueError("invalid accepted market trade")
+    if p.last.trades and (sum(t.quantity for t in p.last.trades.values() if t.side=="sell")!=p.last.bought
+            or sum(t.quantity for t in p.last.trades.values() if t.side=="buy")!=p.last.sold):
+        raise ValueError("market trade quantity mismatch")
+    for key,record in p.merit.items():
+        t=traders.get(record.faction)
+        if (t is None or t.unit_value is None or record.actor not in {t.actor,*t.alternates}
+                or key!=_merit_key(record.faction,record.actor) or record.known.get(record.actor)!=record.points
+                or record.points<0 or not set(record.known)<={record.actor,*t.report_to}
+                or any(not 0<=x<=record.points for x in record.known.values())):
+            raise ValueError("invalid market earned merit base")
+
+
+def earned_points(state,faction,actor,viewer=None):
+    # Latest cumulative signed credit, not an unbounded journal or a new
+    # mutable reputation attribute. OAE merit remains the sole score consumer.
+    key=_merit_key(faction,actor)
+    points=0
+    for row in state.entity_states:
+        if row.ref.kind!=KIND or STATE not in row.components:
+            continue
+        raw=row.components[STATE].data.get("merit",{}).get(key)
+        if raw is not None:
+            m=MeritTotal.model_validate(raw)
+            if (m.faction,m.actor)==(faction,actor):
+                points+=m.points if viewer is None else m.known.get(viewer,0)
+    return points
+
+
+def _representatives(world,previous,state,e,t,committed):
+    candidates=[]
+    for a in [t.actor,*t.alternates]:
+        b=t.model_copy(update={"actor":a})
+        if t.unit_value is not None:
+            if a in committed:
+                continue
+            if t.location_id is not None:
+                from app.services.oae2_lifecycle import _location
+                if _location(world,state,a)!=t.location_id:
+                    continue
+        if _eligible(world,previous,state,e,b,{}):
+            candidates.append(b)
+    return candidates
+
+
+def _choose(world,previous,state,e,candidates,maximum,key,price,side):
+    from app.services.oae_local_decision import _utility
+    from app.services.oae_organization import policies
+    options=[]
+    for b in candidates:
+        qty=_permitted_quantity(world,previous,state,e,b,maximum,key,price if side=="buy" else 1)
+        if not qty:
+            continue
+        if b.unit_value is None:
+            return b,qty
+        net=qty*(price-b.unit_value if side=="sell" else b.unit_value-price)
+        if net<=0:
+            continue
+        person=next(c for c in world.world_bible.characters if c.id==b.actor)
+        score=_utility(person,state,policies(world)[b.faction].decision,"trade",net)
+        if score>0:
+            options.append((-score,-qty,b.actor,b))
+    if not options:
+        return None,0
+    _,negative,_,b=min(options,key=lambda x:x[:3])
+    return b,-negative
+
+
+def _credit_trade(world,state,p,r,t,quantity):
+    from app.services.oae_organization import policies, organization_roster
+    from app.services.npl3_life import dead
+    net=quantity*(p.price-t.unit_value if t.side=="sell" else t.unit_value-p.price) if t.unit_value is not None else 0
+    rule=policies(world)[t.faction].merit
+    audience={t.actor}
+    if t.unit_value is not None and rule and rule.report_to_members:
+        members,_=organization_roster(world,state,t.faction)
+        audience.update(a for a in t.report_to if a in members and not dead(world,state,a))
+    points=min(100,max(0,net)//rule.value_per_point) if rule and t.unit_value is not None else 0
+    r.trades[t.faction]=Trade(actor=t.actor,side=t.side,quantity=quantity,net=net,points=points,audience=sorted(audience))
+    if points:
+        key=_merit_key(t.faction,t.actor)
+        total=p.merit.get(key) or MeritTotal(faction=t.faction,actor=t.actor,points=0)
+        total.points+=points
+        for a in audience:
+            total.known[a]=total.known.get(a,0)+points
+        p.merit[key]=total
+
+
+def _settle(world,previous,state,e,spec,account,fp,*,emit,prior,imports,exports,committed):
     p=_pool(state,e,spec,fp)
     period=_period(spec,state)
     if period<=_period(spec,previous) or p.last is not None and period<=p.last.period:
         return
-    r=Period(period=period,turn=state.turn_index,opening_cash=p.cash,opening_stock=p.stock,opening_reserve=p.reserve)
+    r=Period(period=period,turn=state.turn_index,opening_cash=p.cash,opening_stock=p.stock,opening_reserve=p.reserve,
+             imports=imports,exports=exports)
+    r.macro=_begin_macro(spec,p,period,prior)
+    demand=r.macro.demand if r.macro else spec.demand
+    p.stock+=sum(t.quantity for t in imports.values())-sum(t.quantity for t in exports.values())
+    p.cash+=sum(t.quantity*t.price for t in exports.values())-sum(t.quantity*t.price for t in imports.values())
     # External flows are explicit finite sources; internal markets never mint cash.
     r.external_cash=min(spec.external_cash,spec.cash_capacity-p.cash)
     r.external_stock=min(spec.external_stock,spec.stock_capacity-p.stock)
@@ -388,7 +764,7 @@ def _settle(world,previous,state,e,spec,account,fp,*,emit):
     if spec.background:
         b=spec.background
         r.seed_used=min(p.reserve,b.seed_need)
-        r.harvest=b.production*r.seed_used//b.seed_need if b.seed_need else b.production
+        r.harvest=_harvest(b,r.seed_used,r.macro)
         available=p.reserve-r.seed_used+r.harvest
         # Preserve next planting stock first, then self-use, then reviewed
         # in-kind fiscal obligations, reserve target, and finally market supply.
@@ -420,6 +796,9 @@ def _settle(world,previous,state,e,spec,account,fp,*,emit):
         outward=f.direction=="faction_to_market"
         source=balance if outward else p.cash
         due=f.amount*f.units if f.amount else min(MAX_AMOUNT,source*f.rate_bp//10000)
+        if f.employment_scaled:
+            due=due*r.macro.employment_bp//10000
+            r.macro.payroll_due+=due
         r.cash_due+=due
         n=min(due,source,spec.cash_capacity-p.cash if outward else account.maximum-balance)
         if not n:
@@ -432,10 +811,13 @@ def _settle(world,previous,state,e,spec,account,fp,*,emit):
         _change(state,spec,account,r,f.faction,cash=delta)
         p.cash-=delta
         r.cash_paid+=n
+        if f.employment_scaled:
+            r.macro.payroll_paid+=n
 
     # Determine offers and bids from the actual remaining accounts and stock.
     # All quantities are small canonical inventory quanta, not NPC count.
-    eligible=[t for t in spec.traders if _eligible(world,previous,state,e,t,{})]
+    candidates={t.faction:_representatives(world,previous,state,e,t,committed) for t in spec.traders}
+    eligible=[t for t in spec.traders if candidates[t.faction]]
     offers={}
     wanted={}
     for t in eligible:
@@ -448,36 +830,50 @@ def _settle(world,previous,state,e,spec,account,fp,*,emit):
     # Exact integer, bounded supply/demand reference quote (not arbitrary floats).
     # Reference-price effective demand uses actual existing cash and stock.
     # The clearing pass below rechecks affordability at the new quote.
-    owned=min(spec.demand,p.stock)
-    funded=min(spec.demand-owned,p.cash//spec.base_price)
+    owned=min(demand,p.stock)
+    funded=min(demand-owned,p.cash//spec.base_price)
     r.quote_demand=owned+funded+sum(min(n,_cash(state,fid,spec,account)//spec.base_price)
                                     for fid,n in wanted.items())
     r.quote_supply=p.stock+sum(offers.values())
     p.price=_quote(spec,r.quote_demand,r.quote_supply)
     sellers={}
     buyers={}
-    for t in eligible:
+    chosen={}
+    selected=set(committed)
+    for t in sorted(eligible,key=lambda x:x.faction):
+        choices=[b for b in candidates[t.faction] if b.unit_value is None or b.actor not in selected]
         balance=_cash(state,t.faction,spec,account)
         if t.side=="sell" and p.price>=t.limit_price:
             n=min(offers[t.faction],(account.maximum-balance)//p.price)
-            sellers[t.faction]=_permitted_quantity(world,previous,state,e,t,n,spec.resource)
+            b,n=_choose(world,previous,state,e,choices,n,spec.resource,p.price,"sell")
+            if n:
+                sellers[t.faction]=n
+                chosen[t.faction]=b
+                if b.unit_value is not None:
+                    selected.add(b.actor)
         elif t.side=="buy" and p.price<=t.limit_price:
             n=min(wanted[t.faction],balance//p.price)
-            buyers[t.faction]=_permitted_quantity(world,previous,state,e,t,n,spec.cash_attribute,p.price)
+            b,n=_choose(world,previous,state,e,choices,n,spec.cash_attribute,p.price,"buy")
+            if n:
+                buyers[t.faction]=n
+                chosen[t.faction]=b
+                if b.unit_value is not None:
+                    selected.add(b.actor)
     r.offered=sum(sellers.values())
     # Batch purchase: pay only for actual goods; shared finite cash and demand
     # are allocated once, not independently promised to every seller.
-    capacity=min(max(0,spec.demand+sum(buyers.values())-p.stock),
+    capacity=min(max(0,demand+sum(buyers.values())-p.stock),
                  p.cash//p.price,spec.stock_capacity-p.stock)
     for fid,n in _shares(capacity,sellers).items():
         _change(state,spec,account,r,fid,goods=-n,cash=n*p.price)
         p.cash-=n*p.price
         p.stock+=n
         r.bought+=n
+        _credit_trade(world,state,p,r,chosen[fid],n)
     # A background consumer uses actual stock first. Remaining goods can be
     # bought by real organizations; unmet demand never becomes a free sale.
-    r.consumed=min(spec.demand,p.stock)
-    r.unmet=spec.demand-r.consumed
+    r.consumed=min(demand,p.stock)
+    r.unmet=demand-r.consumed
     p.stock-=r.consumed
     capacity=min(p.stock,(spec.cash_capacity-p.cash)//p.price)
     for fid,n in _shares(capacity,buyers).items():
@@ -485,17 +881,20 @@ def _settle(world,previous,state,e,spec,account,fp,*,emit):
         p.stock-=n
         p.cash+=n*p.price
         r.sold+=n
+        _credit_trade(world,state,p,r,chosen[fid],n)
+    committed.update(r.trades[t.faction].actor for t in spec.traders if t.unit_value is not None and t.faction in r.trades)
+    _end_macro(spec,p,r)
     p.last=r
     _store(state,e,p)
     if emit:
         eid=_event_id(world,e,period)
         if any(ev.id==eid for ev in state.events):
             raise ValueError("duplicate market period")
-        actors=sorted({b.actor for b in [*spec.traders,*spec.cash_flows,*([spec.background.tax] if spec.background and spec.background.tax else [])]
-                       if b.faction in r.changes})
+        actors=sorted({b.actor for b in [*spec.cash_flows,*([spec.background.tax] if spec.background and spec.background.tax else [])]
+                       if b.faction in r.changes}|{a for t in r.trades.values() for a in t.audience})
         append_receipt(state,WorldEventRecord(id=eid,turn_index=state.turn_index,event_type="story_event",
             summary=(f"{e.name}：参考价{p.price}，市场购入{r.bought}、售出{r.sold}、消费缺口{r.unmet}，"
-                     f"自用缺口{r.household_shortfall}。")[:500],
+                     f"自用缺口{r.household_shortfall}。" + (f"经济状态：{p.macro.phase}，就业指数{p.macro.employment_bp/100:.0f}%。" if p.macro else ""))[:500],
             actor_ref=e.ref,source_action_id=eid,known_by_character_ids=actors,
             day_index=state.day_index,minute_of_day=state.minute_of_day,world_time=state.world_time))
 
@@ -508,9 +907,24 @@ def candidate_state(world,previous,state,*,emit=True):
     entries=configurations(world)
     if not entries or not any(_period(s,state)>_period(s,previous) for _,s,_,_ in entries.values()):
         return state
+    prior={key:_pool(state,e,s,fp) for key,(e,s,_,fp) in entries.items()}
+    due={key for key,(_,s,_,_) in entries.items() if _period(s,state)>_period(s,previous)
+         and (prior[key].last is None or prior[key].last.period<_period(s,state))}
+    if not due:
+        return state
+    inbound,outbound=_route_plan(entries,prior,due)
     result=state.model_copy(deep=True)
-    for e,s,account,fp in sorted(entries.values(),key=lambda x:x[0].ref.id):
-        _settle(world,previous,result,e,s,account,fp,emit=emit)
+    from app.services.oae2_opportunity import active_actors
+    committed=active_actors(state)|{p.character_id for p in state.npc_plans if p.status in {"active","paused"}}
+    committed.update(a for ev in state.events if ev.turn_index==state.turn_index
+        and ev.event_type in {"npc_action","npc_interaction","rule_action","faction_action"}
+        for a in ev.participant_character_ids)
+    # Also avoid double attribution to the same autonomous representative
+    # within a market. Non-autonomous standing agreements retain E01 behavior.
+    for key in sorted(due):
+        e,s,account,fp=entries[key]
+        _settle(world,previous,result,e,s,account,fp,emit=emit,prior=prior,
+                imports=inbound[key],exports=outbound[key],committed=committed)
     return result
 
 
@@ -553,3 +967,30 @@ def validate_continuation(world,before,after):
             or {r.faction_id:r.resource_levels for r in replay.faction_states}
                 !={r.faction_id:r.resource_levels for r in after.faction_states}):
         raise ValueError("market continuation fails exact settlement replay")
+
+
+def organization_markets(world,state,faction,viewer):
+    from app.services.oae_organization import organization_roster, permitted
+    members,_=organization_roster(world,state,faction)
+    if viewer not in members or not permitted(world,state,faction,viewer,"internal_reform"):
+        return []
+    out=[]
+    for e,s,_,fp in configurations(world).values():
+        if faction not in {t.faction for t in s.traders}|{f.faction for f in s.cash_flows}|(
+                {s.background.tax.faction} if s.background and s.background.tax else set()):
+            continue
+        p=_pool(state,e,s,fp)
+        trade=p.last.trades.get(faction) if p.last else None
+        # A manager sees public market quote for its own reviewed connection.
+        # Individual credit and trade details still require their known report.
+        out.append({"id":e.ref.id,"name":e.name,"resource":s.resource,"price":p.price,
+            "phase":p.macro.phase if p.macro else None,
+            "own_trade":trade.model_dump(mode="json") if trade and viewer in trade.audience else None})
+    return out
+
+
+def visible_notices(world,state):
+    from app.services.oae2_lifecycle import _player
+    player=_player(world)
+    return [e.summary for e in state.events if e.id.startswith("ame-period-")
+            and e.turn_index==state.turn_index and player in e.known_by_character_ids]
