@@ -102,16 +102,20 @@ def audience(r,m):
     return sorted(set(m.electorate)|{x for x in (r.actor,m.candidate,m.incumbent) if x})
 
 
+def weighted_approval(electorate,votes,*,approval_bp,quorum_bp):
+    total=sum(electorate.values())
+    cast=sum(w for x,w in electorate.items() if x in votes)
+    yes=sum(w for x,w in electorate.items() if votes.get(x)=="yes")
+    return bool(total and yes and cast*10000>=total*quorum_bp
+                and yes*10000>=total*approval_bp)
+
+
 def vote_passed(m,votes):
     if m.candidate and votes.get(m.candidate)!="yes":
         return False
     if m.mode!="vote":
         return True
-    total=sum(m.electorate.values())
-    cast=sum(w for x,w in m.electorate.items() if x in votes)
-    yes=sum(w for x,w in m.electorate.items() if votes.get(x)=="yes")
-    return bool(total and yes and cast*10000>=total*m.quorum_bp
-                and yes*10000>=total*m.approval_bp)
+    return weighted_approval(m.electorate,votes,approval_bp=m.approval_bp,quorum_bp=m.quorum_bp)
 
 
 def history(state):
