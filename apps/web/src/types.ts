@@ -143,7 +143,6 @@ export interface WorldBible {
   story_result_rules?: StoryResultRule[];
   story_anchor_links?: StoryAnchorLink[];
   mechanics?: Record<string, unknown>;
-  entities?: unknown[];
   unresolved_questions: string[];
 }
 
