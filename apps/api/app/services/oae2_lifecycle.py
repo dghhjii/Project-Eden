@@ -9,6 +9,7 @@ from app.domain.entities import DomainModel, EntityRef, EntityState, EntityDefin
 from app.schemas import WorldFaction, FactionStateRecord, WorldEventRecord
 from app.services.oae_organization import CONFIG as OAE, OrganizationPolicy, Office
 from app.services.oae2_membership import MembershipPolicy
+from app.services.urs_foundation import FormationPolicy
 
 CONFIG="eden_oae2_lifecycle"
 KIND="oae_lifecycle"
@@ -30,6 +31,7 @@ class RootPolicy(DomainModel):
     formal_actions: list[Literal["diplomacy","trade","intelligence","sabotage","mobilization","conflict","internal_reform","other"]]=Field(default_factory=lambda:["diplomacy","trade","internal_reform","other"],max_length=8)
     transferable_attributes: list[StrictStr]=Field(default_factory=list,max_length=8)
     membership: MembershipPolicy|None=None
+    formation_rights: FormationPolicy|None=None
 
 
 class LifecyclePolicy(DomainModel):
@@ -93,6 +95,8 @@ def configured(world):
             if (a is None or a.kind!="integer" or a.minimum!=0 or a.maximum is None
                     or attr in _protected(package)):
                 raise ValueError("organization transfer requires reviewed nonnegative integer account")
+        from app.services.urs_foundation import validate_policy
+        validate_policy(world,key,spec,orgs[key])
     return roots
 
 
@@ -238,6 +242,11 @@ def _replay(world,state,*,overlay=None):
             parent=r.source if r.operation=="create" else (groups[r.source]["parent"] if r.source in groups else r.source)
             groups[r.target]={"root":root,"parent":parent,"name":r.name,"kind":r.kind,
                 "leader":r.leader,"members":set(r.members),"created":r.turn}
+            mandate=roots[root].formation_rights
+            if mandate and r.kind==mandate.kind:
+                expected={mandate.resource_attribute:mandate.initial_amount} if mandate.resource_attribute else {}
+                if r.operation!="create" or r.accounts!=expected or r.stock:
+                    raise ValueError("invalid reviewed formation occurrence")
             if r.operation=="split":
                 if r.source in groups:
                     src=groups[r.source]
@@ -461,6 +470,9 @@ def _referenced(world,state,ident):
         if isinstance(v,list): return any(contains(x) for x in v)
         if isinstance(v,dict): return any(contains(x) for x in v.values())
         return False
+    from app.services.urs_foundation import requires_registration
+    if requires_registration(world,state,ident):
+        return True
     if any(contains(e.model_dump(mode="json")) for e in world.world_bible.entities):
         return True
     from app.services.oae2_membership import KIND as SOCIAL_KIND
@@ -592,6 +604,8 @@ def settle(world,state,actor,command,*,autonomous=False):
         neutral=_neutral_accounts(world,spec)
         if neutral:
             result.entity_attributes["faction:"+target]=neutral
+        from app.services.urs_foundation import fund
+        accounts=fund(world,state,result,source,target,actor,rootid,spec,op,kind)
         if op=="split":
             stock,accounts=_transfer(world,result,source,target,spec,numerator=len(moved),denominator=len(members))
             _row(result,source).member_character_ids=sorted(members-set(moved))
@@ -677,6 +691,8 @@ def settle(world,state,actor,command,*,autonomous=False):
         row=_row(result,fid)
         row.last_event_id=eid
         row.last_updated_turn=state.turn_index
+    from app.services.urs_foundation import register
+    register(world,state,result)
     validate_snapshot(world,result)
     return result,event
 
@@ -698,7 +714,8 @@ def autonomous_candidate(world,previous,state):
     people={c.id:c for c in world.world_bible.characters}
     candidates=[]
     for root,spec in sorted(configured(world).items()):
-        if not spec.autonomous or "faction" not in spec.kinds or len(groups)>=MAX_ORGS or now//spec.interval_minutes==before//spec.interval_minutes:
+        kind=spec.formation_rights.kind if spec.formation_rights else "faction"
+        if not spec.autonomous or kind not in spec.kinds or len(groups)>=MAX_ORGS or now//spec.interval_minutes==before//spec.interval_minutes:
             continue
         if sum(g["root"]==root and k not in closed for k,g in groups.items())>=spec.max_children:
             continue
@@ -714,8 +731,8 @@ def autonomous_candidate(world,previous,state):
             # opportunity, not a preauthored NPC or future occurrence ID.
             score=len(support)*10+_personal(c,state,"internal_reform")
             if support and score>0:
-                name=c.name+"的派系-"+str(state.turn_index)
-                candidates.append((-score,root,actor,name))
+                name=c.name+("的新组织-" if spec.formation_rights else "的派系-")+str(state.turn_index)
+                candidates.append((-score,root,actor,name,kind))
     # Structural changes use accepted cohesion, current authority and voluntary
     # participation. D03/D04 will add political utility and constitutional votes.
     structural=[]
@@ -752,10 +769,15 @@ def autonomous_candidate(world,previous,state):
             return actor,cmd
         except (ValueError,TypeError,KeyError,AttributeError,StopIteration):
             continue
-    if not candidates:
-        return None
-    _,root,actor,name=min(candidates)
-    return actor,("create",root,"faction",name,())
+    for _,root,actor,name,kind in sorted(candidates)[:8]:
+        cmd=("create",root,kind,name,())
+        if configured(world)[root].formation_rights:
+            try:
+                settle(world,state,actor,cmd,autonomous=True)
+            except (ValueError,TypeError,KeyError,AttributeError,StopIteration):
+                continue
+        return actor,cmd
+    return None
 
 
 def visible_notices(world,state):
