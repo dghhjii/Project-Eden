@@ -177,14 +177,14 @@ test("NPL3 live browser: design, auto-action, scoped persona, pause, reload and 
       page.waitForResponse(r=>r.url().endsWith(loopPath+"/turns")&&r.request().method()==="POST"),
       page.getByRole("button",{name:"提交行动"}).click()]);
     assert.equal(reset.status(),200,await reset.text());
-    const restored=await reset.json();
-    assert.equal(restored.turn_index,0);
-    assert.deepEqual(restored.rewind_history,opening.history);
-    assert.deepEqual(restored.world_state.entity_attributes,opening.world_state.entity_attributes);
-    const archive=restored.world_state.entity_states.find(row=>row.components.eden_npl3_loop_memory).components.eden_npl3_loop_memory.data;
+    const loopRestored=await reset.json();
+    assert.equal(loopRestored.turn_index,0);
+    assert.deepEqual(loopRestored.rewind_history,opening.history);
+    assert.deepEqual(loopRestored.world_state.entity_attributes,opening.world_state.entity_attributes);
+    const archive=loopRestored.world_state.entity_states.find(row=>row.components.eden_npl3_loop_memory).components.eden_npl3_loop_memory.data;
     assert.deepEqual(Object.keys(archive.by_owner),["mira"]);
     assert.ok(archive.by_owner.mira.length);
-    assert.deepEqual((await read(loopPath)).world_state,restored.world_state);
+    assert.deepEqual((await read(loopPath)).world_state,loopRestored.world_state);
     // After exhaustion, the next browser turn advances normally rather than
     // being rejected by a stale client revision or an abandoned action ID.
     await page.getByRole("textbox",{name:"输入自己的行动"}).fill("练习");
