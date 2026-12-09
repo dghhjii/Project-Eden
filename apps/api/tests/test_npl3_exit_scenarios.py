@@ -209,13 +209,15 @@ def test_E09_E10_growth_unlock_and_copy(offline,monkeypatch):
         growth={"experience":const(5),"thresholds":[5,20]},
         effects=[dict(kind="create_asset",template_id="talent",minimum_level=2)]))
     first=d.use("growth")
-    assert d.item("growth")["experience"]==5
+    assert d.item("growth")["experience"]==5 and d.item("growth")["level"]==2
+    assert d.panel()["abilities"]==[]
     assert not effects.ability_rule_available(world,first,"hero","train")
     second=d.use("growth")
     assert effects.ability_rule_available(world,second,"hero","train")
     d.configure("copy","复制已有永久练习能力",bundle(effects=[dict(kind="copy_asset",template_id="talent")]))
     copied=d.use("copy")
     assert len(effects.owned_assets(world,copied,"hero","talent"))==2
+    assert len(d.panel()["abilities"])==2 and all(a["remaining_minutes"] is None for a in d.panel()["abilities"])
     assert d.turn("练习").entity_attributes["character:hero"]["skill"]==1
     d.reload()
 
@@ -400,3 +402,20 @@ def test_long_run_saved_daily_and_delay_capacity(offline,monkeypatch):
     assert restore_database_backup(create_database_backup())==1
     assert d.reload()==state
     print(f"NPL3_100_TURN_SECONDS={elapsed:.3f}; SNAPSHOT_BYTES={len(state.model_dump_json().encode())}")
+
+
+def test_panel_actual_cooldown_and_own_account(offline,monkeypatch):
+    world,_=world_case()
+    d=Driver(offline,monkeypatch,world)
+    spec=base_spec(amount=const(5),trigger={"kind":"manual","cooldown_minutes":30})
+    d.configure("cooldown","手动领取5资金，每次冷却30游戏分钟",spec)
+    assert d.item("cooldown")["cooldown_remaining_minutes"]==0
+    d.use("cooldown")
+    assert d.item("cooldown")["cooldown_remaining_minutes"]==30
+    assert "使用" not in d.item("cooldown")["commands"]
+    assert next(r["value"] for r in d.panel()["resources"] if r["id"]=="money")==25
+    d.use("cooldown",ok=False)
+    d.wait(30)
+    assert "使用" in d.item("cooldown")["commands"]
+    assert balance(d.use("cooldown"))==30
+    d.reload()
