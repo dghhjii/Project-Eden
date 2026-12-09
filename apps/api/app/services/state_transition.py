@@ -507,6 +507,9 @@ def resolve_npc_presence(
                 ))
                 continue
 
+        if absolute_minute==480 and world.opening_location_id in locations_by_id and character.id in world.opening_present_ids:
+            presence.append(NPCPresenceRecord(character_id=character.id,location_id=world.opening_location_id,activity="开场在场"))
+            continue
         matching = [
             entry for entry in character.daily_schedule
             if entry.start_minute <= minute_of_day < entry.end_minute
