@@ -615,6 +615,8 @@ def cursor_for(state, entity, fingerprint):
 
 
 def validate_snapshot(world, state):
+    from app.services.npl3_loop_memory import validate_snapshot as validate_loop_memory
+    validate_loop_memory(world,state)
     from app.services.npl3_spawn import validate_snapshot as validate_spawn,project_world
     validate_spawn(world,state)
     world=project_world(world,state)
