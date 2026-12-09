@@ -595,3 +595,23 @@ export async function requestUiActions(world:WorldDefinition,state:WorldState|nu
   if(data.all_information!==all||!Number.isSafeInteger(data.revision)||![data.actions,data.locations,data.forms].every(Array.isArray))throw new Error("行动菜单格式无效。");
   return data;
 }
+
+
+export interface DialogueHistoryEntry {turn_index:number;action:string;turn:StoryTurn}
+export interface DialogueHistoryPage {revision:number;entries:DialogueHistoryEntry[];next_before:number|null}
+export async function requestDialogueHistory(sessionId:string,before:number|null,signal:AbortSignal):Promise<DialogueHistoryPage>{
+ const path="/api/sessions/"+encodeURIComponent(sessionId)+"/history?limit=30"+(before!==null?"&before="+before:"");
+ const res=await fetch(apiUrl(path),{signal});
+ if(!res.ok)throw new Error("无法读取已保存的对白历史。");
+ const data=await res.json() as DialogueHistoryPage;
+ if(!Number.isSafeInteger(data.revision)||!Array.isArray(data.entries))throw new Error("历史记录格式无效。");
+ return data;
+}
+async function slotRequest(path:string,method:"POST"|"PATCH",body:object){
+ const res=await fetch(apiUrl(path),{method,headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
+ const data=await res.json().catch(()=>({}));
+ if(!res.ok)throw new Error(typeof data.detail==="string"?data.detail:"存档操作失败（HTTP "+res.status+"）。");
+ return data as {session_id:string;title:string;turn_count?:number};
+}
+export function renameSavedSession(id:string,title:string){return slotRequest("/api/sessions/"+encodeURIComponent(id)+"/title","PATCH",{title});}
+export function snapshotSavedSession(id:string,title:string,revision:number){return slotRequest("/api/sessions/"+encodeURIComponent(id)+"/snapshot","POST",{title,expected_revision:revision});}

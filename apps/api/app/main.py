@@ -845,6 +845,52 @@ def get_session_endpoint(session_id: str) -> SessionDetail:
     return SessionDetail(**session)
 
 
+from pydantic import BaseModel, Field, StrictInt
+
+
+class UiSaveTitle(BaseModel):
+    title: str = Field(min_length=1,max_length=80)
+
+
+class UiSaveSnapshot(UiSaveTitle):
+    expected_revision: StrictInt = Field(ge=0)
+
+
+@app.get("/api/sessions/{session_id}/history")
+def ui_session_history(session_id: str,before: int | None = None,limit: int = 30):
+    from app.repositories.ui_save_slots import history_page
+    try:
+        return history_page(session_id,before,limit)
+    except KeyError:
+        raise HTTPException(status_code=404,detail="存档不存在。") from None
+    except (ValueError,TypeError):
+        raise HTTPException(status_code=409,detail="历史记录不可用。") from None
+
+
+@app.patch("/api/sessions/{session_id}/title")
+def ui_rename_session(session_id: str,request: UiSaveTitle):
+    from app.repositories.ui_save_slots import rename,SlotConflict
+    try:
+        return rename(session_id,request.title)
+    except KeyError:
+        raise HTTPException(status_code=404,detail="存档不存在。") from None
+    except SlotConflict as exc:
+        raise HTTPException(status_code=409,detail=str(exc)) from None
+
+
+@app.post("/api/sessions/{session_id}/snapshot")
+def ui_snapshot_session(session_id: str,request: UiSaveSnapshot):
+    from app.repositories.ui_save_slots import snapshot,SlotConflict
+    try:
+        return snapshot(session_id,request.title,request.expected_revision)
+    except KeyError:
+        raise HTTPException(status_code=404,detail="存档不存在。") from None
+    except SlotConflict as exc:
+        raise HTTPException(status_code=409,detail=str(exc)) from None
+    except (ValueError,TypeError):
+        raise HTTPException(status_code=409,detail="存档正在使用、版本不一致或含不可复制的权威证据。请使用完整数据库备份。") from None
+
+
 @app.get("/api/sessions/{session_id}/appearances/{character_id}")
 def get_saved_appearance(session_id: str, character_id: str):
     try:
