@@ -1,5 +1,10 @@
 # Project Eden — ACTIVE_WORK
 
+## 2026-12-09 — WCS COMPLETED / UI2 READY
+
+- WCS01–04 已正式有界退出：[PR #325](https://github.com/dghhjii/Project-Eden/pull/325) 合并提交 `1bc837c80a8ee6d4a23c1749409e8be22fd2ecd1`；冻结 head `1e28bd6eb98718bb2fdbc246efef5cfb1a64c912`，原 main `40840caa0912ed26d683221bce2f36004613f9ef`，实际测试快照 `91767050a138e535c39746967674b7acb1b0c958`。compare 核实 head→测试快照及 head→实际合并无文件差异。[CI 48313911255](https://github.com/dghhjii/Project-Eden/actions/runs/48313911255) 三任务 success；API job 148338075720：5365 passed / 0 failed / 3 skipped / 81 warnings，693.89s；Web job 148338075457：43 passed / 0 failed，含五题材真实浏览器构筑确认；Windows job 148338074798 success。初验 CI 48309390086 的 10 项失败均已修复：v14 版本断言和新增空字段破坏旧世界审计摘要，修复保留非空字段完整性绑定与原历史审计验证；专项 CI 48313896689 56 passed（不累加）。合并与后续纯文档使用 [skip ci]，不重复全量。边界：真实 provider 质量/实际账单留 F10，API 重启后未确认手动修订受 F5 内存工作区限制；没有真实玩家存档或真实 provider。下一唯一阶段 UI2，尚未开始。
+- 下一动作：读取 main 最新统一入口与 [UI2 专项](docs/UI_2_ARCHITECTURE.md)，创建唯一 UI2 分支，直接实施 UI01–UI07，不重复 WCS 已验收功能；F10 不提前。以下为历史交接，不再执行。
+
 ## 2026-12-09 — WCS01–04 FROZEN / FULL_ACCEPTANCE_REQUESTED
 
 - 用户批准 S4 开发；五题材真实 Chromium 浏览器与实际 FastAPI/SQLite，合成模型端口，实际七阶段、层级地图、关系与制度候选选择、审核 CAS、确认存档、刷新与预算停止丢弃。后端新增 v13 迁移到 v14、备份恢复及运行任务中断、损坏备份拒绝、最终候选失败测试；修复末阶段校验失败误标完成和累计成果容量问题。
