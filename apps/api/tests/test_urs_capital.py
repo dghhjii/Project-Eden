@@ -265,3 +265,82 @@ def test_nonmarket_eligibility_issue_without_property_or_cash():
     assert not u.has_right(world,state,M,G,"ownership")
     assert state.entity_attributes==before.entity_attributes
     assert migrate_world_state(world,state.model_dump(mode="json"))[0]==state
+
+
+@pytest.mark.parametrize("genre,rights,mode,funding",[
+    ("现代企业",["ownership","vote","revenue"],"share",7),
+    ("古代王朝",["root_authority"],"exclusive",0),
+    ("修仙宗门",["vote","use"],"exclusive",7),
+    ("校园社团",["use"],"eligibility",0),
+])
+def test_formation_registers_explicit_institutional_rights_not_leader_property(genre,rights,mode,funding):
+    from test_oae2_lifecycle import case as lifecycle_case,player,total,cash
+    from app.services.oae2_lifecycle import CONFIG as LIFE,records
+    from app.services.oae_organization import CONFIG as OAE,organization_roster
+    from app.services import urs_foundation as formation
+    from test_urs_rights import ref
+    world,before=lifecycle_case(genre,autonomous=False)
+    org=world.world_bible.mechanics[OAE]["organizations"]["guild"]
+    org["assignments"]={"hero":"manager"}
+    org["governance"]={"mode":"vote","autonomous":False,"voting_minutes":240}
+    mandate={"kind":"organization","rights":rights,"mode":mode,
+             "representative_office":"manager"}
+    if funding:
+        mandate.update(resource_attribute="money",initial_amount=funding,reserve=10)
+    world.world_bible.mechanics[LIFE]["roots"]["guild"]["formation_rights"]=mandate
+    after=player(world,before,"组织演化 创建 guild organization 新组织 mira")
+    occurrence=records(after)[-1]
+    child=ref("faction",occurrence.target)
+    assert occurrence.operation=="create"
+    assert total(after)==total(before)
+    assert cash(after,"guild")==cash(before,"guild")-funding
+    assert cash(after,child.id)==funding
+    for right in rights:
+        assert u.has_right(world,after,G,child,right)
+        assert not u.has_right(world,after,H,child,right)
+    assert u.has_right(world,after,G,child,"ownership")==("ownership" in rights)
+    assert organization_roster(world,after,child.id)[1]["hero"]=="leader"
+    formation.validate_continuation(world,before,after)
+    tx.validate_continuation(world,before,after)
+    forged=after.model_copy(deep=True)
+    forged.entity_states=[r for r in forged.entity_states if r.ref.id!="formation-"+child.id]
+    with pytest.raises(ValueError):
+        migrate_world_state(world,forged.model_dump(mode="json"))
+    # Ordinary dissolution cannot silently erase a separate mandate.
+    player(world,after,"组织演化 解散 "+child.id,accepted=False)
+
+
+def test_nonproperty_formation_authority_survives_actual_leader_replacement():
+    from test_oae2_lifecycle import case as lifecycle_case,player
+    from app.services.oae2_lifecycle import CONFIG as LIFE,records
+    from app.services.oae_organization import CONFIG as OAE,organization_roster,permitted
+    from app.services import urs_governance as ug,oae2_governance as gov
+    from app.services.npl3_spawn import project_world
+    from test_urs_rights import ref
+    from test_urs_integration import command,tick,SCOPE
+    world,state=lifecycle_case("古代王朝",autonomous=False)
+    org=world.world_bible.mechanics[OAE]["organizations"]["guild"]
+    org["assignments"]={"hero":"manager"}
+    org["governance"]={"mode":"vote","autonomous":False,"voting_minutes":240}
+    world.world_bible.mechanics[LIFE]["roots"]["guild"]["formation_rights"]={
+        "kind":"department","rights":["root_authority"],"representative_office":"manager"}
+    state=player(world,state,"组织演化 创建 guild department 地方官署 mira")
+    fid=records(state)[-1].target
+    child=ref("faction",fid)
+    assert u.has_right(world,state,G,child,"root_authority")
+    assert not u.has_right(world,state,G,child,"ownership")
+    state=command(world,state,f"组织治理 交接 {fid} hero mira")
+    m=gov.records(state)[-1]
+    assert m.motion.electorate=={"hero":1}
+    key=gov.identity(m)
+    state=command(world,state,f"组织治理 表决 {key} 赞成")
+    for _ in range(4):
+        state,event=tick(world,state)
+        if event and gov.records(state)[-1].kind=="resolution":
+            break
+    assert gov.records(state)[-1].status=="passed"
+    assert organization_roster(world,state,fid)[1]=={"mira":"leader"}
+    assert u.has_right(world,state,G,child,"root_authority")
+    assert not u.has_right(world,state,M,child,"root_authority")
+    assert permitted(world,state,fid,"mira","internal_reform")
+    assert not permitted(world,state,fid,"hero","internal_reform")
