@@ -4,6 +4,7 @@ import { AppearanceEditor } from "./components/AppearanceEditor";
 import type { FullPortraitProfile } from "./lib/fullPortraitLibrary";
 import { InventoryPanel } from "./components/InventoryPanel";
 import { MechanismPanel } from "./components/MechanismPanel";
+import { NpcLoopReviewPanel } from "./components/NpcLoopReviewPanel";
 import { requestMechanismDesign, type MechanismDesign, type MechanismPresentation } from "./lib/worldClient";
 import { FactionStatusPanel } from "./components/FactionStatusPanel";
 import { WorldEventTimeline } from "./components/WorldEventTimeline";
@@ -1506,6 +1507,7 @@ function WorldPreview({ world, review, busy, error, onBack, onEdit, onAbandon, o
             <ul>{review.candidates.unreviewed_links.items.map((item, index) => <li key={index}>{item.owner_name}（{item.owner_id}） · {item.field}: {item.value}</li>)}</ul>
             {review.candidates.unreviewed_links.omitted_count > 0 && <p>另有 {review.candidates.unreviewed_links.omitted_count} 项超出建议展示上限，未采纳。</p>}
           </article>}
+          {!editing && <NpcLoopReviewPanel key={review.revision.revision_id} world={world} busy={busy} onEdit={onEdit} />}
           <details><summary>查看完整世界与来源候选（高级）</summary><pre style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{JSON.stringify({ world, candidates: review.candidates }, null, 2)}</pre></details>
           {!editing && <button className="button-quiet" disabled={busy} onClick={() => { setEditJson(JSON.stringify(world, null, 2)); setEditError(""); setEditing(true); }}>手动修订世界 JSON</button>}
           {editing && <div>
