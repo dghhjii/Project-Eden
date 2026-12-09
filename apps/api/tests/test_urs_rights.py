@@ -141,3 +141,35 @@ def test_old_world_unchanged():
     assert u.configurations(world) == {}
     assert not any(r.ref.kind == u.KIND for r in state.entity_states)
     assert migrate_world_state(world, state.model_dump(mode="json"))[0] == state
+
+
+from app.repositories.sessions import create_session, get_session
+from app.schemas import WorldState
+from test_local_npc_behavior import offline
+from test_npl3_orders import OPENING
+
+
+@pytest.mark.parametrize("saved", [False, True])
+def test_accepted_http_turn_preserves_rights(offline, saved):
+    world = world_case()
+    mira, guild = ref("character", "mira"), ref("faction", "guild")
+    world.world_bible.entities = [pool("equity", guild, [(mira, 100)], ["ownership", "vote"])]
+    state = create_initial_world_state(world, OPENING)
+    if saved:
+        sid = create_session(world, OPENING)["session_id"]
+        state = get_session(sid)["world_state"]
+        endpoint = f"/api/sessions/{sid}/turns"
+    else:
+        endpoint = "/api/game/turn"
+    body = {"player_action": "等待", "director_preference": "no_intervention"}
+    if not saved:
+        body.update(world=world.model_dump(mode="json"), world_state=state.model_dump(mode="json"))
+    response = offline.post(endpoint, json=body)
+    assert response.status_code == 200, response.text
+    after = WorldState.model_validate(response.json()["world_state"])
+    assert after.turn_index > state.turn_index
+    assert u.direct_fraction(world, after, mira, guild, "ownership") == 1
+    assert u.has_right(world, after, mira, guild, "vote")
+    if saved:
+        restored = get_session(sid)["world_state"]
+        assert u.direct_fraction(world, restored, mira, guild, "ownership") == 1
