@@ -168,3 +168,47 @@ def test_npc_incentive_changes_real_choice_not_objective_outcome():
     after=m.apply_due(world,before,state)
     assert balance(after,"worker")==balance(state,"worker")+23
     assert m.apply_due(world,before,after)==after
+
+
+@pytest.mark.parametrize("genre",["现代企业","古代商号","修仙宗门","都市共同财产"])
+@pytest.mark.parametrize("saved",[False,True])
+def test_system_action_http_independent_consent_and_rollback(offline,genre,saved):
+    from test_urs_integration import individual_world,term,H,M,G
+    from test_npl3_effects import configuration,OPENING,create_session,get_session,WorldState
+    from app.services import urs_rights as rights
+    world=individual_world(genre)
+    world.world_bible.entities=[pool("equity",G,[(M,100)],["ownership","vote"],
+        transfer_rule="consent",cash_attribute="money",
+        terms={"sale":term("transfer",M,H,60,8,{"mira":20})})]
+    state=create_initial_world_state(world,OPENING)
+    if saved:
+        sid=create_session(world,OPENING)["session_id"]
+        state=get_session(sid)["world_state"]
+        endpoint=f"/api/sessions/{sid}/turns"
+    else:
+        endpoint="/api/game/turn"
+    def call(action,ok=True):
+        nonlocal state
+        body={"player_action":action,"director_preference":"no_intervention"}
+        if not saved:
+            body.update(world=world.model_dump(mode="json"),world_state=state.model_dump(mode="json"))
+        response=offline.post(endpoint,json=body)
+        if not ok:
+            assert response.status_code!=200,response.text
+            if saved:
+                assert get_session(sid)["world_state"]==state
+            return
+        assert response.status_code==200,response.text
+        state=WorldState.model_validate(response.json()["world_state"])
+    spec={"owner_id":"hero","authority":"system_action","trigger":{"kind":"manual"},
+          "system_action":{"family":"rights","command":"权益 同意 equity sale character:hero"}}
+    call(configuration("sign",spec))
+    before=balance(state)
+    call("机制 live-sign 使用")
+    assert rights.direct_fraction(world,state,H,G,"ownership")==0
+    assert balance(state)==before
+    assert any(e.id.startswith("npl3-") and e.caused_by_event_ids for e in state.events)
+    call("机制 live-sign 使用",False)
+    if saved:
+        assert get_session(sid)["world_state"]==state
+    assert migrate_world_state(world,state.model_dump(mode="json"))[0]==state

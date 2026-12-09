@@ -11,6 +11,12 @@ SLOTS={
 }
 
 
+def _order_consumer(world,scope):
+    from app.services.oae2_order_opportunity import _configurations
+    return any(scope in {spec.seller_faction,spec.buyer_faction}
+               for _,spec,_,_,_,_ in _configurations(world).values())
+
+
 def validate_modifier(world,spec,modifier):
     from app.services import ame_market as ame
     from app.services.oae_organization import policies
@@ -27,6 +33,8 @@ def validate_modifier(world,spec,modifier):
             raise ValueError("unknown reviewed organization modifier target")
         if modifier.slot.endswith("opportunity_gain_bp") and not policy.opportunities:
             raise ValueError("no reviewed opportunity consumer")
+        if modifier.slot.endswith("order_gain_bp") and not _order_consumer(world,modifier.rule_id):
+            raise ValueError("no reviewed standing order consumer")
         if modifier.slot.endswith("campaign_gain_bp") and not policy.campaign:
             raise ValueError("no reviewed F6 campaign consumer")
 
@@ -79,6 +87,8 @@ def catalogue(world,state,owner):
             if not slot.startswith("system.organization."):
                 continue
             if slot.endswith("opportunity_gain_bp") and not policy.opportunities:
+                continue
+            if slot.endswith("order_gain_bp") and not _order_consumer(world,key):
                 continue
             if slot.endswith("campaign_gain_bp") and not policy.campaign:
                 continue

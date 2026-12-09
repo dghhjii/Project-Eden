@@ -1,4 +1,4 @@
-# Project Eden — 统一开发入口 V1.12
+# Project Eden — 统一开发入口 V1.13
 
 **生效：2026-12-09｜现行执行纲领｜适用于每次新普通 ChatGPT 开发聊天。**
 用户五轮选择 C/C/C/C/C：统一纲领＋按需读取；现行规则集中、历史归档；分层架构地图＋能力索引；动态交接＋远端核验；重大决策才更新入口、进度分离。本文不是功能验收报告，也不固定当前 SHA。
@@ -64,7 +64,7 @@ NPL2 N01–N15：N01 typed 能力注册/分发；N02 资源/实体；N03 社会/
 
 ## 6. 固定开发路线与后续边界
 
-F0 → F1 → F2 → F3 → F4 → F5 → F6 → F7 → URE1 → NPL1 → F8 → URE2(U01–U12) → NPL2(N01–N15) → F9 → F11 → OAE 1.0 → NPL 3.0 → OAE 2.0 → OAE 2.1 → AME 抽象市场经济 → URS 通用权益与制度自治 → 世界构筑升级（WCS）→ WSI 全系统集成 → UI 2.0 → F10（最终验收）。
+F0 → F1 → F2 → F3 → F4 → F5 → F6 → F7 → URE1 → NPL1 → F8 → URE2(U01–U12) → NPL2(N01–N15) → F9 → F11 → OAE 1.0 → NPL 3.0 → OAE 2.0 → OAE 2.1 → AME 抽象市场经济 → URS 通用权益与制度自治 → 世界构筑升级（WCS）→ WSI 全系统集成 → NPL 3.1 通用能力编排 → UI 2.0 → F10（最终验收）。
 F9 必须在 URE2/NPL2 正式退出后进入：至少五种差异明显题材，10–20+连续回合，成功/失败/受阻/自由行动/NPC/任务/分支、存档迁移恢复、资源/时间/知识/事件不变量、性能与状态规模。
 F11 当前采用用户于2026-12-08确认的轻量收尾方案：以已提交的完整人物立绘 V2（461张）为基础，复用现有 React/ PixiJS / SceneStage / API / 存档。保留 NPC 稳定分配与跨场景/读档持久性、玩家选图/上传、最多五人同屏与发言者高亮、人物缺图安全回退。**最新用户决定：不再开发题材适配或背景图片，不将背景覆盖作为退出条件；保留现有实现。** **不再强制500张人物、60张背景或新增67张素材；不开发176个模块化零件、运行时五官组合、四套表情图、换装经济、年龄覆盖层、独立美术编辑器或运行时AI生图。** 以 [F11 V2.0轻量收尾方案](docs/F11_V2_LIGHTWEIGHT_SCOPE.md) 为当前权威范围；[V1.1模块化设计](docs/VISUAL_SYSTEM_MODULAR_PORTRAIT_PLAN.md) 仅作历史记录。开发中只做必要定向检查，F11整体收尾时统一进行一次完整专项与项目全量验收。
 
@@ -72,8 +72,8 @@ F11 当前采用用户于2026-12-08确认的轻量收尾方案：以已提交的
 
 **F11 美术历史：** [V1.4/R3](docs/F11_ART_GEOMETRY_STANDARD.md) 为已被 V2 完整人物方案取代的历史规范，不再作为现行素材生产要求。
 
-**UI 2.0：** [专项架构](docs/UI_2_ARCHITECTURE.md)，WSI 正式退出后实施 UI01–UI07；复用 OAE 1.0/2.0、NPL3、WCS 实际能力。F10 在所有功能退出后统一验证真实 provider、账单、缓存、延迟、结构化响应、回退、路由及预算；此前 fake/mock、临时数据库，不访问真实玩家存档或凭证。
-**当前正式开发顺序：** F11 → OAE 1.0 → NPL3 → OAE 2.0 → OAE 2.1 → AME → URS → WCS → WSI → UI2 → F10。F11、OAE 1.0、NPL3 已正式退出（NPL3 PR #320，合并 `c18ae52a8aca772458e6567535d54400f80e5f18`；全量基线 CI 48225691369 + 迁移增量 CI 48231315102，见 ACTIVE_WORK）。[OAE 2.0 动态组织与权力演化](docs/OAE_2_ARCHITECTURE.md) D01–D09 已正式退出（PR #321，CI 48252664035，API 5240 passed、Web/Windows 通过）。用户新增 [OAE 2.1 长期自治与存档瘦身](docs/OAE_21_LONG_RUN.md) D10–D13 已正式退出（PR #322，CI 48263352798，API 5255 passed、Web/Windows 通过），用户新增 [AME](docs/AME_ARCHITECTURE.md)（E01–E04）已正式退出（PR #323，CI 48274050662，API 5279 passed、Web/Windows 通过），新增 [URS 通用权益与制度自治](docs/URS_ARCHITECTURE.md)（R01–R05E）已正式退出（PR #324，CI 48292854200，API 5352 passed、Web/Windows 通过），[WCS](docs/WORLD_CONSTRUCTION_STUDIO.md)（WCS01–04）已正式退出（PR #325，CI 48313911255，API 5365 passed、Web/Windows 通过），用户新增 [WSI 全系统集成](docs/WORLD_SYSTEM_INTEGRATION.md)，WSI01–04 已正式退出（PR #326，CI 48325835747，API 5388 passed、Web/Windows 通过）；下一唯一阶段 [UI2](docs/UI_2_ARCHITECTURE.md)，继而 F10；不重复开发已验收功能。完整功能集中验收，不提前实施下游；真实 provider 质量留 F10。
+**UI 2.0：** [专项架构](docs/UI_2_ARCHITECTURE.md)，NPL 3.1 正式退出后实施 UI01–UI07；复用 OAE 1.0/2.0、NPL3、WCS 实际能力。F10 在所有功能退出后统一验证真实 provider、账单、缓存、延迟、结构化响应、回退、路由及预算；此前 fake/mock、临时数据库，不访问真实玩家存档或凭证。
+**当前正式开发顺序：** F11 → OAE 1.0 → NPL3 → OAE 2.0 → OAE 2.1 → AME → URS → WCS → WSI → NPL3.1 → UI2 → F10。F11、OAE 1.0、NPL3 已正式退出（NPL3 PR #320，合并 `c18ae52a8aca772458e6567535d54400f80e5f18`；全量基线 CI 48225691369 + 迁移增量 CI 48231315102，见 ACTIVE_WORK）。[OAE 2.0 动态组织与权力演化](docs/OAE_2_ARCHITECTURE.md) D01–D09 已正式退出（PR #321，CI 48252664035，API 5240 passed、Web/Windows 通过）。用户新增 [OAE 2.1 长期自治与存档瘦身](docs/OAE_21_LONG_RUN.md) D10–D13 已正式退出（PR #322，CI 48263352798，API 5255 passed、Web/Windows 通过），用户新增 [AME](docs/AME_ARCHITECTURE.md)（E01–E04）已正式退出（PR #323，CI 48274050662，API 5279 passed、Web/Windows 通过），新增 [URS 通用权益与制度自治](docs/URS_ARCHITECTURE.md)（R01–R05E）已正式退出（PR #324，CI 48292854200，API 5352 passed、Web/Windows 通过），[WCS](docs/WORLD_CONSTRUCTION_STUDIO.md)（WCS01–04）已正式退出（PR #325，CI 48313911255，API 5365 passed、Web/Windows 通过），用户新增 [WSI 全系统集成](docs/WORLD_SYSTEM_INTEGRATION.md)，WSI01–04 已正式退出（PR #326，CI 48325835747，API 5388 passed、Web/Windows 通过）；下一唯一阶段 [NPL3.1](docs/NPL_31_ARCHITECTURE.md)，正式退出后进入 [UI2](docs/UI_2_ARCHITECTURE.md)，继而 F10；不重复开发已验收功能。完整功能集中验收，不提前实施下游；真实 provider 质量留 F10。
 
 ## 7. 现行开发和验收制度（强制）
 
