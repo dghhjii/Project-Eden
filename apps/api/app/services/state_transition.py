@@ -1069,6 +1069,31 @@ class StateTransitionService:
             return current_state, None
 
     @staticmethod
+    def apply_oae2_authority(world,previous_state,current_state,*,player_action=None):
+        from app.services.oae2_authority import autonomous_candidate,parse_command,settle
+        from app.services.oae2_lifecycle import _player
+        if (_historical_event_rejection(current_state) is not None
+                or current_state.turn_index!=previous_state.turn_index+1):
+            return current_state,None
+        try:
+            if player_action is None:
+                candidate=autonomous_candidate(world,previous_state,current_state)
+                if candidate is None:
+                    return current_state,None
+                actor,command=candidate
+            else:
+                actor,command=_player(world),parse_command(player_action)
+                if actor is None or command is None:
+                    return current_state,None
+            expected,event=settle(world,current_state,actor,command)
+            validate_extension_entity_states(world,expected)
+            if _historical_event_rejection(expected) is not None:
+                return current_state,None
+            return expected,event
+        except (ValueError,TypeError,KeyError,AttributeError,StopIteration):
+            return current_state,None
+
+    @staticmethod
     def apply_oae2_order_opportunity(world,previous_state,current_state):
         from app.services.oae2_order_opportunity import candidate_state
         from app.services.npl3_orders import validate_snapshot as validate_orders
