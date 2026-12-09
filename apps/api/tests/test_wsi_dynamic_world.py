@@ -188,3 +188,52 @@ def test_atomic_loop_restores_dynamic_organization_rights_market_and_mechanism(o
     assert life.records(repeated)[0].target==child
     assert repeated.entity_attributes["faction:"+child]["money"]==5
     assert total_money(world,repeated)==total_money(world,start)
+
+
+
+def test_long_saved_100_turns_with_saturated_history(offline,monkeypatch):
+    """One actual reviewed save, 100 game intervals, no real providers."""
+    from app.schemas import WorldEventProposal
+    from app.database import create_database_backup,restore_database_backup
+    world,resource=case("科幻殖民地")
+    sid,start,call=runner(offline,monkeypatch,world,True)
+    async def story(*args,**kwargs):
+        return OPENING,StateDelta(time_advance_minutes=15,events=[
+            WorldEventProposal(id=f"daily-{i}",summary="例行记录",
+                participant_character_ids=["hero"],known_by_character_ids=["hero"])
+            for i in range(3)]),"local-fallback",CacheMetrics()
+    monkeypatch.setattr(api,"direct_story_turn",story)
+    initial=total_money(world,start)
+    child=None
+    for period in range(1,101):
+        state=call(request_id=f"wsi-long-{period}")
+        if child is None:
+            child=life.records(state)[0].target
+        assert state.turn_index==period
+        assert pool(world,state).last.period==period
+        assert total_money(world,state)==initial
+        assert rights.has_right(world,state,ref("faction","guild"),ref("faction",child),"ownership")
+        assert len(state.events)<=MAX_WORLD_EVENTS
+        assert len(state.entity_states)<=len(start.entity_states)+12
+    assert len(state.events)==MAX_WORLD_EVENTS
+    assert state.entity_attributes["character:mira"]["skill"]==50
+    assert next(x for x in state.faction_states if x.faction_id==child).resource_levels[resource]==2
+    assert state.entity_attributes["faction:"+child]["money"]==1
+    assert len(state.model_dump_json().encode("utf-8"))<512*1024
+    assert restore_database_backup(create_database_backup())==1
+    assert get_session(sid)["world_state"]==state
+
+
+def test_invalid_dynamic_market_rejected_during_world_review(offline):
+    world,_=case("现代企业")
+    response=offline.post("/api/worlds/review/compile",json={"prompt":"合成审核市场"})
+    assert response.status_code==200,response.text
+    draft=response.json()
+    world.id=draft["world"]["id"]
+    raw=world.world_bible.entities[0].components[ame.CONFIG].data
+    raw["formation_traders"][0]["faction"]="unknown"
+    result=offline.post(f"/api/worlds/review/{draft['draft_id']}/edit",json={
+        "expected_revision_id":draft["revision"]["revision_id"],
+        "world":world.model_dump(mode="json")})
+    assert result.status_code==409,result.text
+    assert offline.get("/api/sessions").json()["sessions"]==[]

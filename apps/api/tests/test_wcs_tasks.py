@@ -68,6 +68,11 @@ def test_stage_one_real_persisted_task_and_repeated_start(fake):
     assert t["budget"]["charged_usd"]==0.0014
     assert t["budget"]["reserved_usd"]==0
     assert len(calls)==7
+    from app.services.ame_market import CONFIG as AME
+    from app.services.oae2_lifecycle import CONFIG as LIFE
+    contracts=json.loads(calls[3][0][1]["content"])["review_candidate_contracts"]
+    assert "formation_traders" in contracts[AME]["properties"]
+    assert "roots" in contracts[LIFE]["properties"]
     assert start(client)==t
     assert len(calls)==7
     assert client.post("/api/worlds/construction",json=req(prompt="不同世界")).status_code==409
