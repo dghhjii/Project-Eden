@@ -364,7 +364,7 @@ def settle(world,state,actor,command,*,autonomous=False):
     from app.services.oae_operations import append_receipt
     from app.services.oae2_governance import records as governance_records
     world=project_world(world,state)
-    if (any(e.turn_index==state.turn_index and e.id.startswith("oae2-campaign-") for e in state.events)
+    if (any(e.turn_index==state.turn_index and e.id.startswith(("oae2-campaign-","oae2-authority-")) for e in state.events)
             or not _live(world,state,actor) or autonomous!=(actor!=_player(world))
             or len(records(state))>=MAX_RECEIPTS or any(r.turn==state.turn_index for r in [*records(state),*life_records(state),*governance_records(state)])):
         raise ValueError("organization social turn unavailable")
@@ -464,6 +464,15 @@ def settle(world,state,actor,command,*,autonomous=False):
                and now<max(o.expires,answers[key].minute+p.interval_minutes)
                for key,o in offers.items() if key in answers and answers[key].operation=="reject"):
             raise ValueError("recent independent refusal")
+    if op in {"alliance_offer","end_alliance"}:
+        from app.services.oae2_authority import operation_allowed
+        if not operation_allowed(world,state,faction,actor,"internal_reform",target=other,debits={}):
+            raise ValueError("alliance exceeds jurisdiction")
+    if op=="accept" and o.operation=="alliance_offer":
+        from app.services.oae2_authority import operation_allowed
+        if (not operation_allowed(world,state,faction,recipient,"internal_reform",target=other,debits={})
+                or not operation_allowed(world,state,other,actor,"internal_reform",target=faction,debits={})):
+            raise ValueError("alliance exceeds current bilateral jurisdiction")
     r=Receipt(turn=state.turn_index,minute=now,operation=op,actor=actor,faction=faction,
         recipient=recipient,other=other,offer=offer,expires=expires,location=_location(world,state,actor),autonomous=autonomous)
     result=state.model_copy(deep=True)
