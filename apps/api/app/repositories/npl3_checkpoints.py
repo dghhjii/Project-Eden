@@ -194,6 +194,13 @@ def validate_saved_checkpoints(connection):
         "FROM npl3_checkpoints c JOIN game_sessions s ON s.id=c.session_id JOIN worlds w ON w.id=s.world_id"):
         world=WorldDefinition.model_validate_json(world_json)
         _validate_row(connection,world,sid,key,index,raw,fp,uses,count)
+    for sid,world_json,state_json in connection.execute(
+            "SELECT s.id,w.world_json,s.world_state_json FROM game_sessions s JOIN worlds w ON w.id=s.world_id WHERE w.world_json LIKE '%reset_trigger%'"):
+        world=WorldDefinition.model_validate_json(world_json)
+        state=WorldState.model_validate_json(state_json)
+        from app.services.npl3_loop_memory import validate_snapshot
+        validate_snapshot(world,state)
+        validate_loop_binding(connection,sid,world,state)
     for sid,count in connection.execute("SELECT session_id,COUNT(*) FROM npl3_rewound_requests GROUP BY session_id"):
         if count>MAX_TOMBSTONES:
             raise ValueError("rewind request tombstone capacity")
