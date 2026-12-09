@@ -83,13 +83,15 @@ def test_automation_never_invents_or_runs_targeted_rules(offline):
         assert response.status_code==409,response.text
 
 
-def test_automation_cap_and_no_candidate_are_atomic(offline):
+@pytest.mark.parametrize("cap",[1,2])
+def test_automation_cap_and_no_candidate_are_atomic(offline,cap):
     world,_=world_case()
-    world.world_bible.mechanics["actions"]["train"]["costs"]=[{"role":"actor","attribute":"money","op":"add","value":-20}]
+    world.world_bible.mechanics["attributes"]["money"]["default"]=12 if cap==2 else 20
+    world.world_bible.mechanics["actions"]["train"]["costs"]=[{"role":"actor","attribute":"money","op":"add","value":-12}]
     sid=create_session(world,OPENING)["session_id"]
     endpoint=f"/api/sessions/{sid}/turns"
     spec={"owner_id":"hero","authority":"automation","trigger":{"kind":"manual"},
-          "auto_rule_ids":["train"],"max_executions":2}
+          "auto_rule_ids":["train"],"max_executions":cap}
     assert offline.post(endpoint,json={"player_action":configuration("auto",spec)}).status_code==200
     assert offline.post(endpoint,json={"player_action":"机制 live-auto 使用","director_preference":"no_intervention"}).status_code==200
     before=get_session(sid)
