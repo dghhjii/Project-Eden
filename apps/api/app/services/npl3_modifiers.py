@@ -4,8 +4,8 @@ No world mutation, arbitrary dotted-path execution, rule permission escalation,
 or alternative solver. Unmodified worlds return the identical base package.
 """
 from fractions import Fraction
-from app.services.rule_engine import ActionRule, DirectedContestActionRule, RulePackage, validate_work_binding
-from app.services.objective_resolution import ObjectiveCheckSpec, ObjectiveCheckV2Spec, MAX_CHECK_VALUE
+from app.services.rule_engine import ActionRule, DirectedContestActionRule, GradedActionRule, RulePackage, validate_work_binding
+from app.services.objective_resolution import ObjectiveCheckSpec, ObjectiveCheckV2Spec, MixedObjectiveCheckSpec, LayeredObjectiveCheckSpec, MAX_CHECK_VALUE
 from app.services.npl_resource_capabilities import _protected
 
 
@@ -19,12 +19,26 @@ def slot_registry(world, package, rule_id):
         return {f"contest.{side}.{factor}": (10000,0,20000,None)
                 for side in ("actor","target")
                 for factor in ("organization","command","morale","supply")}
-    if (type(rule) is not ActionRule or rule.requires_target or rule.same_location
+    if (type(rule) not in (ActionRule,GradedActionRule) or rule.requires_target or rule.same_location
             or rule.objective_allocation_gate is not None or rule.objective_contest is not None):
         return {}
-    if rule.objective_check is not None and type(rule.objective_check) not in (ObjectiveCheckSpec, ObjectiveCheckV2Spec):
-        # Specialized layered/mixed and graded actions retain their separately
-        # reviewed contracts. Do not project them through the ordinary path.
+    check=rule.objective_check
+    if isinstance(check,(MixedObjectiveCheckSpec,LayeredObjectiveCheckSpec)) or type(rule) is GradedActionRule:
+        # Only outer reviewed numerical factors; never edit equipment, hard
+        # interaction gates, typed scales, channel membership or branch costs.
+        if not isinstance(check,ObjectiveCheckV2Spec):
+            return {}
+        slots={"objective_check.difficulty":(check.difficulty,0,MAX_CHECK_VALUE,check.unit),
+               "objective_check.efficiency_bp":(check.efficiency_bp,0,20000,None),
+               "objective_check.compatibility_bp":(check.compatibility_bp,0,0 if check.compatibility_bp==0 else 20000,None),
+               "objective_check.probability_exponent":(check.probability_exponent,1,4,None)}
+        # Preserve the independently reviewed lower grade thresholds.
+        lower=max((c.partial_difficulty_ticks for candidate in package.actions.values()
+                   if isinstance(candidate,GradedActionRule) for c in candidate.graded_check.channels
+                   if c.source_rule_id==rule_id),default=0)
+        slots["objective_check.difficulty"]=(check.difficulty,lower,MAX_CHECK_VALUE,check.unit)
+        return slots
+    if check is not None and type(check) not in (ObjectiveCheckSpec,ObjectiveCheckV2Spec):
         return {}
     protected=_protected(package)
     slots={}
@@ -56,8 +70,13 @@ def slot_registry(world, package, rule_id):
         if supported and check.capability_attribute not in protected:
             slots[group+".difficulty"]=(check.difficulty,0,MAX_CHECK_VALUE,check.unit)
             for name in ("efficiency_bp","compatibility_bp"):
-                slots[group+"."+name]=(getattr(check,name),0,20000,None)
+                upper=0 if (type(check) is ObjectiveCheckV2Spec and name=="compatibility_bp" and check.compatibility_bp==0) else 20000
+                slots[group+"."+name]=(getattr(check,name),0,upper,None)
             if type(check) is ObjectiveCheckV2Spec:
+                lower=max((c.partial_difficulty_ticks for candidate in package.actions.values()
+                           if isinstance(candidate,GradedActionRule) for c in candidate.graded_check.channels
+                           if c.source_rule_id==rule_id),default=0)
+                slots[group+".difficulty"]=(check.difficulty,lower,MAX_CHECK_VALUE,check.unit)
                 slots[group+".probability_exponent"]=(check.probability_exponent,1,4,None)
     work=rule.objective_work
     if work is not None and not ({work.output_attribute,*(i.attribute for i in work.inputs)}&protected):
@@ -177,8 +196,9 @@ def _set_registered_leaf(payload,slot,value):
         payload[parts[0]][int(parts[1])][parts[2]]=value
 
 
-def project_package(world,state,package,owner,rule_id):
-    if type(package.actions.get(rule_id)) is DirectedContestActionRule:
+def project_package(world,state,package,owner,rule_id,*,graded_source=False):
+    original_rule=package.actions.get(rule_id)
+    if type(original_rule) is DirectedContestActionRule or (type(original_rule) is GradedActionRule and not graded_source):
         return package
     from app.services.npl3_mechanism import configs,cursor_for,effective_owner,expires,evaluate,number,definitions
     raw=definitions(world,state)
@@ -211,7 +231,7 @@ def project_package(world,state,package,owner,rule_id):
     # Leave it on the immutable original; the temporary rule is fully validated.
     payload["objective_parameter_evidence"]=[]
     payload["costs"]=[cost for cost in payload["costs"] if cost["value"]!=0]
-    effective=ActionRule.model_validate(payload)
+    effective=type(original_rule).model_validate(payload)
     actions=dict(package.actions); actions[rule_id]=effective
     projected=package.model_copy(update={"actions":actions})
     projected.validate_references()
