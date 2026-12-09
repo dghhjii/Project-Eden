@@ -68,7 +68,9 @@ def create_initial_world_state(
     validate_oae_policies(world)
     from app.services.npl3_mechanism import validate_definitions
     validate_definitions(world)
-    first_location_id = (
+    from app.services.wcs_pipeline import validate_opening
+    validate_opening(world)
+    first_location_id = world.opening_location_id or (
         world.world_bible.locations[0].id if world.world_bible.locations else None
     )
     state = WorldState(
