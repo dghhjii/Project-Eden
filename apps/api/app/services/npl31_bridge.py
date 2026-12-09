@@ -30,6 +30,49 @@ def right_metric(world, state, owner, scope, key):
     return int(u.has_right(world,state,holder,target,key))
 
 
+def organization_metrics():
+    from app.services.oae2_authority import ACTIONS
+    return ("office_rank", "merit", "governance_pending", "governance_passed",
+            "governance_rejected", *("nominal_"+action for action in sorted(ACTIONS)),
+            *("effective_"+action for action in sorted(ACTIONS)))
+
+
+def validate_organization_metric(world,scope,key):
+    if key not in organization_metrics() or not any(f.id==scope for f in world.world_bible.factions):
+        raise ValueError("unknown own organization metric")
+
+
+def organization_metric(world,state,owner,scope,key):
+    from app.services.npl3_spawn import project_world
+    from app.services.oae_organization import policies,organization_roster,permitted
+    world=project_world(world,state)
+    validate_organization_metric(world,scope,key)
+    policy=policies(world).get(scope)
+    members,offices=organization_roster(world,state,scope)
+    if policy is None or owner not in members:
+        raise ValueError("organization metric requires current membership")
+    office=policy.offices.get(offices.get(owner))
+    if key=="office_rank":
+        return office.rank if office and office.rank is not None else 0
+    if key=="merit":
+        from app.services.oae2_opportunity import merit
+        return merit(state,scope,owner,viewer=owner)
+    if key.startswith("nominal_"):
+        return int(office is not None and key[8:] in office.actions)
+    if key.startswith("effective_"):
+        return int(permitted(world,state,scope,owner,key[10:]))
+    from app.services import oae2_governance as gov
+    known={e.id for e in state.events if owner in e.known_by_character_ids}
+    motions,_,closed=gov.history(state)
+    if key=="governance_pending":
+        return sum(o.faction==scope and ident in known and
+                   (ident not in closed or gov.identity(closed[ident]) not in known)
+                   for ident,o in motions.items())
+    status=key.removeprefix("governance_")
+    return sum(r.faction==scope and r.status==status and gov.identity(r) in known
+               for r in closed.values())
+
+
 def catalogue(world, state, owner):
     from app.services import ame_market as ame, urs_rights as u
     holder = EntityRef(kind="character",id=owner)
@@ -49,7 +92,11 @@ def catalogue(world, state, owner):
         metrics.update(spec.rights)
         if spec.mode!="eligibility":
             metrics.update(r+"_bp" for r in spec.rights if r in {"ownership","revenue","vote"})
-    return {"markets":markets,
+    from app.services.oae_organization import policies,organization_roster
+    organizations=[{"id":key,"metrics":list(organization_metrics())}
+                   for key in sorted(policies(world)) if owner in organization_roster(world,state,key)[0]]
+    from app.services.npl31_actions import catalogue as actions
+    return {"markets":markets,"own_organizations":organizations,"commands":actions(world,state,owner),
             "own_rights":[{"organization":key,"metrics":sorted(values)} for key,values in sorted(rights.items())],
             "event_types":list(EVENT_TYPES),
             "event_effects":["external_grant","external_debit"],

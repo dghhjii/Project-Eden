@@ -46,3 +46,63 @@ def test_market_listener_real_receipt_known_scope_and_no_repeat():
     # A prose-only event of the same type cannot mint a second effect.
     later=step(world,after,minutes=1)
     assert m.apply_due(world,after,later)==later
+
+
+def test_system_action_real_independent_rights_and_failed_replay():
+    from test_urs_integration import individual_world,term,H,M,G,consent
+    from test_npl3_effects import configure,use
+    from app.services import urs_rights as rights
+    world=individual_world()
+    world.world_bible.entities=[pool("equity",G,[(M,100)],["ownership","vote"],
+        transfer_rule="consent",cash_attribute="money",
+        terms={"sale":term("transfer",M,H,60,8,{"mira":20})})]
+    state=create_initial_world_state(world)
+    spec={"owner_id":"hero","authority":"system_action","trigger":{"kind":"manual"},
+          "system_action":{"family":"rights","command":"权益 同意 equity sale character:hero"}}
+    state=configure(world,state,"sign",spec)
+    before=state
+    state,view=use(world,state,"sign")
+    assert view is not None and state.turn_index==before.turn_index+1
+    assert rights.direct_fraction(world,state,H,G,"ownership")==0
+    assert balance(state)==balance(before)
+    denied,view=use(world,state,"sign")
+    assert view is None and denied==state
+    state=consent(world,state,"equity","sale",M)
+    assert bridge.right_metric(world,state,"hero","guild","ownership_bp")==6000
+    assert balance(state)==balance(before)-8
+    assert migrate_world_state(world,state.model_dump(mode="json"))[0]==state
+
+
+def test_manual_governance_mechanism_proposes_not_forces_vote():
+    from test_oae2_governance import case as gov_case
+    from test_npl3_effects import configure,use
+    from app.services import oae2_governance as gov
+    from app.services.oae_organization import permitted
+    world,state=gov_case()
+    spec={"owner_id":"hero","authority":"system_action","trigger":{"kind":"manual"},
+          "system_action":{"family":"governance","command":"组织治理 交接 guild mira worker"}}
+    state=configure(world,state,"proposal",spec)
+    after,view=use(world,state,"proposal")
+    assert view is not None
+    assert gov.records(after)[-1].kind=="motion"
+    assert permitted(world,after,"guild","mira","internal_reform")
+    assert not permitted(world,after,"guild","worker","internal_reform")
+    assert bridge.organization_metric(world,after,"hero","guild","governance_pending")==1
+    assert migrate_world_state(world,after.model_dump(mode="json"))[0]==after
+
+
+def test_nominal_and_effective_authority_queries_and_mechanism_delegation():
+    from test_oae2_authority import case as auth_case
+    from test_npl3_effects import configure,use
+    world,state=auth_case()
+    assert bridge.organization_metric(world,state,"hero","guild","nominal_other")==1
+    assert bridge.organization_metric(world,state,"hero","guild","effective_other")==1
+    spec={"owner_id":"hero","authority":"system_action","trigger":{"kind":"manual"},
+          "system_action":{"family":"authority","command":"组织权限 委托 guild worker other"}}
+    state=configure(world,state,"delegate",spec)
+    after,view=use(world,state,"delegate")
+    assert view is not None
+    assert bridge.organization_metric(world,after,"hero","guild","nominal_other")==1
+    assert bridge.organization_metric(world,after,"hero","guild","effective_other")==0
+    assert bridge.organization_metric(world,after,"worker","guild","effective_other")==1
+    assert migrate_world_state(world,after.model_dump(mode="json"))[0]==after
