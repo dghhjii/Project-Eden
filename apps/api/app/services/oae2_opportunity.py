@@ -139,7 +139,8 @@ def merit(state,faction,actor,*,viewer=None):
     points=sum(r.merit for r in records(state) if r.faction==faction and r.actor==actor
         and r.stage in {"success","failure"} and (viewer is None or viewer in r.audience))
     from app.services.oae2_order_opportunity import earned_points
-    return max(-1000,min(1000,points+earned_points(state,faction,actor,viewer)))
+    from app.services.oae2_compaction import points as compacted_points
+    return max(-1000,min(1000,points+earned_points(state,faction,actor,viewer)+compacted_points(state,faction,actor,viewer)))
 
 
 def merit_bonus(state,faction,actor,viewer,weight):
