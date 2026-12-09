@@ -68,9 +68,16 @@ export function MechanismPanel(props: Props) {
       {props.online && !data && !error && <small>正在读取权威机制状态……</small>}
       {data && data.revision===revision && <>
         {data.items.length===0 && data.rewinds.length===0 && <small>目前没有归你持有的机制。</small>}
+        {(data.resources?.length || data.abilities?.length) ? <details>
+          <summary>当前资源与已拥有能力</summary>
+          {data.resources?.map(resource=><small key={resource.id} style={{display:"block"}}>{resource.label}：{resource.value} {resource.unit ?? ""}</small>)}
+          {data.abilities?.map(ability=><small key={ability.id} style={{display:"block"}}>{ability.name} · {ability.remaining_minutes===null?"永久":"剩余 "+ability.remaining_minutes+" 游戏分钟"}</small>)}
+        </details> : null}
         {data.items.map(item=><div key={item.key} className="world-state-relationship">
           <b>{item.name}</b><small>{item.details}</small>
           {item.last_reward && <small>最近奖励：{item.last_reward}</small>}
+          {!!item.cooldown_remaining_minutes && <small>冷却剩余 {item.cooldown_remaining_minutes} 游戏分钟</small>}
+          {item.required_task && <small>成长任务：{item.required_task.title} · {item.required_task.progress===null?"尚未出现":item.required_task.progress+"% / "+item.required_task.required_progress+"%"}{item.required_task.rewarded?" · 奖励已结算":""}</small>}
           {item.commands.map(command=><button type="button" className="button-quiet" key={command}
             disabled={locked} onClick={()=>void props.onAction("机制 "+item.key+" "+command)}>{command}</button>)}
           {item.editable && <button type="button" className="button-quiet" disabled={locked}
