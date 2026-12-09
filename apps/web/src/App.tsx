@@ -12,7 +12,10 @@ import { requestMechanismDesign, type MechanismDesign, type MechanismPresentatio
 import { InformationPanel, informationTabs, type InformationTab } from "./components/InformationPanel";
 import { PlayableActions } from "./components/PlayableActions";
 import { TurnReceipt, type Receipt } from "./components/TurnReceipt";
-import { ownAttributes, eventProjection } from "./lib/uiInformation";
+import { ownAttributes, eventProjection, visibleCharacters } from "./lib/uiInformation";
+import { MessageCenter, DialogueHistory, SceneInteraction, playerContacts } from "./components/StoryTools";
+import { SaveSlotControls, HelpPanel, type SlotOperation } from "./components/SaveSlotControls";
+import { renameSavedSession, snapshotSavedSession, type DialogueHistoryEntry } from "./lib/worldClient";
 import { WorldEventTimeline } from "./components/WorldEventTimeline";
 import { WorldClock } from "./components/WorldClock";
 import { demoWorld } from "./data/demoWorld";
@@ -49,6 +52,7 @@ export default function App() {
   const [worldState, setWorldState] = useState<WorldState | null>(null);
   const [sourceIndex, setSourceIndex] = useState<SourceIndexSummary | null>(null);
   const [history, setHistory] = useState<string[]>([]);
+  const [dialogueHistory,setDialogueHistory]=useState<DialogueHistoryEntry[]>([]);
   const [lastReceipt,setLastReceipt]=useState<Receipt|null>(null);
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [savedSessions, setSavedSessions] = useState<SessionSummary[]>([]);
@@ -156,6 +160,7 @@ export default function App() {
     setWorld(nextWorld);
     setTurn(opening);
     setHistory([]);
+    setDialogueHistory([{turn_index:0,action:"序章",turn:opening}]);
     setPlayerInput("");
     setError("");
     setScreen("game");
@@ -184,6 +189,7 @@ export default function App() {
       setSourceIndex(saved.source_index ?? null);
       setTurn(saved.current_turn);
       setHistory(saved.history);
+      setDialogueHistory([]);
       setPlayerInput("");
       setScreen("game");
     } catch {
@@ -199,6 +205,16 @@ export default function App() {
     } catch {
       setError("删除存档失败，请稍后重试。");
     }
+  };
+
+  const manageSlot:SlotOperation=async(id,kind,title,revision)=>{
+    if(submittingRef.current||pendingSavedTurnRef.current||reviewBusyRef.current)throw new Error("当前有未完成的操作。");
+    submittingRef.current=true;setBusy(true);
+    try{
+      const result=kind==="rename"?await renameSavedSession(id,title):await snapshotSavedSession(id,title,revision);
+      await refreshSavedSessions();
+      return kind==="rename"?"已重命名："+result.title:"已创建独立存档："+result.title+"（原存档不变）";
+    }finally{submittingRef.current=false;setBusy(false);}
   };
 
   const openSetup = () => {
@@ -413,8 +429,8 @@ export default function App() {
       }
       if(receivedState&&worldState&&receivedState.turn_index===worldState.turn_index+1&&rewindHistory===null) setLastReceipt({world,before:worldState,after:receivedState,action});
       else setLastReceipt(null);
-      if (rewindHistory!==null) setHistory(rewindHistory);
-      else setHistory((current) => [...current, action].slice(-6));
+      if (rewindHistory!==null){setHistory(rewindHistory);setDialogueHistory([]);}
+      else {setHistory((current) => [...current, action].slice(-6));if(!sessionId)setDialogueHistory(old=>[...old,{turn_index:receivedState?.turn_index??(worldState?.turn_index??0)+1,action,turn:nextTurn}].slice(-50));}
       setTurn(nextTurn);
       setPlayerInput("");
       setError("");
@@ -542,6 +558,9 @@ export default function App() {
         worldState={worldState}
         sourceIndex={sourceIndex}
         turn={turn}
+        dialogueHistory={dialogueHistory}
+        saveTitle={savedSessions.find(s=>s.session_id===sessionId)?.title??world.title}
+        manageSlot={manageSlot}
         busy={busy}
         playerInput={playerInput}
         setPlayerInput={setPlayerInput}
@@ -602,6 +621,7 @@ export default function App() {
       error={error}
       onContinue={(id) => { void continueSession(id); }}
       onDelete={(id) => { void removeSavedSession(id); }}
+      manageSlot={manageSlot} busy={busy}
     />
   );
 }
@@ -615,11 +635,13 @@ interface LandingProps {
   onContinue: (id: string) => void;
   onDelete: (id: string) => void;
   onSettings: () => void;
+  manageSlot:SlotOperation;busy:boolean;
 }
 
-function Landing({ onPlayDemo, onCreate, savedSessions, loadingSaves, error, onContinue, onDelete, onSettings }: LandingProps) {
+function Landing({ onPlayDemo, onCreate, savedSessions, loadingSaves, error, onContinue, onDelete, onSettings,manageSlot,busy }: LandingProps) {
   const [showSaves,setShowSaves]=useState(true);
   const [exitNotice,setExitNotice]=useState(false);
+  const [saveSearch,setSaveSearch]=useState("");
   const latest=[...savedSessions].sort((a,b)=>b.updated_at.localeCompare(a.updated_at))[0];
   return <main className="landing-page eden-main-menu">
     <header className="site-header"><a className="brand-lockup" href="#top"><span className="brand-symbol">E</span><strong>PROJECT EDEN</strong></a><span>本机游戏</span></header>
@@ -640,10 +662,10 @@ function Landing({ onPlayDemo, onCreate, savedSessions, loadingSaves, error, onC
     {error&&<p className="form-error" role="alert">{error}</p>}
     {showSaves&&<section className="saved-section" aria-label="本地存档"><div className="saved-section-heading"><h2>本机存档</h2></div>
       {loadingSaves?<p>正在读取本机存档……</p>:savedSessions.length===0?<p>还没有存档。</p>:
-      <div className="saved-list">{savedSessions.map(session=><article className="saved-card" key={session.session_id}>
+      <><label>搜索存档或世界<input aria-label="搜索存档" value={saveSearch} onChange={e=>setSaveSearch(e.target.value)}/></label><div className="saved-list">{savedSessions.filter(s=>(s.title+" "+s.world_title).includes(saveSearch.trim())).map(session=><article className="saved-card" key={session.session_id}>
         <div className="saved-card-copy"><strong>{session.title}</strong><span>{session.world_title} · 已推进 {session.turn_count} 次</span><small>{new Date(session.updated_at).toLocaleString("zh-CN")}</small></div>
-        <div className="saved-card-actions"><button className="saved-continue" onClick={()=>onContinue(session.session_id)}>继续故事</button><button className="saved-delete" onClick={()=>onDelete(session.session_id)} aria-label={"删除 "+session.title+" 存档"}>删除</button></div>
-      </article>)}</div>}
+        <div className="saved-card-actions"><button className="saved-continue" disabled={busy} onClick={()=>onContinue(session.session_id)}>继续故事</button><button className="saved-delete" disabled={busy} onClick={()=>onDelete(session.session_id)} aria-label={"删除 "+session.title+" 存档"}>删除</button></div><SaveSlotControls key={session.session_id} id={session.session_id} title={session.title} revision={session.turn_count} disabled={busy} manage={manageSlot}/>
+      </article>)}</div></>}
     </section>}
     <footer className="landing-footer"><span>PROJECT EDEN</span><span>本地运行 · 自动存档</span></footer>
   </main>;
@@ -682,6 +704,9 @@ function WorldSetup(props: WorldSetupProps) {
             <button className={props.sourceMode === "premise" ? "active" : ""} onClick={() => props.setSourceMode("premise")} role="tab" aria-selected={props.sourceMode === "premise"}>从世界设定开始</button>
             <button className={props.sourceMode === "novel" ? "active" : ""} onClick={() => props.setSourceMode("novel")} role="tab" aria-selected={props.sourceMode === "novel"}>从小说 / 文本开始</button>
           </div>
+          {props.sourceMode==="premise"&&<section className="ui-genre-presets" aria-label="题材快捷预设"><b>题材快捷预设</b><small>只填写世界方向，可继续修改，不会跳过审核。</small><div className="ui-story-buttons">{[
+            ["校园恋爱","现代校园；玩家是成年大学生。以同学关系、社团、课程、日常机会与恋爱剧情为核心。"],["现代创业","现代企业；玩家为创业者。关注资金、产品、市场、雇员、组织治理与实际权益。"],["古代王朝","古代历史王朝；玩家为地方官或朝臣。关注赋税粮食、朝堂权力、官职权限、民生与军事。"],["修仙宗门","东方修仙世界；玩家为宗门弟子。关注修炼、资源、宗门治理、任务、机缘与对抗。"],["科幻世界","星际科幻；玩家为基地管理者。关注生产、能源、市场、组织、科研与探索。"]
+          ].map(([name,prompt])=><button type="button" key={name} disabled={props.compiling} onClick={()=>props.setPrompt(prompt)}>{name}</button>)}</div></section>}
           {props.sourceMode === "premise" ? (
             <label className="field-label">描述你的世界 <span>世界设定</span><textarea value={props.prompt} onChange={(event) => props.setPrompt(event.currentTarget.value)} placeholder="例如：一个以记忆作为货币的蒸汽朋克城市。每个人成年时都必须交出一段记忆，而主角发现自己的记忆被人提前典当……" rows={7} /></label>
           ) : (
@@ -1552,6 +1577,9 @@ interface GameViewProps {
   worldState: WorldState | null;
   sourceIndex: SourceIndexSummary | null;
   turn: StoryTurn;
+  dialogueHistory:DialogueHistoryEntry[];
+  saveTitle:string;
+  manageSlot:SlotOperation;
   busy: boolean;
   sessionSaved: boolean;
   sessionId: string | null;
@@ -1586,6 +1614,11 @@ interface GameViewProps {
 function GameView(props: GameViewProps) {
   const [tab,setTab]=useState<InformationTab>("overview");
   const [dynamicOpen,setDynamicOpen]=useState(true);
+  const [target,setTarget]=useState("");
+  const [hideInterface,setHideInterface]=useState(false);
+  const present=visibleCharacters(props.world,props.worldState,false).filter(c=>c.presence&&c.presence.location_id===props.worldState?.current_location_id);
+  const contacts=playerContacts(props.world,props.worldState);
+  const major=eventProjection(props.world,props.worldState,all).recent.filter(x=>x.event.turn_index===props.worldState?.turn_index&&x.event.importance>=4);
   const all=props.preferences.information==="all";
   const topAttributes=ownAttributes(props.world,props.worldState).slice(0,4);
   const tabs=informationTabs(props.world,props.worldState,all);
@@ -1626,7 +1659,7 @@ function GameView(props: GameViewProps) {
     (item) => props.world.world_bible.characters.some((character) => character.id === item.character_id && character.name === props.turn.speaker_name)
   );
   return (
-    <main className={"game-page eden-game theme-"+visualTheme(props.world.world_bible.genre,props.world.world_bible.era)}>
+    <main className={"game-page eden-game theme-"+visualTheme(props.world.world_bible.genre,props.world.world_bible.era)+(hideInterface?" ui-hide-interface":"")}>
       <div inert={settingsOpen} className={"game-shell ui-layout-"+props.preferences.layout+(navCollapsed?" ui-nav-collapsed":"")+(panelOpen?"":" ui-panel-closed")+(panelWide&&panelOpen?" ui-panel-wide":"")}>
         <div className="ui-scene">
         <SceneStage
@@ -1638,7 +1671,9 @@ function GameView(props: GameViewProps) {
           sessionId={props.sessionId}
           playerAppearance={currentAppearance}
           currentLocationId={props.worldState?.current_location_id ?? null}
+          selectableIds={present.map(c=>c.id)} onSelectCharacter={id=>{setTarget(id);setTab("interactions");setPanelOpen(true);}}
         />
+        <button type="button" className="ui-scene-toggle" onClick={()=>setHideInterface(v=>!v)}>{hideInterface?"恢复界面":"隐藏界面"}</button>
         <div className="game-vignette" />
         <div className="scene-caption"><span>场景演出</span><i /> <strong>{props.turn.chapter}</strong></div>
         </div>
@@ -1647,6 +1682,7 @@ function GameView(props: GameViewProps) {
           <div className="game-world-label"><strong>{props.world.title}</strong><span>{props.world.protagonist_name} · {props.world.protagonist_role}</span></div>
           <div className="ui-top-metrics"><WorldClock worldState={props.worldState}/><span>{currentLocation?.name||"位置未记录"}</span>{topAttributes.map(a=><span key={a.key}>{a.label} <b>{a.value===true?"是":a.value===false?"否":a.value}{a.unit?" "+a.unit:""}</b></span>)}</div>
           <button className="button-quiet" disabled={props.busy||props.preferenceLocked} onClick={()=>setSettingsOpen(true)}>游戏设置</button>
+          {props.sessionSaved&&<button className="button-quiet" disabled={props.busy||props.preferenceLocked} onClick={()=>{setTab("saves");setPanelOpen(true)}}>存档管理</button>
           {player && <button className="button-quiet" disabled={props.busy} onClick={()=>setEditingAppearance(true)}>玩家外貌</button>}
           <div className="game-status"><span className="status-dot" /> {props.sessionSaved ? "本机自动存档已开启" : apiConfigured ? "本地 AI 服务 · 未保存" : "本地剧情预览 · 未保存"}</div>
         </header>
@@ -1664,6 +1700,11 @@ function GameView(props: GameViewProps) {
           <div className="world-state-metrics"><div><small>世界时间</small><WorldClock worldState={props.worldState}/></div><div><small>已探索</small><b>{props.worldState?.explored_location_ids.length??0} 处</b></div><div><small>{all?"全部记录":"已知事件"}</small><b>{playerEvents.count}</b></div></div>
           <InformationPanel world={props.world} state={props.worldState} sessionId={props.sessionId} online={props.mechanismOnline} apiState={props.mechanismApiState} tab={panelOpen?currentTab:"overview"} all={all}/>
           {panelOpen&&(["actions","map","organizations","economy","resources","tasks","relationships"] as string[]).includes(currentTab)&&<PlayableActions key={currentTab+appearanceScope} world={props.world} state={props.worldState} apiState={props.mechanismApiState} sessionId={props.sessionId} online={props.mechanismOnline} all={all} busy={props.busy} locked={!!props.structuredRetry||props.preferenceLocked} options={[...props.options,...props.cohortPromotions]} onRefresh={props.onRefreshOptions} onContact={props.onMechanismContact} onAction={props.onAction} onStructured={props.onStructuredAction} tab={currentTab==="relationships"?"relations":currentTab as "actions"|"map"|"organizations"|"economy"|"resources"|"tasks"}/> }
+          {panelOpen&&currentTab==="messages"&&<MessageCenter key={appearanceScope} world={props.world} state={props.worldState} all={all}/>}
+          {panelOpen&&currentTab==="history"&&<DialogueHistory key={appearanceScope} sessionId={props.sessionId} revision={props.worldState?.turn_index??0} local={props.dialogueHistory} busy={props.busy} current={props.turn}/>}
+          {panelOpen&&currentTab==="interactions"&&<SceneInteraction world={props.world} state={props.worldState} selected={target} onSelect={setTarget} options={props.options} disabled={props.busy||props.preferenceLocked||!!props.structuredRetry} onDraft={props.setPlayerInput} onStructured={props.onStructuredAction} onMap={()=>{setTab("map");setPanelOpen(true)}}/>}
+          {panelOpen&&currentTab==="saves"&&(props.sessionId&&props.worldState?<SaveSlotControls key={appearanceScope} id={props.sessionId} title={props.saveTitle} revision={props.worldState.turn_index} disabled={props.busy||props.preferenceLocked||!!props.structuredRetry} manage={props.manageSlot}/>:<p>临时故事不提供独立存档，请从已审核世界创建正式存档。</p>)}
+          {panelOpen&&currentTab==="help"&&<HelpPanel/>}
           {currentTab==="overview"&&relationship&&<div className="world-state-relationship"><small>{props.turn.speaker_name} · 人物关系</small><b>{relationship.label||"关系变化中"} · {relationship.score>0?"+":""}{relationship.score}</b></div>}
           {(currentTab==="overview"||currentTab==="resources")&&props.worldState&&<InventoryPanel inventory={props.worldState.inventory}/>}
           {(currentTab==="overview"||currentTab==="mechanisms")&&<div>
@@ -1686,6 +1727,8 @@ function GameView(props: GameViewProps) {
               </div>
             )}
             {props.lastReceipt&&<TurnReceipt receipt={props.lastReceipt} all={all}/>}
+            {(contacts.length>0||major.length>0)&&<button type="button" className="ui-contact-notice" onClick={()=>{setTab(contacts.length?"interactions":"messages");setPanelOpen(true)}}>{contacts.length?"人物动态："+contacts[0].summary:"重要事件："+major[0].event.summary}</button>}
+            <div className="ui-story-buttons"><button type="button" onClick={()=>{setTab("history");setPanelOpen(true)}}>查看对白历史</button><button type="button" onClick={()=>{setTab("interactions");setPanelOpen(true)}}>在场人物（{present.length}）</button></div>
             <div className="narration-label"><span /> 旁白</div>
             <p className="narration-text"><RevealText text={props.turn.narration} speed={props.preferences.textSpeed}/></p>
             <div className="speaker-line"><strong>{props.turn.speaker_name}</strong><span>{props.turn.speaker_role}</span></div>

@@ -23,7 +23,7 @@ jobs:
           cache: pip
           cache-dependency-path: apps/api/requirements.txt
       - run: pip install -r requirements.txt
-      - run: python -m pytest tests/test_ui_information.py tests/test_ui_actions.py -q
+      - run: python -m pytest tests/test_ui_information.py tests/test_ui_actions.py tests/test_ui_save_slots.py -q
   web:
     runs-on: ubuntu-24.04
     defaults:

@@ -16,6 +16,8 @@ interface SceneStageProps {
   previewPortraits?: boolean;
   sessionId?: string | null;
   playerAppearance?: {characterId: string; profile: FullPortraitProfile};
+  selectableIds?:string[];
+  onSelectCharacter?:(id:string)=>void;
 }
 
 export function SceneStage({
@@ -25,7 +27,7 @@ export function SceneStage({
   currentLocationId,
   previewPortraits = false,
   sessionId = null,
-  playerAppearance
+  playerAppearance,selectableIds=[],onSelectCharacter
 }: SceneStageProps) {
   const [backgroundPack, setBackgroundPack] = useState<BackgroundManifest | null>(null);
   const [fullPack, setFullPack] = useState<FullPortraitManifest | null>(null);
@@ -127,7 +129,7 @@ export function SceneStage({
               aria-label={name + (isSpeaker ? "，当前发言人物" : "")}
             >
               <FullPortrait portrait={portrait} uploadSrc={uploadSrc} name={name} sex={fullProfile?.sex ?? portrait?.sex ?? record?.sex ?? null} active={isSpeaker} />
-              <span className="scene-character-name">{name}</span>
+              {onSelectCharacter&&selectableIds.includes(plan.character_id)?<button type="button" className="scene-character-name ui-portrait-select" aria-label={"选择人物 "+name} onClick={()=>onSelectCharacter(plan.character_id)}>{name}</button>:<span className="scene-character-name">{name}</span>}
             </div>
           );
         })}

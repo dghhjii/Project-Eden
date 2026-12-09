@@ -1839,3 +1839,17 @@ body{zoom:var(--ui-zoom)}
 .ui-map-node{display:grid;align-content:start;gap:4px;border:1px solid var(--ui-border);background:var(--ui-bg);border-radius:6px;padding:5px}.ui-map-node.current{border:2px solid var(--ui-accent)}.ui-map-node small{display:block;color:var(--ui-muted)}
 .ui-network-center{margin:10px auto;text-align:center;border:2px solid var(--ui-accent);border-radius:8px;padding:10px;font-weight:bold}.ui-network-edges{display:grid;grid-template-columns:repeat(auto-fit,minmax(100px,1fr));gap:12px}.ui-network-edges button{position:relative;display:grid;gap:4px}.ui-network-edges small{color:var(--ui-muted)}.ui-network-edges button::before{content:"";height:9px;width:1px;background:var(--ui-accent);position:absolute;top:-10px;left:50%}
 .ui-turn-receipt{border:1px solid var(--ui-border);border-radius:6px;padding:8px;margin-bottom:10px;color:var(--ui-ink);font-size:.82em;max-height:250px;overflow:auto}.ui-turn-receipt summary{cursor:pointer;color:var(--ui-accent);font-weight:bold}
+
+/* UI05/06: player-visible history, interactions and local save controls. */
+.ui-story-tools,.ui-save-controls,.ui-genre-presets{font-size:.85em;color:var(--ui-ink);line-height:1.65;overflow-wrap:anywhere;min-width:0}
+.ui-story-tools label,.ui-save-controls label{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:6px 0}
+.ui-story-buttons{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:7px 0}
+.ui-story-buttons button,.ui-story-tools button,.ui-story-tools input,.ui-story-tools select,.ui-save-controls input,.saved-section>label input{font:inherit;color:var(--ui-ink);background:var(--ui-surface);border:1px solid var(--ui-border);border-radius:6px;padding:7px;max-width:100%}
+.ui-story-buttons button[aria-pressed="true"]{color:var(--ui-accent);border-color:var(--ui-accent)}
+.ui-story-tools small,.ui-save-controls small,.ui-genre-presets small{display:block;color:var(--ui-muted)}
+.ui-contact-notice{display:block;color:var(--ui-accent);background:var(--ui-surface);border:1px solid var(--ui-accent);border-radius:6px;padding:8px;margin:6px 0;font:inherit;text-align:left;width:100%}
+.ui-scene-toggle{position:absolute;z-index:12;right:10px;top:10px;background:#172135dc;color:white;border:1px solid #ffffff60;border-radius:6px;padding:7px;font-size:12px;cursor:pointer}
+.eden-game.ui-hide-interface .game-shell{grid-template-columns:minmax(0,1fr);grid-template-areas:"scene";grid-template-rows:minmax(70vh,1fr)}
+.eden-game.ui-hide-interface :is(.game-topbar,.ui-game-nav,.world-state-note,.dialogue-panel){display:none!important}
+.ui-portrait-select{pointer-events:auto;cursor:pointer}
+.ui-save-controls{margin-top:8px;flex-basis:100%;width:100%}.saved-card{flex-wrap:wrap}.ui-genre-presets{margin:10px 0;border-bottom:1px solid var(--ui-border);padding-bottom:8px}

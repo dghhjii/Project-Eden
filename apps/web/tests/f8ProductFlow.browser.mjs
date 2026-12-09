@@ -185,6 +185,29 @@ test("F8 live browser: import, review, play, feedback, save and restore", { time
     const sixth=await clickTurn(travel,6);
     assert.equal(sixth.world_state.current_location_id,"harbor");
     assert.equal((await read(sessionPath)).turn_count,6);
+    await page.getByRole("button",{name:"对白历史",exact:true}).click();
+    await page.locator('[aria-label="对白历史"]').getByText("第 6 回合 · 时间与移动",{exact:true}).waitFor();
+    await page.getByRole("button",{name:"自动回放已有对白",exact:true}).click();
+    await page.locator('[aria-label="历史回放"]').waitFor();
+    await page.getByRole("button",{name:"停止回放",exact:true}).click();
+    await page.getByRole("button",{name:"消息中心",exact:true}).click();
+    await page.getByLabel("消息分类").selectOption("人物互动");
+    assert.equal((await read(sessionPath)).turn_count,6);
+    await page.getByRole("button",{name:"存档管理",exact:true}).click();
+    await page.getByRole("button",{name:"重命名存档",exact:true}).click();
+    await page.getByLabel("新存档名称").fill("测试改名");
+    await page.getByRole("button",{name:"确认重命名",exact:true}).click();
+    await page.getByText("已重命名：测试改名",{exact:true}).waitFor();
+    assert.equal((await read(sessionPath)).title,"测试改名");
+    await page.getByRole("button",{name:"创建独立存档",exact:true}).click();
+    await page.getByLabel("独立存档名称").fill("测试独立副本");
+    await page.getByRole("button",{name:"确认创建副本",exact:true}).click();
+    await page.getByText("已创建独立存档：测试独立副本（原存档不变）",{exact:true}).waitFor();
+    const slots=(await read("/api/sessions")).sessions;
+    const copy=slots.find(s=>s.title==="测试独立副本");
+    assert.ok(copy&&copy.session_id!==sessionId);
+    assert.deepEqual((await read("/api/sessions/"+copy.session_id)).world_state,sixth.world_state);
+    assert.equal((await read(sessionPath)).turn_count,6);
   } catch (error) {
     throw new Error("Live F8 browser flow failed: " + error.stack + "\nBackend output:\n" + output);
   } finally {
