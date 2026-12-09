@@ -5,6 +5,7 @@ provider usage. A bounded opt-in policy allows at most N restores and a bounded
 turn distance. Rewound request IDs remain tombstones.
 """
 import json,re
+from typing import Literal
 from pydantic import Field,StrictInt,StrictStr
 from app.domain.entities import DomainModel
 from app.schemas import StoryTurn,WorldDefinition,WorldState
@@ -21,8 +22,11 @@ MAX_RUNTIME_PROOFS=32
 
 class Policy(DomainModel):
     owner_id: StrictStr=Field(min_length=1,max_length=64)
-    max_turn_distance: StrictInt=Field(default=32,ge=1,le=128)
+    max_turn_distance: StrictInt=Field(default=32,ge=1,le=1024)
     max_restores: StrictInt=Field(default=1,ge=1,le=8)
+    reset_trigger: Literal["owner_death","player_death","elapsed"]|None=None
+    loop_after_minutes: StrictInt|None=Field(default=None,ge=1,le=5256000)
+    memory_keepers: list[StrictStr]=Field(default_factory=list,max_length=8)
 
 
 def policies(world):
@@ -38,9 +42,24 @@ def policies(world):
                 or entity.ref.id in result or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}",entity.ref.id)):
             raise ValueError("rewind policy must be reviewed")
         spec=Policy.model_validate(entity.components[CONFIG].data)
-        if spec.owner_id!=player(world):
-            raise ValueError("rewind policy requires protagonist")
+        if spec.reset_trigger is None:
+            if spec.owner_id!=player(world) or spec.max_turn_distance>128 or spec.memory_keepers or spec.loop_after_minutes is not None:
+                raise ValueError("manual rewind requires protagonist and original bounds")
+        else:
+            native={c.id for c in world.world_bible.characters if c.name!=world.protagonist_name}
+            if (spec.owner_id not in native or spec.owner_id not in spec.memory_keepers
+                    or not set(spec.memory_keepers)<=native
+                    or len(set(spec.memory_keepers))!=len(spec.memory_keepers)
+                    or (spec.reset_trigger=="elapsed")!=(spec.loop_after_minutes is not None)):
+                raise ValueError("automatic loop requires reviewed NPC owner and NPC-only memory keepers")
+            if spec.reset_trigger!="elapsed":
+                from app.services.npl3_life import policy as life_policy
+                subject=spec.owner_id if spec.reset_trigger=="owner_death" else player(world)
+                if life_policy(world,subject) is None:
+                    raise ValueError("death loop requires authoritative life policy")
         result[entity.ref.id]=spec
+    if sum(p.reset_trigger is not None for p in result.values())>1:
+        raise ValueError("only one reviewed opening loop policy per world")
     return result
 
 
@@ -139,7 +158,11 @@ def _validate_row(connection,world,sid,key,index,raw,fp,uses,current):
             or type(uses) is not int or not 0<=uses<=spec.max_restores
             or fp!=_fingerprint(world,sid,key,index,uses,raw)):
         raise ValueError("invalid rewind policy or fingerprint")
+    if spec.reset_trigger is not None and index!=0:
+        raise ValueError("automatic loop anchor must be opening")
     if raw is None:
+        if spec.reset_trigger is not None and uses<spec.max_restores:
+            raise ValueError("missing automatic opening anchor")
         return None
     if uses>=spec.max_restores:
         raise ValueError("exhausted rewind anchor")
@@ -196,6 +219,8 @@ def panel(session):
                 or WorldState.model_validate_json(row[1])!=session["world_state"]):
             raise ValueError("rewind panel snapshot changed")
         for key,spec in sorted(configured.items()):
+            if spec.reset_trigger is not None:
+                continue
             stored=con.execute("SELECT turn_index,snapshot_json,fingerprint,uses FROM npl3_checkpoints WHERE session_id=? AND policy_id=?",(sid,key)).fetchone()
             anchor=None
             uses=stored[3] if stored else 0
@@ -224,8 +249,8 @@ def execute(sid,key,action,*,request_id=None):
             raise ValueError("unknown rewind session")
         world=session["world"]
         spec=policies(world).get(key)
-        if spec is None:
-            raise ValueError("unknown reviewed rewind policy")
+        if spec is None or spec.reset_trigger is not None:
+            raise ValueError("unknown player-owned reviewed rewind policy")
         _,journal=load_pending(sid,session)
         if journal is not None:
             raise ValueError("commit pending provider usage before rewind")
