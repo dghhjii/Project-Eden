@@ -307,3 +307,96 @@ def test_E20_independent_mechanisms_stack_and_conflict(offline,monkeypatch):
     d.turn("机制 live-b 暂停")
     assert d.turn("练习").entity_attributes["character:hero"]["skill"]==7
     d.reload()
+
+
+def test_E14_private_farm_real_seed_and_production(offline,monkeypatch):
+    from test_npl3_spaces import case,effect,CONFIG,STATE
+    world,_=case(capacity=10)
+    world.world_bible.entities[0].components[CONFIG].data["production"]={
+        "farm":{"period_minutes":1440,"phase_minute":600,"minutes":30,
+                "inputs":{"seed":2},"outputs":{"fruit":3},"output_names":{"fruit":"果实"}}}
+    d=Driver(offline,monkeypatch,world)
+    # The existing F3 inventory consumer validates the actual accepted source
+    # event; no test mutation of saved inventory.
+    seeded=d.wait(15,events=[{"id":"seed-acquisition","summary":"玩家得到种子。",
+        "location_id":"port","participant_character_ids":["hero"],"known_by_character_ids":["hero"],
+        "inventory_effects":[{"item_id":"seed","operation":"add","quantity":4}]}],
+        inventory_additions=[{"item_id":"seed","name":"种子","quantity":4}])
+    assert [(i.item_id,i.quantity) for i in seeded.inventory]==[("seed",4)]
+    d.configure("enter","进入审核私有农场",bundle(effects=[effect("space_enter")]))
+    d.configure("store","将实际持有的种子存入农场",bundle(effects=[effect("space_store","seed")]))
+    d.configure("exit","离开农场",bundle(effects=[effect("space_exit")]))
+    farm=bundle(effects=[effect("space_produce","farm")])
+    farm["trigger"]={"kind":"period","period_minutes":1440,"phase_minute":600}
+    d.configure("farm","每天按审核配方消耗2种子生产3果实",farm)
+    d.use("enter")
+    d.use("store")
+    d.use("exit")
+    after=d.wait(600-m.clock(d.state))
+    row=next(r for r in after.entity_states if STATE in r.components)
+    assert {i["item_id"]:i["quantity"] for i in row.components[STATE].data["items"]}=={"seed":2,"fruit":3}
+    assert not after.inventory and after.current_location_id=="port"
+    assert d.item("farm")["count"]==1
+    d.reload()
+
+
+@pytest.mark.parametrize("genre,resource,unit,action,rate",[
+    ("modern","funds","yuan","经营",2),
+    ("school","credits","credit","学习",3),
+    ("ancient","grain","sack","耕作",4),
+    ("cultivation","qi","breath","修炼",5),
+    ("scifi","charge","cell","充能",6),
+])
+def test_cross_genre_distinct_accounts_rules_and_consumer(offline,monkeypatch,genre,resource,unit,action,rate):
+    world,_=world_case()
+    world.title=genre
+    package=world.world_bible.mechanics
+    package["attributes"]={resource:{"label":resource,"kind":"integer","default":20,
+        "minimum":0,"maximum":1000,"unit":unit},
+        "skill":{"label":"进度","kind":"integer","default":0,"minimum":0,"maximum":100}}
+    package["actions"]={"work":{"label":action,"minutes":15,"success_percent":100,
+        "costs":[{"role":"actor","attribute":resource,"op":"add","value":-rate}],
+        "success_effects":[{"role":"actor","attribute":"skill","op":"add","value":1}]}}
+    d=Driver(offline,monkeypatch,world)
+    spec=base_spec(attribute_id=resource,amount={"op":"abs","args":[{"op":"event_delta","key":resource}]},
+        trigger={"kind":"event","event_type":"rule_action","event_rule_id":"work","event_outcome":"success"})
+    d.configure("refund",f"{action}实际消耗的{resource}全部返还",spec)
+    for i in range(3):
+        after=d.turn(action)
+        assert after.entity_attributes["character:hero"]=={resource:20,"skill":i+1}
+    assert d.item("refund")["count"]==3
+    d.reload()
+
+
+def test_long_run_saved_daily_and_delay_capacity(offline,monkeypatch):
+    """Real accepted turns + SQLite, bounded history and 16 configured mechanisms.
+    Conservative pre-run guard: 100 turns in 180s and bounded snapshot size;
+    this is a new NPL3-specific guard, not a replacement for older benchmarks.
+    """
+    import time
+    from app.database import create_database_backup,restore_database_backup
+    from test_npl3_configuration import OfflineJev
+    world,_=world_case()
+    d=Driver(offline,monkeypatch,world)
+    d.configure("daily","每天增加5资金")
+    # Idle reviewed delay mechanisms test worst catalogue count without
+    # multiplying ordinary grants on every round; all use the same engine.
+    for i in range(15):
+        d.configure("delay-"+str(i),"365天后增加1资金",base_spec(amount=const(1),
+            trigger={"kind":"delay","delay_minutes":365*1440}))
+    assert len(d.panel()["items"])==16
+    d.planner=OfflineJev()
+    start=time.perf_counter()
+    for i in range(100):
+        state=d.wait(720)
+        if i in (13,59,99):
+            assert balance(state)==20+5*((i+1)//2)
+            assert d.item("daily")["count"]==(i+1)//2
+            d.reload()
+    elapsed=time.perf_counter()-start
+    assert elapsed<=180,elapsed
+    assert len(state.events)<=200 and len(state.model_dump_json().encode())<=2*1024*1024
+    assert all(i["count"]==0 for i in d.panel()["items"] if i["key"]!="live-daily")
+    assert restore_database_backup(create_database_backup())==1
+    assert d.reload()==state
+    print(f"NPL3_100_TURN_SECONDS={elapsed:.3f}; SNAPSHOT_BYTES={len(state.model_dump_json().encode())}")
