@@ -1106,8 +1106,10 @@ class StateTransitionService:
 
     @staticmethod
     def apply_npl3_family_resolutions(world, previous_state, current_state):
-        from app.services.npl3_spawn import resolve_pending
+        from app.services.npl3_spawn import PENDING,resolve_pending
         from app.services.npl3_mechanism import validate_snapshot
+        if not any(PENDING in r.components for r in current_state.entity_states):
+            return current_state
         if _historical_event_rejection(current_state) is not None:
             return current_state
         try:
@@ -1159,7 +1161,9 @@ class StateTransitionService:
             if dead(world,current_state) and not revival_command(world,current_state,player_action):
                 return current_state,None
             command = parse_command(player_action)
-            edit = parse_configuration(player_action) or parse_edit(player_action)
+            from app.services.npl3_configuration import resolve as resolve_mechanism_offer
+            edit = (resolve_mechanism_offer(world,current_state,player_action,scope)
+                    or parse_configuration(player_action) or parse_edit(player_action))
             gift = parse_transfer(player_action)
             copy = parse_copy(player_action)
             if command is None and edit is None and gift is None and copy is None:
