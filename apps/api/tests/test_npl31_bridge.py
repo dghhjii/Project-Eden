@@ -7,6 +7,7 @@ from app.services.state_transition import migrate_world_state
 from test_urs_rights import world_case, pool, ref
 from test_ame_market import case as market_case, advance
 from test_npl3_mechanism import const, balance, step
+from test_local_npc_behavior import offline
 
 
 def test_own_direct_rights_and_entitlement_not_permission():

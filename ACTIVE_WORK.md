@@ -1,9 +1,9 @@
 # Project Eden — ACTIVE_WORK
 
-## 2026-12-09 — NPL3.1 P01–P05 IMPLEMENTED / FINAL TARGETED PENDING
+## 2026-12-09 — NPL3.1 P01–P05 IMPLEMENTED / FULL ACCEPTANCE REQUESTED
 
 - 用户批准插入 NPL3.1；唯一开发分支 `npl31/system-capability-orchestration-20261209`，main 已验收基线 `303fbacc984878ca9199ff30439c7bffcfacf866`。P01–P05 有界源码已提交，详见 [NPL3.1](docs/NPL_31_ARCHITECTURE.md)。初验 64 passed（CI 48333181297，0ed1eaa），第二切片 131 passed（CI 48334864986，575ed8a）；后续最终候选补齐真实业务回执数值、参数消费者和四题材 saved/ephemeral HTTP 检查。最终结果须核对远端实际 HEAD 与对应 CI，禁止累加不同候选测试数。
-- 下一动作：确认最终专项结果，修复真实失败、核对范围，冻结并按用户授权统一全量验收后正式退出，再进入 UI2。WSI 已正式退出，不重复其开发；不提前使用真实 provider/真实玩家数据。现有 WSI 历史交接中 UI2 READY 已被本次插入决定替代。
+- 用户已授权统一全量。精确候选 `c23cf3fbe3d5187614d77eb62a84548792bcfeb6` 的 CI 48336321827：218 passed / 8 setup errors / 1 warning，135.12s。8 项均为新 HTTP 测试遗漏 `offline` fixture 导入；本次只补该导入，不改生产代码、不减断言。定向复验只覆盖新增 HTTP 八例；完整 PR CI 仍执行所有后端/Web/Windows，禁止在实测结果未齐前合并。WSI 已正式退出，不重复其开发；不提前使用真实 provider/真实玩家数据。现有 WSI 历史交接中 UI2 READY 已被本次插入决定替代。
 
 ## 历史 2026-12-09 — WSI COMPLETED / 原 UI2 READY（已由 NPL3.1 插入决定替代）
 
