@@ -50,6 +50,9 @@ class WorldLocation(BaseModel):
     description: str
     atmosphere: str = ""
     key_features: list[str] = Field(default_factory=list)
+    location_level: Literal["world","region","city","building","floor","room"] | None = None
+    parent_location_id: str | None = Field(default=None,max_length=64)
+    connections: list[str] = Field(default_factory=list,max_length=32)
     provenance: Provenance = Field(default_factory=Provenance)
 
 
@@ -251,6 +254,9 @@ class WorldDefinition(BaseModel):
     protagonist_role: str
     opening_narration: str
     opening_line: str
+    opening_location_id: str | None = Field(default=None,max_length=64)
+    opening_speaker_id: str | None = Field(default=None,max_length=64)
+    opening_present_ids: list[str] = Field(default_factory=list,max_length=5)
     choices: list[Choice] = Field(default_factory=list)
     # Default keeps saves created before World Bible support readable.
     world_bible: WorldBible = Field(default_factory=WorldBible)
