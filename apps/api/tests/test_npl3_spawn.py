@@ -302,3 +302,66 @@ def test_reviewed_npc_scheduled_native_activation_uses_actual_owner_location():
     later=advance(after,15)
     assert sum(e.actor_ref==EntityRef(kind=KIND,id="new-group") for e in later.events)==1
     assert len([r for r in later.faction_states if r.faction_id==ORG])==1
+
+
+def test_repeated_native_group_activation_has_distinct_accounts_members_and_locations():
+    from app.services.npl3_spawn import templates,SLOT_PREFIX
+    world,_=case()
+    world.world_bible.entities[0].components[CONFIG].data["repeat_limit"]=3
+    state=create_initial_world_state(world)
+    state=configure(world,state,"repeat",config())
+    original=world.model_dump_json()
+    expected=templates(world)
+    assert len(expected)==3
+    for i in range(3):
+        state,view=use(world,state,"repeat")
+        assert view
+        assert len([r for r in state.entity_states if STATE in r.components])==i+1
+        assert migrate_world_state(world,state.model_dump(mode="json"))[0]==state
+    projected=project_world(world,state)
+    actors=[c for c in projected.world_bible.characters if c.id.startswith("npl3spawn-")]
+    factions=[f for f in projected.world_bible.factions if f.id.startswith("npl3spawn-")]
+    locations=[l for l in projected.world_bible.locations if l.id.startswith("npl3spawn-")]
+    assert len(actors)==len(factions)==len(locations)==3
+    assert len({c.id for c in actors})==len({c.name for c in actors})==3
+    assert len({c.faction_ids[0] for c in actors})==3
+    assert all("character:"+c.id in state.entity_attributes for c in actors)
+    for f in factions:
+        member=next(c.id for c in actors if f.id in c.faction_ids)
+        row=next(r for r in state.faction_states if r.faction_id==f.id)
+        assert row.member_character_ids==[member]
+    assert use(world,state,"repeat")==(state,None)
+    assert world.model_dump_json()==original
+    forged=state.model_copy(deep=True)
+    forged.entity_states=[r for r in forged.entity_states if r.ref!=EntityRef(kind=KIND,id="new-group")]
+    with pytest.raises(ValueError):
+        migrate_world_state(world,forged.model_dump(mode="json"))
+    derived=next(k for k in expected if k.startswith(SLOT_PREFIX))
+    blocked,view=StateTransitionService.apply_npl3_command(world,state,
+        configuration("direct-slot",bundle(effects=[{"kind":"spawn_group","template_id":derived}])),scope=SCOPE)
+    assert blocked==state and view is None
+
+
+def test_repeated_npc_periodic_spawn_respects_reviewed_capacity():
+    from app.services import npl3_mechanism as mechanism
+    world,_=case()
+    template=world.world_bible.entities[0].components[CONFIG].data
+    template.update(owner_id="mira",parents=[],repeat_limit=2)
+    mira=next(c for c in world.world_bible.characters if c.id=="mira")
+    mira.daily_schedule=[NPCScheduleEntry(id="work",start_minute=0,end_minute=1440,
+        location_id="port",activity="经营")]
+    spec=dict(config(),owner_id="mira",trigger={"kind":"period","period_minutes":720,
+        "phase_minute":495},max_executions=2)
+    world.world_bible.entities.append(EntityDefinition(
+        ref=EntityRef(kind=mechanism.KIND,id="npc-repeat"),name="审核定时创建",
+        provenance=EntityProvenance(note="Synthetic repeat authority"),
+        components={mechanism.CONFIG:ComponentInstance(type_id=mechanism.CONFIG,data=spec)}))
+    state=create_initial_world_state(world)
+    for minutes,count in ((15,1),(720,2),(720,2)):
+        before=state
+        transition=StateTransitionService.apply_with_outcome(world,before,
+            StateDelta(time_advance_minutes=minutes),before.turn_index+1,player_action="等待")
+        assert transition.status=="accepted",transition.warnings
+        state=mechanism.apply_due(world,before,transition.state,receipts=transition.receipts,scope=SCOPE)
+        assert len([r for r in state.entity_states if STATE in r.components])==count
+    assert migrate_world_state(world,state.model_dump(mode="json"))[0]==state
