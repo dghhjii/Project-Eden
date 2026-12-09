@@ -445,9 +445,11 @@ def _baseline_commitment(connection, sid, index, baseline):
         "SELECT accepted_state_commitment FROM session_turns "
         "WHERE session_id=? AND turn_index=?", (sid, index - 1)).fetchone()
     if row is not None and row[0] is not None:
-        _require(expected == row[0],
+        from app.repositories.npl3_checkpoints import effective_commitment
+        prior = effective_commitment(connection, world, sid, index - 1, row[0])
+        _require(expected == prior,
                  "Composition baseline does not match the previous accepted-state commitment")
-        return row[0]
+        return prior
     return expected
 
 
@@ -508,6 +510,7 @@ def validate_composition_history(connection, sid, world, receipt, state, count,
     from app.services.ure_composition_trusted import (
         absolute_minute, settle_reviewed_composition,
     )
+    from app.repositories.npl3_checkpoints import effective_commitment
     # Clearance detection: a genuine reserved parent/child event must always be
     # owned by a composition row. This catches evidence columns cleared while the
     # trusted events remain, and a stray composition event with no row at all.
@@ -529,7 +532,8 @@ def validate_composition_history(connection, sid, world, receipt, state, count,
             "WHERE session_id=? AND turn_index=?", (sid, max(1, count))).fetchone()
         if latest is not None and latest[0] is not None:
             try:
-                verify_state_commitment(latest[0], world.id, sid, max(1, count), state)
+                verify_state_commitment(effective_commitment(connection, world, sid, max(1, count), latest[0]),
+                                        world.id, sid, max(1, count), state)
             except StateCommitmentError:
                 raise ValueError(
                     "Final stored state does not match the latest accepted-state commitment") from None
@@ -572,7 +576,8 @@ def validate_composition_history(connection, sid, world, receipt, state, count,
                      and commitments[index] == body.post_state_commitment,
                      "Composition post-state commitment is not the stored row")
             if index > 1:
-                prior = commitments.get(index - 1)
+                prior = effective_commitment(connection, world, sid, index - 1,
+                                             commitments.get(index - 1))
                 if prior is not None:
                     _require(body.baseline_state_commitment == prior,
                              "Composition baseline commitment is not continuous")
@@ -649,7 +654,8 @@ def validate_composition_history(connection, sid, world, receipt, state, count,
         "WHERE session_id=? AND turn_index=?", (sid, max(1, count))).fetchone()
     if latest is not None and latest[0] is not None:
         try:
-            verify_state_commitment(latest[0], world.id, sid, max(1, count), state)
+            verify_state_commitment(effective_commitment(connection, world, sid, max(1, count), latest[0]),
+                                        world.id, sid, max(1, count), state)
         except StateCommitmentError:
             raise ValueError(
                 "Final stored state does not match the latest accepted-state commitment") from None
