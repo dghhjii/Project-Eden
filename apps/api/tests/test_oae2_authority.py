@@ -32,6 +32,9 @@ def case(genre="现代企业",*,term=120):
     p["assignments"].update(hero="sovereign",advisor="junior")
     p["institution"]={"controls":{"other":{"office":"sovereign","delegate_minutes":term}}}
     p["controlled_resources"]={"other":"原料"}
+    # Work fixture intentionally zeroes incoming worker trust to test merit.
+    # This fixture explicitly establishes a real loyal subordinate instead.
+    next(r for r in state.npc_relationships if r.source_character_id=="advisor" and r.target_character_id=="worker").trust=70
     return world,state
 
 
@@ -257,3 +260,44 @@ def test_history_rejects_tamper_and_invalid_institution():
     p["offices"]["sovereign"]["reports_to"]="clerk"
     with pytest.raises(ValueError):
         policies(world)
+
+
+def test_accepted_office_change_permanently_invalidates_previous_delegation():
+    from test_oae2_governance import command as gov,finish
+    from app.services.oae2_governance import history
+    world,state=case(term=10080)
+    p=world.world_bible.mechanics[CONFIG]["organizations"]["guild"]
+    p["governance"].update(weights={"hero":10,"worker":1,"mira":1,"advisor":1},offices=["clerk"])
+    state,_=command(world,state,"组织权限 委托 guild worker other")
+    assert permitted(world,state,"guild","worker","other")
+    state=gov(world,state,"组织治理 罢免 guild worker")
+    key=next(reversed(history(state)[0]))
+    state=gov(world,state,"组织治理 表决 "+key+" 赞成")
+    state=finish(world,state)
+    assert history(state)[2][key].status=="passed"
+    assert active_grants(world,state)=={}
+    assert permitted(world,state,"guild","hero","other")
+    state=gov(world,state,"组织治理 任命 guild clerk worker")
+    key=next(reversed(history(state)[0]))
+    state=gov(world,state,"组织治理 表决 "+key+" 赞成")
+    state=finish(world,state)
+    assert history(state)[2][key].status=="passed"
+    assert organization_roster(world,state,"guild")[1]["worker"]=="clerk"
+    assert active_grants(world,state)=={}
+    assert permitted(world,state,"guild","hero","other")
+    assert not permitted(world,state,"guild","worker","other")
+
+
+def test_npc_can_delegate_control_without_transferring_title():
+    world,state=case()
+    p=world.world_bible.mechanics[CONFIG]["organizations"]["guild"]
+    p["assignments"].update(hero="manager",mira="sovereign")
+    p["institution"]["controls"]["other"].update(autonomous=True,trust_threshold=50)
+    next(r for r in state.npc_relationships if r.source_character_id=="mira" and r.target_character_id=="worker").trust=80
+    baseline=primary(world,state,15)
+    state,event=StateTransitionService.apply_oae2_authority(world,state,baseline)
+    assert event and records(state)[-1].kind=="delegate"
+    assert records(state)[-1].issuer=="mira" and records(state)[-1].recipient=="worker"
+    assert organization_roster(world,state,"guild")[1]["mira"]=="sovereign"
+    assert not permitted(world,state,"guild","mira","other")
+    assert permitted(world,state,"guild","worker","other")
