@@ -191,3 +191,69 @@ def test_stage_failure_keeps_completed_products_and_blocks_review(fake):
     assert [s["status"] for s in t["stages"]]==["completed","completed","failed","pending","pending","pending","pending"]
     assert client.post("/api/worlds/construction/"+t["task_id"]+"/review",json={}).status_code==409
     assert len(calls)==3
+
+
+def test_v13_backup_migrates_without_losing_existing_session(fake,tmp_path):
+    import sqlite3
+    from app.database import create_database_backup, restore_database_backup
+    from app.schemas import WorldDefinition,StoryTurn
+    from app.repositories.sessions import create_session,get_session
+    client,calls,_=fake
+    world=WorldDefinition(id="legacy-world",title="旧存档",tagline="旧版",premise="旧版",setting="旧版",protagonist_name="甲",protagonist_role="旅人",opening_narration="开局",opening_line="你好")
+    opening=StoryTurn(chapter="开局",narration="开局",speaker_name="甲",speaker_role="旅人",dialogue="你好")
+    sid=create_session(world,opening)["session_id"]
+    before=get_session(sid)["world_state"]
+    legacy=tmp_path/"legacy-v13.sqlite"
+    legacy.write_bytes(create_database_backup())
+    with sqlite3.connect(legacy) as db:
+        db.execute("DROP TABLE wcs_tasks")
+        db.execute("PRAGMA user_version=13")
+    assert restore_database_backup(legacy.read_bytes())==1
+    with get_connection() as db:
+        assert db.execute("PRAGMA user_version").fetchone()[0]==14
+        assert db.execute("SELECT COUNT(*) FROM wcs_tasks").fetchone()[0]==0
+    assert get_session(sid)["world_state"]==before
+    t=start(client)
+    assert t["status"]=="completed" and len(calls)==7
+    assert get_session(sid)["world_state"]==before
+
+
+def test_backup_restores_completed_task_and_interrupts_live_reservation(fake):
+    from app.database import create_database_backup,restore_database_backup
+    client,calls,_=fake
+    t=start(client)
+    request=wcs.StartRequest(**req(id="b"*32))
+    _,created,generation=wcs.start(request)
+    assert created
+    with get_connection() as db:
+        live=wcs._load(db,request.task_id)
+        live.status="running"
+        live.stages[0]="running"
+        live.charges.append(wcs.Charge(stage=1,model="synthetic",input_ceiling=100,output_ceiling=100,reserved=123))
+        wcs._write(db,live)
+    data=create_database_backup()
+    assert restore_database_backup(data)==0
+    assert wcs.get(t["task_id"])==t
+    recovered=wcs.get(request.task_id)
+    assert recovered["status"]=="interrupted"
+    assert recovered["budget"]["charges"][0]["charged"]==123
+    asyncio.run(wcs.run_pipeline(request.task_id,generation))
+    assert wcs.get(request.task_id)==recovered and len(calls)==7
+    draft=client.post("/api/worlds/construction/"+t["task_id"]+"/review",json={})
+    assert draft.status_code==200,draft.text
+
+
+def test_corrupt_task_backup_rejected_atomically(fake,tmp_path):
+    import sqlite3
+    from app.database import create_database_backup,restore_database_backup
+    client,_,_=fake
+    t=start(client)
+    bad=tmp_path/"bad.sqlite"
+    bad.write_bytes(create_database_backup())
+    with sqlite3.connect(bad) as db:
+        raw=json.loads(db.execute("SELECT payload_json FROM wcs_tasks WHERE id=?",(t["task_id"],)).fetchone()[0])
+        raw["digest"]="0"*64
+        db.execute("UPDATE wcs_tasks SET payload_json=? WHERE id=?",(json.dumps(raw),t["task_id"]))
+    with pytest.raises(ValueError):
+        restore_database_backup(bad.read_bytes())
+    assert wcs.get(t["task_id"])==t
