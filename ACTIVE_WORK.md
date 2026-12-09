@@ -1,5 +1,13 @@
 # Project Eden — ACTIVE_WORK
 
+## 2026-12-09 — NPL3-03 THREE REQUESTED ADVANCED SLICES / TARGETED_ACCEPTED
+- 用户指令：继续开发费用账本兼容回溯、部分高级求解器参数、可重复动态实体生成；仅在 NPL3 整体完成后全量验收。本次三个有界切片源码与测试已实施并通过一次最终相关专项，唯一活动分支 `npl3/custom-mechanisms-20261208`。
+- 精确冻结代码/测试/专项工作流 SHA `d874a4866e21b887e2a31d0fa454a6221052beee`，[CI 48203042811](https://github.com/dghhjii/Project-Eden/actions/runs/48203042811)，job 147959957340，checkout/git rev-parse 一致，113 passed / 0 failed / 1 warning / 9.72s。执行 `python -m pytest tests/test_npl3_checkpoints.py tests/test_npl3_spawn.py tests/test_npl3_effects.py tests/test_ure_check_runtime.py tests/test_database_migrations.py tests/test_ure2_u11_recipe_consumers.py tests/test_ure_check_settlement.py -q -ra --durations=10`。之前73通过属于旧SHA，不累加。此后仅架构及交接文档更新。
+- 费用兼容：保留已提交技术账本、预算与未计价调用，SQLite v13 有界原承诺/有效承诺证明、保留历史审计、备份恢复、组合基线、重复回合新用量身份。旧预算追踪起点若晚于恢复后下一回合则调整，不退款；pending preview usage 仍先结算。已覆盖实际 repository/SQLite 合成用量场景，未调用真实 provider。
+- 高级 URE：混合/分层/多等级源通道实际难度、效率、兼容、概率指数修正；保留审核分级下限、硬门禁及专用保护字段，不开放任意内部参数。已验证实际 F3、重放及现有 U04/U11 消费者。
+- 重复原生实体：默认一次，审核模板 `repeat_limit` 1–8、全局64槽及原生目录容量；玩家重复主动或审核 NPC 周期/条件触发，原始 WorldBible 不改；独立人物/组织/地点 ID、结构化成员/办公权限/日程/任务/亲属重绑定、容量拒绝和存档迁移。实测玩家三批与NPC周期两批；事件出生复用独立槽但尚未专门覆盖重复生育及孕期。
+- 这三个请求的有界实现已完成；不能据此冒充 NPL3-03 全部历史设计范围或 NPL3 整体退出。下步按专项 §12.5 核查其余真实消费者及完整生育/生命周期等保留边界，优先完成剩余必要功能，然后进入04自然语言配置/统一面板/E01–E20整体验收。未跑项目全量、未触及真实存档、未合并 main；其他大项目未开始。以后不要重做本次实现。
+
 ## 2026-12-09 — NPL3-03 CONTINUED / PARTIAL_TARGETED_ACCEPTED
 - 用户再次明确：只在大项目整体完成时执行全量验收；本次仅必要定向回归。当前唯一分支 `npl3/custom-mechanisms-20261208`，最近代码/测试/定向工作流冻结 SHA `0b9366d438048e683b341acbb587e7593eae1b64`；后续仅有交接/架构文档更新。以实际远端 HEAD 为准，不重复开发或全量复验。
 - 对抗：修复中性未绑定因子的实际倍率投影、旧规则兼容、只有实际部署具名玩家才可影响该侧、回放身份与独立重算。事件出生此前 EntityRef 故障亦通过专项；[CI 48199330210](https://github.com/dghhjii/Project-Eden/actions/runs/48199330210)，精确 `6cda6a2ad183929d637b8e30b5ce63596ee0ca3b`，37 passed / 0 failed / 1 warning，4.37s。
