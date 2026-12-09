@@ -188,6 +188,7 @@ def test_original_production_capacity_does_not_end_autonomy():
     world,state = work_case(report=False, second=False)
     p = world.world_bible.mechanics[CONFIG]["organizations"]["guild"]
     p["governance"]["autonomous"] = False
+    p["decision"] = {"action_cost":1, "organization_weight":10, "personal_weight":0}
     p["opportunities"]["local"].update(inputs={"原料":1}, outputs={"成果":1},
         demand={"成果":100}, cooldown=15)
     state.faction_states[0].resource_levels = {"原料":100, "成果":0}

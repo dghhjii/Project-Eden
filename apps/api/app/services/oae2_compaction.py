@@ -278,17 +278,10 @@ def _compact_politics(world, state):
     # configured retry window and when no remaining durable state pins it.
     runs = campaign.histories(state)
     if len(runs) >= max(1, campaign.MAX_CAMPAIGNS // 2) or len(campaign.records(state)) >= campaign.MAX_RECEIPTS // 2:
-        def refs(value, ident):
-            if isinstance(value, str):
-                return value == ident
-            if isinstance(value, list):
-                return any(refs(v, ident) for v in value)
-            if isinstance(value, dict):
-                return any(refs(v, ident) for v in value.values())
-            return False
-        # The campaign's start event shares its identifier with the plan.
-        # Retaining ordinary event/memory text is not a live plan dependency.
-        other = state.model_dump(mode="json", exclude={"entity_states", "npc_plans", "events", "npc_memories"})
+        # The plan ID equals its start event ID. F7/NPL/event-memory
+        # references to that retained event must not pin a terminal plan.
+        # F6 travel is the typed durable consumer of the actual plan ID.
+        referenced_plans = {t.plan_id for t in state.npc_travel}
         discard = set()
         for key, run in runs.items():
             p = configs.get(run[0].faction)
@@ -296,7 +289,7 @@ def _compact_politics(world, state):
             if (rule and run[-1].stage in {"won", "lost", "abandon"}
                     and run[-1].turn < state.turn_index
                     and now - run[-1].minute >= rule.retry_minutes
-                    and not refs(other, key)):
+                    and key not in referenced_plans):
                 _drop(state, campaign.KIND, {campaign.identity(r) for r in run})
                 discard.add(key)
         if discard:

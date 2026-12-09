@@ -27,7 +27,7 @@ jobs:
           cache: pip
           cache-dependency-path: apps/api/requirements.txt
       - run: python -m pip install -r requirements.txt
-      - name: D10 D11 pressure, live dependencies and direct regressions
+      - name: D10 D11 original limits, typed plan dependencies and direct regressions
         run: |
           git rev-parse HEAD
           export EDEN_DATABASE_PATH="$RUNNER_TEMP/eden-oae21-d10-d11.sqlite3"
