@@ -97,12 +97,14 @@ def settle(world,before,after,key,receipts,scope):
     m._put_cursor(result,entity,cursor.model_copy(update={"count":cursor.count+1,
         "last_turn":after.turn_index,"last_minute":m.clock(after),"last_event_id":ident}))
     outcome={"success":"成功","partial":"部分成功","failure":"未成功"}[receipt.outcome]
+    from app.services.npl3_presentation import render,append_disclosure
     event=WorldEventRecord(id=ident,turn_index=result.turn_index,event_type="story_event",
-        summary=f"{entity.name}：自动选择并结算「{route.action_label}」（{outcome}）。",
+        summary=render(entity,spec,f"自动选择并结算「{route.action_label}」（{outcome}）。"),
         actor_ref=entity.ref,target_refs=[EntityRef(kind="character",id=owner)],
         source_action_id=ident,known_by_character_ids=[owner],caused_by_event_ids=[receipt.event_id],
         day_index=result.day_index,minute_of_day=result.minute_of_day,world_time=result.world_time,
         importance=2)
     append_receipt(result,event)
+    append_disclosure(world,result,entity,spec,owner,event)
     m.validate_snapshot(world,result)
     return result
