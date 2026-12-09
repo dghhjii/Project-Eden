@@ -151,9 +151,11 @@ def _candidate(world,before,state,key,e,s):
     from app.services.oae2_lifecycle import _player
     from app.services.oae2_governance import records
     from app.services.oae2_authority import records as authority_records
+    from app.services.oae2_lifecycle import records as lifecycle_records
     if (not s.standing_distribution or state.turn_index!=before.turn_index+1 or clock(state)<=clock(before)
         or any(r.turn==state.turn_index for r in records(state))
-        or any(r.turn==state.turn_index for r in authority_records(state))):
+        or any(r.turn==state.turn_index for r in authority_records(state))
+        or any(r.turn==state.turn_index for r in lifecycle_records(state))):
         return None
     _,_,journals=_read(world,state)
     if any(r.turn==state.turn_index for rs in journals.values() for r in rs):
