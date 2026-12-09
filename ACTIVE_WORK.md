@@ -1,10 +1,10 @@
 # Project Eden — ACTIVE_WORK
 
-## 2026-12-09 — WCS04 INTEGRATION / TARGETED_PENDING
+## 2026-12-09 — WCS04 IMPLEMENTED / READY_FOR_ACCEPTANCE
 
 - 用户批准 S4 开发；五题材真实 Chromium 浏览器与实际 FastAPI/SQLite，合成模型端口，实际七阶段、层级地图、关系与制度候选选择、审核 CAS、确认存档、刷新与预算停止丢弃。后端新增 v13 迁移到 v14、备份恢复及运行任务中断、损坏备份拒绝、最终候选失败测试；修复末阶段校验失败误标完成和累计成果容量问题。
-- 初验 CI 48307131935：API 10 passed / 1 failed（测试 WAL 未进入备份主文件）；浏览器企业/朝堂通过，修仙用例的加权资格输入被 URS 正确拒绝。已修复合成用例及上述生产缺陷，未放宽旧契约。最新候选 `b7494a88616d9a3f1249943e101448063fac321f`，[CI 48307618120](https://github.com/dghhjii/Project-Eden/actions/runs/48307618120)：API job 148316053682 12 passed / 0 failed / 1 warning，2.92s；Web job 148316053260 待结果。详见 [WCS](docs/WORLD_CONSTRUCTION_STUDIO.md) §10。
-- 下一动作：核实该 Web job 五题材及旧版 review/F8 浏览器套件实际结果；如有失败修复，不重跑全量。通过后冻结，待用户授权统一全量验收。未合并 main、未调用真实 provider、未接真实存档；不提前 UI2/F10。
+- 初验 CI 48307131935：API 10 passed / 1 failed（测试 WAL 未进入备份主文件）；浏览器企业/朝堂通过，修仙用例的加权资格输入被 URS 正确拒绝。已修复合成用例及上述生产缺陷，未放宽旧契约。最新候选 `b7494a88616d9a3f1249943e101448063fac321f`，[CI 48307618120](https://github.com/dghhjii/Project-Eden/actions/runs/48307618120)：API job 148316053682，12 passed / 0 failed / 1 warning，2.92s；Web job 148316053260 success，typecheck/build（5.33s）通过，真实五题材 WCS browser 1/1（五题材全部确认），既有 review/F8 4/4 与 product-flow 1/1。详见 [WCS](docs/WORLD_CONSTRUCTION_STUDIO.md) §10。
+- 下一动作：WCS01–04 有界范围冻结，待用户授权统一全量验收。已将验证通过的 WCS browser 套件接入正式 CI（1d224b262d7b19d4da34cc2bede547cfe95fe4d0，仅 CI 调度修改）；全量须核实实际 PR 测试树与 API/Web/Windows 三任务。未合并 main、未调用真实 provider、未接真实存档；不提前 UI2/F10。
 
 ## 2026-12-09 — WCS02/03 IMPLEMENTED / TARGETED_PASS
 
