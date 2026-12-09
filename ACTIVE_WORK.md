@@ -1,6 +1,11 @@
 # Project Eden — ACTIVE_WORK
 
-## 2026-12-09 — WSI01–04 FROZEN / READY_FOR_FULL_ACCEPTANCE
+## 2026-12-09 — WSI COMPLETED / UI2 READY
+
+- WSI01–04 正式有界退出：[PR #326](https://github.com/dghhjii/Project-Eden/pull/326) 已合并，合并提交 `ffc63454e75e2bb37f18b97c98d1b0f4e396370d`；冻结 head `025e73e3cfb32429eb10d37f3e2e4321c5e01fcb`，原 main `6510b20a2e983ef05a3474ec2e8844756dbe21bc`，实际测试树 `d6fb92247e62fbd1a2729d0da313cd51db7ec947`；compare 核实冻结 head→测试树与 head→合并均无文件差异。[CI 48325835747](https://github.com/dghhjii/Project-Eden/actions/runs/48325835747) 三项全部 success：API job 148380541518，5388 passed / 0 failed / 3 skipped / 81 warnings，1276.04s；Web job 148380541011，43 passed / 0 failed，类型检查与生产构建成功；Windows job 148380540380，启动及存档持久化通过。此前最终专项 251 passed（CI 48325157975），100 回合正式存档用例 49.07s，不累加到全量。边界：任意角色、战斗、市场的所有组合未穷尽；复杂历史剪裁无法精确逆向时安全降级；真实 provider 与真实费用留 F10。未接真实 provider 或访问真实玩家存档。合并与纯文档交接采用 [skip ci]，不重复全量。下一唯一阶段 UI2，尚未开始。
+- 下一动作：读取最新统一入口和 [UI2 专项](docs/UI_2_ARCHITECTURE.md)，建立唯一 UI2 分支实施 UI01–UI07；不重复已验收 WSI，F10 不提前。以下历史交接不再执行。
+
+## 历史 2026-12-09 — WSI01–04 FROZEN / 已通过
 
 - 用户批准 WSI03/04，四个子项有界源码及完整专项已完成。唯一分支 `wsi/world-system-integration-20261209`，正式 main 基线 `6510b20a2e983ef05a3474ec2e8844756dbe21bc`；专项测试精确源码树 `3b29af2caf76b2ac5f1f03e3a628f052d04d39ec`。[CI 48325157975](https://github.com/dghhjii/Project-Eden/actions/runs/48325157975) API job 148378121696：251 passed / 0 failed / 1 warning（104.27s）；其中真实正式存档 100 回合 49.07s，含 F5 review、实际 FastAPI/SQLite、事件饱和、资金守恒、权益不丢、机制成长上限、512 KiB 状态上限及备份恢复。五题材分别采用同一审核通用制度场景、各 saved/ephemeral 8 回合，非五套独立大型题材脚本。轮回跨动态组织、市场、权益和机制全部恢复，只有指定 NPC 保留知情私有记忆。
 - WSI01/02 已有 201 项定向证据（6101531 / CI 48322063043），WSI03 已有 236 项定向证据（ce91b73 / CI 48324506405），均纳入最终专项，不累加。新增 AME formation_traders 仅绑定审核 D01/URS 权益组织与具名候选，真实前后权限及实际资金库存结算，无新表、时钟、模型。WCS 暴露既有生命周期和市场契约，明确人工审核，拒绝无绑定模板。保留旧存档 NPC composition audit v4、新 v5 集成重放，复杂裁剪无法精确逆向时保留安全排他。动态角色已有 NPL3 原消费者，未宣称每种任意动态角色/战斗/市场组合验证或任意世界规则自动生效。
