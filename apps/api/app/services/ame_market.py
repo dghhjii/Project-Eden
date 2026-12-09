@@ -8,7 +8,7 @@ No extra clock, provider, population agents, database or arbitrary code.
 from __future__ import annotations
 
 from typing import Literal
-from pydantic import Field, StrictInt, StrictStr, model_validator
+from pydantic import Field, StrictInt, StrictStr, StrictBool, model_validator
 from app.domain.entities import DomainModel, EntityState, EntityRef, ComponentInstance
 from app.schemas import WorldEventRecord
 from app.services.oae_operations import clock, digest, append_receipt, pause_key
@@ -55,7 +55,7 @@ class CashFlow(DomainModel):
     amount: StrictInt = Field(default=0, ge=0, le=MAX_AMOUNT)
     units: StrictInt = Field(default=1, ge=1, le=MAX_AMOUNT)
     rate_bp: StrictInt = Field(default=0, ge=0, le=10000)
-    employment_scaled: Literal[False,True] = False
+    employment_scaled: StrictBool = False
 
     @model_validator(mode="after")
     def fixed_or_rate(self):
@@ -254,6 +254,7 @@ class Period(DomainModel):
     imports: dict[str, Transfer] = Field(default_factory=dict,max_length=8)
     exports: dict[str, Transfer] = Field(default_factory=dict,max_length=MAX_MARKETS)
     trades: dict[str, Trade] = Field(default_factory=dict,max_length=MAX_PARTIES)
+    prior_metrics: dict[str, StrictInt] | None = Field(default=None,max_length=4)
 
 
 class Pool(DomainModel):
@@ -385,6 +386,8 @@ def _pool(state,e,spec,fp):
                 or r.macro.shock_bp!=_shock(spec,r.period)):
             raise ValueError("invalid macro cursor")
     _validate_merit(spec,p)
+    if r.prior_metrics is not None and (set(r.prior_metrics)!=METRICS or any(not 0<=v<=MAX_AMOUNT for v in r.prior_metrics.values())):
+        raise ValueError("invalid prior market metrics")
     if not set(r.imports)<={x.source for x in spec.imports}:
         raise ValueError("unreviewed import")
     imported=sum(t.quantity for t in r.imports.values())
@@ -424,9 +427,21 @@ def validate_snapshot(world,state):
     if len(rows)!=len(entries) or any(r.ref.kind!=KIND or r.ref.id not in entries for r in rows):
         raise ValueError("unbound market pool")
     pools={key:_pool(state,e,spec,fp) for key,(e,spec,_,fp) in entries.items()}
+    from app.services.oae_organization import policies
+    orgs=policies(world) if entries else {}
     for key,(e,spec,_,fp) in entries.items():
         p=pools[key]
         if p.last is not None:
+            for fid,t in p.last.trades.items():
+                binding=next(x for x in spec.traders if x.faction==fid)
+                rule=orgs[fid].merit
+                points=min(100,max(0,t.net)//rule.value_per_point) if rule and binding.unit_value is not None else 0
+                if t.points!=points or (not rule or not rule.report_to_members) and t.audience!=[t.actor]:
+                    raise ValueError("market merit disagrees with reviewed policy")
+                if points:
+                    total=p.merit.get(_merit_key(fid,t.actor))
+                    if total is None or total.points<points or any(total.known.get(a,0)<points for a in t.audience):
+                        raise ValueError("market credit missing from cumulative total")
             for source,t in p.last.imports.items():
                 route=next(x for x in spec.imports if x.source==source)
                 if t.quantity>route.quantity or t.price>route.max_price:
@@ -444,7 +459,8 @@ def validate_snapshot(world,state):
             eid=_event_id(world,e,p.last.period)
             hits=[ev for ev in state.events if ev.id==eid]
             if (hits and (len(hits)!=1 or hits[0].actor_ref!=e.ref or hits[0].turn_index!=p.last.turn
-                          or hits[0].source_action_id!=eid or hits[0].event_type!="story_event")
+                          or hits[0].source_action_id!=eid or hits[0].event_type!="story_event"
+                          or p.last.prior_metrics is not None and hits[0].known_by_character_ids!=_audience(spec,p))
                     or not hits and p.last.turn==state.turn_index):
                 raise ValueError("market period receipt mismatch")
 
@@ -535,6 +551,50 @@ def _shares(amount,limits):
     claims=tuple(AllocationClaim("faction:"+k,n,n,0,True,0) for k,n in sorted(limits.items()) if n)
     result=resolve_allocation(AllocationRequest("market",q(amount),q(amount),claims,"max_min",FORMULA_VERSION))
     return {x.claimant_key.split(":",1)[1]:x.granted_ticks for x in result.shares if x.granted_ticks}
+
+
+METRICS={"price","unmet","employment_bp","phase"}
+PHASES={"balanced":0,"shortage":1,"overproduction":2,"recession":3,"recovery":4}
+
+
+def _metrics(p):
+    return {"price":p.price,"unmet":p.last.unmet if p.last else 0,
+            "employment_bp":p.macro.employment_bp if p.macro else 10000,
+            "phase":PHASES[p.macro.phase] if p.macro else 0}
+
+
+def metric(world,state,owner,market,key,*,before=False):
+    """Reviewed NPL3 read of aggregates only, never a pool balance or rival's data."""
+    from app.services.oae_organization import permitted,organization_roster
+    if key not in METRICS:
+        raise ValueError("unknown market metric")
+    entry=configurations(world).get(market)
+    if entry is None:
+        raise ValueError("unknown market")
+    e,s,_,fp=entry
+    fids={x.faction for x in [*s.traders,*s.cash_flows,
+                *([s.background.tax] if s.background and s.background.tax else [])]}
+    if not any(owner in organization_roster(world,state,fid)[0]
+            and permitted(world,state,fid,owner,"internal_reform") for fid in fids):
+        raise ValueError("market metric requires actual connected organization management authority")
+    p=_pool(state,e,s,fp)
+    if before and p.last and p.last.turn==state.turn_index and p.last.prior_metrics is not None:
+        return p.last.prior_metrics[key]
+    return _metrics(p)[key]
+
+
+def _audience(spec,p):
+    r=p.last
+    people={a for t in r.trades.values() for a in t.audience}
+    for b in spec.cash_flows:
+        change=r.changes.get(b.faction)
+        t=r.trades.get(b.faction)
+        traded=(t.quantity*p.price*(1 if t.side=="sell" else -1)) if t else 0
+        if change and change.cash!=traded:
+            people.add(b.actor)
+    if spec.background and spec.background.tax and r.tax_paid:
+        people.add(spec.background.tax.actor)
+    return sorted(people)
 
 
 def _macro_demand(spec,employment):
@@ -749,7 +809,7 @@ def _settle(world,previous,state,e,spec,account,fp,*,emit,prior,imports,exports,
     if period<=_period(spec,previous) or p.last is not None and period<=p.last.period:
         return
     r=Period(period=period,turn=state.turn_index,opening_cash=p.cash,opening_stock=p.stock,opening_reserve=p.reserve,
-             imports=imports,exports=exports)
+             imports=imports,exports=exports,prior_metrics=_metrics(p))
     r.macro=_begin_macro(spec,p,period,prior)
     demand=r.macro.demand if r.macro else spec.demand
     p.stock+=sum(t.quantity for t in imports.values())-sum(t.quantity for t in exports.values())
@@ -890,8 +950,7 @@ def _settle(world,previous,state,e,spec,account,fp,*,emit,prior,imports,exports,
         eid=_event_id(world,e,period)
         if any(ev.id==eid for ev in state.events):
             raise ValueError("duplicate market period")
-        actors=sorted({b.actor for b in [*spec.cash_flows,*([spec.background.tax] if spec.background and spec.background.tax else [])]
-                       if b.faction in r.changes}|{a for t in r.trades.values() for a in t.audience})
+        actors=_audience(spec,p)
         append_receipt(state,WorldEventRecord(id=eid,turn_index=state.turn_index,event_type="story_event",
             summary=(f"{e.name}：参考价{p.price}，市场购入{r.bought}、售出{r.sold}、消费缺口{r.unmet}，"
                      f"自用缺口{r.household_shortfall}。" + (f"经济状态：{p.macro.phase}，就业指数{p.macro.employment_bp/100:.0f}%。" if p.macro else ""))[:500],
@@ -984,6 +1043,7 @@ def organization_markets(world,state,faction,viewer):
         # A manager sees public market quote for its own reviewed connection.
         # Individual credit and trade details still require their known report.
         out.append({"id":e.ref.id,"name":e.name,"resource":s.resource,"price":p.price,
+            "unmet":p.last.unmet if p.last else 0,"employment_bp":p.macro.employment_bp if p.macro else 10000,
             "phase":p.macro.phase if p.macro else None,
             "own_trade":trade.model_dump(mode="json") if trade and viewer in trade.audience else None})
     return out

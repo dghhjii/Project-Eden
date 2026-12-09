@@ -1,4 +1,4 @@
-name: AME E01 E02 targeted
+name: AME E01 E04 targeted
 on:
   push:
     branches: ["ame/abstract-market-20261209"]

@@ -92,6 +92,9 @@ def autonomous_case(cost=1):
     org=w.world_bible.mechanics[CONFIG]["organizations"]["guild"]
     org["assignments"]["hero"]="manager"
     org["merit"]={"value_per_point":1}
+    # A 6-unit margin has utility 12 under default weight 2, below
+    # default action cost 15. Configure a genuinely positive reviewed trade.
+    org["decision"]={"action_cost":1}
     return w,create_initial_world_state(w,OPENING)
 
 
@@ -146,3 +149,94 @@ def test_bounded_long_run_and_constant_market_entities():
     assert pool(w,s).last.period==48
     assert len([r for r in s.entity_states if r.ref.kind==ame.KIND])==1
     assert len(s.model_dump_json().encode())<100000
+
+
+def test_market_merit_drives_actual_governance_promotion():
+    from test_oae2_order_opportunity import case as governance_case
+    from app.schemas import NPCRelationshipRecord
+    from app.services.oae_organization import organization_roster,permitted
+    w,_=governance_case()
+    org=w.world_bible.mechanics[CONFIG]["organizations"]["guild"]
+    org.pop("order_opportunities")
+    org["merit"]["nomination_minimum"]=5
+    org["decision"]={"action_cost":1}
+    w.world_bible.entities=[definition(base(demand=6,base_price=5,min_price=5,max_price=5,
+        traders=[{"faction":"guild","actor":"worker","side":"sell","quantity":6,
+            "limit_price":1,"unit_value":1,"report_to":["director"]}]))]
+    s=create_initial_world_state(w,OPENING)
+    s.npc_relationships=[NPCRelationshipRecord(source_character_id="director",
+        target_character_id="worker",trust=45,respect=0)]
+    s=advance(w,s)
+    assert merit(s,"guild","worker",viewer="director")==24
+    for _ in range(5):
+        end=primary(w,s,15)
+        s,event=F3.apply_oae2_governance(w,s,end,scope=("ephemeral","ephemeral"))
+        if permitted(w,s,"guild","worker","other"):
+            break
+    assert organization_roster(w,s,"guild")[1]["worker"]=="senior"
+    assert permitted(w,s,"guild","worker","other")
+
+
+def test_npl3_market_metric_known_scope_and_condition_next_turn():
+    from app.services import npl3_mechanism as npl
+    from test_npl3_effects import configure
+    from test_npl3_mechanism import const,balance
+    w,s=autonomous_case()
+    # Use the real configuration and accepted effect path. The macro signal
+    # is read on the next accepted turn, not an untrusted narrative number.
+    # Initial unmet=0; six units offered at cost above price => unmet=6.
+    w.world_bible.entities[0].components[ame.CONFIG].data["traders"][0]["unit_value"]=3
+    s=create_initial_world_state(w,OPENING)
+    expr={"op":"market_metric","scope":"local","key":"unmet"}
+    spec={"owner_id":"hero","authority":"external_grant","attribute_id":"money",
+        "max_delta":20,"amount":const(5),
+        "trigger":{"kind":"condition","condition":{"op":"gte","args":[expr,const(6)]}}}
+    s=configure(w,s,"market-shortage",spec)
+    q=advance(w,s)
+    assert ame.metric(w,q,"hero","local","unmet")==6
+    assert ame.metric(w,q,"hero","local","unmet",before=True)==0
+    with pytest.raises(ValueError):
+        ame.metric(w,q,"mira","local","unmet")
+    end=primary(w,q,15)
+    out=npl.apply_due(w,q,end)
+    assert balance(out)==balance(q)+5
+    end2=primary(w,out,15)
+    assert balance(npl.apply_due(w,out,end2))==balance(out)
+
+
+def test_autonomous_alternate_with_live_authority_and_long_run():
+    from app.schemas import CharacterProfile
+    w,_=autonomous_case()
+    org=w.world_bible.mechanics[CONFIG]["organizations"]["guild"]
+    org["assignments"].pop("worker")
+    w.world_bible.characters.append(CharacterProfile(id="seller2",name="交易主管",
+        simulation_tier="core",faction_ids=["guild"]))
+    org["assignments"]["seller2"]="manager"
+    raw=w.world_bible.entities[0].components[ame.CONFIG].data
+    raw["traders"][0]["alternates"]=["seller2"]
+    # Recurring actual cash circulation, with fixed capacity and cumulative
+    # merit; no per-period entity allocation.
+    raw["cash_flows"]=[{"faction":"guild","actor":"seller2","direction":"faction_to_market","amount":12}]
+    s=create_initial_world_state(w,OPENING)
+    s=advance(w,s)
+    assert pool(w,s).last.trades["guild"].actor=="seller2"
+    assert merit(s,"guild","worker")==0 and merit(s,"guild","seller2")==6
+    for _ in range(7):
+        s=advance(w,s)
+    assert len([r for r in s.entity_states if r.ref.kind==ame.KIND])==1
+    assert merit(s,"guild","seller2")==48
+    assert stock(s,"guild")==2
+    assert pool(w,s).cash==100
+
+
+def test_eight_markets_bounded_state_over_periods():
+    w,_=case(base(demand=2,background={"production":3},macro={}))
+    for i in range(7):
+        w.world_bible.entities.append(definition(base(demand=2,background={"production":3},macro={}),f"m{i}"))
+    s=create_initial_world_state(w,OPENING)
+    for _ in range(28):
+        s=advance(w,s)
+    assert len([r for r in s.entity_states if r.ref.kind==ame.KIND])==8
+    assert all(r.components[ame.STATE].data["last"]["period"]==28
+        for r in s.entity_states if r.ref.kind==ame.KIND)
+    assert len(s.events)<=200 and len(s.model_dump_json().encode())<350000
