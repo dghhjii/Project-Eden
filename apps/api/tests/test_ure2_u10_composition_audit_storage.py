@@ -33,7 +33,7 @@ def test_fresh_database_has_nullable_audit_and_commitment_columns(tmp_path, monk
     monkeypatch.setenv("EDEN_DATABASE_PATH", str(tmp_path / "fresh.db"))
     with get_connection() as connection:
         assert connection.execute("PRAGMA user_version").fetchone()[0] == \
-            CURRENT_SCHEMA_VERSION == 13
+            CURRENT_SCHEMA_VERSION == 14
     with sqlite3.connect(str(tmp_path / "fresh.db")) as raw:
         columns = {row[1]: tuple(row) for row in raw.execute(
             "PRAGMA table_info(session_turns)")}
