@@ -378,12 +378,14 @@ export async function requestSavedSessionTurn(
   // Keep the structured response's exact session/revision rejection contract.
   // Validate it before the generic saved-envelope check, so its identity
   // error remains actionable to the existing same-request retry path.
-  if (selection) assertStructuredTurnIdentity(payload, selection, sessionId);
+  const automaticReset=payload.turn_index===0 && validated.world_state.turn_index===0
+    && Array.isArray(payload.rewind_history) && payload.rewind_history.length===0;
+  if (selection && !automaticReset) assertStructuredTurnIdentity(payload, selection, sessionId);
   if (payload.session_id !== sessionId || payload.turn_index !== validated.world_state.turn_index) {
     throw new Error("本机 API 返回的存档身份不一致。");
   }
   const rewindCommand=!selection && /^机制 [A-Za-z0-9_-]{1,64} (锚定|回溯)$/.test(playerAction.trim());
-  if (rewindCommand && (!Array.isArray(payload.rewind_history) ||
+  if ((rewindCommand || automaticReset) && (!Array.isArray(payload.rewind_history) ||
       payload.rewind_history.some((value:unknown)=>typeof value!=="string"))) {
     throw new Error("本机 API 未返回完整回档历史，请重新载入存档。");
   }
