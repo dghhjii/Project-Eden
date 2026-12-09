@@ -365,7 +365,14 @@ def test_actual_npc_f6_to_math_and_audit(offline, monkeypatch, saved_scope,growt
     if saved_scope:
         assert get_session(sid)["world_state"] == after
         audit = read_composition_audit(sid, after.turn_index)
-        assert audit.body()["version"] == 4
+        assert audit.body()["version"] == 5
+        assert audit.integrated_npc_turn
+        from app.services.ure_composition_receipts import decode_composition_audit
+        legacy=replace(audit,integrated_npc_turn=False)
+        from app.services.ure_composition_receipts import canonical
+        raw=canonical({"body":legacy.body(),"commitment":legacy.commitment()}).decode("ascii")
+        assert decode_composition_audit(raw,expected_commitment=legacy.commitment())==legacy
+        assert legacy.body()["version"]==4
         assert audit.npc_plan_id == plan.id and audit.actor_key == "character:mira"
         assert {r.operation for r in audit.receipts} == {"production", "evolution"}
         from app.database import get_connection

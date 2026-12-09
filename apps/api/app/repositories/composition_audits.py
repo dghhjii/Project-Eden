@@ -170,6 +170,7 @@ def _bundle_from_recomputation(world, receipt, recomputed, baseline, index,
         post_state_commitment=post_commitment,
         dynamic_proposal=dynamic.payload if dynamic else None,
         npc_plan_id=dynamic.npc_plan_id if dynamic else None,
+        integrated_npc_turn=bool(dynamic and dynamic.npc_plan_id),
     )
 
 
@@ -276,10 +277,10 @@ def _verify_committed_cursor(projected, recomputed, activity_id, *,
              "Composition committed activity document does not match the accepted chunk")
 
 
-def _verify_npc_projection(world, baseline, binding, recomputed, event_id, actual):
+def _verify_npc_projection(world, baseline, binding, recomputed, event_id, actual, *, integrated=True):
     from app.services.state_transition import project_npc_recipe_execution
     from app.services.ure_dynamic_recipe import RUNTIME_FIELDS
-    expected, _ = project_npc_recipe_execution(world, baseline, binding, recomputed, event_id)
+    expected, _ = project_npc_recipe_execution(world, baseline, binding, recomputed, event_id, integrated=integrated)
     expected, _ = migrate_world_state(world, expected.model_dump(mode="json"))
     for field in type(expected).model_fields:
         if field not in RUNTIME_FIELDS:
@@ -628,7 +629,8 @@ def validate_composition_history(connection, sid, world, receipt, state, count,
             if index == last_composition_index and index == count:
                 accepted_effect_state = recomputed.candidate_state
                 if dynamic is not None and dynamic.npc_plan_id is not None:
-                    accepted_effect_state = _verify_npc_projection(world, base_state, dynamic, recomputed, body.event_id, state)
+                    accepted_effect_state = _verify_npc_projection(world, base_state, dynamic, recomputed,
+                        body.event_id, state, integrated=body.integrated_npc_turn)
                 # The last composition turn is also the last turn: its replay must
                 # match the actually stored authoritative fields, cursor and clock.
                 for field in ("entity_attributes", "ure_progress_checkpoints_json",

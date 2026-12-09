@@ -287,13 +287,15 @@ async def coordinate_turn(
         turn = StoryTurn(chapter="自定义机制", narration="\n".join([view, *mechanism_notices(request.world, state)]),
                          speaker_name=request.world.protagonist_name,
                          speaker_role=request.world.protagonist_role, dialogue="机制状态已核实。", choices=[])
+        from app.services.world_integration import reconcile_local_command
+        state, command_warnings = reconcile_local_command(request.world,current_state,state)
         turn = turn.model_copy(update={"story_result": StateTransitionService.project_story_result(request.world, state)})
         turn = normalize_scene_plan(request.world, state, turn)
         record("selected_route", "local")
         record("primary_acceptance", "accepted")
         record("final_route", "local")
         record("candidate", "ready")
-        return CandidateTurn(turn, state, [], "local-rule-engine", CacheMetrics(), runtime, final_route="local")
+        return CandidateTurn(turn, state, command_warnings, "local-rule-engine", CacheMetrics(), runtime, final_route="local")
 
     from app.services.oae_management import parse_command, render_view, command_choices, visible_shift_notices
     if structured_route is None and (request.player_action.strip()=="组织权限" or request.player_action.strip().startswith("组织权限 ")):
@@ -311,9 +313,11 @@ async def coordinate_turn(
         turn=StoryTurn(chapter="组织权限",narration=event.summary,
             speaker_name=request.world.protagonist_name,speaker_role=request.world.protagonist_role,
             dialogue="组织授权已结算。",choices=command_choices(request.world,state))
+        from app.services.world_integration import reconcile_local_command
+        state, command_warnings = reconcile_local_command(request.world,current_state,state)
         turn=turn.model_copy(update={"story_result":StateTransitionService.project_story_result(request.world,state)})
         turn=normalize_scene_plan(request.world,state,turn)
-        return CandidateTurn(turn,state,[],"local-rule-engine",CacheMetrics(),runtime,final_route="local")
+        return CandidateTurn(turn,state,command_warnings,"local-rule-engine",CacheMetrics(),runtime,final_route="local")
     if structured_route is None and (request.player_action.strip()=="权益" or request.player_action.strip().startswith("权益 ")):
         baseline=StateTransitionService.apply_with_outcome(request.world,current_state,
             StateDelta(time_advance_minutes=0),turn_index,player_action=request.player_action,
@@ -337,9 +341,11 @@ async def coordinate_turn(
         turn=StoryTurn(chapter="权益",narration=narration,
             speaker_name=request.world.protagonist_name,speaker_role=request.world.protagonist_role,
             dialogue="权益事项已处理。",choices=command_choices(request.world,state)+rights_choices(request.world,state))
+        from app.services.world_integration import reconcile_local_command
+        state, command_warnings = reconcile_local_command(request.world,current_state,state)
         turn=turn.model_copy(update={"story_result":StateTransitionService.project_story_result(request.world,state)})
         turn=normalize_scene_plan(request.world,state,turn)
-        return CandidateTurn(turn,state,[],"local-rule-engine",CacheMetrics(),runtime,final_route="local")
+        return CandidateTurn(turn,state,command_warnings,"local-rule-engine",CacheMetrics(),runtime,final_route="local")
     if structured_route is None and (request.player_action.strip()=="组织治理" or request.player_action.strip().startswith("组织治理 ")): 
         baseline=StateTransitionService.apply_with_outcome(request.world,current_state,
             StateDelta(time_advance_minutes=0),turn_index,player_action=request.player_action,
@@ -355,9 +361,11 @@ async def coordinate_turn(
         turn=StoryTurn(chapter="组织治理",narration=event.summary,
             speaker_name=request.world.protagonist_name,speaker_role=request.world.protagonist_role,
             dialogue="治理行动已结算。",choices=command_choices(request.world,state))
+        from app.services.world_integration import reconcile_local_command
+        state, command_warnings = reconcile_local_command(request.world,current_state,state)
         turn=turn.model_copy(update={"story_result":StateTransitionService.project_story_result(request.world,state)})
         turn=normalize_scene_plan(request.world,state,turn)
-        return CandidateTurn(turn,state,[],"local-rule-engine",CacheMetrics(),runtime,final_route="local")
+        return CandidateTurn(turn,state,command_warnings,"local-rule-engine",CacheMetrics(),runtime,final_route="local")
     if structured_route is None and (request.player_action.strip()=="组织关系" or request.player_action.strip().startswith("组织关系 ")):
         baseline=StateTransitionService.apply_with_outcome(request.world,current_state,
             StateDelta(time_advance_minutes=0),turn_index,player_action=request.player_action,
@@ -373,9 +381,11 @@ async def coordinate_turn(
         turn=StoryTurn(chapter="组织关系",narration=event.summary,
             speaker_name=request.world.protagonist_name,speaker_role=request.world.protagonist_role,
             dialogue="组织关系已结算。",choices=command_choices(request.world,state))
+        from app.services.world_integration import reconcile_local_command
+        state, command_warnings = reconcile_local_command(request.world,current_state,state)
         turn=turn.model_copy(update={"story_result":StateTransitionService.project_story_result(request.world,state)})
         turn=normalize_scene_plan(request.world,state,turn)
-        return CandidateTurn(turn,state,[],"local-rule-engine",CacheMetrics(),runtime,final_route="local")
+        return CandidateTurn(turn,state,command_warnings,"local-rule-engine",CacheMetrics(),runtime,final_route="local")
     if structured_route is None and request.player_action.strip().startswith("组织演化 "):
         baseline=StateTransitionService.apply_with_outcome(request.world,current_state,
             StateDelta(time_advance_minutes=0),turn_index,player_action=request.player_action,
@@ -391,9 +401,11 @@ async def coordinate_turn(
         turn=StoryTurn(chapter="组织演化",narration=event.summary,
             speaker_name=request.world.protagonist_name,speaker_role=request.world.protagonist_role,
             dialogue="组织状态已结算。",choices=command_choices(request.world,state))
+        from app.services.world_integration import reconcile_local_command
+        state, command_warnings = reconcile_local_command(request.world,current_state,state)
         turn=turn.model_copy(update={"story_result":StateTransitionService.project_story_result(request.world,state)})
         turn=normalize_scene_plan(request.world,state,turn)
-        return CandidateTurn(turn,state,[],"local-rule-engine",CacheMetrics(),runtime,final_route="local")
+        return CandidateTurn(turn,state,command_warnings,"local-rule-engine",CacheMetrics(),runtime,final_route="local")
     command = (parse_command(request.player_action) if structured_route is None
                and request.world.world_bible.mechanics.get("eden_oae_organizations") is not None else None)
     if command is not None:
@@ -408,13 +420,15 @@ async def coordinate_turn(
                          speaker_name=request.world.protagonist_name,
                          speaker_role=request.world.protagonist_role, dialogue="组织信息已核实。",
                          choices=command_choices(request.world, state, faction_id=command[0]))
+        from app.services.world_integration import reconcile_local_command
+        state, command_warnings = reconcile_local_command(request.world,current_state,state)
         turn = turn.model_copy(update={"story_result": StateTransitionService.project_story_result(request.world, state)})
         turn = normalize_scene_plan(request.world, state, turn)
         record("selected_route", "local")
         record("primary_acceptance", "accepted")
         record("final_route", "local")
         record("candidate", "ready")
-        return CandidateTurn(turn, state, [], "local-rule-engine", CacheMetrics(), runtime, final_route="local")
+        return CandidateTurn(turn, state, command_warnings, "local-rule-engine", CacheMetrics(), runtime, final_route="local")
 
     route = None
     package = resolve_world_profile(request.world.world_bible).rule_package
@@ -954,18 +968,8 @@ async def coordinate_turn(
         from app.services.npl3_mechanism import apply_due as apply_mechanisms
         next_state = apply_mechanisms(request.world, current_state, next_state, receipts=outcome.receipts,
             scope=replay_scope or ("ephemeral","ephemeral"),phase="regular")
-        next_state,_=StateTransitionService.apply_oae2_authority(request.world,current_state,next_state)
-        from app.services.oae2_batch import apply_due as apply_economic_batch
-        next_state=apply_economic_batch(request.world,current_state,next_state,
-            scope=replay_scope or ("ephemeral","ephemeral"))
-        next_state,_=StateTransitionService.apply_oae2_governance(request.world,current_state,next_state,
-            scope=replay_scope or ("ephemeral","ephemeral"))
-        next_state,_=StateTransitionService.apply_oae2_campaign(request.world,current_state,next_state,
-            scope=replay_scope or ("ephemeral","ephemeral"))
-        next_state,_=StateTransitionService.apply_oae2_lifecycle(request.world,current_state,next_state)
-        next_state,_=StateTransitionService.apply_oae2_membership(request.world,current_state,next_state)
-        from app.services.oae2_politics import apply_due as apply_politics
-        next_state=apply_politics(request.world,current_state,next_state,
+        from app.services.world_integration import apply_organization_tail
+        next_state=apply_organization_tail(request.world,current_state,next_state,
             scope=replay_scope or ("ephemeral","ephemeral"))
 
     # Derive E02 only from the final post-social primary evidence. A local
@@ -1133,6 +1137,15 @@ async def coordinate_turn(
         turn = turn.model_copy(update={"choices": [c for c in turn.choices
             if not c.id.startswith("director-resource-grant-")]})
     unconfirmed_openings |= denied_pair
+    # Economic writers precede read-derived F7/N09 projections.
+    # AME remains the final economic writer on a normal accepted turn.
+    if not planning_only:
+        from app.services.world_integration import settle_economic_tail
+        next_state,rights_event=settle_economic_tail(request.world,current_state,next_state)
+        if rights_event is not None:
+            from app.services.oae2_lifecycle import _player
+            if _player(request.world) in rights_event.known_by_character_ids:
+                turn=turn.model_copy(update={"narration":turn.narration+"\n\n"+rights_event.summary})
     # Durable thread reconciliation is a separate F3 write. Preserve the exact
     # pre/post intervention snapshots used by narrative settlement above.
     accepted_thread_events = newly_accepted_event_ids(current_state, next_state)
@@ -1195,20 +1208,6 @@ async def coordinate_turn(
             if notices:
                 turn = turn.model_copy(update={"narration": (turn.narration + "\n\n" +
                     "\n".join(dict.fromkeys(notices))).strip()})
-    # AME is the last canonical world-state consumer on a normal accepted turn.
-    if not planning_only:
-        before_market=next_state
-        next_state=StateTransitionService.apply_ame_market_periods(request.world,current_state,next_state)
-        # AME remains the last cash writer on its settlement turns. Rights
-        # transactions use a separate turn if any market period changed.
-        if before_market==next_state:
-            next_state,rights_event=StateTransitionService.apply_urs_capital(request.world,current_state,next_state)
-            if rights_event is None:
-                next_state,rights_event=StateTransitionService.apply_urs_rights(request.world,current_state,next_state)
-            if rights_event is not None:
-                from app.services.oae2_lifecycle import _player
-                if _player(request.world) in rights_event.known_by_character_ids:
-                    turn=turn.model_copy(update={"narration":turn.narration+"\n\n"+rights_event.summary})
     # Replace any model-supplied result with the authoritative F3 projection.
     turn = turn.model_copy(update={"story_result": StateTransitionService.project_story_result(
         request.world, next_state,

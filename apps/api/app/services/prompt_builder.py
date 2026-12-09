@@ -284,9 +284,16 @@ def build_story_messages(request: GameTurnRequest) -> list[dict[str, str]]:
         for key, action in validated_mechanics.actions.items()
         if opportunity_rule_available(request.world, state, key)
     ] if validated_mechanics is not None else []
+    from app.services.ame_market import known_trade_reports
+    trade_reports=known_trade_reports(request.world,state)
     dynamic_state = {
         "turn_index": state.turn_index,
         "director_policy": director_policy,
+        **({"director_market_trade_reports":trade_reports,
+            "director_market_trade_policy":(
+                "实际接受的最新交易回执，每条仅列真实知情人物。导演可以提出后续候选；"
+                "角色只能使用自身知晓的报告，不得泄露其他人的利润、权限或意图，"
+                "不得把报告直接当作行动结算。")} if trade_reports else {}),
         "player_entity_id": player_entity_id,
         "player_entity_attributes": state.entity_attributes.get(player_entity_id, {}),
         "available_rule_actions": available_rule_actions,

@@ -1410,16 +1410,16 @@ class StateTransitionService:
             return current_state, None
 
     @staticmethod
-    def apply_ame_market_periods(world,previous_state,current_state):
+    def apply_ame_market_periods(world,previous_state,current_state,*,legacy=False):
         from app.services.ame_market import candidate_state,validate_continuation
         if _historical_event_rejection(current_state) is not None:
             return current_state
         try:
-            expected=candidate_state(world,previous_state,current_state)
+            expected=candidate_state(world,previous_state,current_state,legacy=legacy)
             if expected is current_state or expected==current_state:
                 return current_state
             validate_extension_entity_states(world,expected)
-            validate_continuation(world,previous_state,expected)
+            validate_continuation(world,previous_state,expected,legacy=legacy)
             if _historical_event_rejection(expected) is not None:
                 return current_state
             return expected
@@ -5837,7 +5837,7 @@ class StateTransitionService:
         return state, warnings[:30]
 
 
-def project_npc_recipe_execution(world, baseline, binding, recomputed, event_id):
+def project_npc_recipe_execution(world, baseline, binding, recomputed, event_id, *, integrated=True):
     """Shared deterministic projection for F3 and SQLite independent replay.
 
     No model delta is accepted. The ordinary F3 clock/lifecycle facade runs
@@ -5897,12 +5897,16 @@ def project_npc_recipe_execution(world, baseline, binding, recomputed, event_id)
         raise ValueError("NPC recipe source evidence would be evicted")
     from app.services.npl3_growth import capture_growth
     growth_receipts=capture_growth(baseline,state,state.events[-1],binding.actor_key)
-    # Shared by F3 and SQLite replay; the accepted recipe interval is not a
-    # separate clock. Other eligible organizations may finish during it.
+    if integrated:
+        from app.services.world_integration import settle_recipe_wait
+        state,tail_warnings=settle_recipe_wait(world,baseline,state,scope=binding.scope,
+            receipts=growth_receipts,event_id=event_id)
+        return state,[*warnings,*tail_warnings]
+    # Historical v4 audit replay retains the original accepted projection.
     from app.services.oae_operations import apply_due
     state = apply_due(world, baseline, state, scope=binding.scope)
     from app.services.npl3_mechanism import apply_due as apply_mechanisms
     state = apply_mechanisms(world, baseline, state, scope=binding.scope,receipts=growth_receipts)
     # The NPC recipe fast path shares the same accepted clock and SQLite replay.
-    state = StateTransitionService.apply_ame_market_periods(world,baseline,state)
+    state = StateTransitionService.apply_ame_market_periods(world,baseline,state,legacy=True)
     return state, warnings

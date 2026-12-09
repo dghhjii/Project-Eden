@@ -30,7 +30,7 @@ class Contest:
     score: int
 
 
-def _intelligence(state,actor,against):
+def _intelligence(state,actor,against,*,world=None):
     """Only retained, personally known accepted evidence about the rival.
     Unrelated events, hidden opponent records and inferred secrets add nothing.
     """
@@ -40,6 +40,10 @@ def _intelligence(state,actor,against):
     ref=EntityRef(kind="faction",id=against)
     known={e.id for e in actor_known_events(state,actor)
         if e.actor_ref==ref or ref in e.target_refs}
+    if world is not None:
+        from app.services.ame_market import known_trade_reports
+        known.update(row["event_id"] for row in known_trade_reports(world,state,actor)
+                     if row["faction_id"]==against)
     return min(8,len(known))*5
 
 
@@ -62,7 +66,7 @@ def _policy_power(world, state, fid, actor, *, against=None, viewer=None, exclud
         reputation+=max(0,merit(state,fid,actor,viewer=viewer))*policy.merit.reputation_weight
     dims = {
         "reputation": reputation,
-        "intelligence": _intelligence(state,actor,against),
+        "intelligence": _intelligence(state,actor,against,world=world),
         "authority": (profile["office_rank"] or 0) if not policy.institution else
             ((profile["office_rank"] or 0)+(profile["subordinate_count"]*10 if viewer is None else 0)
              if profile["effective_authority"] else 0),
@@ -187,6 +191,9 @@ def proposals_for(world, previous, state):
                     score=_utility(people[actor],state,p.decision,rule.action,
                         expected_organization, allied=max(0,attitude)//10,
                         risk=max(0,-attitude)//10)+p.decision.personal_weight*expected_personal+rule.ambition_weight*ambition
+                    from app.services.urs_foundation import delegated_utility
+                    score+=delegated_utility(world,state,fid,actor,expected_organization,
+                        counterparty=target,counterparty_benefit=-expected_organization)
                     if score<=0:
                         continue
                     key=PREFIX+digest([world.id,state.turn_index,fid,target,actor,opponent])[:40]

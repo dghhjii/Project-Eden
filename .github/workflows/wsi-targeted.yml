@@ -1,0 +1,28 @@
+name: WSI targeted
+on:
+  push:
+    branches: ["wsi/world-system-integration-20261209"]
+    paths:
+      - "apps/api/**"
+      - ".github/workflows/wsi-targeted.yml"
+permissions:
+  contents: read
+concurrency:
+  group: wsi-targeted-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  api:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: apps/api
+    steps:
+      - uses: actions/checkout@v4
+      - run: git rev-parse HEAD
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: apps/api/requirements.txt
+      - run: python -m pip install -r requirements.txt
+      - run: python -m pytest tests/test_wsi_economic_tail.py tests/test_wsi_dynamic_world.py tests/test_npl3_loop_memory.py tests/test_oae2_lifecycle.py tests/test_wcs_tasks.py tests/test_ame_market.py tests/test_ame_dynamics.py tests/test_urs_capital.py tests/test_urs_integration.py tests/test_ure2_u11_recipe_consumers.py tests/test_story_threads.py tests/test_npl3_mechanism.py -q -ra --durations=10
