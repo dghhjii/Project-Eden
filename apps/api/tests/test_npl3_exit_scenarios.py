@@ -10,7 +10,7 @@ from app.schemas import StateDelta,CacheMetrics,WorldState,WorldLocation,Invento
 from app.repositories.sessions import create_session,get_session
 from app.services import npl3_configuration as design,npl3_mechanism as m,npl3_effects as effects
 from app.services.state_transition import migrate_world_state
-from test_npl3_configuration import FakeJev
+from test_npl3_configuration import FakeJev,OfflineJev
 from test_npl3_mechanism import OPENING,const,balance,base_spec
 from test_npl3_effects import world_case,bundle,credit,mods,modifier,template
 from test_local_npc_behavior import offline
@@ -22,7 +22,7 @@ class Driver:
         self.world=world
         self.sid=create_session(world,OPENING)["session_id"]
         self.path=f"/api/sessions/{self.sid}"
-        self.planner=None
+        self.planner=OfflineJev()
         self.delta=StateDelta(time_advance_minutes=15)
         monkeypatch.setattr(api,"JevClient",lambda:self.planner)
         monkeypatch.setattr(design,"check_runtime_budget",lambda *a,**k:SimpleNamespace(allowed=True,estimated_cost_usd=.001))
