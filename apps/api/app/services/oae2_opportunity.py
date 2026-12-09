@@ -117,7 +117,8 @@ def history(state):
 
 def active_actors(state):
     starts,ends=history(state)
-    return {s.actor for k,s in starts.items() if k not in ends}
+    from app.services.oae2_order_opportunity import active_actors as order_actors
+    return {s.actor for k,s in starts.items() if k not in ends}|order_actors(state)
 
 
 def runtime_definitions(world,state):
@@ -137,7 +138,8 @@ def merit(state,faction,actor,*,viewer=None):
     """Read-only earned score: signed value, no mutable parallel reputation."""
     points=sum(r.merit for r in records(state) if r.faction==faction and r.actor==actor
         and r.stage in {"success","failure"} and (viewer is None or viewer in r.audience))
-    return max(-1000,min(1000,points))
+    from app.services.oae2_order_opportunity import earned_points
+    return max(-1000,min(1000,points+earned_points(state,faction,actor,viewer)))
 
 
 def merit_bonus(state,faction,actor,viewer,weight):
@@ -271,9 +273,10 @@ def candidate_state(world,previous,state,*,scope):
     if state.turn_index!=previous.turn_index+1 or not 0<clock(state)-clock(previous)<=720:
         return state,None
     raw=world.world_bible.mechanics.get("eden_oae_organizations",{}).get("organizations",{})
+    from app.services.oae2_order_opportunity import records as order_records,history as order_history
     journal=records(state)
     if (not journal and not any(isinstance(p,dict) and p.get("opportunities") for p in raw.values())
-            or any(r.turn==state.turn_index for r in journal)):
+            or any(r.turn==state.turn_index for r in [*journal,*order_records(state)])):
         return state,None
     world=project_world(world,state)
     configs=policies(world)
@@ -327,10 +330,12 @@ def candidate_state(world,previous,state,*,scope):
         return state,None
     offset=state.turn_index%len(fids)
     candidates=[]
-    committed={p.character_id for p in state.npc_plans if p.status in {"active","paused"}}|{s.actor for s in active.values()}
+    order_starts,order_ends=order_history(state)
+    active_orders=[s for key,s in order_starts.items() if key not in order_ends]
+    committed={p.character_id for p in state.npc_plans if p.status in {"active","paused"}}|{s.actor for s in [*active.values(),*active_orders]}
     for fid in (fids[offset:]+fids[:offset])[:4]:
         p=configs[fid]
-        if any(s.faction==fid for s in active.values()) or state.flags.get(pause_key(fid))=="paused":
+        if any(s.faction==fid for s in [*active.values(),*active_orders]) or state.flags.get(pause_key(fid))=="paused":
             continue
         members,offices=organization_roster(world,state,fid)
         for key,rule in sorted(p.opportunities.items()):
