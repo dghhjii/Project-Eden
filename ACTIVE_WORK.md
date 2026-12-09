@@ -1,5 +1,11 @@
 # Project Eden — ACTIVE_WORK
 
+## 2026-12-09 — OAE2 D01 TARGETED_ACCEPTED / D02 READY
+- 用户批准 OAE2 强化朝堂式政治博弈，企业、社团、宗门等同一机制；要求本轮一次完成 D01，中途不停止报告。唯一分支 `oae2/dynamic-organizations-20261209`，main 基线 `03f8cec44981abdf40ebacc38630d72f97451a73`；源码/测试/工作流最终候选 `5c1f11d2987ba64406411fff2f0597f77f0394e3`，其后仅文档。以远端 HEAD 为准。
+- D01：稳定运行时组织 ID、正式/非正式类型、父子组织、实际创建/分裂/合并/解散/继承、现有成员/资源/权限与持久化消费者；F4 本地自主候选、独立同意、知情隔离、原子资源转移、退出身份保留与撤权。复用 NPL3/F1/FactionState/F3/F4/SQLite，不建第二账本。静态根可分裂；合并、解散、继承作用于动态组织。固定交易方等不可重绑定引用阻断结构变化而非擅自转移义务；上限16运行时组织（含退出）、64回执、50势力行、每回合一次生命周期。
+- [CI 48235204032](https://github.com/dghhjii/Project-Eden/actions/runs/48235204032)，精确 `d65111286bbb71724afa776ab8c2693a53d90dfa`，56 passed/0 failed/1 warning，5.94s；D01 四题材真实 saved/ephemeral HTTP、无模型创建、实际分裂/合并/解散/继承、权限/拒绝/守恒/防重放、OAE1/NPL3 直接回归。最终候选 [CI 48235831097](https://github.com/dghhjii/Project-Eden/actions/runs/48235831097)，2 passed/0 failed/13 deselected/1 warning，1.87s，验证空扩展快照伪造拒绝与真实已付款订单保护/交付。分别绑定各自精确 SHA，不累加。
+- 专项架构 `docs/OAE_2_ARCHITECTURE.md` §6 已更新。下一唯一动作 D02：动态成员、独立邀请/同意/拒绝/退出/倒戈、秘密支持与临时联盟；支持和制度权限分离，接续 D01，不重做 D01，不提前实现 D03–D05。完整 OAE2 后统一验收，才进入 WCS。未跑全量、未调用真实 provider、未访问真实玩家存档、未合并 main。
+
 ## 2026-12-09 — NPL3 COMPLETED / OAE2 READY
 - NPL3 正常 PR #320 已合并，main 产品冻结 `c18ae52a8aca772458e6567535d54400f80e5f18`；比较修复验收候选及文档 `962b1667f79d542bc6b04115ac35c5f0ee3925a7` 与 merge，文件差异为空，合并基线精确一致。后续仅文档。
 - 全量 CI 48225691369（API 5098 passed/17 failed/11 errors/3 skipped，Web/Windows PASS）+ 定向修复 CI 48231315102（132 passed/0 failed/1 warning，29.91s，覆盖全部原失败/错误及直接消费者）按 G06/G09 完成阶段退出。不再复跑全量，真实模型质量留 F10；不使用真实玩家存档。
