@@ -374,6 +374,8 @@ def candidate_state(world,previous,state,*,scope):
                 if expected<=0 or probe_production(_request(rule,stocks,actor,fid,ability)[0]).batches!=1:
                     continue
                 score=_utility(person,state,p.decision,rule.action,expected, risk=max(0,rule.failure_weight-ability)//10)
+                from app.services.urs_foundation import delegated_utility
+                score+=delegated_utility(world,state,fid,actor,expected)
                 if score>0:
                     candidates.append((-score,-ability,-need,fid,key,actor,offices[actor],ability))
     if not candidates:
