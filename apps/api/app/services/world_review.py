@@ -84,6 +84,7 @@ class PendingReview:
     world: WorldDefinition
     history: tuple[RevisionIdentity, ...]
     candidates: dict[str, Any]
+    construction_task_id: str | None = None
 
 
 def _request(request: WorldCompileRequest) -> WorldCompileRequest:
