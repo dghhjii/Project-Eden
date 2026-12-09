@@ -61,6 +61,9 @@ def resolve_world_profile(bible: WorldBible) -> WorldProfile:
         mechanics = dict(bible.mechanics or {})
         if CONFIG in mechanics:
             OrganizationPolicies.model_validate(mechanics.pop(CONFIG))
+        from app.services.oae2_lifecycle import CONFIG as LIFECYCLE, LifecyclePolicy
+        if LIFECYCLE in mechanics:
+            LifecyclePolicy.model_validate(mechanics.pop(LIFECYCLE))
         package = RulePackage.model_validate(mechanics).model_copy(deep=True)
         locations = {item.id for item in bible.locations}
         for rule in package.actions.values():
