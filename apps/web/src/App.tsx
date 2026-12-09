@@ -3,6 +3,8 @@ import { SceneStage } from "./components/SceneStage";
 import { AppearanceEditor } from "./components/AppearanceEditor";
 import type { FullPortraitProfile } from "./lib/fullPortraitLibrary";
 import { InventoryPanel } from "./components/InventoryPanel";
+import { MechanismPanel } from "./components/MechanismPanel";
+import { requestMechanismDesign, type MechanismDesign } from "./lib/worldClient";
 import { FactionStatusPanel } from "./components/FactionStatusPanel";
 import { WorldEventTimeline } from "./components/WorldEventTimeline";
 import { WorldClock } from "./components/WorldClock";
@@ -293,6 +295,10 @@ export default function App() {
   const submitAction = async (rawAction: string, option?: StructuredActionOption) => {
     const action = rawAction.trim();
     if (!world || !turn || !action || submittingRef.current) return;
+    if (action.startsWith("机制 ") && !sessionId && ephemeralMode==="offline") {
+      setError("机制必须由本机 API 验证，离线不会执行。");
+      return;
+    }
     if (structuredRetry && option !== structuredRetry) return;
     if (option && (!worldState || (option !== structuredRetry &&
         !currentOptions?.includes(option) && !currentCohortPromotions?.includes(option) &&
@@ -418,6 +424,27 @@ export default function App() {
     }
   };
 
+  const designMechanism = async (action: "create"|"edit", key: string, text: string): Promise<MechanismDesign> => {
+    if (!world || !worldState || submittingRef.current || structuredRetry || ephemeralMode==="offline") {
+      throw new Error("当前无法规划机制。");
+    }
+    submittingRef.current=true;
+    setBusy(true);
+    try {
+      const result=await requestMechanismDesign(world,sessionId || ephemeralMode==="server" ? worldState : null,sessionId,action,key,text);
+      serverContactRef.current=true;
+      if (result.revision!==worldState.turn_index) throw new Error("配置预览版本已变化。");
+      if (!sessionId && result.world_state) {
+        setWorldState(result.world_state);
+        setEphemeralMode("server");
+      }
+      return result;
+    } finally {
+      submittingRef.current=false;
+      setBusy(false);
+    }
+  };
+
   const handleActionSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     void submitAction(playerInput);
@@ -488,6 +515,10 @@ export default function App() {
         onRefreshOptions={refreshOptions}
         onStructuredAction={option => submitAction(option.label, option)}
         onAction={submitAction}
+        mechanismApiState={sessionId || ephemeralMode==="server" ? worldState : null}
+        mechanismOnline={ephemeralMode!=="offline"}
+        onMechanismContact={()=>{serverContactRef.current=true;}}
+        onMechanismDesign={designMechanism}
         onSubmit={handleActionSubmit}
         sessionSaved={Boolean(sessionId)}
         sessionId={sessionId}
@@ -1521,6 +1552,10 @@ interface GameViewProps {
   onRefreshOptions: () => void;
   onStructuredAction: (option: StructuredActionOption) => Promise<void>;
   onAction: (action: string) => Promise<void>;
+  mechanismApiState: WorldState | null;
+  mechanismOnline: boolean;
+  onMechanismContact: () => void;
+  onMechanismDesign: (action:"create"|"edit",key:string,text:string) => Promise<MechanismDesign>;
   onSubmit: (event: FormEvent<HTMLFormElement>) => void;
   onExit: () => void;
 }
@@ -1849,6 +1884,9 @@ function GameView(props: GameViewProps) {
           ))}
           {relationship && <div className="world-state-relationship"><small>{props.turn.speaker_name} · 人物关系</small><b>{relationship.label || "关系变化中"} · {relationship.score > 0 ? "+" : ""}{relationship.score}</b></div>}
           {props.worldState && <InventoryPanel inventory={props.worldState.inventory} />}
+          <MechanismPanel world={props.world} state={props.worldState} apiState={props.mechanismApiState}
+            sessionId={props.sessionId} online={props.mechanismOnline} disabled={props.busy || !!props.structuredRetry}
+            onContact={props.onMechanismContact} onDesign={props.onMechanismDesign} onAction={props.onAction} />
           {props.worldState && <FactionStatusPanel world={props.world} worldState={props.worldState} />}
           {props.sourceIndex && (
             <div className="world-source-index">
