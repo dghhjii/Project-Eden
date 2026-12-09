@@ -46,6 +46,24 @@ class StandingDistribution(DomainModel):
     max_payment: int = Field(ge=1, le=MAX_UNITS)
 
 
+class InvestmentPolicy(DomainModel):
+    """Reviewed opportunity bounds, not a fixed deal or pre-signed consent."""
+    market: str = Field(min_length=1, max_length=64)
+    subscribers: list[EntityRef] = Field(min_length=1, max_length=8)
+    issue_units: int = Field(ge=1, le=MAX_UNITS)
+    min_payment: int = Field(ge=1, le=MAX_UNITS)
+    max_payment: int = Field(ge=1, le=MAX_UNITS)
+    cash_target: int = Field(ge=1, le=MAX_UNITS)
+    investor_reserve: int = Field(default=0, ge=0, le=MAX_UNITS)
+    min_yield_bp: int = Field(default=500, ge=1, le=10000)
+
+    @model_validator(mode="after")
+    def bounds(self):
+        if self.min_payment>self.max_payment or len({r.storage_key for r in self.subscribers})!=len(self.subscribers):
+            raise ValueError("invalid investment policy bounds")
+        return self
+
+
 class RightsPool(DomainModel):
     target: EntityRef
     mode: Literal["share", "exclusive", "eligibility"]
@@ -54,6 +72,7 @@ class RightsPool(DomainModel):
     holders: list[Holding] = Field(min_length=1, max_length=MAX_HOLDERS)
     transfer_rule: Literal["none", "consent", "approved"] = "none"
     succession_rule: Literal["none", "approved"] = "none"
+    investment_policy: InvestmentPolicy | None = None
     financial_approval: Literal["unanimous", "charter"] = "unanimous"
     standing_distribution: StandingDistribution | None = None
     cash_attribute: str | None = None
