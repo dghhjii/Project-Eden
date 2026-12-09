@@ -204,6 +204,8 @@ class ReviewWorkspace:
                 raise ReviewConflict("待审核草稿过多，请等待旧草稿过期或完成审核。")
             if request.draft_id:
                 prior = self._current(request.draft_id, request.expected_revision_id)
+                if prior.construction_task_id:
+                    raise ReviewConflict("构筑工作台草稿不得通过旧接口重新调用模型。")
                 if len(prior.history) >= MAX_REVIEW_REVISIONS:
                     raise ReviewConflict("已达到本次审核的修订上限。")
         compiled_request = _request(request)
@@ -443,7 +445,10 @@ class ReviewWorkspace:
 
     def discard(self, draft_id, expected_revision_id):
         with self.lock:
-            self._current(draft_id, expected_revision_id)
+            draft=self._current(draft_id, expected_revision_id)
+            if draft.construction_task_id:
+                from app.services.wcs_tasks import discard
+                discard(draft.construction_task_id)
             del self.drafts[draft_id]
             return {"discarded": True}
 
@@ -464,7 +469,8 @@ class ReviewWorkspace:
                 created = create_session(world, opening, world.title,
                                          draft.request.source_text, draft.request.source_name,
                                          review_receipt=receipt,
-                                         expected_database_generation=draft.generation)
+                                         expected_database_generation=draft.generation,
+                                         **({"construction_task_id":draft.construction_task_id} if draft.construction_task_id else {}))
             except ValueError as error:
                 raise ReviewConflict("审核存档未提交，请重新检查当前版本。") from error
             del self.drafts[draft_id]
