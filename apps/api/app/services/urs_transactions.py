@@ -380,7 +380,8 @@ def autonomous_candidate(world,previous,state):
 def player_choices(world,state):
     from app.services.oae2_lifecycle import _player
     player=_player(world)
-    out=[]
+    from app.services.urs_governance import player_view
+    out=[Choice(id="urs-view",label="权益 查看",intent="organization")] if player_view(world,state) else []
     for key,(_,s) in replay(world,state).items():
         for term,t in s.terms.items():
             for principal in _required(s,t).values():
