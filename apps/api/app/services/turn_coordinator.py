@@ -220,6 +220,11 @@ async def coordinate_turn(
             current_state, _ = migrate_world_state(request.world, current_state)
         except (ValueError, TypeError):
             raise TurnRejected("primary_rejected") from None
+    from app.services.npl3_spawn import project_world
+    try:
+        request=request.model_copy(update={"world":project_world(request.world,current_state)})
+    except (ValueError,TypeError,KeyError):
+        raise TurnRejected("primary_rejected") from None
     from app.services.ure_cohort_initialization import read_cohort_record, validate_cohort_snapshot
     try:
         validate_cohort_snapshot(request.world, current_state)
@@ -229,7 +234,8 @@ async def coordinate_turn(
     cohort_promotion_rule_id = (
         cohort_record.plan.promotion_rule_id if cohort_record is not None else None
     )
-    if structured_route is None and cohort_promotion_rule_id is not None:
+    if (structured_route is None and cohort_promotion_rule_id is not None
+            and not request.player_action.strip().startswith("机制 ")):
         # Reject ordinary text before F8/JEV routing or StoryDirector. A reviewed
         # F5 option arrives only as the server-recomputed structured_route above.
         from app.services.task_routing import classify_player_task
@@ -246,6 +252,48 @@ async def coordinate_turn(
         current_state = project_runtime_metadata_to_legacy_state(current_state, runtime)
     request = request.model_copy(update={"world_state": current_state, "director_preference": None})
     turn_index = current_state.turn_index + 1
+
+    from app.services.npl3_life import dead, revival_command
+    if dead(request.world,current_state) and (structured_route is not None or not revival_command(request.world,current_state,request.player_action)):
+        raise TurnRejected("primary_rejected")
+    from app.services.npl3_mechanism import definitions as mechanism_definitions, notices as mechanism_notices
+    # Explicit auto-action commands are player opt-in for one real turn, not
+    # a background clock or an extra action layered on ordinary player intent.
+    automation_key=None
+    if structured_route is None and request.player_action.strip().startswith("机制 "):
+        from app.services.npl3_mechanism import parse_command,configs
+        from app.services.npl3_automation import select
+        command=parse_command(request.player_action)
+        try:
+            if command is not None and command[1]=="使用":
+                item=configs(request.world,current_state).get(command[0])
+                if item is not None and item[1].authority=="automation":
+                    automation_key=command[0]
+                    structured_route=select(request.world,current_state,automation_key,
+                        replay_scope or ("ephemeral","ephemeral"))
+                    request=request.model_copy(update={"player_action":structured_route.action_label})
+        except (ValueError,TypeError,KeyError,StopIteration):
+            raise TurnRejected("primary_rejected") from None
+    # Exact reserved namespace: malformed configuration must never fall
+    # through to narrative/model execution.
+    if structured_route is None and request.player_action.strip().startswith("机制 "):
+        state, view = StateTransitionService.apply_npl3_command(
+            request.world, current_state, request.player_action,
+            scope=replay_scope or ("ephemeral", "ephemeral"))
+        if view is None:
+            raise TurnRejected("primary_rejected")
+        if runtime is not None:
+            state = project_runtime_metadata_to_legacy_state(state, runtime)
+        turn = StoryTurn(chapter="自定义机制", narration="\n".join([view, *mechanism_notices(request.world, state)]),
+                         speaker_name=request.world.protagonist_name,
+                         speaker_role=request.world.protagonist_role, dialogue="机制状态已核实。", choices=[])
+        turn = turn.model_copy(update={"story_result": StateTransitionService.project_story_result(request.world, state)})
+        turn = normalize_scene_plan(request.world, state, turn)
+        record("selected_route", "local")
+        record("primary_acceptance", "accepted")
+        record("final_route", "local")
+        record("candidate", "ready")
+        return CandidateTurn(turn, state, [], "local-rule-engine", CacheMetrics(), runtime, final_route="local")
 
     from app.services.oae_management import parse_command, render_view, command_choices, visible_shift_notices
     command = (parse_command(request.player_action) if structured_route is None
@@ -323,7 +371,7 @@ async def coordinate_turn(
                 turn = StoryTurn(chapter="等待", narration="你等待了一段时间，世界继续运行。",
                     speaker_name=request.world.protagonist_name, speaker_role=request.world.protagonist_role,
                     dialogue="时间已经推进。", choices=command_choices(request.world, settled))
-                notices = visible_shift_notices(request.world, settled)
+                notices = visible_shift_notices(request.world, settled) + mechanism_notices(request.world, settled)
                 if notices:
                     turn = turn.model_copy(update={"narration": turn.narration + "\n\n" + "\n".join(notices)})
                 turn = turn.model_copy(update={"story_result": StateTransitionService.project_story_result(
@@ -491,6 +539,13 @@ async def coordinate_turn(
         raise TurnRejected("primary_rejected")
     next_state, warnings = outcome.state, list(outcome.warnings)
     accepted_proposal_event_ids = newly_accepted_event_ids(current_state, next_state)
+    if automation_key is not None:
+        from app.services.npl3_automation import settle
+        try:
+            next_state=settle(request.world,current_state,next_state,automation_key,
+                outcome.receipts,replay_scope or ("ephemeral","ephemeral"))
+        except (ValueError,TypeError,KeyError,StopIteration):
+            raise TurnRejected("primary_rejected") from None
     composed_director_step = None
     n08_receipts = {}
     n08_observations = []
@@ -684,6 +739,14 @@ async def coordinate_turn(
                 else:
                     n13.invalidate_recipe(intent)
 
+    # NPL3 reviewed social/environment legs must see the same just-accepted
+    # actor occurrence before the default N03/N04 fallback consumes it.
+    # Existing authored composition reservations retain priority.
+    if not (planning_only or contest_disengage or dynamic_execution):
+        from app.services.npl3_mechanism import apply_due as apply_reviewed_mechanisms
+        next_state = apply_reviewed_mechanisms(request.world,current_state,next_state,
+            receipts=outcome.receipts,scope=replay_scope or ("ephemeral","ephemeral"),phase="reviewed")
+
     # N03: only derive consequences of independently accepted F6 actor choices.
     # The director cannot manufacture social loyalty, membership or knowledge.
     # F2 and F3 rebind each stage to the new exact accepted snapshot. These
@@ -789,6 +852,9 @@ async def coordinate_turn(
         from app.services.oae_operations import apply_due
         next_state = apply_due(request.world, current_state, next_state,
                                scope=replay_scope or ("ephemeral", "ephemeral"))
+        from app.services.npl3_mechanism import apply_due as apply_mechanisms
+        next_state = apply_mechanisms(request.world, current_state, next_state, receipts=outcome.receipts,
+            scope=replay_scope or ("ephemeral","ephemeral"),phase="regular")
 
     # Derive E02 only from the final post-social primary evidence. A local
     # director may select a legally configured opportunity, never a character
@@ -1060,6 +1126,20 @@ async def coordinate_turn(
                    if notice not in turn.narration]
         if notices:
             turn = turn.model_copy(update={"narration": turn.narration + "\n\n" + "\n".join(notices)})
+    if mechanism_definitions(request.world, next_state):
+        private_notices = [notice for notice in mechanism_notices(request.world, next_state)
+                           if notice not in turn.narration]
+        if private_notices:
+            turn = turn.model_copy(update={"narration": turn.narration + "\n\n" + "\n".join(private_notices)})
+    if automation_key is not None:
+        # Offer another explicit automatic turn only while a current legal
+        # candidate exists; do not queue hidden work or overwrite player input.
+        from app.services.npl3_automation import select
+        try:
+            select(request.world,next_state,automation_key,replay_scope or ("ephemeral","ephemeral"))
+            choices.insert(0,Choice(id="npl3-auto-continue",label="机制 "+automation_key+" 使用",intent="continue"))
+        except (ValueError,TypeError,KeyError,StopIteration):
+            pass
     if choices != turn.choices:
         turn = turn.model_copy(update={"choices": choices})
     final_route: RouteMode = (

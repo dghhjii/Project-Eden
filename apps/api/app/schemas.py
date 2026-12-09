@@ -1312,12 +1312,14 @@ class ActionOptionsResponse(BaseModel):
 
 class PlayerIntentInput(BaseModel):
     # Exactly one input mode. The empty default is only for an ID-only choice.
-    player_action: str = Field(default="", max_length=180)
+    player_action: str = Field(default="", max_length=8192)
     structured_action: StructuredActionSelection | None = None
     director_style: DirectorStyle = "balanced"
 
     @model_validator(mode="after")
     def validate_intent_input(self):
+        if len(self.player_action) > 180 and not self.player_action.strip().startswith("机制 配置 "):
+            raise ValueError("ordinary player action exceeds 180 characters")
         if self.structured_action is None:
             if not self.player_action:
                 raise ValueError("player_action required")
@@ -1431,6 +1433,7 @@ class SessionTurnRequest(PlayerIntentInput):
 class SessionTurnResponse(GameTurnResponse):
     session_id: str
     turn_index: int
+    rewind_history: list[str] | None = None
 
 
 class SessionDeleteResponse(BaseModel):

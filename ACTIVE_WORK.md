@@ -1,9 +1,95 @@
 # Project Eden — ACTIVE_WORK
 
-## NPL3 — 阶段1 READY（2026-12-08）
-- OAE 正式有界退出：PR #319 已合并，main `42e8e131e66a2664e46ec0f6496eb6358470c9f8`。精确 PR head `4302f9d6e78855873c4e228b4001124fb96468aa`，实际测试合并快照 `5851e69e122129e988018f052072d6065ce87670`，[CI 48055226560](https://github.com/dghhjii/Project-Eden/actions/runs/48055226560) API 4975 passed / 0 failed / 3 skipped / 81 warnings（799.19s），Web 类型检查、unit、review browser、真实后端 product flow、build、Windows 启动/备份恢复/去重通过。head→main 无文件差异，测试合并快照与实际 merge 共同基线 head、均无文件差异。main 自动触发 [48057729484](https://github.com/dghhjii/Project-Eden/actions/runs/48057729484)，当前运行中，不将其冒充已通过；不手动重复触发。既有3 skip为 opt-in U05 benchmark 1及 flag evidence 2。范围限制见 OAE §8/9；不宣称未实现的无界组织自治或真实 provider/费用。
-- 唯一活动开发分支 `npl3/custom-mechanisms-20261208`，基线 `42e8e131e66a2664e46ec0f6496eb6358470c9f8`；核对实际远端 HEAD 后继续，不重做 OAE。
-- NPL3 冻结设计见 docs/NPL_3_ARCHITECTURE.md。阶段1 G01 机制定义、G02 授权查询/有界表达式、G03 触发/调度；先审计现有 NPL2/URE2/F3/OAE真实消费者和持久化合同，复用已有结构，随后直接实现第一可运行切片（必要 G05 效果适配）。尚无 NPL3 新生产代码或测试结论。
-- 用户要求整项功能完成后统一全量验收，开发中只做必要定向检查。禁止 Work/Codex、真实 provider、真实玩家存档；不开发预制金手指模板库。下一路线 NPL3→OAE2→WCS→UI2→F10。
+## 2026-12-09 — NPL3 GITHUB_ACCEPTED / MERGE_PENDING
+- 全量基线 PR #320、原候选 `cecb14bc607d18549efc0dec82c3c264a6de58e0`、main `caf4fe6ac442d7310368847fc6b1756a244b5908`、合并测试树 d1246c5。[CI 48225691369](https://github.com/dghhjii/Project-Eden/actions/runs/48225691369)：API 5098 passed /17 failed /11 errors /3 skipped，827.69s；Web 与 Windows PASS。
+- 隔离修复精确 `84452937f73388d5b2bfd7bd5979e94fe7ef8456`，[CI 48231315102](https://github.com/dghhjii/Project-Eden/actions/runs/48231315102)，job 148055578136，**132 passed /0 failed /1 warning，29.91s**，checkout 与 git rev-parse 精确匹配。实际命令为 test_database_migrations、test_f3_save_lifecycle、test_f11_appearances、test_retrieval_quality、test_ure2_u10_composition_audit_storage、test_ure2_u10_legacy_history_restore、test_ure2_u10_repair_closures、test_ure_check_audit_storage、test_ure_contest_v8_storage、test_npl3_checkpoints、test_npl3_loop_memory 共11文件；覆盖全部原失败/错误及直接消费者，全部通过。仅 IF NOT EXISTS 与原结构/外键校验、迁移断言/新增验证、专项工作流、文档变化；main 未变化，原候选是修复分支祖先。按 G06/G09 复用未受影响的原通过证据，不累加5098和132，不称新 SHA 实测全量绿。
+- NPL3 技术验收通过，尚待通过正常 PR 合并门槛，正式退出以 main 实际结果为准。后续 OAE2，禁止在合并前实施。无真实模型/真实玩家存档；真实模型质量留 F10。既有浏览器与20场景、五题材、100回合16机制（16.499s，约60.6KB）的独立专项证据保持原范围。
 
-- 2026-12-08 用户批准 [OAE 2.0 动态组织与权力演化](docs/OAE_2_ARCHITECTURE.md) 为 NPL3 后、WCS 前的轻量扩展。当前不改变 NPL3 阶段1；其 G01/G02/G03/G05/G09 复用契约须支持通用动态实体、关系、查询、可重复授权、生命周期和有界触发，避免后续双重建设。OAE2 D01–D05 消费者在 NPL3 正式退出后实施；不提前启动，不重复 OAE1 验收。
+## 2026-12-09 — NPL3 ACCEPTANCE_FAILED / RECHECK_RUNNING
+- 用户已授权整阶段全量，PR #320（https://github.com/dghhjii/Project-Eden/pull/320），原冻结 HEAD `cecb14bc607d18549efc0dec82c3c264a6de58e0`，基线 main `caf4fe6ac442d7310368847fc6b1756a244b5908`，实际 PR 合并树 d1246c5。全量 [CI 48225691369](https://github.com/dghhjii/Project-Eden/actions/runs/48225691369)：Web job 148036707523 PASS（请求37、审核4、产品流1，typecheck/build均成功）；Windows job 148036708092 PASS；API job 148036707902 **5098 passed /17 failed /11 errors /3 skipped /81 warnings，827.69s，exit 1**。未合并，不得正式退出。
+- 根因：旧版迁移构造夹具保留了新版 v13 回档运行时证明表，CREATE TABLE 重名；另旧版断言仍绑定11/12。参照 v12 现有规则对 v13 使用 IF NOT EXISTS，保留严格结构、外键验证和原事务版本推进；修正两处过期断言，新增不存在/已有合法/已有畸形三类迁移用例。没有修改游戏消费者、前端或 Windows，未删弱失败断言。
+- 为避免 PR synchronize 自动重跑全量，唯一当前修复分支 `npl3/acceptance-repair-20261209` 自原冻结 SHA 分出；原 PR #320 保持不动。修复代码/测试/定向工作流精确候选 `84452937f73388d5b2bfd7bd5979e94fe7ef8456`，[CI 48231315102](https://github.com/dghhjii/Project-Eden/actions/runs/48231315102) 已启动、截至此记录未确认通过。覆盖所有失败测试文件及数据库迁移、原回档、NPC轮回；仅 fake/mock、临时数据库。后续仅文档。
+- 下一步读取该 run 实际结果；修复仍失败项。通过后核对 diff/实际合并树与基线、影响范围及必要保护检查，按 G06/G09 复用有效旧证据、记录新证据并办理 PR #320 正式合并（若平台要求新全量必须遵守，不绕过保护）；在正式通过并合并前不进入 OAE2。禁止机械重跑已经有效且不受影响的5098项。原分支无其他写入者，当前仅修复分支写入。
+
+## 2026-12-09 — NPL3 NPC TIME-LOOP EXTENSION TARGETED_ACCEPTED / NPL3-04 IN_PROGRESS
+- 用户新增需求：全世界重置，只有指定 NPC 保留记忆。继续唯一分支 `npl3/custom-mechanisms-20261208`，实际完成有界的 NPC 自动开局轮回及私有记忆继承。最后生产/前端类型候选 `aef0f0799310821701b3c084c7fbe6c9e441d9bd`；追加真实审核测试及专项 workflow 候选 `9f06954244c9c1d01adfd5ea38ac686eb48bdde8`；后续仅文档。以实际远端 HEAD 为准。
+- 审核 `rewind_policy` 支持 owner_death / player_death / elapsed，1–8名非玩家NPC，持有人必须选中，死亡须有真实生命策略。F5 世界审核专用面板显式修订；无未经授权的编译模型授予。复用 E17 开局锚点与原 SQLite 事务，真实接受回合触发后自动恢复开局世界/历史/演出，保留技术费用账本、消费次数、拒绝旧请求。无新增 schema 或平行时间引擎。
+- 每位指定 NPC 最多32条有来源的跨轮回主观回忆，优先重要及最近事件；导演每人最多6条、JEV每人最多4条，分角色输入；仅原已知经历，不是当前因果事实，玩家和其他 NPC 无继承，不保留修为、财产、位置、客观关系或任务。普通游戏面板不显示隐蔽策略；原始 API/存档仍可能查看，不保证生成模型永不泄露或一定采取某项自主行动。最多8次、单轮最多1024回合并受1024请求墓碑总容量限制，不是无限循环或完整逐字记忆。临时快照不能伪造轮回档案。
+- 首验 [CI 48211475220](https://github.com/dghhjii/Project-Eden/actions/runs/48211475220) 40 passed/1 failed（测试换行误用）。修复并追加世界审核 UI 与多继承者后 [CI 48212084877](https://github.com/dghhjii/Project-Eden/actions/runs/48212084877)，精确 `aef0f0799310821701b3c084c7fbe6c9e441d9bd`，42 passed/0 failed/1 warning/3.16s，job 147990593306；Web typecheck PASS job 147990593756。新增真实 F5 审核→新存档→自动回溯 [CI 48212360393](https://github.com/dghhjii/Project-Eden/actions/runs/48212360393)，精确 `9f06954244c9c1d01adfd5ea38ac686eb48bdde8`，1 passed/0 failed/6 deselected/1 warning/2.18s，job 147991517473。各次精确 SHA 独立，不累加。详见专项 §13.4。
+- 未跑全量、未接真实 provider、未访问真实玩家存档、未合并 main；新增审核面板仅类型检查和真实后端审核链验证，未专门跑浏览器。下一步仍是原 E01–E20 的剩余集成证据、跨题材与长程/性能收口；NPL3 整体完成后才统一全量验收，正式退出后进 OAE2。不要重复已完成 NPC 轮回。
+ 
+## 2026-12-09 — NPL3-04 IN_PROGRESS / E05 E10 E17 AND LIVE BROWSER TARGETED_ACCEPTED
+- 延续唯一分支 `npl3/custom-mechanisms-20261208`；用户继续开发，仍仅 NPL3 整体完成后全量。实际修复 E05 组织成长反馈、配置消费者目录、E17 回档面板/历史恢复、E10 临时能力复制漏洞。本次最后源码/测试/定向工作流冻结 `cf753cf95e306565f57d41ec0d6ce37e1616db08`，之后仅文档。以实际远端 HEAD 为准。
+- E05：新 `member_growth` / `member_delta` 复用真实 F3 接受成长回执；需既有审核组织政策、前后均为合法组织成员和管理权限、明确属性读取授权；不含自己/外人/死亡成员，派生反馈不递归，不以累计余额冒充增长。复用亲属反馈。配置目录提供实际订单、空间/生产、生命、洞察、原生实体及资产能力审核绑定，有权管理组织、可见/已知 ID，不发送私有正文；面板不再构造完整规划目录。
+- E17：真实存档锚点/剩余回档次数/最大距离/待费用结算/命令；临时游戏隐藏回档；玩家确认后原事务回档，响应携带真实历史，React 不追加废弃时间线。E10：复制必须有合法永久源资产，不允许租用能力永久化；独立能力身份和真实规则消费。
+- 上一浏览器失败已修复并实测 [CI 48207540124](https://github.com/dghhjii/Project-Eden/actions/runs/48207540124)，`6a3a53a1fb1bfbc245640cc554f23f775aeab447`，1 passed。新增 E05/配置/E17/亲属 [CI 48208815375](https://github.com/dghhjii/Project-Eden/actions/runs/48208815375)，`2d0ee563187e388eaecfe7a1d8620ce6a75f933b`，19 passed/0 failed/1 warning/4.85s，Web typecheck PASS。扩展真实浏览器 [CI 48209024747](https://github.com/dghhjii/Project-Eden/actions/runs/48209024747)，`0daa1650e4028da976be3593765fa1b9ca7cb238`，1 pass/0 fail，含锚定/取消和确认回溯/历史恢复/耗尽次数/重新执行。最后 E10 定向 [CI 48209265175](https://github.com/dghhjii/Project-Eden/actions/runs/48209265175)，`cf753cf95e306565f57d41ec0d6ce37e1616db08`，3 passed/0 failed/15 deselected/1 warning/2.03s。各精确 SHA 不累加。
+- 专项文档 §13.2–13.3 记录实际实现及 E01–E20 既有消费者/测试索引（非全量通过表）。下一步用共享 saved HTTP 场景驱动器补尚缺的中文配置→真实执行→查询/呈现→存档链路，复用各既有业务夹具和断言，不做二十套专属功能；然后按原退出要求完成跨题材/长跑/性能证据与一次统一全量。当前未执行全量、未调用真实 provider、未访问真实玩家存档、未合并 main，NPL3 尚未正式退出；OAE2 未开始。
+
+## 2026-12-09 — NPL3-04 BROWSER FOLLOW-UP
+- 初次浏览器 [CI 48207188082](https://github.com/dghhjii/Project-Eden/actions/runs/48207188082)，候选 `7c0f10cf67f3b551efa659a94ccff77522d2ac32`，在表现方式 select 的精确可访问名称定位超时，0通过1失败，尚未执行完整流程。
+- 已为操作/表现方式/语气/知情范围 select 添加显式 aria-label，生产 UI 提交 `86e4a44f43ced2c6442b2f0f0bb11b7071338bd8`；新浏览器候选 `6a3a53a1fb1bfbc245640cc554f23f775aeab447`，[CI 48207540124](https://github.com/dghhjii/Project-Eden/actions/runs/48207540124) 已启动，仅新增浏览器场景；截至本次交接未确认最终结果。不能称浏览器验收通过。先查这一运行结果，修复实际失败后继续 E01–E20 证据收口，不做全量。
+- 其余已验证 E19/G10 生产后端结果仍按下文精确 SHA；NPL3-04 未退出，无主分支合并。
+
+## 2026-12-09 — NPL3-04 IN_PROGRESS / E19 AND G10 TARGETED_ACCEPTED
+- 用户继续开发，仍仅 NPL3 整体完成时全量。唯一分支 `npl3/custom-mechanisms-20261208`。本次完成 E19 普通行动自动候选与 G10 玩家可见表现/知情范围；最后生产/类型/专项候选 `ef2863f2e8e5922f509005f73399968640612879`，新增浏览器候选 `7c0f10cf67f3b551efa659a94ccff77522d2ac32`，后续仅文档。以实际远端 HEAD 为准。
+- E19：`automation`、`auto_rule_ids` 1–8个有序普通规则，明确使用时选择当前 F8 合法行动（含实际能力门禁），经过普通 F2/F3 回合真实时间/成本/效果/回执/保存；首选不可用按顺序换项，实际失败也按一次已结算行动记账。禁止目标、高影响、专用晋升/剧情组合/对抗，暂停、无候选、耗尽次数拒绝。每次自动行动均由玩家显式触发，不后台无限挂机。首验8通过1失败因测试夹具超既有20总效果门槛，修正夹具不放松生产门槛；[CI 48206337469](https://github.com/dghhjii/Project-Eden/actions/runs/48206337469) `8cf41edc48cd215837ad8739574f77b045a1610d` 10通过0失败1警告2.70s。
+- G10：可选名称、系统/自然叙事/人格化及三语气；默认私人收据不改，公开只产生实际接受的泛化事件、仅实际活着的在场/选定见证者获知，不泄露私有属性/鉴定/预知。模型不得擅自公开，后续编辑不追改旧事实。React 统一面板设置，旧指纹兼容。最终 [CI 48206933342](https://github.com/dghhjii/Project-Eden/actions/runs/48206933342) `ef2863f2e8e5922f509005f73399968640612879` 14 passed/0 failed/1 warning/4.22s，job 147973072756；Web typecheck job 147973073224 通过。独立 SHA 不累加。
+- 已新增真实浏览器用例（设计/拒绝/确认/自动行动/人格与选定知情/暂停/重载），隔离真实 SQLite，外部网络禁止。对应 [CI 48207188082](https://github.com/dghhjii/Project-Eden/actions/runs/48207188082) `7c0f10cf67f3b551efa659a94ccff77522d2ac32`；截至交接时浏览器依赖安装中，尚未确认结果。先读取此精确运行结果，不重复已通过专项。
+- 后续继续04，按原 §6 E01–E20 真实配置/执行/呈现/保存恢复覆盖矩阵收口，核对剩余跨题材、长程及性能证据；仅全部 NPL3 功能收口后统一全量验收与正式退出，才进 OAE2。当前无全量、无真实 provider/真实玩家存档、无 main 合并。已通过能力不重做。
+
+## 2026-12-09 — NPL3-04 IN_PROGRESS / FAMILY LIFECYCLE AND DESIGN PANEL TARGETED_ACCEPTED
+- 延续上一聊天的唯一开发分支 `npl3/custom-mechanisms-20261208`。用户要求继续开发、NPL3 整体完成才全量；本次实作家庭延迟出生及04配置/面板。最后代码/测试/定向工作流冻结 `009cfa9c4cee4f70ee532c8ecfa9dbc410ab9703`；之后仅文档提交。以远端 HEAD 为准。
+- 重复生育：审核 `gestation_minutes`（默认0、最大5256000）复用已接受家庭行动、时钟、原生模板槽；正值先保存待结算、到期才创建真实子女及亲属边，拒绝重叠计划，按 repeat_limit 重复，已审核父母死亡时终止且不返还槽。即时/延迟重复、迁移、重叠、终止均专项通过。[CI 48203934326](https://github.com/dghhjii/Project-Eden/actions/runs/48203934326)，SHA `2057a8da0efe58ef0ff9e0e45bb4d00a4993a797`，50 passed / 0 failed / 1 warning，5.28s；后续空计划快路径优化随04专项回归通过。不含医学模拟。
+- 04 已实施：本地明确中文与一次 JEV 结构化配置、真实目录/typed 权限检查、依赖快照缓存、近似差异/拒绝、显式确认令牌及陈旧/跨存档拒绝、原有 F3 upsert、saved/ephemeral 真实 API、既有 preview usage 记账、玩家折叠面板与创建/修改/查看/使用/控制，离线拒绝。追加确定性主动账户效果脱离 F3 试算（不抽随机、不发奖励）；面板跨存档隔离。详见专项 §12.6/§13。
+- [CI 48204947234](https://github.com/dghhjii/Project-Eden/actions/runs/48204947234)，SHA `a4afb49d0b12474fe15e927c48e1086799688c8b`，54 passed / 0 failed / 1 warning，7.37s；Web typecheck 通过。最终追加试算 [CI 48205274240](https://github.com/dghhjii/Project-Eden/actions/runs/48205274240)，精确 `009cfa9c4cee4f70ee532c8ecfa9dbc410ab9703`，5 passed / 0 failed / 1 warning，2.10s，job 147967510080，Web typecheck 通过 job 147967509587。各自绑定精确 checkout SHA，不累加。仅必要定向及类型检查，不做全量，不调用真实 provider、不访问真实玩家存档、不合并 main。
+- 下一动作：继续04。优先补 E19 真实自动修炼/合法普通规则候选消费者（不能用周期白送属性冒充），然后收口 G10 知情/人格化与 E01–E20 逐项真实执行证据、浏览器实际操作与必要跨题材集成。NPL3 全部功能完成才统一全量验收、正式退出，再进入 OAE2。不要重复开发已完成的回溯、倍率、重复实体、家庭时钟或基础配置/面板；正式进度尚未退出。
+
+## 2026-12-09 — NPL3-03 THREE REQUESTED ADVANCED SLICES / TARGETED_ACCEPTED
+- 用户指令：继续开发费用账本兼容回溯、部分高级求解器参数、可重复动态实体生成；仅在 NPL3 整体完成后全量验收。本次三个有界切片源码与测试已实施并通过一次最终相关专项，唯一活动分支 `npl3/custom-mechanisms-20261208`。
+- 精确冻结代码/测试/专项工作流 SHA `d874a4866e21b887e2a31d0fa454a6221052beee`，[CI 48203042811](https://github.com/dghhjii/Project-Eden/actions/runs/48203042811)，job 147959957340，checkout/git rev-parse 一致，113 passed / 0 failed / 1 warning / 9.72s。执行 `python -m pytest tests/test_npl3_checkpoints.py tests/test_npl3_spawn.py tests/test_npl3_effects.py tests/test_ure_check_runtime.py tests/test_database_migrations.py tests/test_ure2_u11_recipe_consumers.py tests/test_ure_check_settlement.py -q -ra --durations=10`。之前73通过属于旧SHA，不累加。此后仅架构及交接文档更新。
+- 费用兼容：保留已提交技术账本、预算与未计价调用，SQLite v13 有界原承诺/有效承诺证明、保留历史审计、备份恢复、组合基线、重复回合新用量身份。旧预算追踪起点若晚于恢复后下一回合则调整，不退款；pending preview usage 仍先结算。已覆盖实际 repository/SQLite 合成用量场景，未调用真实 provider。
+- 高级 URE：混合/分层/多等级源通道实际难度、效率、兼容、概率指数修正；保留审核分级下限、硬门禁及专用保护字段，不开放任意内部参数。已验证实际 F3、重放及现有 U04/U11 消费者。
+- 重复原生实体：默认一次，审核模板 `repeat_limit` 1–8、全局64槽及原生目录容量；玩家重复主动或审核 NPC 周期/条件触发，原始 WorldBible 不改；独立人物/组织/地点 ID、结构化成员/办公权限/日程/任务/亲属重绑定、容量拒绝和存档迁移。实测玩家三批与NPC周期两批；事件出生复用独立槽但尚未专门覆盖重复生育及孕期。
+- 这三个请求的有界实现已完成；不能据此冒充 NPL3-03 全部历史设计范围或 NPL3 整体退出。下步按专项 §12.5 核查其余真实消费者及完整生育/生命周期等保留边界，优先完成剩余必要功能，然后进入04自然语言配置/统一面板/E01–E20整体验收。未跑项目全量、未触及真实存档、未合并 main；其他大项目未开始。以后不要重做本次实现。
+
+## 2026-12-09 — NPL3-03 CONTINUED / PARTIAL_TARGETED_ACCEPTED
+- 用户再次明确：只在大项目整体完成时执行全量验收；本次仅必要定向回归。当前唯一分支 `npl3/custom-mechanisms-20261208`，最近代码/测试/定向工作流冻结 SHA `0b9366d438048e683b341acbb587e7593eae1b64`；后续仅有交接/架构文档更新。以实际远端 HEAD 为准，不重复开发或全量复验。
+- 对抗：修复中性未绑定因子的实际倍率投影、旧规则兼容、只有实际部署具名玩家才可影响该侧、回放身份与独立重算。事件出生此前 EntityRef 故障亦通过专项；[CI 48199330210](https://github.com/dghhjii/Project-Eden/actions/runs/48199330210)，精确 `6cda6a2ad183929d637b8e30b5ce63596ee0ca3b`，37 passed / 0 failed / 1 warning，4.37s。
+- 普通 URE v2 概率检定：难度、效率、兼容、概率指数1–4真实槽位，原规则不变，F2/F3 各自投影与实际重放证据，暂停恢复基线；[CI 48199639172](https://github.com/dghhjii/Project-Eden/actions/runs/48199639172)，精确 `741f0ddc456911a2b767045079092f6a394d702b`，32 passed / 0 failed / 1 warning，3.77s。
+- NPC 授权原生创建：既有NPC持有审核模板/机制，复用既有 delay/condition 调度、一次性非亲属模板、真实所在地点及权限、F3 原生角色/组织/地点/初始任务，玩家不能冒名或盗用模板；已实测延迟触发、原生目录/组织成员/实际任务、知情隔离、迁移、单次结算。删除两个被同名定义覆盖的重复出生测试（保留原有效版本）。[CI 48200016489](https://github.com/dghhjii/Project-Eden/actions/runs/48200016489)，精确 `0b9366d438048e683b341acbb587e7593eae1b64`，62 passed / 0 failed / 1 warning，5.19s。各运行分别绑定 checkout SHA，数字不得相加或冒充整体通过。
+- 仍未完成03：更广泛的专用 URE 槽（混合/分层/多等级等单独审核消费者）、可重复动态实体/更复杂NPC触发与完整生育生命周期的设计范围、费用账本变化情况下的合法回溯、剩余真实消费者；先检查回溯与现有历史承诺/技术账本的边界，最小实现，不重写已接受历史、不擦除费用。参见专项 §12.4。保持 NPL3-04 和后续阶段未启动；NPL3 整体完成后统一全量，不做阶段性全量。
+- 本次没有全量验收、真实模型调用、真实玩家存档访问或 main 合并。三组定向均已通过，未确认整合树整体结果。
+
+## NPL3-01 — TARGETED_ACCEPTED / IMPLEMENTATION_COMPLETE（2026-12-08）
+- OAE1 已正式退出 PR #319；合并基线 `42e8e131e66a2664e46ec0f6496eb6358470c9f8`，CI 48055226560：API 4975 passed / 0 failed / 3 skipped，Web/Windows 通过，已验收树与合并文件无差异。
+- 唯一活动开发分支 `npl3/custom-mechanisms-20261208`；以实际远端 HEAD 为准。NPL3 §8 四项目规划保留（65/105/80/50，目标300，非实际进度或工时）。
+- NPL3-01 源码/测试冻结 `24d83b3c4d748d3f3dfaf7896520ed29c8bcd797`，[定向 CI 48068817925](https://github.com/dghhjii/Project-Eden/actions/runs/48068817925)，job 147485871576，日志 checkout/git rev-parse 精确匹配；`python -m pytest tests/test_npl3_mechanism.py tests/test_oae_operations.py tests/test_ure2_u11_recipe_consumers.py -q -ra --durations=10`，**68 passed / 0 failed / 1 warning / 6.65s**。本次为内部完整项目定向检查，非 NPL3 整体全量、非发布验收。
+- 历史：首批49通过（48060966349），后续56通过（48065879071）、64通过（48068359566）；中间聚合授权夹具、周期上限期望、测试括号错误均已修正，不累加测试数量，不把旧 SHA 结果当新 SHA 实测。
+- 详见 [NPL3 §9 核心实现与退出边界](docs/NPL_3_ARCHITECTURE.md#9-npl3-01-实现封存2026-12-08)。
+
+## NPL3-02 — BOUNDED_IMPLEMENTATION_COMPLETE / TARGETED_ACCEPTED（2026-12-08）
+- 02 冻结的源码/测试 HEAD：`b63029a28fac96399be9dc06d19214ff9b967c3f`，唯一分支 `npl3/custom-mechanisms-20261208`。CI [48074518596](https://github.com/dghhjii/Project-Eden/actions/runs/48074518596)，job 147505828074，实际 checkout/git rev-parse 完全一致，**146 passed / 0 failed / 1 warning / 13.88s**。
+- 定向矩阵：`tests/test_npl3_mechanism.py tests/test_npl3_effects.py tests/test_npl2_n03_social_information.py tests/test_objective_work.py tests/test_oae_operations.py tests/test_ure2_u11_recipe_consumers.py`；历史 121 passed（48073038615）、142 passed（48073885309）只属于各自 SHA，不累加。本次未执行后端全量、前端、Windows 或真实模型验收；Starlette/httpx 测试客户端弃用警告保留。
+- G04：有限登记槽；加法、基点百分比、独立乘数、覆盖、上下限、优先级/互斥组；实际 F2/F3 普通成功率、正负数值效果、角色阈值、普通费用豁免、时间、URE v1 检定及工作/成长/生产参数投影。独立 F3 重算；U06 保留基础检查点身份，暂停/恢复不重写旧进度；拒绝未经登记的槽、受保护属性及专用动作旁路。百倍修炼实测消耗原有能源；生产倍率实测仍受资源约束。
+- G05：同一 F3 脱离快照原子输入/输出、资源/属性增减/设置/复制/守恒转账，真实库存生成/消耗、经审核实体模板实例化及批量创建/复制/消耗（每步1–8）、唯一身份、所有权、临时能力与转赠独立意愿、已拥有能力门禁（含组合路径），沿用 F1/F3 持久化；复用现有社会/信息、任务/环境、约束/日程、物品生命周期、可选机会消费者。N03 接在默认消费者之前且保留 N08 所有权，真实 F6 行动不符则拒绝。机会开启不等同领取收益；尚未对全部适配器组合逐项完成端到端证据。
+- G06：动态权重/资格、奖励池、保底、随机数量/基点倍率、URE ReplayIdentity 绑定实际保存/临时 scope、经验等级、等级条件、已有任务进度/任务奖励去重；无第二 RNG 或数据库。
+- 已完成并验证的是**通用效果与规则修正的有界内核**，不能冒充全部 G04/G05/G06 需求或 20 场景整体验收。现有 WorldBible 的 NPC、组织是原生静态目录，批量资产不等于自主 NPC/真实组织；人才召唤、真实群体/组织实例化与 F6/OAE 消费者、订单/亲属/生命/空间等缺失底层、需要专用守恒/回放合同的 URE v2/对抗/其他未登记参数槽、未逐项端到端验证的任务和能力适配仍需处理。保留原有目标与 E01–E20，不以资产记录、资金发放或文本替代。按四包既定“03 高级能力与缺失消费者”承接这些实际业务接口和新增槽的最小适配；不是删除功能或声称已通过。02 不重做通用内核。
+
+## NPL3-03 — IN_PROGRESS / PARTIAL_TARGETED_PASS（2026-12-08）
+- 唯一开发分支 `npl3/custom-mechanisms-20261208`。最近已验收代码基线 `e70415c6143d70f6a56301c26788221f114fbe42`，[CI 48093012051](https://github.com/dghhjii/Project-Eden/actions/runs/48093012051)：**218 passed / 0 failed / 1 warning / 12.30s**，包含数据库迁移、备份/恢复、F11 回归及局部属性恢复；当前 HEAD 继续增加事件驱动生育，尚待新专项验收。不是 NPL3 整体全量验收，历史数字不累加。
+- 前序已验证（177通过，CI 48082864051）：真实传送与试算、审核洞察/亲属确认、实际订单/交货/资金、私有库存/容量/URE U07 自动生产、真实子女成长反馈与完整审计重放、主角生命/复活。全部延续，不重复开发。
+- 原生动态实体（960bfb0ea4c964ea51b222a12203fe245a7477d0，CI 48084026537，180通过）：经审核的有界一次性模板、原生人物/组织/地点身份，运行时接受记录绑定不可变 WorldBible 的脱离投影；实际属性、目标、日程、亲属边、组织成员/权限/库存和 URE 生产结算，临时/保存 API 及迁移。不是普通资产，也不是任意无界生成。
+- F6/动态空间（085634fd00bbe8eb362fc8b99f1a43e669c11e7e，CI 48084628218，182通过）：真实新人物的审核任务、F6 自主计划与实际 F3 开始步骤；动态地点须先激活才能进入私有空间，普通旅行不能绕过；统一 F2/F3/F6/OAE/U11 投影。UI/所有跨模块消费者仍待整体集成验证。
+- 完整单存档回溯（6e9a8a00a4127c7f8102341e4dbbe7ee6dc6f51a，CI 48085450577，212通过）：SQLite v12 有界审核策略与锚点、同一会话原子恢复 WorldState/时钟/历史/机制/审计记录，删除锚点后的已提交历史并保留请求 ID 墓碑、消耗回溯次数、恢复后失效旧 revision 选项、其他会话不变、备份/迁移验证。命令 `机制 <策略ID> 锚定` 与 `机制 <策略ID> 回溯`。仅 saved API；有 pending usage 或自锚点后技术用量账本变化时拒绝，以防擦除真实费用和伪造历史承诺；展示偏好独立于世界回溯，不宣称任意真实模型费用条件下可回溯。
+- 通用生命（最新214通过）：主角及审核 NPC 的真实生命属性、统一时钟寿命、经审核控制者恢复/延寿/保护/复活，死者不出现在实际场景、不能普通行动、参与 F6 计划或组织工作；动态人物年龄从实际激活/出生分钟起算，经审核亲子边进入现有继承范围。测试普通规则真实致死、普通治疗拒绝、明确复活、动态出生年龄/迁移。未宣称已实现完整自然生育/妊娠演化，未对所有专用行动消费者进行全量验收。
+- 用户明确允许必要时新增最小通用系统，仍禁止平行引擎/数据库。继续03：专用 URE v2/对抗参数槽与回放一致性、有限实体恢复（不重复资产/撤销他人交易）、真正事件驱动生育/自主动态实体生成（现有有界审核模板可激活）、回溯技术用量兼容、剩余未覆盖场景与消费者的必要修正。动态群体与组织自治进阶仍与 OAE2 共享底层，不能提前冒充 OAE2 完整退出。
+- 未执行 NPL3 整体全量、前端、Windows、真实 provider 验收，未访问真实玩家存档，未合并 main。04 自然语言配置/统一 UI/整体验收仍待03完整。NPL3→OAE2→WCS→UI2→F10。
+
+- 局部属性快照/一次性恢复：CI 48093012051，218 passed；复用 F3 WorldState.entity_states，无新表/数据库；只允许不承担成本、转账、生产、对抗计数或生命账户的有界个人属性；快照一次消费，验证来源/消费者回执，不回滚物品、资金、交易或其他角色。
+- 事件驱动出生当前 HEAD `e4d2563d8a9d58b4f72bbe1206e39f90bac32b55`：复用 F3 RuleActionAcceptance 与 NPL3 spawn/lineage；仅在成功 rule_action、目标同地点且 family_consent=true 时生成；模板内每名子女绑定同一对父母，可一次多个子女；若父母配置生命档案，需存活且满18岁。出生事件保留源行动、双方父母和子女回执。妊娠/孕期时长/自然受孕概率仍未实现，专项待测。
+
+- 事件驱动出生首轮 CI 48097921432：219 passed / 1 failed。真实 F3 事件的 source_action_id 绑定的是后端 ActionRequest.action_id，而不是事件 ID 或 rule_id；已改为保存并校验独立 source_action_id，同时保留 source_rule_id 与 mechanism id。修复版当前 SHA 3576fe0155d601c59872b7293998094d76a13425，待专项复验。
+
+- 事件驱动出生首轮复验发现手动 spawn 路径的 source_action_id 未初始化，导致既有手动激活回归失败；事件出生本身的测试通过。已为手动路径显式设空值，保留事件路径的真实 ActionRequest 身份。新 SHA 待测。
+
+- 最新事件出生复验 CI 48101200743：219 passed / 1 failed，根因是验证父母引用时将不可哈希 EntityRef 放入 set；已改为按列表逐项比较。此前直接候选/F3扩展目录/历史因果诊断均已执行，修复版待专项复验。

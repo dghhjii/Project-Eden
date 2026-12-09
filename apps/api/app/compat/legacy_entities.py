@@ -49,13 +49,16 @@ def _legacy_attribute_schema(world: WorldDefinition) -> dict[str, AttributeDefin
     return result
 
 
-def build_legacy_entity_catalog(world: WorldDefinition) -> EntityCatalog:
+def build_legacy_entity_catalog(world: WorldDefinition, state: WorldState | None = None) -> EntityCatalog:
     """Project legacy WorldBible categories into one type-qualified entity catalog.
 
     This is an anti-corruption adapter: it does not change WorldBible JSON or create
     a second persisted source of truth. Legacy character, faction, and location
     records remain authoritative until a separately versioned migration is approved.
     """
+    if state is not None:
+        from app.services.npl3_spawn import project_world
+        world=project_world(world,state)
     attribute_schema = _legacy_attribute_schema(world)
     definitions: list[EntityDefinition] = []
 
@@ -163,6 +166,14 @@ def build_legacy_entity_catalog(world: WorldDefinition) -> EntityCatalog:
             )
         definitions.append(extension)
 
+    if state is not None:
+        from app.services.npl3_mechanism import runtime_definitions
+        from app.services.npl3_spawn import runtime_template_definitions
+        definitions.extend(runtime_definitions(world, state))
+        definitions.extend(runtime_template_definitions(world))
+        from app.services.npl3_effects import runtime_assets, runtime_attribute_checkpoints
+        definitions.extend(runtime_assets(world,state))
+        definitions.extend(runtime_attribute_checkpoints(world,state))
     return EntityCatalog(definitions=definitions)
 
 
@@ -197,7 +208,7 @@ def validate_extension_entity_states(
     from app.services.ure_cohort_initialization import validate_cohort_snapshot
     validate_cohort_snapshot(world, state)
     return _validate_extension_states_against_catalog(
-        build_legacy_entity_catalog(world),
+        build_legacy_entity_catalog(world, state),
         state,
     )
 
@@ -212,7 +223,7 @@ def build_legacy_entity_states(
     Legacy character / faction state remains sourced from its existing WorldState
     fields. Extension entity state is sourced only from WorldState.entity_states.
     """
-    catalog = build_legacy_entity_catalog(world)
+    catalog = build_legacy_entity_catalog(world, state)
     validated_extension_states = _validate_extension_states_against_catalog(catalog, state)
     extension_state_by_key = {
         item.ref.storage_key: item for item in validated_extension_states

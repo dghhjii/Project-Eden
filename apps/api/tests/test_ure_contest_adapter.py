@@ -222,3 +222,83 @@ def test_real_u03_histogram_remainder_excludes_promoted_member():
     bad=replace(binding,target=replace(target,cohort=replace(c,distribution_digest="0"*64)))
     with pytest.raises(RuleError,match="cohort scope"):
         compute((world,state,bad,action,proposal))
+
+
+def _npl3_contest_case(*, bound=False, group=False):
+    """Real private adapter fixture with the explicit reviewed action subtype."""
+    from app.services.ure_contest_adapter import ContestFactorBindings, ReviewedContestFactor
+
+    world, state, binding, action, proposal = setup(group=group)
+    mechanics = world.world_bible.mechanics
+    mechanics["actions"]["contest"]["directed_contest"] = {
+        "version": 1, "counter_keys": ["contest_credits", "craft_progress", "craft_shield", "craft_carry"]}
+    if bound:
+        mechanics["attributes"]["morale_bp"] = attribute("morale", 8000, 20000, "basis-point")
+        for values in state.entity_attributes.values():
+            values["morale_bp"] = 8000
+        factors = ContestFactorBindings(morale=ReviewedContestFactor("morale_bp", "character:lyra"))
+        binding = replace(binding, actor=replace(binding.actor, factors=factors))
+    return world, state, binding, action, proposal
+
+
+def _add_npl3_contest_modifier(world, *, owner="lyra", side="actor", amount=20000):
+    from app.domain.entities import EntityDefinition, ComponentInstance, EntityProvenance
+    from app.services.npl3_mechanism import KIND, CONFIG
+
+    world.world_bible.entities.append(EntityDefinition(
+        ref=EntityRef(kind=KIND, id="contest-mod-" + owner + "-" + side),
+        name="Reviewed contest modifier",
+        provenance=EntityProvenance(note="Synthetic reviewed modifier"),
+        components={CONFIG: ComponentInstance(type_id=CONFIG, data={
+            "owner_id": owner, "authority": "modifier", "trigger": {"kind": "manual"},
+            "modifiers": [{"rule_id": "contest", "slot": "contest." + side + ".morale",
+                           "mode": "override", "amount": {"op": "const", "value": amount}}]})}))
+
+
+@pytest.mark.parametrize("bound", [False, True])
+def test_npl3_contest_modifier_actual_rate_and_replay(bound):
+    args = _npl3_contest_case(bound=bound)
+    world, state, binding, action, proposal = args
+    baseline = compute(args)
+    before = state.model_dump(mode="json")
+    _add_npl3_contest_modifier(world)
+    boosted = compute(args)
+    assert next(r.rate.floor() for r in baseline.rates if r.entity_key == "character:lyra") == (44 if bound else 55)
+    assert next(r.rate.floor() for r in boosted.rates if r.entity_key == "character:lyra") == 110
+    assert next(r.rate.floor() for r in boosted.rates if r.entity_key == "character:rival") == 55
+    assert boosted.identity != baseline.identity
+    assert state.model_dump(mode="json") == before
+    assert verify_contest_candidate(boosted, *args, scope=("saved", "synthetic-save"),
+                                    attempt_id="turn-1-contest") == boosted
+    with pytest.raises(RuleError, match="candidate mismatch"):
+        verify_contest_candidate(baseline, *args, scope=("saved", "synthetic-save"),
+                                 attempt_id="turn-1-contest")
+
+
+def test_npl3_contest_undeployed_player_does_not_boost_opposing_faction():
+    args = _npl3_contest_case(group=True)
+    world, state, binding, action, proposal = args
+    # Membership can include the protagonist, but only the rival is deployed.
+    # Use the private factor projection directly: the full adapter correctly
+    # rejects this opposing-roster overlap before calculating the battle.
+    from app.services.ure_contest_adapter import _side_factor_bp
+    _add_npl3_contest_modifier(world, side="target")
+    package = resolve_world_profile(world.world_bible).rule_package
+    assert package is not None
+    relevant = {}
+    assert _side_factor_bp(package, state, binding.target, relevant, world=world,
+                           rule_id="contest", side="target", player_ids=()) == ()
+    assert relevant == {}
+
+
+def test_npl3_legacy_contest_reviewed_factor_keeps_existing_rate():
+    from app.services.ure_contest_adapter import ContestFactorBindings, ReviewedContestFactor
+
+    world, state, binding, action, proposal = setup()
+    world.world_bible.mechanics["attributes"]["morale_bp"] = attribute("morale", 8000, 20000, "basis-point")
+    for values in state.entity_attributes.values():
+        values["morale_bp"] = 8000
+    binding = replace(binding, actor=replace(binding.actor, factors=ContestFactorBindings(
+        morale=ReviewedContestFactor("morale_bp", "character:lyra"))))
+    candidate = compute((world, state, binding, action, proposal))
+    assert next(r.rate.floor() for r in candidate.rates if r.entity_key == "character:lyra") == 44

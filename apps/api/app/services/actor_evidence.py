@@ -14,6 +14,7 @@ class ActorEvidence:
     actor_id: str
     events: tuple[WorldEventRecord, ...]
     recollections: tuple[NPCMemoryRecord, ...]
+    previous_timeline: tuple[dict, ...] = ()
 
 
 def eligible_retained_events(state: WorldState) -> tuple[WorldEventRecord, ...]:
@@ -48,9 +49,11 @@ def eligible_recollections(state: WorldState, owners: set[str]) -> tuple[NPCMemo
 
 def actor_evidence(state: WorldState, actor_id: str) -> ActorEvidence:
     """Detached actor-specific evidence and bounded subjective recollections."""
+    from app.services.npl3_loop_memory import private_recollections
     return ActorEvidence(actor_id,
                          tuple(e.model_copy(deep=True) for e in actor_known_events(state, actor_id)),
-                         tuple(m.model_copy(deep=True) for m in eligible_recollections(state, {actor_id})[:12]))
+                         tuple(m.model_copy(deep=True) for m in eligible_recollections(state, {actor_id})[:12]),
+                         tuple(private_recollections(state,actor_id)))
 
 
 def plan_trigger_matches(event: WorldEventRecord, actor_id: str, source_id: str) -> bool:

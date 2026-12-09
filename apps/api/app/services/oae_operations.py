@@ -110,8 +110,10 @@ def _candidate(world, previous, state, faction_id, policy, boundary, scope):
             active.update(e.participant_character_ids)
             if e.actor_ref and e.actor_ref.kind == "character":
                 active.add(e.actor_ref.id)
+    from app.services.npl3_life import dead_ids
+    unavailable=dead_ids(world,previous)|dead_ids(world,state)
     workers = [key for key in sorted(members & before_members)
-               if key in people and key not in active
+               if key in people and key not in active and key not in unavailable
                and people[key].name != world.protagonist_name
                and _at_shift(people[key], shift.location_id, start, boundary, state.npc_travel)]
     if len(workers) < shift.minimum_members:
@@ -157,6 +159,8 @@ def _candidate(world, previous, state, faction_id, policy, boundary, scope):
 
 
 def proposals_for(world, previous, state, *, scope):
+    from app.services.npl3_spawn import project_world
+    world=project_world(world,state)
     if (state.turn_index != previous.turn_index + 1
             or not 0 < clock(state) - clock(previous) <= 720):
         return ()
@@ -182,6 +186,8 @@ def proposals_for(world, previous, state, *, scope):
 
 
 def candidate_state(world, previous, state, proposal, *, scope):
+    from app.services.npl3_spawn import project_world
+    world=project_world(world,state)
     if proposal not in proposals_for(world, previous, state, scope=scope):
         raise ValueError("OAE shift is not due or eligible")
     expected = state.model_copy(deep=True)

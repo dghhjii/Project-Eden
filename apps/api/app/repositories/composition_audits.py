@@ -285,6 +285,7 @@ def _verify_npc_projection(world, baseline, binding, recomputed, event_id, actua
         if field not in RUNTIME_FIELDS:
             _require(getattr(expected, field) == getattr(actual, field),
                      "NPC recipe accepted projection differs from independent F3 replay")
+    return expected
 
 
 def prepare_committed_composition_audit(connection, sid, index, existing, projected,
@@ -351,6 +352,7 @@ def prepare_committed_composition_audit(connection, sid, index, existing, projec
 
     package = resolve_world_profile(world.world_bible).rule_package
     scope = ("saved", sid)
+    verified_npc_state = None
     if dynamic is not None:
         from app.services.ure_dynamic_recipe import bind_dynamic_recipe, settle_dynamic_recipe
         rebound = bind_dynamic_recipe(world, baseline, dynamic.payload, scope=scope, actor_key=actor_key,
@@ -362,7 +364,7 @@ def prepare_committed_composition_audit(connection, sid, index, existing, projec
             attempt_id=capture.event_id, composition_event_id=expected_parent)
         _require(recomputed.activity_id == capture.activity_id, "Dynamic activity identity mismatch")
         if dynamic.npc_plan_id is not None:
-            _verify_npc_projection(world, baseline, rebound, recomputed, expected_parent, projected)
+            verified_npc_state = _verify_npc_projection(world, baseline, rebound, recomputed, expected_parent, projected)
     else:
         recomputed = settle_reviewed_composition(
             world, package, baseline, capture.rule_id,
@@ -390,9 +392,13 @@ def prepare_committed_composition_audit(connection, sid, index, existing, projec
     #    The composition cursor document is scheduling state written by F3 *after*
     #    the settlement, so it is verified structurally rather than by equality
     #    with the detached candidate.
+    # A completed NPC interval also owns the independently replayed OAE/NPL3
+    # settlement. Compare that verified complete projection, not only the
+    # isolated recipe output. All other compositions retain the original gate.
+    accepted_effect_state = verified_npc_state if verified_npc_state is not None else recomputed.candidate_state
     for field in ("entity_attributes", "ure_progress_checkpoints_json",
                   "ure_evolution_checkpoints_json"):
-        _require(getattr(recomputed.candidate_state, field)
+        _require(getattr(accepted_effect_state, field)
                  == getattr(projected, field),
                  "Composition accepted state does not match the recomputed effect")
     _verify_committed_cursor(
@@ -439,9 +445,11 @@ def _baseline_commitment(connection, sid, index, baseline):
         "SELECT accepted_state_commitment FROM session_turns "
         "WHERE session_id=? AND turn_index=?", (sid, index - 1)).fetchone()
     if row is not None and row[0] is not None:
-        _require(expected == row[0],
+        from app.repositories.npl3_checkpoints import effective_commitment
+        prior = effective_commitment(connection, world, sid, index - 1, row[0])
+        _require(expected == prior,
                  "Composition baseline does not match the previous accepted-state commitment")
-        return row[0]
+        return prior
     return expected
 
 
@@ -502,6 +510,7 @@ def validate_composition_history(connection, sid, world, receipt, state, count,
     from app.services.ure_composition_trusted import (
         absolute_minute, settle_reviewed_composition,
     )
+    from app.repositories.npl3_checkpoints import effective_commitment
     # Clearance detection: a genuine reserved parent/child event must always be
     # owned by a composition row. This catches evidence columns cleared while the
     # trusted events remain, and a stray composition event with no row at all.
@@ -523,7 +532,8 @@ def validate_composition_history(connection, sid, world, receipt, state, count,
             "WHERE session_id=? AND turn_index=?", (sid, max(1, count))).fetchone()
         if latest is not None and latest[0] is not None:
             try:
-                verify_state_commitment(latest[0], world.id, sid, max(1, count), state)
+                verify_state_commitment(effective_commitment(connection, world, sid, max(1, count), latest[0]),
+                                        world.id, sid, max(1, count), state)
             except StateCommitmentError:
                 raise ValueError(
                     "Final stored state does not match the latest accepted-state commitment") from None
@@ -566,7 +576,8 @@ def validate_composition_history(connection, sid, world, receipt, state, count,
                      and commitments[index] == body.post_state_commitment,
                      "Composition post-state commitment is not the stored row")
             if index > 1:
-                prior = commitments.get(index - 1)
+                prior = effective_commitment(connection, world, sid, index - 1,
+                                             commitments.get(index - 1))
                 if prior is not None:
                     _require(body.baseline_state_commitment == prior,
                              "Composition baseline commitment is not continuous")
@@ -615,13 +626,14 @@ def validate_composition_history(connection, sid, world, receipt, state, count,
             _require(tuple(recomputed.cursor_after) == body.cursor_after,
                      "Composition history cursor mismatch")
             if index == last_composition_index and index == count:
+                accepted_effect_state = recomputed.candidate_state
                 if dynamic is not None and dynamic.npc_plan_id is not None:
-                    _verify_npc_projection(world, base_state, dynamic, recomputed, body.event_id, state)
+                    accepted_effect_state = _verify_npc_projection(world, base_state, dynamic, recomputed, body.event_id, state)
                 # The last composition turn is also the last turn: its replay must
                 # match the actually stored authoritative fields, cursor and clock.
                 for field in ("entity_attributes", "ure_progress_checkpoints_json",
                               "ure_evolution_checkpoints_json"):
-                    _require(getattr(recomputed.candidate_state, field)
+                    _require(getattr(accepted_effect_state, field)
                              == getattr(state, field),
                              "Composition final replay does not match the stored state")
                 _verify_committed_cursor(
@@ -642,7 +654,8 @@ def validate_composition_history(connection, sid, world, receipt, state, count,
         "WHERE session_id=? AND turn_index=?", (sid, max(1, count))).fetchone()
     if latest is not None and latest[0] is not None:
         try:
-            verify_state_commitment(latest[0], world.id, sid, max(1, count), state)
+            verify_state_commitment(effective_commitment(connection, world, sid, max(1, count), latest[0]),
+                                        world.id, sid, max(1, count), state)
         except StateCommitmentError:
             raise ValueError(
                 "Final stored state does not match the latest accepted-state commitment") from None

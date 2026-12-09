@@ -381,7 +381,13 @@ def migrate_world_state(
             ):
                 migrated = True
                 break
+    if source_version < 20 and any(row.ref.kind == "custom_mechanism" or
+            {"eden_npl3_mechanism_state", "eden_npl3_runtime_definition"} & set(row.components)
+            for row in state.entity_states):
+        raise ValueError("legacy snapshot cannot supply NPL3 authority")
     state.schema_version = CURRENT_WORLD_STATE_SCHEMA_VERSION
+    from app.services.npl3_spawn import project_world
+    world=project_world(world,state)
     validate_extension_entity_states(world, state)
     from app.services.npl_entity_capabilities import validate_lifecycle_snapshot
     validate_lifecycle_snapshot(world, state)
@@ -393,6 +399,8 @@ def migrate_world_state(
     validate_n05_snapshot(world, state)
     from app.services.npl_dsl_compiler import validate_snapshot as validate_n06_snapshot
     validate_n06_snapshot(world, state)
+    from app.services.npl3_mechanism import validate_snapshot as validate_npl3_snapshot
+    validate_npl3_snapshot(world, state)
     return state, migrated
 
 
@@ -446,6 +454,7 @@ def resolve_npc_presence(
     day_index: int,
     minute_of_day: int,
     npc_travel: list[NPCTravelRecord] | None = None,
+    *, life_state=None,
 ):
     """Resolve schedule presence, overridden by the latest persistent NPC journey."""
     weekday = (day_index - 1) % 7
@@ -459,8 +468,12 @@ def resolve_npc_presence(
         if previous is None or travel.departure_absolute_minute > previous.departure_absolute_minute:
             latest_travel[travel.character_id] = travel
 
+    from app.services.npl3_life import dead_ids
+    unavailable=dead_ids(world,life_state,absolute_minute) if life_state is not None else set()
     presence = []
     for character in world.world_bible.characters:
+        if character.id in unavailable:
+            continue
         travel = latest_travel.get(character.id)
         if travel:
             next_schedule_start: int | None = None
@@ -588,6 +601,7 @@ class RuleActionAcceptance(ProposalAcceptance):
     target_keys: tuple[str, ...]
     location_id: str | None
     event_json: str
+    attribute_deltas: tuple[tuple[str, int], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -1091,6 +1105,100 @@ class StateTransitionService:
             return current_state, None
 
     @staticmethod
+    def apply_npl3_family_resolutions(world, previous_state, current_state):
+        from app.services.npl3_spawn import PENDING,resolve_pending
+        from app.services.npl3_mechanism import validate_snapshot
+        if not any(PENDING in r.components for r in current_state.entity_states):
+            return current_state
+        if _historical_event_rejection(current_state) is not None:
+            return current_state
+        try:
+            result = resolve_pending(world, previous_state, current_state)
+            if result is not current_state:
+                validate_snapshot(world,result)
+                validate_extension_entity_states(world,result)
+                if _historical_event_rejection(result) is not None:
+                    return current_state
+            return result
+        except (ValueError, TypeError, KeyError, StopIteration):
+            return current_state
+
+    @staticmethod
+    def apply_npl3_period_observations(world, previous_state, current_state):
+        from app.services.npl3_mechanism import observe_periods
+        if _historical_event_rejection(current_state) is not None:
+            return current_state
+        try:
+            result = observe_periods(world, previous_state, current_state)
+            if result is not current_state:
+                validate_extension_entity_states(world, result)
+            return result
+        except (ValueError, TypeError, KeyError, StopIteration):
+            return current_state
+
+    @staticmethod
+    def apply_npl3_occurrence(world, previous_state, current_state, proposal, *, manual=None, receipts=(), scope=("ephemeral","ephemeral")):
+        from app.services.npl3_mechanism import candidate_state
+        if _historical_event_rejection(current_state) is not None:
+            return current_state, None
+        try:
+            expected, event = candidate_state(world, previous_state, current_state, proposal, manual=manual, receipts=receipts, scope=scope)
+            validate_extension_entity_states(world, expected)
+            if _historical_event_rejection(expected) is not None:
+                return current_state, None
+            return expected, event
+        except (ValueError, TypeError, KeyError, StopIteration):
+            return current_state, None
+
+    @staticmethod
+    def apply_npl3_command(world, current_state, player_action, *, scope):
+        from app.services.npl3_mechanism import (
+            parse_command, parse_edit, parse_configuration, parse_transfer, parse_copy,
+            control, apply_due, upsert, transfer, copy_definition,
+        )
+        try:
+            from app.services.npl3_life import dead, revival_command
+            if dead(world,current_state) and not revival_command(world,current_state,player_action):
+                return current_state,None
+            command = parse_command(player_action)
+            from app.services.npl3_configuration import resolve as resolve_mechanism_offer
+            edit = (resolve_mechanism_offer(world,current_state,player_action,scope)
+                    or parse_configuration(player_action) or parse_edit(player_action))
+            gift = parse_transfer(player_action)
+            copy = parse_copy(player_action)
+            if command is None and edit is None and gift is None and copy is None:
+                return current_state, None
+            if edit is None and gift is None and copy is None:
+                key, action = command
+                control(world, current_state, key, "查看")
+            baseline = StateTransitionService.apply_with_outcome(world, current_state,
+                StateDelta(time_advance_minutes=0), current_state.turn_index+1,
+                player_action=player_action, replay_scope=scope)
+            if baseline.status != "accepted":
+                return current_state, None
+            state = baseline.state
+            if gift is not None or copy is not None:
+                state, view = transfer(world, state, *gift) if gift is not None else copy_definition(world, state, *copy)
+                validate_extension_entity_states(world, state)
+                return state, view
+            if edit is not None:
+                state, view = upsert(world, state, edit)
+                validate_extension_entity_states(world, state)
+                return state, view
+            if action == "使用":
+                state = apply_due(world, current_state, state, manual=key, scope=scope)
+                if not any(e.id.startswith("npl3-") and e.turn_index == state.turn_index
+                           and e.actor_ref == EntityRef(kind="custom_mechanism", id=key) for e in state.events):
+                    return current_state, None
+            state, view = control(world, state, key, action)
+            validate_extension_entity_states(world, state)
+            from app.services.npl3_mechanism import validate_snapshot
+            validate_snapshot(world, state)
+            return state, view
+        except (ValueError, TypeError, KeyError, StopIteration):
+            return current_state, None
+
+    @staticmethod
     def apply_oae_operating_shift(world, previous_state, current_state, proposal, *, scope):
         """Trusted recurring URE settlement; recompute before accepting facts."""
         from app.services.oae_operations import candidate_state
@@ -1282,6 +1390,8 @@ class StateTransitionService:
         accepted_npc_claim_events: list[str] | None = None,
     ) -> tuple[WorldState, list[str]]:
         """Accept a bounded same-turn intent batch; only this service writes world facts."""
+        from app.services.npl3_spawn import project_world
+        world=project_world(world,current_state)
         if (
             proposal.base_digest != social_proposal_base_digest(current_state)
             or proposal.evaluated_turn != current_state.turn_index
@@ -1695,6 +1805,8 @@ class StateTransitionService:
     @staticmethod
     def apply_npc_recipe_turn(world, current_state, plan_id, *, scope):
         """F3 independently rebinds and recomputes a selected accepted F6 plan."""
+        from app.services.npl3_spawn import project_world
+        world=project_world(world,current_state)
         from app.services.action_executor import execute_npc_recipe
         from app.services.ure_dynamic_recipe import bind_dynamic_recipe, settle_dynamic_recipe
         from app.services.ure_npc_recipe import accepted_recipe_plan
@@ -1831,6 +1943,13 @@ class StateTransitionService:
         _npc_recipe_admissions=(), _n08_player_plan=None, _oae_local_consents=(),
     ) -> tuple[WorldState, list[str]]:
         """Validate model-proposed state changes, then apply them deterministically."""
+        from app.services.npl3_spawn import project_world
+        world=project_world(world,current_state)
+        from app.services.npl3_life import dead, revival_command
+        if (turn_index>current_state.turn_index and dead(world,current_state)
+                and not (delta==StateDelta(time_advance_minutes=0)
+                         and revival_command(world,current_state,_player_action or ""))):
+            return current_state.model_copy(deep=True), ["生命已终止；仅允许已授权复活或存档恢复。"]
         rejection = _historical_event_rejection(current_state)
         if rejection is not None:
             return current_state.model_copy(deep=True), [rejection]
@@ -2054,7 +2173,7 @@ class StateTransitionService:
             world,
             current_state.day_index,
             current_state.minute_of_day,
-            current_state.npc_travel,
+            current_state.npc_travel, life_state=current_state,
         )
         start_presence_by_id = {item.character_id: item for item in start_presence}
         characters_by_id = {item.id: item for item in world.world_bible.characters}
@@ -2217,8 +2336,8 @@ class StateTransitionService:
         for proposal_index, proposal in enumerate(delta.npc_interactions):
             actor_id = proposal.actor_character_id.strip()
             target_id = proposal.target_character_id.strip()
-            if actor_id not in character_ids or target_id not in character_ids:
-                warnings.append("忽略了引用未知人物的 NPC 互动。")
+            if actor_id not in character_ids or target_id not in character_ids or dead(world,state,actor_id) or dead(world,state,target_id):
+                warnings.append("忽略了引用未知或死亡人物的 NPC 互动。")
                 continue
             if actor_id == target_id:
                 warnings.append("忽略了人物与自己互动的提议。")
@@ -2464,7 +2583,7 @@ class StateTransitionService:
             ))
             if (
                 not actor_ids
-                or any(character_id not in character_ids for character_id in actor_ids)
+                or any(character_id not in character_ids or dead(world,state,character_id) for character_id in actor_ids)
                 or any(
                     character_id not in faction_members_by_id[faction_id]
                     or (faction_id not in configured_organizations
@@ -2799,7 +2918,23 @@ class StateTransitionService:
                 from app.services.opportunity_rules import (
                     is_opportunity_rule, is_claim_rule, is_decline_rule, match_opportunity_rule, opportunity_rule_candidate,
                 )
+                base_rule_package = rule_package
+                from app.services.npl3_modifiers import project_package, verify_modified_ordinary
                 for proposal_index, proposal in enumerate(delta.rule_actions):
+                    rule_package = base_rule_package
+                    try:
+                        if _dynamic_recipe is None:
+                            rule_package = project_package(world, state, base_rule_package, protagonist_id, proposal.action_id)
+                            if rule_package != project_package(world, current_state, base_rule_package, protagonist_id, proposal.action_id):
+                                raise ValueError("modifier input changed during model projection")
+                    except (ValueError, TypeError, KeyError, StopIteration):
+                        warnings.append("机制参数修正无效，未接受通用行动。")
+                        continue
+                    modified_rule = rule_package is not base_rule_package
+                    from app.services.npl3_effects import ability_rule_available
+                    if not ability_rule_available(world,state,protagonist_id,proposal.action_id):
+                        warnings.append("尚未获得已审核的行动能力。")
+                        continue
                     opportunity_claim = is_opportunity_rule(world, proposal.action_id)
                     from app.services.ure_cohort_initialization import is_cohort_promotion_rule, promotion_candidate, cohort_ledger
                     cohort_promotion = is_cohort_promotion_rule(world, proposal.action_id)
@@ -3023,6 +3158,9 @@ class StateTransitionService:
                     if target_id is not None and target_id not in known_entities:
                         warnings.append("通用行动引用了不存在的人物或势力。")
                         continue
+                    if target_id is not None and target_id.startswith('character:') and dead(world,state,target_id.split(':',1)[1]):
+                        warnings.append('通用行动目标已死亡。')
+                        continue
                     actor_location_id = state.current_location_id if state.current_location_id in location_ids else None
                     if proposal.location_id and proposal.location_id not in location_ids:
                         warnings.append("通用行动引用了不存在的地点。")
@@ -3047,6 +3185,9 @@ class StateTransitionService:
                     if event_id in existing_event_ids:
                         warnings.append("重复的通用行动事件已被忽略。")
                         continue
+                    # Capture the actual actor account before F2; only accepted
+                    # F3 writes become numeric event feedback.
+                    rule_before_values = dict(state.entity_attributes.get(f"character:{protagonist_id}", {}))
                     # The one-rule-per-turn contract is unchanged; settlement sees
                     # the current private snapshot before the facade advances time.
                     try:
@@ -3114,6 +3255,12 @@ class StateTransitionService:
                                               else ("success", "failure")):
                         warnings.append("通用行动未执行：缺少有效结算结果。")
                         continue
+                    if modified_rule and objective_report is None and work_report is None:
+                        try:
+                            verify_modified_ordinary(world,context,rule_package,request,candidate_proposal,result,turn_index)
+                        except (ValueError,TypeError,KeyError):
+                            warnings.append("机制修正行动未通过独立权威结算。")
+                            continue
                     from app.services.npl_resource_capabilities import is_registered_transfer, verify_transfer_candidate
                     if is_registered_transfer(world, rule_package, proposal.action_id, objective_rule):
                         try:
@@ -3555,6 +3702,9 @@ class StateTransitionService:
                             event_summary=summary[:500], actor_key=request.actor_ref.storage_key,
                             target_keys=tuple(ref.storage_key for ref in request.target_refs),
                             location_id=event_location_id, event_json=parent_event.model_dump_json(),
+                            attribute_deltas=tuple((key, after-rule_before_values[key])
+                                for key, after in sorted(state.entity_attributes.get(request.actor_ref.storage_key, {}).items())
+                                if type(after) is int and type(rule_before_values.get(key)) is int and after != rule_before_values[key]),
                         ))
                     existing_event_ids.add(event_id)
                     source_event_ids[event_id] = event_id
@@ -3573,6 +3723,7 @@ class StateTransitionService:
                             turn_index=turn_index, importance=proposal.importance,
                         ))
                         existing_memory_keys.add(memory_key)
+                rule_package = base_rule_package
 
         previous_absolute_minutes = (state.day_index - 1) * 1440 + state.minute_of_day
         requested_elapsed = max(0, min(delta.time_advance_minutes, 720))
@@ -3617,7 +3768,7 @@ class StateTransitionService:
                             continue
 
                         witnesses_at_time = resolve_npc_presence(
-                            world, day_index, entry.start_minute, state.npc_travel
+                            world, day_index, entry.start_minute, state.npc_travel,life_state=state
                         )
                         actor_presence = next(
                             (item for item in witnesses_at_time if item.character_id == character.id),
@@ -3790,9 +3941,11 @@ class StateTransitionService:
         if delta.current_location_id:
             location_id = delta.current_location_id.strip()
             from app.services.npl_environment_task import location_available
+            from app.services.npl3_spaces import private_location_owner
             if (location_id in location_ids and (
                 location_id == state.current_location_id
-                or location_available(world, state, location_id)
+                or (private_location_owner(world,state.current_location_id) is None
+                    and location_available(world, state, location_id))
             )):
                 state.current_location_id = location_id
                 if location_id not in state.explored_location_ids:
@@ -3802,9 +3955,10 @@ class StateTransitionService:
             else:
                 warnings.append("忽略了不存在的地点 ID，当前地点未改变。")
 
+        from app.services.npl3_spaces import private_location_owner
         for location_id in delta.explored_location_ids:
             value = location_id.strip()
-            if value in location_ids:
+            if value in location_ids and private_location_owner(world,value) is None:
                 if value not in state.explored_location_ids:
                     state.explored_location_ids.append(value)
             else:
@@ -3815,7 +3969,7 @@ class StateTransitionService:
         # Generic story-event knowledge is scoped from the post-transition
         # world position, not from the model's known_by_character_ids claim.
         event_presence = resolve_npc_presence(
-            world, state.day_index, state.minute_of_day, state.npc_travel
+            world, state.day_index, state.minute_of_day, state.npc_travel,life_state=state
         )
         if protagonist_id is not None and state.current_location_id in location_ids:
             event_presence = [
@@ -4329,8 +4483,8 @@ class StateTransitionService:
             if not plan_id or plan_id != proposal.id.strip() or plan_id in plans_by_id:
                 warnings.append("忽略了无效或重复的 NPC 计划 ID。")
                 continue
-            if character_id not in character_ids or goal_key not in goal_definitions:
-                warnings.append("忽略了引用未知人物或未知人物目标的 NPC 计划。")
+            if character_id not in character_ids or goal_key not in goal_definitions or dead(world,state,character_id):
+                warnings.append("忽略了引用未知或死亡人物的 NPC 计划。")
                 continue
             goal_record = goal_records.get(goal_key)
             if (
@@ -4434,7 +4588,7 @@ class StateTransitionService:
 
         # The Story Director may execute at most one validated step per NPC per turn.
         action_presence = resolve_npc_presence(
-            world, state.day_index, state.minute_of_day, state.npc_travel
+            world, state.day_index, state.minute_of_day, state.npc_travel,life_state=state
         )
         action_presence_by_id = {item.character_id: item for item in action_presence}
         action_owners_seen = (
@@ -4463,9 +4617,9 @@ class StateTransitionService:
             if (
                 not action_id
                 or action_id != proposal.id.strip()
-                or character_id not in character_ids
+                or character_id not in character_ids or dead(world,state,character_id)
             ):
-                warnings.append("忽略了包含无效 ID 或未知人物的 NPC 行动。")
+                warnings.append("忽略了包含无效 ID 或未知/死亡人物的 NPC 行动。")
                 continue
             if character_id in action_owners_seen:
                 warnings.append("每个人物每回合最多执行一个自主行动。")
@@ -4561,7 +4715,8 @@ class StateTransitionService:
                     warnings.append("移动步骤只能在出发时标记为进行中，抵达后由后端自动完成。")
                     continue
                 destination_id = step.location_id
-                if not destination_id or destination_id not in location_ids:
+                if (not destination_id or destination_id not in location_ids
+                        or private_location_owner(world,destination_id) is not None):
                     warnings.append("移动步骤缺少有效目标地点。")
                     continue
                 if actor_presence.location_id == destination_id:
@@ -5103,8 +5258,8 @@ class StateTransitionService:
             target_id = proposal.target_character_id.strip()
             source_character = characters_by_id.get(source_id)
             target_character = characters_by_id.get(target_id)
-            if source_character is None or target_character is None:
-                warnings.append("忽略了引用未知人物的 NPC 关系变化。")
+            if source_character is None or target_character is None or dead(world,state,source_id) or dead(world,state,target_id):
+                warnings.append("忽略了引用未知或死亡人物的 NPC 关系变化。")
                 continue
             if (
                 source_id == target_id
@@ -5303,7 +5458,7 @@ class StateTransitionService:
                 ))
 
         state.npc_presence = resolve_npc_presence(
-            world, state.day_index, state.minute_of_day, state.npc_travel
+            world, state.day_index, state.minute_of_day, state.npc_travel,life_state=state
         )
         state.turn_index = max(0, turn_index)
         state.explored_location_ids = list(dict.fromkeys(state.explored_location_ids))[-200:]
@@ -5396,6 +5551,15 @@ class StateTransitionService:
         state.model_usage = state.model_usage[-500:]
         state.schema_version = CURRENT_WORLD_STATE_SCHEMA_VERSION
         validate_extension_entity_states(world, state)
+        from app.services.npl3_effects import validate_assets
+        validate_assets(world,state)
+        from app.services.npl3_spaces import validate_snapshot as validate_spaces
+        from app.services.npl3_orders import validate_snapshot as validate_orders
+        try:
+            validate_spaces(world,state)
+            validate_orders(world,state)
+        except (ValueError, TypeError, KeyError):
+            return current_state.model_copy(deep=True), ["机制空间或订单快照无效，拒绝本回合。"]
         if _dispatch_event_ids is not None:
             # Use the actual occurrence bindings, not model aliases or a
             # reconstructed guess from a canonical-looking ID. A retained
@@ -5434,6 +5598,8 @@ def project_npc_recipe_execution(world, baseline, binding, recomputed, event_id)
     once; the trusted solver owns all mechanical effects and the exact plan
     completion record. Goal progress is deliberately not inferred.
     """
+    from app.services.npl3_spawn import project_world
+    world=project_world(world,baseline)
     from app.services.ure_npc_recipe import accepted_recipe_plan
     from app.services.ure_composition_trusted import AUTHORITATIVE_FIELDS
     from app.services.ure_composition_receipts import composition_parent_event_id
@@ -5483,8 +5649,12 @@ def project_npc_recipe_execution(world, baseline, binding, recomputed, event_id)
         minute_of_day=baseline.minute_of_day, importance=2)][-MAX_WORLD_EVENTS:]
     if plan.last_event_id not in {e.id for e in state.events}:
         raise ValueError("NPC recipe source evidence would be evicted")
+    from app.services.npl3_growth import capture_growth
+    growth_receipts=capture_growth(baseline,state,state.events[-1],binding.actor_key)
     # Shared by F3 and SQLite replay; the accepted recipe interval is not a
     # separate clock. Other eligible organizations may finish during it.
     from app.services.oae_operations import apply_due
     state = apply_due(world, baseline, state, scope=binding.scope)
+    from app.services.npl3_mechanism import apply_due as apply_mechanisms
+    state = apply_mechanisms(world, baseline, state, scope=binding.scope,receipts=growth_receipts)
     return state, warnings

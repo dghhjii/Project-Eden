@@ -128,7 +128,7 @@ def test_legacy_database_migrates_and_session_remains_readable(tmp_path, monkeyp
             ("legacy-session",),
         ).fetchone()
 
-    assert version == CURRENT_SCHEMA_VERSION == 11
+    assert version == CURRENT_SCHEMA_VERSION == 13
     assert "world_state_json" in columns
     assert "source_documents" in tables
     assert "source_chunks" in tables
@@ -663,3 +663,27 @@ def test_v6_migration_rechecks_after_competing_connection(tmp_path):
         assert interleaved
         _assert_current_schema(connection)
         assert _legacy_rows(connection) == before
+
+
+@pytest.mark.parametrize("existing", ["absent", "valid", "malformed"])
+def test_v13_rewind_runtime_table_upgrade_is_atomic_and_idempotent(tmp_path, existing):
+    path = tmp_path / ("v12-" + existing + ".db")
+    with sqlite3.connect(path) as connection:
+        _ensure_schema(connection)
+        if existing != "valid":
+            connection.execute("DROP TABLE npl3_rewind_runtime")
+        if existing == "malformed":
+            connection.execute("CREATE TABLE npl3_rewind_runtime (session_id TEXT)")
+        connection.execute("PRAGMA user_version = 12")
+        connection.commit()
+        if existing == "malformed":
+            with pytest.raises(sqlite3.DatabaseError, match="Invalid v13 rewind runtime proof storage"):
+                _ensure_schema(connection)
+            assert connection.execute("PRAGMA user_version").fetchone()[0] == 12
+            assert not connection.in_transaction
+            assert [row[1] for row in connection.execute("PRAGMA table_info(npl3_rewind_runtime)")] == ["session_id"]
+        else:
+            _ensure_schema(connection)
+            _assert_current_schema(connection)
+            _ensure_schema(connection)
+            _assert_current_schema(connection)

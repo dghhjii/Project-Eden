@@ -22,6 +22,8 @@ def _player(world):
 
 
 def organization_view(world, state, faction_id):
+    from app.services.npl3_spawn import project_world
+    world=project_world(world,state)
     configured = policies(world)
     player = _player(world)
     if faction_id not in configured or player is None:
@@ -48,6 +50,8 @@ def approval_proposal(world, state, command):
     """Bind a player approval to an already accepted independent consent.
     The authored N03 contract still owns the exact effect and receipt.
     """
+    from app.services.npl3_spawn import project_world
+    world=project_world(world,state)
     from app.services import npl_social_information as n03
     from app.services.state_transition import _safe_id
     from app.services.actor_evidence import actor_known_events
@@ -96,6 +100,8 @@ def settle_command(world, state, command):
     """Called only by F3 after the exact player input advances the revision.
     Management does not create NPC consent or transfer stock.
     """
+    from app.services.npl3_spawn import project_world
+    world=project_world(world,state)
     faction_id, action = command
     view = organization_view(world, state, faction_id)
     if view is None:
@@ -166,6 +172,8 @@ def render_view(view):
 
 def command_choices(world, state, *, faction_id=None):
     """Existing Galgame choices expose only authorized local commands."""
+    from app.services.npl3_spawn import project_world
+    world=project_world(world,state)
     from app.schemas import Choice
     choices = []
     for fid in sorted(policies(world)):

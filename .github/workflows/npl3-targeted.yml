@@ -1,0 +1,31 @@
+name: NPL3 acceptance repair
+on:
+  push:
+    branches: ["npl3/acceptance-repair-20261209"]
+    paths: [".github/workflows/npl3-targeted.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  migration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: apps/api
+    env:
+      EDEN_BUDGET_ENABLED: "false"
+      JEV_ENABLED: "false"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: apps/api/requirements.txt
+      - run: python -m pip install -r requirements.txt
+      - name: Recheck all failed files and affected rewind/migration consumers
+        run: |
+          git rev-parse HEAD
+          export EDEN_DATABASE_PATH="$RUNNER_TEMP/eden-npl3-repair.sqlite3"
+          python -m pytest tests/test_database_migrations.py tests/test_f3_save_lifecycle.py tests/test_f11_appearances.py tests/test_retrieval_quality.py tests/test_ure2_u10_composition_audit_storage.py tests/test_ure2_u10_legacy_history_restore.py tests/test_ure2_u10_repair_closures.py tests/test_ure_check_audit_storage.py tests/test_ure_contest_v8_storage.py tests/test_npl3_checkpoints.py tests/test_npl3_loop_memory.py -q -ra --durations=10

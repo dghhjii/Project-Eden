@@ -89,10 +89,11 @@ def build_action_validation_context(
     application turn. The default empty scope preserves the ordinary future-event
     rejection rule for external/current-snapshot validation.
     """
-    world_snapshot = world.model_copy(deep=True)
+    from app.services.npl3_spawn import project_world
+    world_snapshot = project_world(world,state).model_copy(deep=True)
     state_snapshot = state.model_copy(deep=True)
 
-    entity_catalog = build_legacy_entity_catalog(world_snapshot)
+    entity_catalog = build_legacy_entity_catalog(world_snapshot, state_snapshot)
     validated_entity_states = entity_catalog.validate_states(state_snapshot.entity_states)
     events_by_id = _index_unique(
         state_snapshot.events,
@@ -401,6 +402,11 @@ def validate_action_preconditions(
             context, issues, request.actor_ref,
             code="actor_unresolved", field="request.actor_ref",
         )
+    from app.services.npl3_life import dead_ids
+    unavailable=dead_ids(context.world,context.state)
+    for ref in (request.actor_ref,*request.target_refs,*request.participant_refs,*proposal.target_refs,*proposal.participant_refs):
+        if ref.kind=='character' and ref.id in unavailable:
+            _add_issue(issues,code='actor_dead',field='proposal',subject_ref=ref,message='A deceased actor cannot participate in ordinary actions.')
     # An authored item definition is not evidence of physical availability.
     # Lifecycle itself is the sole exception: it brings an absent item into
     # the accepted scene, or advances a visible item's reviewed phase.
@@ -934,6 +940,10 @@ def validate_rule_action(
         )
         return output
 
+    from app.services.npl3_effects import ability_rule_available
+    if not ability_rule_available(context.world,context.state,request.actor_ref.id,proposal.payload.rule_id):
+        _add_issue(output,code="npl3_ability_required",field="proposal.payload.rule_id",
+                   message="The actor does not hold the reviewed required ability.")
     from app.services.opportunity_rules import (
         opportunity_rule_available, is_opportunity_rule, is_claim_rule, is_decline_rule, protagonist,
     )

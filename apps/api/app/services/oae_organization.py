@@ -152,6 +152,8 @@ def organization_roster(world, state, faction_id):
     bounded accepted N03 records also prevents legacy normalization resurrecting
     a departed member or an old office. No second writable roster is created.
     """
+    from app.services.npl3_spawn import project_world
+    world=project_world(world,state)
     policy = policies(world)[faction_id]
     members = {c.id for c in world.world_bible.characters if faction_id in c.faction_ids}
     offices = dict(policy.assignments)
@@ -200,9 +202,14 @@ def organization_roster(world, state, faction_id):
 def permitted(world, state, faction_id, actor_id, action):
     """Explicit office authority; neither parent membership nor strength grants it."""
     try:
+        from app.services.npl3_spawn import project_world,PREFIX
+        world=project_world(world,state)
+        from app.services.npl3_life import dead
+        if dead(world,state,actor_id):
+            return False
         configured = policies(world)
         if faction_id not in configured:
-            return True
+            return not faction_id.startswith(PREFIX)
         policy = configured[faction_id]
         rows = [r for r in state.faction_states if r.faction_id == faction_id]
         if len(rows) != 1 or rows[0].member_character_ids.count(actor_id) != 1:

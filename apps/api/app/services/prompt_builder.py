@@ -248,6 +248,7 @@ def build_story_messages(request: GameTurnRequest) -> list[dict[str, str]]:
     bible["entities"] = [
         entity for entity in bible["entities"]
         if entity["ref"] != reserved_ref and COMPONENT not in entity["components"]
+        and not entity["components"].get("eden_npl3_rewind_policy",{}).get("data",{}).get("reset_trigger")
     ]
     # Review-only source locators are not director evidence or character knowledge.
     mechanics = world_context["world_bible"].get("mechanics")
@@ -497,6 +498,17 @@ def build_story_messages(request: GameTurnRequest) -> list[dict[str, str]]:
             "last_progress_event_id 仅为身份引用；事件已裁剪或不在当前有界图时，不得重放或声称知道其细节。"
             "线程闭合、失败、放弃和谱系仅描述局部剧情线程，不是全局结局；不得由单一线程终止推断游戏结束。"
             "此上下文仅供导演，绝不传给 NPC/Actor，也不授予角色新知识；新状态仍须通过 F3。"
+        )
+    from app.services.npl3_loop_memory import private_recollections
+    previous_timeline=[{"character_id":actor,"recollections":memories}
+        for actor in sorted(owners) if (memories:=private_recollections(state,actor))]
+    if previous_timeline:
+        dynamic_state["previous_timeline_memories_by_owner"]=previous_timeline
+        dynamic_state["previous_timeline_policy"]=(
+            "仅指定记忆持有人记得已被重置时间线的个人经历。不是当前事实、不是当前行动证据，未来可能因行为改变而不同。"
+            "其他NPC与玩家角色均未继承记忆；绝不在全知旁白、其他人物话语或无实际交流的情况下泄露。"
+            "持有人可以据此调整自身意图、计划和对话，但不继承财产、修为、关系状态、地点、已完成任务或死亡事实。"
+            "仅在实际发生新的合法行动后才能形成当前时间线事实；不要把回忆直接用作任务完成或因果来源。"
         )
     if world_context["world_bible"].get("story_result_rules"):
         from app.services.story_results import project_story_result

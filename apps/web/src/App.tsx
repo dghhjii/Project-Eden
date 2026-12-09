@@ -3,6 +3,9 @@ import { SceneStage } from "./components/SceneStage";
 import { AppearanceEditor } from "./components/AppearanceEditor";
 import type { FullPortraitProfile } from "./lib/fullPortraitLibrary";
 import { InventoryPanel } from "./components/InventoryPanel";
+import { MechanismPanel } from "./components/MechanismPanel";
+import { NpcLoopReviewPanel } from "./components/NpcLoopReviewPanel";
+import { requestMechanismDesign, type MechanismDesign, type MechanismPresentation } from "./lib/worldClient";
 import { FactionStatusPanel } from "./components/FactionStatusPanel";
 import { WorldEventTimeline } from "./components/WorldEventTimeline";
 import { WorldClock } from "./components/WorldClock";
@@ -293,6 +296,10 @@ export default function App() {
   const submitAction = async (rawAction: string, option?: StructuredActionOption) => {
     const action = rawAction.trim();
     if (!world || !turn || !action || submittingRef.current) return;
+    if (action.startsWith("机制 ") && !sessionId && ephemeralMode==="offline") {
+      setError("机制必须由本机 API 验证，离线不会执行。");
+      return;
+    }
     if (structuredRetry && option !== structuredRetry) return;
     if (option && (!worldState || (option !== structuredRetry &&
         !currentOptions?.includes(option) && !currentCohortPromotions?.includes(option) &&
@@ -304,6 +311,7 @@ export default function App() {
       let nextTurn: StoryTurn;
       let receivedState: WorldState | null = null;
       let metadata: Partial<RecipeTurnMetadata> = {};
+      let rewindHistory: string[] | null=null;
       const checkPreview = (result: { world_state: WorldState | null } & Partial<RecipeTurnMetadata>) => {
         if (result.recipePreview && (!result.world_state || !worldState ||
             result.world_state.turn_index !== worldState.turn_index || option)) {
@@ -319,6 +327,9 @@ export default function App() {
         nextTurn = result.turn;
         receivedState = result.world_state;
         metadata = result;
+        if (Array.isArray(result.rewind_history)) {
+          rewindHistory=result.rewind_history;
+        }
         setWorldState(receivedState);
         pendingSavedTurnRef.current = null;
         setNoDirectorIntervention(false);
@@ -370,7 +381,8 @@ export default function App() {
         setError("");
         return;
       }
-      setHistory((current) => [...current, action].slice(-6));
+      if (rewindHistory!==null) setHistory(rewindHistory);
+      else setHistory((current) => [...current, action].slice(-6));
       setTurn(nextTurn);
       setPlayerInput("");
       setError("");
@@ -414,6 +426,27 @@ export default function App() {
       }
     } finally {
       submittingRef.current = false;
+      setBusy(false);
+    }
+  };
+
+  const designMechanism = async (action: "create"|"edit", key: string, text: string, presentation?: MechanismPresentation): Promise<MechanismDesign> => {
+    if (!world || !worldState || submittingRef.current || structuredRetry || ephemeralMode==="offline") {
+      throw new Error("当前无法规划机制。");
+    }
+    submittingRef.current=true;
+    setBusy(true);
+    try {
+      const result=await requestMechanismDesign(world,sessionId || ephemeralMode==="server" ? worldState : null,sessionId,action,key,text,presentation);
+      serverContactRef.current=true;
+      if (result.revision!==worldState.turn_index) throw new Error("配置预览版本已变化。");
+      if (!sessionId && result.world_state) {
+        setWorldState(result.world_state);
+        setEphemeralMode("server");
+      }
+      return result;
+    } finally {
+      submittingRef.current=false;
       setBusy(false);
     }
   };
@@ -488,6 +521,10 @@ export default function App() {
         onRefreshOptions={refreshOptions}
         onStructuredAction={option => submitAction(option.label, option)}
         onAction={submitAction}
+        mechanismApiState={sessionId || ephemeralMode==="server" ? worldState : null}
+        mechanismOnline={ephemeralMode!=="offline"}
+        onMechanismContact={()=>{serverContactRef.current=true;}}
+        onMechanismDesign={designMechanism}
         onSubmit={handleActionSubmit}
         sessionSaved={Boolean(sessionId)}
         sessionId={sessionId}
@@ -1470,6 +1507,7 @@ function WorldPreview({ world, review, busy, error, onBack, onEdit, onAbandon, o
             <ul>{review.candidates.unreviewed_links.items.map((item, index) => <li key={index}>{item.owner_name}（{item.owner_id}） · {item.field}: {item.value}</li>)}</ul>
             {review.candidates.unreviewed_links.omitted_count > 0 && <p>另有 {review.candidates.unreviewed_links.omitted_count} 项超出建议展示上限，未采纳。</p>}
           </article>}
+          {!editing && <NpcLoopReviewPanel key={review.revision.revision_id} world={world} busy={busy} onEdit={onEdit} />}
           <details><summary>查看完整世界与来源候选（高级）</summary><pre style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{JSON.stringify({ world, candidates: review.candidates }, null, 2)}</pre></details>
           {!editing && <button className="button-quiet" disabled={busy} onClick={() => { setEditJson(JSON.stringify(world, null, 2)); setEditError(""); setEditing(true); }}>手动修订世界 JSON</button>}
           {editing && <div>
@@ -1521,6 +1559,10 @@ interface GameViewProps {
   onRefreshOptions: () => void;
   onStructuredAction: (option: StructuredActionOption) => Promise<void>;
   onAction: (action: string) => Promise<void>;
+  mechanismApiState: WorldState | null;
+  mechanismOnline: boolean;
+  onMechanismContact: () => void;
+  onMechanismDesign: (action:"create"|"edit",key:string,text:string,presentation?:MechanismPresentation) => Promise<MechanismDesign>;
   onSubmit: (event: FormEvent<HTMLFormElement>) => void;
   onExit: () => void;
 }
@@ -1849,6 +1891,9 @@ function GameView(props: GameViewProps) {
           ))}
           {relationship && <div className="world-state-relationship"><small>{props.turn.speaker_name} · 人物关系</small><b>{relationship.label || "关系变化中"} · {relationship.score > 0 ? "+" : ""}{relationship.score}</b></div>}
           {props.worldState && <InventoryPanel inventory={props.worldState.inventory} />}
+          <MechanismPanel key={JSON.stringify([props.sessionId,props.world.id])} world={props.world} state={props.worldState} apiState={props.mechanismApiState}
+            sessionId={props.sessionId} online={props.mechanismOnline} disabled={props.busy || !!props.structuredRetry}
+            onContact={props.onMechanismContact} onDesign={props.onMechanismDesign} onAction={props.onAction} />
           {props.worldState && <FactionStatusPanel world={props.world} worldState={props.worldState} />}
           {props.sourceIndex && (
             <div className="world-source-index">

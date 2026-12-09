@@ -162,6 +162,9 @@ def _prepare(world: WorldDefinition, state: WorldState, request: ActionRequest,
     package = resolve_world_profile(context.world.world_bible).rule_package
     if package is None:
         raise ValueError("invalid reviewed RulePackage")
+    base_package = package
+    from app.services.npl3_modifiers import project_package
+    package = project_package(context.world, context.state, base_package, request.actor_ref.id, binding.work_rule_id)
     rule = package.actions.get(binding.work_rule_id)
     work = None if rule is None else rule.objective_work
     if (work is None or work.kind != "progress" or request.intent != rule.label
@@ -202,7 +205,7 @@ def _prepare(world: WorldDefinition, state: WorldState, request: ActionRequest,
     # an accepted checkpoint can resume when skill or environment changes.
     configuration = _digest([ADAPTER_DOMAIN, asdict(binding),
                              context.world.model_dump(mode="json"),
-                             package.model_dump(mode="json")])
+                             base_package.model_dump(mode="json")])
     plan = ProgressPlan(identity, binding.work_rule_id, binding.stage_targets,
                         binding.carry_scale, configuration)
     legacy = legacy_progress_rate(work, configuration)
@@ -257,7 +260,7 @@ def _prepare(world: WorldDefinition, state: WorldState, request: ActionRequest,
                         context.state.model_dump(mode="json"), request.model_dump(mode="json"),
                         proposal.model_dump(mode="json"), asdict(limits), asdict(evidence),
                         asdict(rate)])
-    return package, PreparedProgress(plan, rate, values, interval, evidence, snapshot, configuration)
+    return base_package, PreparedProgress(plan, rate, values, interval, evidence, snapshot, configuration)
 
 
 def prepare_progress_runtime(world, state, request, proposal, binding, *, scope, limits):

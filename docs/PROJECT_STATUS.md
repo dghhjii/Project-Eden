@@ -2,7 +2,7 @@
 
 2026-12-08 最新用户决定：F11 → OAE 1.0 → NPL 3.0 → OAE 2.0 → 世界构筑升级（WCS）→ UI 2.0 → F10。各项功能依次开发并正式退出；F10仍为全部功能完成后的最终真实模型验收，不是新增功能开发。此前冲突排期均为历史。
 
-F11 已正式合并 PR #313，main `4987316aea76668374d4c1b9131cf2aee8f3147e`；已验收代码及素材一致。OAE 1.0 已正式有界退出并合并 PR #319；当前 NPL3，新增 OAE2 为后续轻量扩展，尚未实施。详见 [OAE2 专项](OAE_2_ARCHITECTURE.md)。
+F11 已正式合并 PR #313，main `4987316aea76668374d4c1b9131cf2aee8f3147e`；已验收代码及素材一致。OAE 1.0 已正式有界退出并合并 PR #319；当前 NPL3（01 有界通用机制内核完成且专项68通过，02 READY，NPL3 整体未验收），新增 OAE2 为后续轻量扩展，尚未实施。详见 [OAE2 专项](OAE_2_ARCHITECTURE.md)。
 
 # Project Eden 当前进度与聊天交接状态
 
@@ -1669,3 +1669,10 @@ Next unique task: **F7-E11 三至五 NPC 的端到端合作/竞争闭环首个�
 - 已验收：F3 当前接受的 goal/plan/task/opportunity effects 创建稳定根线程；只有新接受的 jointly-known shared occurrence 才能 Merge；只有精确持久 merge parent 的 jointly-known direct causal fork 才能 Split。完成/失败/放弃目标在活动计划、任务、开放机会或 in-flight travel 存在时保持 resolving；计划放弃不取消已开始的物理旅行，必须等后端接受 arrival 才能闭合。
 - Primary Director 只读取 director-only 持久身份/谱系；持久叶节点状态优先于有界临时图，Actor/NPC 不获得额外知识。保存/恢复、事件裁剪、重复请求 409、saved/ephemeral parity、rollback/retry 与提示词消费均有回归。
 - **不在本批次范围内**：global-ending/branch-result semantics、玩家结局 UI、F9 长程跨题材验收、F7 整体退出。单一局部线程终态不得推断全局结局。下一任务是审计真实全局结局消费者并定义 F3 权威结果契约；不得先添加无人消费的字段。
+
+
+## NPL3-01（2026-12-08）
+
+NPL3-01 源码/测试冻结 `24d83b3c4d748d3f3dfaf7896520ed29c8bcd797`，[定向 CI 48068817925](https://github.com/dghhjii/Project-Eden/actions/runs/48068817925)，job 147485871576，日志 checkout/git rev-parse 精确匹配；`python -m pytest tests/test_npl3_mechanism.py tests/test_oae_operations.py tests/test_ure2_u11_recipe_consumers.py -q -ra --durations=10`，**68 passed / 0 failed / 1 warning / 6.65s**。本次为内部完整项目定向检查，非 NPL3 整体全量、非发布验收。
+
+下一项 NPL3-02 READY。完整功能与边界见 [NPL3 §9](NPL_3_ARCHITECTURE.md#9-npl3-01-实现封存2026-12-08)。

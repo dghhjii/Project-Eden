@@ -27,6 +27,8 @@ def select_local_plan_starts(
     trigger_event_ids: frozenset[str] | None = None,
 ) -> tuple[NPCActionProposal, ...]:
     """Select legal starts; empty is wait. None denotes a due daily evaluation."""
+    from app.services.npl3_spawn import project_world
+    world=project_world(world,state)
     if len(state.npc_plans) > 50:
         return ()
     characters = {c.id: c for c in world.world_bible.characters}
@@ -35,7 +37,7 @@ def select_local_plan_starts(
     known_sources = {}
     location_counts = Counter(l.id for l in world.world_bible.locations)
     presence = {p.character_id: p.location_id for p in resolve_npc_presence(
-        world, state.day_index, state.minute_of_day, state.npc_travel)}
+        world, state.day_index, state.minute_of_day, state.npc_travel,life_state=state)}
     occupied = accepted_action_actors(state, "npc_action", "character", state.turn_index)
     # Do not start another plan while an active step is still running.
     occupied |= {p.character_id for p in state.npc_plans if p.status == "active"

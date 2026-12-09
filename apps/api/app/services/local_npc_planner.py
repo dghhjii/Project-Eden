@@ -22,6 +22,8 @@ def propose_local_task_plans(
     Forecast only; neither route promises success or completes the task.
     No new goals, arbitrary location discovery, or repeated terminal plan.
     """
+    from app.services.npl3_spawn import project_world
+    world=project_world(world,state)
     if len(state.npc_plans) >= MAX_PLANS:
         return ()
     capacity = min(MAX_CREATIONS, MAX_PLANS - len(state.npc_plans))
@@ -31,7 +33,7 @@ def propose_local_task_plans(
     goal_counts = Counter((g.character_id, g.goal_id) for g in state.npc_goals)
     task_counts = Counter(t.id for t in state.tasks)
     presence = {p.character_id: p.location_id for p in resolve_npc_presence(
-        world, state.day_index, state.minute_of_day, state.npc_travel)}
+        world, state.day_index, state.minute_of_day, state.npc_travel,life_state=state)}
     committed = {p.character_id for p in state.npc_plans if p.status in {"active", "paused"}}
     prior_goals = {(p.character_id, p.goal_id) for p in state.npc_plans}
     known = {}

@@ -85,6 +85,11 @@ def create_session(
     apply_reviewed_cohort(world, world_state, source_text, review_receipt)
     validate_contest_snapshot(world, world_state)
     runtime_metadata = runtime_metadata_from_legacy_state(world_state)
+    from app.repositories.npl3_checkpoints import policies as rewind_policies, initialize_opening_loop
+    automatic_loop=any(p.reset_trigger is not None for p in rewind_policies(world).values())
+    if automatic_loop:
+        world_state,_=migrate_world_state(world,world_state.model_dump(mode="json"))
+        world_state=project_runtime_metadata_to_legacy_state(world_state,runtime_metadata)
     world_record_id = world.id
     source_index = None
 
@@ -141,6 +146,8 @@ def create_session(
                 _json(runtime_metadata.model_dump(mode="json")),
             ),
         )
+        if automatic_loop:
+            initialize_opening_loop(connection,world,session_id,world_state,opening_turn,runtime_metadata)
         source_index = store_source_document(
             connection,
             session_id,
@@ -246,6 +253,8 @@ def get_session(session_id: str, *, read_only: bool = False) -> dict[str, Any] |
             if repaired.rowcount != 1:
                 raise ValueError("Session snapshot changed during runtime projection repair")
         world_state = projected_state
+        from app.repositories.npl3_checkpoints import validate_loop_binding
+        validate_loop_binding(connection,row["id"],world,world_state)
         from app.repositories.contest_audits import validate_contest_history
         from app.repositories.composition_audits import (
             validate_composition_history,
@@ -339,6 +348,9 @@ def _check_turn_request(
     request_id: str,
     request_hash: str,
 ) -> None:
+    abandoned=connection.execute('SELECT turn_index FROM npl3_rewound_requests WHERE session_id=? AND request_id=?',(session_id,request_id)).fetchone()
+    if abandoned is not None:
+        raise TurnRequestIdentityError('idempotency_conflict',int(abandoned[0]))
     row = connection.execute(
         """
         SELECT turn_index, request_hash
@@ -441,6 +453,13 @@ def append_turn(
         world_for_state = WorldDefinition.model_validate_json(existing["world_json"])
         projected_state, _ = migrate_world_state(
             world_for_state, projected_state.model_dump(mode="json"))
+        from app.services.npl3_loop_memory import validate_continuation as validate_loop_continuation
+        from app.repositories.npl3_checkpoints import policies as rewind_policies,validate_loop_binding,maybe_reset_after_accepted_turn
+        previous_state=WorldState.model_validate_json(existing["world_state_json"])
+        validate_loop_continuation(previous_state,projected_state)
+        automatic_loop=any(p.reset_trigger is not None for p in rewind_policies(world_for_state).values())
+        if automatic_loop:
+            validate_loop_binding(connection,session_id,world_for_state,previous_state)
         # Recheck the new opt-in ledger against the immutable reviewed world
         # inside the same CAS transaction. Old rows keep their original path.
         from app.services.ure_cohort_initialization import validate_cohort_continuation, _reserved
@@ -543,6 +562,13 @@ def append_turn(
                 accepted_state_commitment,
             ),
         )
+        if automatic_loop:
+            review=WorldReviewReceipt.model_validate_json(existing["world_review_json"]) if existing["world_review_json"] else None
+            if maybe_reset_after_accepted_turn(connection,session_id,world_for_state,previous_state,
+                    projected_state,runtime_metadata,now,review):
+                from app.database import invalidate_database_generation
+                invalidate_database_generation()
+                return 0
 
     return next_turn_index
 

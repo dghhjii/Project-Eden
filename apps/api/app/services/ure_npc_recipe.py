@@ -408,6 +408,9 @@ def accepted_recipe_plan(world, state, plan_id):
     if len(plans) != 1:
         raise ValueError("unique accepted recipe plan required")
     plan = plans[0]
+    from app.services.npl3_life import dead
+    if dead(world,state,plan.character_id):
+        raise ValueError('deceased NPC cannot execute recipes')
     actors = [c for c in world.world_bible.characters if c.id == plan.character_id]
     goals = [g for g in state.npc_goals if (g.character_id, g.goal_id) == (plan.character_id, plan.goal_id)]
     if (len(actors) != 1 or actors[0].name == world.protagonist_name
