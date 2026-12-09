@@ -1,6 +1,6 @@
 # Project Eden — OAE 2.0 动态组织与权力演化扩展
 
-**V1.4｜2026-12-09｜IMPLEMENTING：D01–D04 有界功能专项通过，D05 待实施**
+**V1.5｜2026-12-09｜READY_FOR_ACCEPTANCE：D01–D05 有界功能专项通过，待整体正式验收**
 
 ## 1. 定位与顺序
 
@@ -82,3 +82,12 @@ OAE1 已正式通过 PR #319（API 4975 passed，Web/Windows 通过），其有�
 - 首验 [CI 48241959773](https://github.com/dghhjii/Project-Eden/actions/runs/48241959773)，精确 `eb4bbac16325ea339f3614b489136a7bbd46b036`：84 passed/3 failed/1 warning，9.84s。三个自主提案用例的 worker 夹具是 background，生产策略正确跳过背景人物；修正合成夹具为 core，未删除失败断言。继续补齐实际经营决议、授权 NPC 自主任命、原子重放范围和陈旧实力挑战关闭。
 - 最终源码/测试/工作流候选 `8c0b65519c12c2a5fa077f20f790dd0a63f13c55`，[CI 48242462881](https://github.com/dghhjii/Project-Eden/actions/runs/48242462881)，job 148092628559，checkout 与 git rev-parse 精确匹配：**89 passed/0 failed/1 warning，9.60s**。矩阵 test_oae2_governance、test_oae2_politics、test_oae2_membership、test_oae2_lifecycle、test_oae_organization、test_oae_operations。覆盖四题材 saved/ephemeral HTTP 加权表决/权限真实移交/保存恢复、重复任免、自主挑战失败、动态领导更换与拒绝直接继任、实际 URE 成功/失败、选民变化、历史和秘密选票、实际暂停/恢复生产、NPC 自主任命及 D01–D03/OAE1 直接回归。首验与最终验收不累加。
 - D04 有界功能专项通过；下一唯一动作 D05 长期谋划、自主行动、政治剧情演化及 OAE2 整体集成。未执行项目全量、前端、Windows、真实 provider 或真实玩家存档验收，未合并 main；完整 OAE2 后统一验收。
+
+## 10. D05 2026-12-09 实现与专项证据
+
+- 新增审核型 OrganizationPolicy.campaign（默认关闭），绑定已有 F6 活动目标、游戏时间准备/期限/重试、0–3次接触及可选真实资源门槛。NPC 自主从当前合法候选、个人目标/野心/职位收益、自身关系与行动成本选择争取对象；不预写目标人物或未来事件。当前支持表决与实力竞争制度的职位争取；任命制仍由 D04 的授权任免消费者执行。
+- F3 接受的筹备、接触、提出议案、成功/失利/放弃形成可重放的有限回执，投影为真实 F6 NPCPlanRecord 与 NPCGoalRecord；现有 F7 读取目标与接受事件并结算线程。计划只能由本地消费者推进，拒绝模型伪造/改写保留计划和绑定目标；存档 CAS 校验回执历史单调性。无新数据库、第二组织权限表、时钟或模型调用。
+- 接触对象由候选人自身关系和在场条件选择，目标 supporting NPC 根据自己对候选人与原任者的态度、利益独立合作或拒绝，实际 F3 NPCInteractionProposal 与有向关系消费者结算（同意时信任+3）；不把合作当成投票，不代玩家选择。正式提案、真实独立票决/实力挑战、职位移交均复用 D04；只有接受的制度结果才能完成计划，失败保留原权限并在冷却后可重新谋划，条件失效或过期放弃。私下计划事件只给所有者知情，真实接触/议案按原消费者知情规则传播。
+- 可选资源门槛等待实际授权、库存达到要求与本人知道的接受经营班次证据，复用既有 OAE 生产/经营，不凭空造资源；未新增任意商业机会生成器或通用无限计划搜索。D05 当前是有界职位争取纵切，非无界政治代理：每局至多16项历史计划、同时4项活动、96回执，满容量不截断旧事实；每接受回合最多一个计划阶段，提交/反馈可与对应真实 D04 事件同回合。动态组织继承审核计划策略，资源门槛不自动继承。题材配置和界面深化留 WCS/UI2，真实模型质量留最终阶段。
+- 精确源码/测试候选 `a8f592a6d214192928030c3e173e63b06797d952`，[CI 48243846535](https://github.com/dghhjii/Project-Eden/actions/runs/48243846535)，job 148097301058：100 passed / 0 failed / 1 warning，12.22s。测试 test_oae2_campaign、test_oae2_governance、test_oae2_politics、test_oae2_membership、test_oae2_lifecycle、test_oae_organization、test_oae_operations。D05 四题材 saved/ephemeral HTTP 实际自主跨回合筹备→接触→提案→表决→职位变化与目标完成；失败后冷却重试、资源不足过期不造资源、不可伪造投影/删回执、重复与零时钟阻断，以及 D01–D04 和现有经营直接回归。未单独验证所有可能的 F7/NPL 组合或资源增长门槛正向长跑。
+- D01–D05 有界功能专项通过，进入 OAE2 整体统一验收；尚未取得本阶段 API 全量、Web、Windows 通过结论，未合并 main，不提前进入 WCS。
