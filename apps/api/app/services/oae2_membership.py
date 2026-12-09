@@ -224,6 +224,25 @@ def _fixed_binding(world,state,faction,actor):
     return False
 
 
+def contract_safe_office_change(world,state,faction,actor,new_office):
+    """Keep a fixed contract's actor, membership and trade permission intact.
+
+    A higher trade-capable office does not rebind the obligation. N03 reviewed
+    membership/authority references remain protected without exception.
+    """
+    if not _fixed_binding(world,state,faction,actor):
+        return True
+    from app.services import npl_social_information as n03
+    for e in n03.definitions(world):
+        _,spec,_=n03.config_for(world,e.ref.storage_key)
+        if spec.faction_id==faction and spec.target_id==actor and spec.operation in {"membership_change","authority_change"}:
+            return False
+    from app.services.oae_organization import policies,permitted
+    policy=policies(world).get(faction)
+    return bool(policy and new_office in policy.offices and "trade" in policy.offices[new_office].actions
+                and permitted(world,state,faction,actor,"trade"))
+
+
 def _can_leave(world,state,faction,actor):
     from app.services.oae2_lifecycle import _replay
     p=policy_for(world,state,faction)
