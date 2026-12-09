@@ -38,6 +38,7 @@ class Motion(DomainModel):
     incumbent: StrictStr|None=None
     candidate: StrictStr|None=None
     prior_office: StrictStr|None=None
+    sponsor: StrictStr|None=None
     electorate: dict[StrictStr,StrictInt]=Field(default_factory=dict,max_length=MAX_VOTERS)
     mode: Mode
     approval_bp: StrictInt=Field(ge=1,le=10000)
@@ -66,7 +67,10 @@ class Receipt(DomainModel):
 
 def identity(r):
     from app.services.oae_operations import digest
-    return PREFIX+digest(r.model_dump(mode="json"))[:40]
+    data=r.model_dump(mode="json")
+    if r.motion and r.motion.sponsor is None:
+        data["motion"].pop("sponsor",None)
+    return PREFIX+digest(data)[:40]
 
 
 def records(state):
@@ -245,13 +249,19 @@ def _binding(world,state,fid,m,proposer):
         return False
     if m.incumbent is not None and (m.incumbent not in members or offices.get(m.incumbent)!=m.office):
         return False
-    if m.candidate is not None and (m.candidate not in members or dead(world,state,m.candidate)
-            or offices.get(m.candidate)!=m.prior_office or m.prior_office==m.office):
+    from app.services.urs_foundation import nomination_source,mandate_for
+    mandate=mandate_for(world,state,fid)
+    extended=mandate and (mandate[1].offices or mandate[1].delegation)
+    if m.sponsor is not None and nomination_source(world,state,fid,m.office,proposer,m.candidate)!=m.sponsor:
+        return False
+    if m.candidate is not None and ((m.candidate not in members and (not m.sponsor or len(members)>=100)) or dead(world,state,m.candidate)
+            or offices.get(m.candidate)!=m.prior_office or m.prior_office==m.office
+            or extended and m.prior_office=="leader"):
         return False
     if (m.incumbent and not contract_safe_office_change(world,state,fid,m.incumbent,None)
             or m.candidate and not contract_safe_office_change(world,state,fid,m.candidate,m.office)):
         return False
-    if fid.startswith(LIFE_PREFIX) and (m.operation!="transfer" or m.office!="leader"):
+    if fid.startswith(LIFE_PREFIX) and (not extended or m.office=="leader") and (m.operation!="transfer" or m.office!="leader"):
         return False
     if rule.mode=="vote":
         return proposer in m.electorate and m.electorate==_electorate_for(world,state,fid,m.office,members,offices,rule)
@@ -326,7 +336,9 @@ def _motion(world,state,actor,op,args):
     electorate=_electorate_for(world,state,fid,office,members,offices,rule) if rule.mode=="vote" else {}
     if rule.mode=="vote" and (not electorate or len(electorate)>MAX_VOTERS):
         raise ValueError("reviewed electorate unavailable or exceeds capacity")
-    m=Motion(operation=op,office=office,incumbent=incumbent,candidate=candidate,
+    from app.services.urs_foundation import nomination_source
+    sponsor=nomination_source(world,state,fid,office,actor,candidate)
+    m=Motion(operation=op,office=office,incumbent=incumbent,candidate=candidate,sponsor=sponsor,
         prior_office=offices.get(candidate),electorate=electorate,mode=rule.mode,
         approval_bp=rule.approval_bp,quorum_bp=rule.quorum_bp,deadline=clock(state)+rule.voting_minutes,
         commitment=commitment(world,fid,office,rule,state),secret=rule.secret_ballot,exponent=rule.strength_exponent)
@@ -456,6 +468,8 @@ def settle(world,state,actor,command,*,scope,autonomous=False):
             else:
                 result.flags.pop(key,None)
         row=next(x for x in result.faction_states if x.faction_id==r.faction)
+        if m.sponsor and m.candidate and m.candidate not in row.member_character_ids:
+            row.member_character_ids=sorted([*row.member_character_ids,m.candidate])
         row.last_event_id=event.id
         row.last_updated_turn=state.turn_index
     history(result)
@@ -483,6 +497,8 @@ def _npc_vote(world,state,original,actor):
     support=_trust(state,actor,m.candidate) if m.candidate else 0
     loyalty=_trust(state,actor,m.incumbent) if m.incumbent else 0
     score=support-loyalty
+    from app.services.urs_foundation import delegated_interest
+    score+=delegated_interest(world,state,original.faction,actor,m.candidate,m.incumbent)
     p=policies(world)[original.faction]
     if p.merit:
         from app.services.oae2_opportunity import merit_bonus
@@ -684,6 +700,7 @@ def validate_snapshot(world,state):
                 or m.mode=="vote" and o.actor not in m.electorate
                 or m.operation in OPERATING and not rule.operating_decisions
                 or not set(audience(o,m))<=people
+                or m.sponsor is not None and (m.candidate is None or m.sponsor not in {f.id for f in world.world_bible.factions})
                 or not historical_weights_valid(world,state,o.faction,m.office,rule,m,o.turn)):
             raise ValueError("unreviewed governance motion")
         close=closed.get(key)
