@@ -314,7 +314,26 @@ async def coordinate_turn(
         turn=turn.model_copy(update={"story_result":StateTransitionService.project_story_result(request.world,state)})
         turn=normalize_scene_plan(request.world,state,turn)
         return CandidateTurn(turn,state,[],"local-rule-engine",CacheMetrics(),runtime,final_route="local")
-    if structured_route is None and (request.player_action.strip()=="组织治理" or request.player_action.strip().startswith("组织治理 ")):
+    if structured_route is None and (request.player_action.strip()=="权益" or request.player_action.strip().startswith("权益 ")):
+        baseline=StateTransitionService.apply_with_outcome(request.world,current_state,
+            StateDelta(time_advance_minutes=0),turn_index,player_action=request.player_action,
+            replay_scope=replay_scope)
+        if baseline.status!="accepted":
+            raise TurnRejected("primary_rejected")
+        state,event=StateTransitionService.apply_urs_rights(request.world,current_state,baseline.state,
+            player_action=request.player_action)
+        if event is None:
+            raise TurnRejected("primary_rejected")
+        if runtime is not None:
+            state=project_runtime_metadata_to_legacy_state(state,runtime)
+        from app.services.urs_transactions import player_choices as rights_choices
+        turn=StoryTurn(chapter="权益",narration=event.summary,
+            speaker_name=request.world.protagonist_name,speaker_role=request.world.protagonist_role,
+            dialogue="权益事项已处理。",choices=command_choices(request.world,state)+rights_choices(request.world,state))
+        turn=turn.model_copy(update={"story_result":StateTransitionService.project_story_result(request.world,state)})
+        turn=normalize_scene_plan(request.world,state,turn)
+        return CandidateTurn(turn,state,[],"local-rule-engine",CacheMetrics(),runtime,final_route="local")
+    if structured_route is None and (request.player_action.strip()=="组织治理" or request.player_action.strip().startswith("组织治理 ")): 
         baseline=StateTransitionService.apply_with_outcome(request.world,current_state,
             StateDelta(time_advance_minutes=0),turn_index,player_action=request.player_action,
             replay_scope=replay_scope)
