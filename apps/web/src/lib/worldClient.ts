@@ -568,3 +568,15 @@ export async function loadOrInitializeFullAppearance(sessionId: string, characte
     method:"PUT", headers:{"Content-Type":"application/json"},body:JSON.stringify({generation:current.generation}),
   }));
 }
+
+export interface UiInformationGroup { id:string; title:string; rows:{label:string;value:string}[]; }
+export interface UiInformationResponse { revision:number; all_information:boolean; organizations:UiInformationGroup[]; economy:UiInformationGroup[]; rights:UiInformationGroup[]; }
+export async function requestUiInformation(world:WorldDefinition,state:WorldState|null,sessionId:string|null,all:boolean,signal:AbortSignal):Promise<UiInformationResponse>{
+  if(!USE_LOCAL_API)throw new Error("本机服务未启用。");
+  const path=(sessionId?"/api/sessions/"+encodeURIComponent(sessionId)+"/ui-information":"/api/game/ui-information")+"?all_information="+String(all);
+  const response=await fetch(apiUrl(path),sessionId?{signal}:{signal,method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({world,world_state:state??undefined})});
+  if(!response.ok)throw new Error("无法读取当前制度信息。");
+  const data=await response.json() as UiInformationResponse;
+  if(data.all_information!==all||!Number.isSafeInteger(data.revision)||![data.organizations,data.economy,data.rights].every(Array.isArray))throw new Error("信息投影格式无效。");
+  return data;
+}

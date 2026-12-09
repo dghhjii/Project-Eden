@@ -616,6 +616,28 @@ def saved_action_options_endpoint(session_id: str) -> ActionOptionsResponse:
         options=list(options), cohort_promotions=list(cohort_promotions))
 
 
+@app.post("/api/game/ui-information")
+def ephemeral_ui_information(request: ActionOptionsRequest, all_information: bool = False):
+    from app.services.ui_information import project
+    state=_ephemeral_snapshot(request.world,request.world_state)
+    try:
+        return project(request.world,state,all_information=all_information)
+    except (ValueError,TypeError,KeyError,StopIteration):
+        raise HTTPException(status_code=409,detail="世界信息当前不可用。") from None
+
+
+@app.get("/api/sessions/{session_id}/ui-information")
+def saved_ui_information(session_id: str, all_information: bool = False):
+    from app.services.ui_information import project
+    session=get_session(session_id,read_only=True)
+    if session is None:
+        raise HTTPException(status_code=404,detail="存档不存在。")
+    try:
+        return project(session["world"],session["world_state"],all_information=all_information)
+    except (ValueError,TypeError,KeyError,StopIteration):
+        raise HTTPException(status_code=409,detail="世界信息当前不可用。") from None
+
+
 @app.post("/api/game/mechanisms")
 def ephemeral_mechanisms(request: ActionOptionsRequest):
     state=_ephemeral_snapshot(request.world,request.world_state)

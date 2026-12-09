@@ -1,0 +1,41 @@
+name: UI2 targeted
+on:
+  push:
+    branches: ["ui2/player-interface-20261209"]
+    paths: ["apps/web/**","apps/api/**",".github/workflows/ui2-targeted.yml"]
+permissions:
+  contents: read
+concurrency:
+  group: ui2-targeted-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  api:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: apps/api
+    steps:
+      - uses: actions/checkout@v4
+      - run: git rev-parse HEAD
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: apps/api/requirements.txt
+      - run: pip install -r requirements.txt
+      - run: python -m pytest tests/test_ui_information.py -q
+  web:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: apps/web
+    steps:
+      - uses: actions/checkout@v4
+      - run: git rev-parse HEAD
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --no-audit --no-fund
+      - run: npm run typecheck
+      - run: node --test tests/playerVisibleEvents.test.mjs
+      - run: npm run build

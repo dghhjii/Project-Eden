@@ -1,8 +1,8 @@
 # Project Eden — ACTIVE_WORK
 
-## 2026-12-09 — UI01 FOUNDATION / UI02 IN PROGRESS
+## 2026-12-09 — UI01/02 IMPLEMENTED / TARGETED_PENDING
 
-- 用户批准 UI01–UI02；唯一分支 `ui2/player-interface-20261209`，基线 `c1fd0fc4356a28b9ce698b9618dc8c6da1925cb7`。UI01 源码候选浅色菜单、共享设置、导航与面板、字体缩放及动画；UI02 替换旧侧栏。未验收；UI07 统一全量。退出仅提供浏览器关闭和本机脚本提示。
+- 用户批准 UI01–UI02；唯一分支 `ui2/player-interface-20261209`，基线 `c1fd0fc4356a28b9ce698b9618dc8c6da1925cb7`。UI01 源码候选浅色菜单、共享设置、导航与面板、字体缩放及动画；UI02 新增人物、关系、任务、属性、资源、组织经济及权益面板；默认隐去私密档案，读端点复用现有权限和账目；保留现有行动链。专项待核实；UI07 统一全量。下一步核对实际 CI、修复缺陷后实施 UI03。退出仅提供浏览器关闭和本机脚本提示。
 
 ## 2026-12-09 — NPL3.1 COMPLETED / UI2 READY
 

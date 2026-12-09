@@ -429,6 +429,8 @@ export interface WorldState {
   budget_spent_usd?: number;
   budget_unpriced_calls?: number;
   inventory: InventoryItemState[];
+  entity_attributes?: Record<string, Record<string, string|number|boolean>>;
+  entity_states?: {ref:EventEntityRef;attributes:Record<string,string|number|boolean>;components:Record<string,{type_id:string;data:Record<string,unknown>;schema_version:number}>;location_ref?:EventEntityRef|null}[];
   flags: Record<string, string>;
 }
 

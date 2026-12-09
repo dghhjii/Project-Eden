@@ -9,13 +9,13 @@ import { InventoryPanel } from "./components/InventoryPanel";
 import { MechanismPanel } from "./components/MechanismPanel";
 import { NpcLoopReviewPanel } from "./components/NpcLoopReviewPanel";
 import { requestMechanismDesign, type MechanismDesign, type MechanismPresentation } from "./lib/worldClient";
-import { FactionStatusPanel } from "./components/FactionStatusPanel";
+import { InformationPanel, informationTabs, type InformationTab } from "./components/InformationPanel";
+import { ownAttributes, eventProjection } from "./lib/uiInformation";
 import { WorldEventTimeline } from "./components/WorldEventTimeline";
 import { WorldClock } from "./components/WorldClock";
 import { demoWorld } from "./data/demoWorld";
 import { advanceLocally } from "./lib/localRuntime";
 import { selectPendingSavedTurn, SavedTurnRequestError, type PendingSavedTurn, type StructuredActionOption, type RecipeTurnMetadata, type DirectorStyle } from "./lib/sessionTurnRequest";
-import { projectPlayerVisibleEvents } from "./lib/playerVisibleEvents";
 import { requestActionOptions, requestEphemeralStructuredTurn, openingTurn, compileReviewWorld, editReviewWorld, confirmReviewWorld, discardReviewWorld, requestNextTurn, listSavedSessions, createSavedSession, loadSavedSession, deleteSavedSession, requestSavedSessionTurn, getProviderSettings, saveProviderSettings, testProviderConnection, getJevSettings, saveJevSettings, testJevConnection, getBudgetSettings, saveBudgetSettings, createLocalInitialWorldState, downloadDatabaseBackup, restoreDatabaseBackup } from "./lib/worldClient";
 import type { BudgetSettings, BudgetSettingsInput, ModelPriceSettings, JevSettings, JevTestResult, ProviderSettings, ProviderTestResult, ReviewDraft, SessionCreateResult, SessionSummary, SourceIndexSummary, StoryTurn, WorldDefinition, WorldState } from "./types";
 
@@ -1571,6 +1571,12 @@ interface GameViewProps {
 }
 
 function GameView(props: GameViewProps) {
+  const [tab,setTab]=useState<InformationTab>("overview");
+  const [dynamicOpen,setDynamicOpen]=useState(true);
+  const all=props.preferences.information==="all";
+  const topAttributes=ownAttributes(props.world,props.worldState).slice(0,4);
+  const tabs=informationTabs(props.world,props.worldState,all);
+  const currentTab=tabs.some(t=>t.id===tab)?tab:"overview";
   const [settingsOpen,setSettingsOpen]=useState(false);
   const [navCollapsed,setNavCollapsed]=useState(false);
   const [panelOpen,setPanelOpen]=useState(true);
@@ -1582,7 +1588,7 @@ function GameView(props: GameViewProps) {
   const appearanceScope=JSON.stringify([props.sessionId,props.world.id]);
   const currentAppearance=appliedAppearance?.scope===appearanceScope && appliedAppearance.characterId===player?.id
     ? appliedAppearance : undefined;
-  const playerEvents = projectPlayerVisibleEvents(props.world, props.worldState);
+  const playerEvents = eventProjection(props.world, props.worldState, all);
   const optionTarget = (option: StructuredActionOption) => {
     if (!option.target) return "";
     if ("faction_id" in option.target) {
@@ -1599,27 +1605,6 @@ function GameView(props: GameViewProps) {
   ) ? props.structuredRetry : null;
   const ordinaryRetry = props.structuredRetry && !promotionRetry ? props.structuredRetry : null;
   const apiConfigured = import.meta.env.VITE_USE_LOCAL_API !== "false";
-  const modelUsage = props.worldState?.model_usage ?? [];
-  const modelUsageSummary = modelUsage.reduce((totals, record) => ({
-    input: totals.input + record.input_tokens,
-    output: totals.output + record.output_tokens,
-    primaryInput: totals.primaryInput + (record.provider === "primary" ? record.input_tokens : 0),
-    primaryOutput: totals.primaryOutput + (record.provider === "primary" ? record.output_tokens : 0),
-    primaryCached: totals.primaryCached + (record.provider === "primary" ? record.cached_input_tokens : 0),
-    jevInput: totals.jevInput + (record.provider === "jev" ? record.input_tokens : 0),
-    jevOutput: totals.jevOutput + (record.provider === "jev" ? record.output_tokens : 0),
-  }), {
-    input: 0, output: 0, primaryInput: 0, primaryOutput: 0,
-    primaryCached: 0, jevInput: 0, jevOutput: 0,
-  });
-  const modelCacheRatio = modelUsageSummary.primaryInput > 0
-    ? Math.round(modelUsageSummary.primaryCached / modelUsageSummary.primaryInput * 100)
-    : 0;
-  const totalEstimatedCost = props.worldState?.total_estimated_cost_usd ?? 0;
-  const budgetLimit = props.worldState?.budget_limit_usd ?? null;
-  const budgetSpent = props.worldState?.budget_spent_usd ?? 0;
-  const budgetRemaining = budgetLimit === null ? null : Math.max(0, budgetLimit - budgetSpent);
-  const formatUsd = (value: number) => "$" + value.toFixed(6);
   const currentLocation = props.worldState?.current_location_id
     ? props.world.world_bible.locations.find((location) => location.id === props.worldState?.current_location_id)
     : undefined;
@@ -1646,7 +1631,7 @@ function GameView(props: GameViewProps) {
         <header className="game-topbar">
           <button className="game-brand" disabled={props.busy} onClick={props.onExit}><span className="brand-symbol">E</span><span><strong>PROJECT EDEN</strong><small>世界与故事</small></span></button>
           <div className="game-world-label"><strong>{props.world.title}</strong><span>{props.world.protagonist_name} · {props.world.protagonist_role}</span></div>
-          <div className="ui-top-metrics"><WorldClock worldState={props.worldState}/><span>{currentLocation?.name||"位置未记录"}</span></div>
+          <div className="ui-top-metrics"><WorldClock worldState={props.worldState}/><span>{currentLocation?.name||"位置未记录"}</span>{topAttributes.map(a=><span key={a.key}>{a.label} <b>{a.value===true?"是":a.value===false?"否":a.value}{a.unit?" "+a.unit:""}</b></span>)}</div>
           <button className="button-quiet" disabled={props.busy||props.preferenceLocked} onClick={()=>setSettingsOpen(true)}>游戏设置</button>
           {player && <button className="button-quiet" disabled={props.busy} onClick={()=>setEditingAppearance(true)}>玩家外貌</button>}
           <div className="game-status"><span className="status-dot" /> {props.sessionSaved ? "本机自动存档已开启" : apiConfigured ? "本地 AI 服务 · 未保存" : "本地剧情预览 · 未保存"}</div>
@@ -1655,269 +1640,25 @@ function GameView(props: GameViewProps) {
           player={player} sessionId={props.sessionId} applied={currentAppearance?.profile}
           onApply={profile=>setAppliedAppearance({scope:appearanceScope,characterId:player.id,profile})}
           onClose={()=>setEditingAppearance(false)} />}
-        <nav className="ui-game-nav" aria-label="游戏导航"><button title="折叠导航" aria-label="折叠导航" aria-expanded={!navCollapsed} onClick={()=>setNavCollapsed(!navCollapsed)}>☰ {!navCollapsed&&"菜单"}</button><button title="世界总览" aria-pressed={panelOpen} onClick={()=>{setPanelOpen(!panelOpen);setPanelWide(false)}}>▤ {!navCollapsed&&"总览"}</button><button title="游戏设置" disabled={props.busy||props.preferenceLocked} onClick={()=>setSettingsOpen(true)}>⚙ {!navCollapsed&&"设置"}</button></nav>
-        <aside className="world-side-note world-state-note" hidden={!panelOpen}><div className="ui-panel-tools"><b>世界总览</b><button aria-label="全屏展开面板" onClick={()=>setPanelWide(!panelWide)}>{panelWide?"还原":"展开"}</button><button aria-label="关闭面板" onClick={()=>{setPanelOpen(false);setPanelWide(false)}}>×</button></div>
-          <span>世界档案</span>
-          <strong>{props.world.title}</strong>
-          <p>{props.world.tagline}</p>
-          <div className="world-state-divider" />
-          <div className="world-state-location"><small>当前地点</small><b>{currentLocation?.name || "位置尚未明确"}</b></div>
-          {props.worldState && (props.worldState.npc_presence?.length ?? 0) > 0 && (
-            <div className="world-state-presence">
-              <small>此刻在场人物</small>
-              {props.worldState.npc_presence?.filter((entry) => entry.location_id === props.worldState?.current_location_id).map((entry) => {
-                const character = props.world.world_bible.characters.find((item) => item.id === entry.character_id);
-                return <div className="presence-row" key={entry.character_id}><b>{character?.name || entry.character_id}</b><span>{entry.activity}</span></div>;
-              })}
-            </div>
-          )}
-          <div className="world-state-metrics">
-            <div><small>世界时间</small><WorldClock worldState={props.worldState} /></div>
-            <div><small>已探索</small><b>{props.worldState?.explored_location_ids.length ?? 0} 处</b></div>
-            <div><small>已知事件</small><b>{playerEvents.count}</b></div>
-            <div><small>人物记忆</small><b>{props.worldState?.npc_memories.length ?? 0}</b></div>
-          </div>
-          <WorldEventTimeline projection={playerEvents} />
-          {props.worldState && (
-            ((props.worldState.npc_goals?.length ?? 0) > 0
-              || (props.worldState.tasks?.length ?? 0) > 0
-              || (props.worldState.npc_plans?.length ?? 0) > 0
-              || (props.worldState.faction_states?.length ?? 0) > 0
-              || (props.worldState.npc_relationships?.length ?? 0) > 0
-              || modelUsage.length > 0
-              || (props.worldState.simulation_decisions?.length ?? 0) > 0) && (
-            <div className="world-goal-task-board">
-              {(props.worldState.simulation_decisions ?? []).length > 0 && (
-                <div className="world-simulation-list">
-                  <b>JEV · 社会行为倾向</b>
-                  {[...(props.worldState.simulation_decisions ?? [])]
-                    .sort((left, right) => right.evaluated_turn - left.evaluated_turn)
-                    .slice(0, 6)
-                    .map((decision) => {
-                      const entity = decision.entity_type === "faction"
-                        ? props.world.world_bible.factions.find((item) => item.id === decision.entity_id)
-                        : props.world.world_bible.characters.find((item) => item.id === decision.entity_id);
-                      const optionLabels: Record<string, string> = {
-                        maintain_status_quo: "维持现状",
-                        diplomacy: "外交协商",
-                        trade: "交易合作",
-                        intelligence: "收集情报",
-                        mobilization: "组织动员",
-                        internal_reform: "内部改革",
-                        conflict: "对抗策略",
-                        continue_routine: "维持日常",
-                        advance_goal: "推进个人目标",
-                        seek_information: "调查信息",
-                        strengthen_relationship: "改善关系",
-                        support_faction: "支持所属势力",
-                        avoid_risk: "规避风险",
-                        familiarity_increase: "熟悉度上升",
-                        affinity_increase: "好感增加",
-                        affinity_decrease: "好感降低",
-                        trust_increase: "信任增加",
-                        trust_decrease: "信任降低",
-                        respect_increase: "尊重增加",
-                        respect_decrease: "尊重降低",
-                        tension_increase: "紧张上升",
-                        tension_decrease: "紧张下降",
-                        unchanged: "关系保持稳定"
-                      };
-                      return <div className="world-simulation-row" key={decision.id}>
-                        <div>
-                          <b>{entity?.name || decision.entity_id}</b>
-                          <span>{decision.entity_type === "faction"
-                            ? "势力策略"
-                            : decision.decision_type === "npc_relationship" ? "关系评估" : "人物倾向"}</span>
-                        </div>
-                        <strong>{optionLabels[decision.selected_option] || decision.selected_option}</strong>
-                        <small>置信度 {(decision.confidence * 100).toFixed(0)}% · 第 {decision.evaluated_day} 天</small>
-                      </div>;
-                    })}
-                </div>
-              )}
-              {(modelUsage.length > 0 || props.worldState?.budget_enabled) && (
-                <div className="world-model-usage">
-                  <b>模型消耗 · 最近 500 次</b>
-                  <div className="world-model-usage-summary">
-                    <span>{props.worldState?.model_usage_total_calls ?? modelUsage.length} 次累计调用</span>
-                    <span>累计估算 {formatUsd(totalEstimatedCost)}</span>
-                    {budgetLimit !== null && <span>预算 {formatUsd(budgetSpent)} / {formatUsd(budgetLimit)}</span>}
-                    {budgetRemaining !== null && <span>剩余 {formatUsd(budgetRemaining)}</span>}
-                    {(props.worldState?.unpriced_model_calls ?? 0) > 0 && <span>{props.worldState?.unpriced_model_calls} 次调用未计价</span>}
-                    {(props.worldState?.budget_unpriced_calls ?? 0) > 0 && <span>预算期内 {props.worldState?.budget_unpriced_calls} 次未计价</span>}
-                    <span>总输入 {modelUsageSummary.input.toLocaleString()}</span>
-                    <span>总输出 {modelUsageSummary.output.toLocaleString()}</span>
-                    <span>主模型 {modelUsageSummary.primaryInput.toLocaleString()} / {modelUsageSummary.primaryOutput.toLocaleString()}</span>
-                    <span>JEV {modelUsageSummary.jevInput.toLocaleString()} / {modelUsageSummary.jevOutput.toLocaleString()}</span>
-                    <span>主模型缓存 {modelUsageSummary.primaryCached.toLocaleString()} · 命中 {modelCacheRatio}%</span>
-                  </div>
-                  {[...modelUsage]
-                    .sort((left, right) => right.turn_index - left.turn_index)
-                    .slice(0, 5)
-                    .map((record) => {
-                      const taskLabel = record.task_type === "story_turn"
-                        ? "主叙事"
-                        : record.task_type === "action_routing" ? "行动路由"
-                        : record.task_type === "director_selection" ? "剧情导演" : "社会模拟";
-                      return <div className="world-model-usage-row" key={record.id}>
-                        <div>
-                          <b>{record.provider === "jev" ? "JEV" : "主模型"} · {taskLabel}</b>
-                          <small>第 {record.turn_index} 回合</small>
-                        </div>
-                        <p>{record.model} · {record.usage_reported
-                          ? ("输入 " + record.input_tokens.toLocaleString() + " / 输出 " + record.output_tokens.toLocaleString())
-                          : "服务商未返回 Token 用量"} · {record.estimated_cost_usd == null
-                            ? "价格未配置"
-                            : ("估算 " + formatUsd(record.estimated_cost_usd))}</p>
-                      </div>;
-                    })}
-                </div>
-              )}
-              {(props.worldState.npc_relationships ?? []).length > 0 && (
-                <div className="world-npc-relationship-list">
-                  <b>NPC · 关系网络</b>
-                  {[...(props.worldState.npc_relationships ?? [])]
-                    .sort((left, right) => right.last_updated_turn - left.last_updated_turn)
-                    .slice(0, 6)
-                    .map((relation) => {
-                      const source = props.world.world_bible.characters.find(
-                        (item) => item.id === relation.source_character_id
-                      );
-                      const target = props.world.world_bible.characters.find(
-                        (item) => item.id === relation.target_character_id
-                      );
-                      return <div className="world-npc-relationship-row"
-                        key={relation.source_character_id + ":" + relation.target_character_id}>
-                        <div><b>{source?.name || relation.source_character_id} → {target?.name || relation.target_character_id}</b>
-                          <small>第 {relation.last_updated_turn} 回合</small></div>
-                        <p>熟悉 {relation.familiarity} · 好感 {relation.affinity} · 信任 {relation.trust} · 尊重 {relation.respect} · 紧张 {relation.tension}</p>
-                      </div>;
-                    })}
-                </div>
-              )}
-              {(props.worldState.npc_goals?.length ?? 0) > 0 && <small>人物目标 · 持续任务</small>}
-              {(props.worldState.npc_goals ?? []).map((goal) => {
-                const character = props.world.world_bible.characters.find((item) => item.id === goal.character_id);
-                const definition = character?.goals?.find((item) => item.id === goal.goal_id);
-                const evidence = props.worldState?.events.find((item) => item.id === goal.last_event_id)?.summary;
-                const statusLabels: Record<string, string> = {
-                  active: "进行中", suspended: "暂缓", completed: "已完成", failed: "未达成"
-                };
-                return <div className="world-goal-row" key={goal.character_id + ":" + goal.goal_id}>
-                  <div className="world-goal-heading">
-                    <b>{character?.name || goal.character_id}</b>
-                    <span>{definition?.title || goal.goal_id}</span>
-                    <em>{statusLabels[goal.status] || goal.status}</em>
-                  </div>
-                  <div className="world-progress-track"><i style={{ width: goal.progress + "%" }} /></div>
-                  <p>{goal.current_step || definition?.description || "尚未记录下一步行动"}</p>
-                  <small>{goal.progress}%</small>
-                  {evidence && <small className="world-goal-evidence">依据：{evidence}</small>}
-                </div>;
-              })}
-              {(props.worldState.tasks ?? []).length > 0 && (
-                <div className="world-task-list">
-                  <b>当前任务</b>
-                  {[...(props.worldState.tasks ?? [])]
-                    .sort((left, right) => right.updated_turn - left.updated_turn)
-                    .slice(0, 5)
-                    .map((task) => {
-                    const ownerNames = task.owner_character_ids.map((id) =>
-                      props.world.world_bible.characters.find((character) => character.id === id)?.name || id
-                    );
-                    const statusLabels: Record<string, string> = {
-                      open: "待开始", in_progress: "进行中", blocked: "受阻",
-                      completed: "已完成", cancelled: "已取消"
-                    };
-                    const evidence = task.related_event_ids
-                      .map((id) => props.worldState?.events.find((event) => event.id === id)?.summary)
-                      .filter((summary): summary is string => Boolean(summary))
-                      .slice(-2)
-                      .join("；");
-                    return <div className="world-task-row" key={task.id}>
-                      <div><b>{task.title}</b><em>{statusLabels[task.status] || task.status}</em></div>
-                      <p>{ownerNames.join("、")}{task.location_id ? " · " + (props.world.world_bible.locations.find((item) => item.id === task.location_id)?.name || task.location_id) : ""}</p>
-                      <div className="world-progress-track"><i style={{ width: task.progress + "%" }} /></div>
-                      {evidence && <small className="world-task-evidence">依据：{evidence}</small>}
-                    </div>;
-                  })}
-                </div>
-              )}
-              {(props.worldState.npc_plans ?? []).length > 0 && (
-                <div className="world-plan-list">
-                  <b>NPC 自主计划</b>
-                  {[...(props.worldState.npc_plans ?? [])]
-                    .sort((left, right) => right.updated_turn - left.updated_turn)
-                    .slice(0, 3)
-                    .map((plan) => {
-                      const character = props.world.world_bible.characters.find((item) => item.id === plan.character_id);
-                      const goal = character?.goals?.find((item) => item.id === plan.goal_id);
-                      const completedSteps = plan.steps.filter((step) => step.status === "completed").length;
-                      const activeTravel = props.worldState?.npc_travel?.find((item) =>
-                        item.character_id === plan.character_id && item.plan_id === plan.id && item.status === "traveling"
-                      );
-                      const destination = activeTravel
-                        ? props.world.world_bible.locations.find((item) => item.id === activeTravel.to_location_id)?.name
-                        : "";
-                      const planStatus: Record<string, string> = {
-                        active: "执行中", paused: "已暂停", completed: "已完成", abandoned: "已放弃"
-                      };
-                      const stepStatus: Record<string, string> = {
-                        pending: "待执行", in_progress: "进行中", blocked: "受阻",
-                        completed: "已完成", cancelled: "已取消"
-                      };
-                      const actionLabels: Record<string, string> = {
-                        travel: "移动", investigate: "调查", conversation: "交谈",
-                        exchange: "交换信息", prepare: "准备", protect: "保护", other: "行动"
-                      };
-                      const percent = plan.steps.length
-                        ? Math.round(completedSteps / plan.steps.length * 100)
-                        : 0;
-                      return <div className="world-plan-row" key={plan.id}>
-                        <div className="world-plan-heading">
-                          <b>{character?.name || plan.character_id}</b>
-                          <span>{plan.title}</span>
-                          <em>{planStatus[plan.status] || plan.status}</em>
-                        </div>
-                        <p>{goal?.title || plan.goal_id}{activeTravel && destination ? " · 正在前往" + destination : ""}</p>
-                        {plan.status_reason && <small>{plan.status_reason}</small>}
-                        <div className="world-progress-track"><i style={{ width: percent + "%" }} /></div>
-                        <small>{completedSteps}/{plan.steps.length} 步完成</small>
-                        <ol className="world-plan-steps">
-                          {plan.steps.map((step, index) => {
-                            const locationName = step.location_id
-                              ? props.world.world_bible.locations.find((item) => item.id === step.location_id)?.name
-                              : "";
-                            return <li key={step.id} className={step.status === "completed" ? "is-completed" : ""}>
-                              <span>{index + 1}. {step.title}</span>
-                              <em>{actionLabels[step.action_type] || "行动"} · {stepStatus[step.status] || step.status}</em>
-                              {locationName && <small>{locationName}</small>}
-                            </li>;
-                          })}
-                        </ol>
-                      </div>;
-                    })}
-                </div>
-              )}
-            </div>
-          ))}
-          {relationship && <div className="world-state-relationship"><small>{props.turn.speaker_name} · 人物关系</small><b>{relationship.label || "关系变化中"} · {relationship.score > 0 ? "+" : ""}{relationship.score}</b></div>}
-          {props.worldState && <InventoryPanel inventory={props.worldState.inventory} />}
+        <nav className="ui-game-nav" aria-label="游戏导航"><button title="折叠导航" aria-label="折叠导航" aria-expanded={!navCollapsed} onClick={()=>setNavCollapsed(!navCollapsed)}>☰ {!navCollapsed&&"菜单"}</button>
+          {tabs.map(item=><button type="button" key={item.id} title={item.label} aria-label={item.label} aria-pressed={panelOpen&&currentTab===item.id} onClick={()=>{setTab(item.id);setPanelOpen(true);setPanelWide(false);}}>{item.icon} {!navCollapsed&&item.label}</button>)}
+          <button title="游戏设置" disabled={props.busy||props.preferenceLocked||!!props.structuredRetry} onClick={()=>setSettingsOpen(true)}>⚙ {!navCollapsed&&"设置"}</button>
+        </nav>
+        <aside className="world-side-note world-state-note" hidden={!panelOpen} aria-label="世界信息面板">
+          <div className="ui-panel-tools"><b>{tabs.find(x=>x.id===currentTab)?.label||"总览"}</b><button aria-label="全屏展开面板" onClick={()=>setPanelWide(!panelWide)}>{panelWide?"还原":"展开"}</button><button aria-label="关闭面板" onClick={()=>{setPanelOpen(false);setPanelWide(false)}}>×</button></div>
+          <div className="world-state-location"><small>当前地点</small><b>{currentLocation?.name||"位置尚未明确"}</b></div>
+          <div className="world-state-metrics"><div><small>世界时间</small><WorldClock worldState={props.worldState}/></div><div><small>已探索</small><b>{props.worldState?.explored_location_ids.length??0} 处</b></div><div><small>{all?"全部记录":"已知事件"}</small><b>{playerEvents.count}</b></div></div>
+          <InformationPanel world={props.world} state={props.worldState} sessionId={props.sessionId} online={props.mechanismOnline} apiState={props.mechanismApiState} tab={panelOpen?currentTab:"overview"} all={all}/>
+          {currentTab==="overview"&&relationship&&<div className="world-state-relationship"><small>{props.turn.speaker_name} · 人物关系</small><b>{relationship.label||"关系变化中"} · {relationship.score>0?"+":""}{relationship.score}</b></div>}
+          {(currentTab==="overview"||currentTab==="resources")&&props.worldState&&<InventoryPanel inventory={props.worldState.inventory}/>}
+          {(currentTab==="overview"||currentTab==="mechanisms")&&<div>
           <MechanismPanel key={JSON.stringify([props.sessionId,props.world.id])} world={props.world} state={props.worldState} apiState={props.mechanismApiState}
             sessionId={props.sessionId} online={props.mechanismOnline} disabled={props.busy || !!props.structuredRetry}
             onContact={props.onMechanismContact} onDesign={props.onMechanismDesign} onAction={props.onAction} />
-          {props.worldState && <FactionStatusPanel world={props.world} worldState={props.worldState} />}
-          {props.sourceIndex && (
-            <div className="world-source-index">
-              <small>原著资料 · 已建立本机索引</small>
-              <b>{props.sourceIndex.source_name}</b>
-              <p>
-                {props.sourceIndex.chapter_count} 章 · {props.sourceIndex.chunk_count} 个片段 ·
-                {" "}{props.sourceIndex.character_count.toLocaleString()} 字
-              </p>
-              <span>剧情按需检索，不会每回合发送整本小说</span>
-            </div>
-          )}
+
+          </div>}
+          {currentTab==="overview"&&props.sourceIndex&&<div className="world-source-index"><small>原著资料 · 已建立本机索引</small><b>{props.sourceIndex.source_name}</b><p>{props.sourceIndex.chapter_count} 章 · {props.sourceIndex.chunk_count} 个片段 · {props.sourceIndex.character_count.toLocaleString()} 字</p></div>}
+          <section className="ui-dynamic" aria-label="世界动态"><button type="button" aria-expanded={dynamicOpen} onClick={()=>setDynamicOpen(v=>!v)}>{dynamicOpen?"收起动态":"展开动态"}</button>{dynamicOpen&&<><small>{all?"全部信息模式":"仅玩家已知"}</small><WorldEventTimeline projection={playerEvents}/></>}</section>
         </aside>
         <section className="dialogue-panel" aria-live="polite">
           <div className="dialogue-copy">
