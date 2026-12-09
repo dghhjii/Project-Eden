@@ -5,6 +5,7 @@ before a pool can change; R03 must bind governance consumers explicitly.
 """
 from __future__ import annotations
 
+import json
 from fractions import Fraction
 from typing import Literal
 
@@ -27,6 +28,16 @@ class Holding(DomainModel):
     units: int = Field(ge=1, le=MAX_UNITS)
 
 
+class Term(DomainModel):
+    operation: Literal["transfer", "grant", "issue", "inherit", "distribute"]
+    source: EntityRef | None = None
+    recipient: EntityRef | None = None
+    units: int = Field(default=0, ge=0, le=MAX_UNITS)
+    cash: int = Field(default=0, ge=0, le=MAX_UNITS)
+    # Review supplies subjective opportunity values, not consent or profit.
+    npc_values: dict[str, int] = Field(default_factory=dict, max_length=32)
+
+
 class RightsPool(DomainModel):
     target: EntityRef
     mode: Literal["share", "exclusive", "eligibility"]
@@ -35,6 +46,16 @@ class RightsPool(DomainModel):
     holders: list[Holding] = Field(min_length=1, max_length=MAX_HOLDERS)
     transfer_rule: Literal["none", "consent", "approved"] = "none"
     succession_rule: Literal["none", "approved"] = "none"
+    cash_attribute: str | None = None
+    distribution_budget_attribute: str | None = None
+    representatives: dict[str, str] = Field(default_factory=dict, max_length=32)
+    terms: dict[str, Term] = Field(default_factory=dict, max_length=16)
+    governs_offices: list[str] = Field(default_factory=list, max_length=16)
+    board_offices: list[str] = Field(default_factory=list, max_length=16)
+    managed_offices: list[str] = Field(default_factory=list, max_length=16)
+    board_approval_bp: int = Field(default=5001, ge=1, le=10000)
+    board_quorum_bp: int = Field(default=5000, ge=1, le=10000)
+
 
     @model_validator(mode="after")
     def validate_pool(self):
@@ -135,6 +156,8 @@ def configurations(world):
             occupied.add(key)
         entries[e.ref.id] = (e, spec)
     _reject_cycles(_ownership_edges(entries))
+    from app.services.urs_transactions import validate_terms
+    validate_terms(world, entries, people, organizations)
     return entries
 
 
@@ -169,23 +192,13 @@ def initialize(world, state):
     ]
 
 
+def current_entries(world, state, *, through_turn=None):
+    from app.services.urs_transactions import replay
+    return replay(world, state, through_turn=through_turn)
+
+
 def validate_snapshot(world, state):
-    entries = configurations(world)
-    actual = [
-        r for r in state.entity_states
-        if r.ref.kind == KIND or CONFIG in r.components or STATE in r.components
-    ]
-    expected = {e.ref.storage_key: _initial(e, spec) for e, spec in entries.values()}
-    if len(actual) != len(expected) or len({r.ref.storage_key for r in actual}) != len(actual):
-        raise ValueError("missing, duplicate or unbound rights pool")
-    for row in actual:
-        # Compare strict JSON types as well as model equality (True == 1).
-        if row.ref.storage_key not in expected:
-            raise ValueError("unbound rights pool")
-        import json
-        canonical = lambda r: json.dumps(r.model_dump(mode="json"), sort_keys=True)
-        if canonical(row) != canonical(expected[row.ref.storage_key]):
-            raise ValueError("rights changed without an accepted transition")
+    current_entries(world, state)
 
 
 def direct_fraction(world, state, holder: EntityRef, target: EntityRef, right: Right):
@@ -193,8 +206,7 @@ def direct_fraction(world, state, holder: EntityRef, target: EntityRef, right: R
 
     An eligibility pool is not a transferable proportion, so query units instead.
     """
-    validate_snapshot(world, state)
-    for _, spec in configurations(world).values():
+    for _, spec in current_entries(world, state).values():
         if spec.target == target and right in spec.rights:
             if spec.mode == "eligibility":
                 raise ValueError("eligibility is not a fractional interest")
@@ -205,11 +217,10 @@ def direct_fraction(world, state, holder: EntityRef, target: EntityRef, right: R
 
 def has_right(world, state, holder: EntityRef, target: EntityRef, right: Right):
     """Membership-independent entitlement fact; never an F2 permission grant."""
-    validate_snapshot(world, state)
     return any(
         spec.target == target and right in spec.rights
         and any(h.holder == holder for h in spec.holders)
-        for _, spec in configurations(world).values()
+        for _, spec in current_entries(world, state).values()
     )
 
 
@@ -219,10 +230,9 @@ def indirect_ownership(world, state, holder: EntityRef, target: EntityRef):
     This is economic ownership exposure, NOT voting control or a right to spend
     company assets. Distinct convergent paths are summed once per edge.
     """
-    validate_snapshot(world, state)
     pools = {
         spec.target.storage_key: spec
-        for _, spec in configurations(world).values() if "ownership" in spec.rights
+        for _, spec in current_entries(world, state).values() if "ownership" in spec.rights
     }
     memo = {}
 
