@@ -1,5 +1,11 @@
 # Project Eden — ACTIVE_WORK
 
+## 2026-12-09 — WCS04 INTEGRATION / TARGETED_PENDING
+
+- 用户批准 S4 开发；五题材真实 Chromium 浏览器与实际 FastAPI/SQLite，合成模型端口，实际七阶段、层级地图、关系与制度候选选择、审核 CAS、确认存档、刷新与预算停止丢弃。后端新增 v13 迁移到 v14、备份恢复及运行任务中断、损坏备份拒绝、最终候选失败测试；修复末阶段校验失败误标完成和累计成果容量问题。
+- 初验 CI 48307131935：API 10 passed / 1 failed（测试 WAL 未进入备份主文件）；浏览器企业/朝堂通过，修仙用例的加权资格输入被 URS 正确拒绝。已修复合成用例及上述生产缺陷，未放宽旧契约。最新候选 `b7494a88616d9a3f1249943e101448063fac321f`，[CI 48307618120](https://github.com/dghhjii/Project-Eden/actions/runs/48307618120)：API job 148316053682 12 passed / 0 failed / 1 warning，2.92s；Web job 148316053260 待结果。详见 [WCS](docs/WORLD_CONSTRUCTION_STUDIO.md) §10。
+- 下一动作：核实该 Web job 五题材及旧版 review/F8 浏览器套件实际结果；如有失败修复，不重跑全量。通过后冻结，待用户授权统一全量验收。未合并 main、未调用真实 provider、未接真实存档；不提前 UI2/F10。
+
 ## 2026-12-09 — WCS02/03 IMPLEMENTED / TARGETED_PASS
 
 - 用户要求开发 S2、S3（WCS02、WCS03）。唯一分支 `wcs/world-construction-20261209`，base main `40840caa0912ed26d683221bce2f36004613f9ef`；URS 已正式退出，不重开。WCS01 [CI 48298191764](https://github.com/dghhjii/Project-Eden/actions/runs/48298191764) 6 passed。七阶段执行、0.50 应用侧预算与部分成果保护、一次结构化审查修复、实际开局和已有审核 CAS，工作台轮询/恢复/地图/关系及费用界面已接通。现有候选规则和关系必须玩家明确审核，确认和任务消费同一 SQLite 事务。
