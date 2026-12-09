@@ -17,6 +17,7 @@ class FormationPolicy(DomainModel):
     mode: Literal["share","exclusive","eligibility"] = "exclusive"
     initial_units: int = Field(default=1,ge=1,le=u.MAX_UNITS)
     resource_attribute: str | None = None
+    resource_action: Literal["trade","internal_reform","other"] = "trade"
     initial_amount: int = Field(default=0,ge=0,le=u.MAX_UNITS)
     reserve: int = Field(default=0,ge=0,le=u.MAX_UNITS)
 
@@ -39,7 +40,7 @@ def validate_policy(world,root,spec,p):
         or "internal_reform" not in p.offices[mandate.representative_office].actions
         or ("vote" in mandate.rights or "root_authority" in mandate.rights)
            and (not p.governance or p.governance.mode!="vote")
-        or mandate.resource_attribute and "trade" not in p.offices[mandate.representative_office].actions):
+        or mandate.resource_attribute and mandate.resource_action not in p.offices[mandate.representative_office].actions):
         raise ValueError("formation mandate requires reviewed authority")
     if mandate.resource_attribute:
         from app.services.urs_transactions import _account
@@ -96,7 +97,7 @@ def _authorized(world,state,source,target,actor,root,policy):
     if (offices.get(actor)!=office or sum(v==office for v in offices.values())!=1
         or not operation_allowed(world,state,source,actor,"internal_reform",target=target,debits={})):
         raise ValueError("formation requires unique authorized institutional representative")
-    if policy.resource_attribute and not operation_allowed(world,state,source,actor,"trade",
+    if policy.resource_attribute and not operation_allowed(world,state,source,actor,policy.resource_action,
             target=target,debits={policy.resource_attribute:policy.initial_amount}):
         raise ValueError("formation resource authorization denied")
 
@@ -155,6 +156,11 @@ def validate_continuation(world,before,after):
     expected={p.resource_attribute:p.initial_amount} if p.resource_attribute else {}
     if r.accounts!=expected or r.stock:
         raise ValueError("formation receipt does not match reviewed resource mandate")
+    neutral=life._neutral_accounts(world,life.configured(world)[r.root])
+    if p.resource_attribute:
+        neutral[p.resource_attribute]=p.initial_amount
+    if after.entity_attributes.get("faction:"+r.target,{})!=neutral:
+        raise ValueError("formation account contains unapproved initial resources")
     if p.resource_attribute:
         k=p.resource_attribute
         prior=before.entity_attributes["faction:"+r.source][k]
