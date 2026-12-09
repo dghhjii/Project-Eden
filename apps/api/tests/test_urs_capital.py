@@ -136,3 +136,65 @@ def test_http_passive_shareholder_income_without_office(offline,monkeypatch,save
     assert amount(state,H)==initial+14
     if saved:
         assert get_session(sid)["world_state"]==state
+
+
+def finance_case(approval=5001,quorum=5000):
+    from test_urs_integration import governance_world,term
+    from app.services.oae_organization import CONFIG
+    world,_=governance_world()
+    org=world.world_bible.mechanics[CONFIG]["organizations"]["guild"]
+    org["governance"]["approval_bp"]=approval
+    org["governance"]["quorum_bp"]=quorum
+    world.world_bible.mechanics["attributes"]["surplus"]={"label":"批准可分配额","kind":"integer","default":12,"minimum":0,"maximum":1000}
+    raw=world.world_bible.entities[0].components[u.CONFIG].data
+    raw.update(holders=[{"holder":H.model_dump(mode="json"),"units":60},
+                        {"holder":M.model_dump(mode="json"),"units":40}],
+        rights=["ownership","vote","revenue"],cash_attribute="money",financial_approval="charter",
+        distribution_budget_attribute="surplus",representatives={"guild":"manager"},
+        terms={"div":term("distribute",cash=9,npc={"mira":30}),
+               "issue":term("issue",recipient=M,units=100,cash=10,npc={"mira":30})})
+    return world,create_initial_world_state(world,OPENING)
+
+
+def test_charter_majority_can_approve_distribution_without_minority_consent():
+    from test_urs_integration import consent
+    world,start=finance_case()
+    pending=consent(world,start,"charter","div",H)
+    assert amount(pending,H)==amount(start,H)
+    # The company representative signs for the issuer, not herself as owner.
+    out=consent(world,pending,"charter","div",G,"mira")
+    assert tx._read(world,out)[2]["charter"][-1].settled
+    assert amount(out,H)==amount(start,H)+5
+    assert amount(out,M)==amount(start,M)+4
+    assert amount(out,G)==amount(start,G)-9
+    assert amount(out,G,"surplus")==3
+    assert sum(amount(out,r) for r in (H,M,G))==sum(amount(start,r) for r in (H,M,G))
+
+
+@pytest.mark.parametrize("approval,quorum",[(6667,5000),(5001,7500)])
+def test_charter_supermajority_and_quorum_cannot_be_bypassed(approval,quorum):
+    from test_urs_integration import consent
+    world,start=finance_case(approval,quorum)
+    state=consent(world,start,"charter","div",H)
+    state=consent(world,state,"charter","div",G,"mira")
+    assert not tx._read(world,state)[2]["charter"][-1].settled
+    assert amount(state,G)==amount(start,G)
+    state=consent(world,state,"charter","div",M)
+    assert tx._read(world,state)[2]["charter"][-1].settled
+    assert amount(state,G)==amount(start,G)-9
+
+
+def test_charter_financing_needs_actual_investor_consent_even_with_majority():
+    from test_urs_integration import consent
+    world,start=finance_case()
+    state=consent(world,start,"charter","issue",H)
+    state=consent(world,state,"charter","issue",G,"mira")
+    assert not tx._read(world,state)[2]["charter"][-1].settled
+    assert u.direct_fraction(world,state,H,G,"vote")==Fraction(3,5)
+    assert amount(state,M)==amount(start,M)
+    state=consent(world,state,"charter","issue",M)
+    assert tx._read(world,state)[2]["charter"][-1].settled
+    assert u.direct_fraction(world,state,H,G,"vote")==Fraction(3,10)
+    assert u.direct_fraction(world,state,M,G,"vote")==Fraction(7,10)
+    assert amount(state,G)==amount(start,G)+10
+    assert amount(state,M)==amount(start,M)-10
