@@ -343,9 +343,10 @@ def settle(world,state,actor,command,*,autonomous=False):
     from app.services.npl3_spawn import project_world
     from app.services.oae2_lifecycle import records as life_records,retired
     from app.services.oae_operations import append_receipt
+    from app.services.oae2_governance import records as governance_records
     world=project_world(world,state)
     if (not _live(world,state,actor) or autonomous!=(actor!=_player(world))
-            or len(records(state))>=MAX_RECEIPTS or any(r.turn==state.turn_index for r in [*records(state),*life_records(state)])):
+            or len(records(state))>=MAX_RECEIPTS or any(r.turn==state.turn_index for r in [*records(state),*life_records(state),*governance_records(state)])):
         raise ValueError("organization social turn unavailable")
     op,args=command
     now=clock(state)
