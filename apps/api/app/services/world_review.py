@@ -148,7 +148,7 @@ class ReviewWorkspace:
             raise ReviewConflict("审核版本已过期、被修订或已确认。若刚提交确认，请先检查存档列表，再开始新的审核。")
         return draft
 
-    def _install(self, request, world, candidates, generation, draft_id, expected, origin):
+    def _install(self, request, world, candidates, generation, draft_id, expected, origin, construction_task_id=None):
         with self.lock:
             from app.services.wcs_pipeline import validate_opening
             try:
