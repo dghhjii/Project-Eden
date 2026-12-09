@@ -278,3 +278,28 @@ def test_final_candidate_failure_never_marks_stage_seven_complete(fake,monkeypat
     assert len(calls)==7
     assert t["budget"]["charged_usd"]==0.0014
     assert client.post("/api/worlds/construction/"+t["task_id"]+"/review",json={}).status_code==409
+
+
+def test_wcs_canonical_serialization_preserves_neutral_legacy_fields_but_binds_meaningful_values():
+    from app.schemas import WorldDefinition, WorldLocation, ReviewedInitialRelation
+    from app.domain.world_review import world_digest, stored_world_digest
+    world=WorldDefinition(id="legacy",title="旧世界",tagline="旧版",premise="旧版",setting="旧版",
+        protagonist_name="甲",protagonist_role="旅人",opening_narration="开始",opening_line="你好")
+    world.world_bible.locations=[WorldLocation(id="hall",name="大厅",description="大厅")]
+    original=world.model_dump(mode="json")
+    assert not {"opening_location_id","opening_speaker_id","opening_present_ids","initial_relations"} & original.keys()
+    assert not {"location_level","parent_location_id","connections"} & original["world_bible"]["locations"][0].keys()
+    original_digest=world_digest(world)
+    neutral=WorldDefinition.model_validate({**original,"opening_location_id":None,"opening_speaker_id":None,
+        "opening_present_ids":[],"initial_relations":[]})
+    assert world_digest(neutral)==original_digest
+    assert stored_world_digest(world.model_dump_json())==original_digest
+    world.world_bible.locations[0].location_level="region"
+    assert world_digest(world)!=original_digest
+    changed=world_digest(world)
+    world.opening_location_id="hall"
+    assert world_digest(world)!=changed
+    changed=world_digest(world)
+    world.initial_relations=[ReviewedInitialRelation(kind="player",source_id="hero",target_id="mentor",label="同伴")]
+    assert world_digest(world)!=changed
+    assert WorldDefinition.model_validate_json(world.model_dump_json())==world
