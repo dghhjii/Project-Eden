@@ -1884,7 +1884,7 @@ function GameView(props: GameViewProps) {
           ))}
           {relationship && <div className="world-state-relationship"><small>{props.turn.speaker_name} · 人物关系</small><b>{relationship.label || "关系变化中"} · {relationship.score > 0 ? "+" : ""}{relationship.score}</b></div>}
           {props.worldState && <InventoryPanel inventory={props.worldState.inventory} />}
-          <MechanismPanel world={props.world} state={props.worldState} apiState={props.mechanismApiState}
+          <MechanismPanel key={JSON.stringify([props.sessionId,props.world.id])} world={props.world} state={props.worldState} apiState={props.mechanismApiState}
             sessionId={props.sessionId} online={props.mechanismOnline} disabled={props.busy || !!props.structuredRetry}
             onContact={props.onMechanismContact} onDesign={props.onMechanismDesign} onAction={props.onAction} />
           {props.worldState && <FactionStatusPanel world={props.world} worldState={props.worldState} />}
