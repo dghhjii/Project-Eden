@@ -26,7 +26,19 @@ def fake(tmp_path,monkeypatch):
             calls.append((messages,max_tokens))
             body={"genre":"修仙","intent":"宗门资源竞争","protagonist":"外门弟子","constraints":["从山门开始"],
                   "extraction":{"schema_version":1,"reports":[]}}
-            if options["bad"]:
+            stage=len(calls)
+            products={
+                2:{"title":"青山宗","tagline":"资源竞争","premise":"宗门弟子成长","setting":"山门内外","genre":"修仙","era":"古代","tone":"严肃","rules":[{"id":"r1","title":"宗门规章","description":"弟子按功绩分配资源"}]},
+                3:{"locations":[{"id":"world","name":"天下","description":"山川","location_level":"world"},{"id":"mount","name":"青山","description":"群峰","location_level":"region","parent_location_id":"world"},{"id":"hall","name":"山门","description":"议事厅","location_level":"building","parent_location_id":"mount"}]},
+                4:{"factions":[{"id":"sect","name":"青山宗","goal":"培养弟子"}],"mechanics":{"unreviewed":True}},
+                5:{"characters":[{"id":"hero","name":"林远","role":"外门弟子","faction_ids":["sect"]},{"id":"mentor","name":"周长老","role":"长老"}],"relationships":[{"source_kind":"character","source_id":"hero","target_kind":"faction","target_id":"sect","relation_type":"成员"},{"source_kind":"character","source_id":"hero","target_kind":"character","target_id":"missing","relation_type":"友谊"}]},
+                6:{"issues":["时代说明待补充"],"repair_stage":2,"repair":{"title":"青山宗","tagline":"资源竞争","premise":"宗门弟子成长","setting":"山门内外","genre":"修仙","era":"修仙古代","tone":"严肃","rules":[{"id":"r1","title":"宗门规章","description":"弟子按功绩分配资源"}]}},
+                7:{"player_id":"hero","location_id":"hall","speaker_id":"mentor","present_ids":["hero","mentor"],"narration":"林远抵达山门议事厅。","dialogue":"周长老请你选择修行方向。","choices":[{"id":"train","label":"练功"},{"id":"work","label":"领取任务"},{"id":"ask","label":"询问规章"}]}}
+            if stage in products:
+                body=products[stage]
+            if options.get("invalid_stage")==stage:
+                body={}
+            if options["bad"] and stage==1:
                 body["extraction"]["reports"]=[{"unit_index":0,"section_index":0,"unit_start":0,"unit_end":1,
                     "candidates":[{"kind":"character","char_start":0,"char_end":1,"mention":"假"}]}]
             return SimpleNamespace(content=json.dumps(body,ensure_ascii=False),usage=options["usage"],model=self.model)
@@ -48,18 +60,18 @@ def start(client,body=None):
 def test_stage_one_real_persisted_task_and_repeated_start(fake):
     client,calls,_=fake
     t=start(client)
-    assert t["status"]=="stage_ready"
+    assert t["status"]=="completed"
     assert t["stages"][0]["status"]=="completed"
     assert t["stages"][0]["product"]["protagonist"]=="外门弟子"
     assert t["stages"][0]["product"]["evidence"]["completeness"]=="no_source"
-    assert [s["status"] for s in t["stages"][1:]]==["pending"]*6
-    assert t["budget"]["charged_usd"]==0.0002
+    assert [s["status"] for s in t["stages"][1:]]==["completed"]*6
+    assert t["budget"]["charged_usd"]==0.0014
     assert t["budget"]["reserved_usd"]==0
-    assert len(calls)==1
+    assert len(calls)==7
     assert start(client)==t
-    assert len(calls)==1
+    assert len(calls)==7
     assert client.post("/api/worlds/construction",json=req(prompt="不同世界")).status_code==409
-    assert [e["kind"] for e in t["events"]]==["created","reserved","started","settled","completed"]
+    assert [e["kind"] for e in t["events"]]==["created"]+["reserved","started","settled","completed"]*7
     with get_connection() as db:
         assert db.execute("SELECT COUNT(*) FROM game_sessions").fetchone()[0]==0
         assert db.execute("PRAGMA user_version").fetchone()[0]==14
@@ -122,7 +134,53 @@ def test_discard_drops_input_but_retains_idempotency(fake):
     r=client.post("/api/worlds/construction/"+t["task_id"]+"/discard")
     assert r.status_code==200 and r.json()["status"]=="discarded"
     assert start(client)["status"]=="discarded"
-    assert len(calls)==1
+    assert len(calls)==7
     with get_connection() as db:
         task=wcs._load(db,t["task_id"])
         assert task.request is None and not task.products
+
+
+def test_review_handoff_reuses_revision_and_atomic_confirmation(fake):
+    client,calls,_=fake
+    t=start(client)
+    url="/api/worlds/construction/"+t["task_id"]+"/review"
+    response=client.post(url,json={})
+    assert response.status_code==200,response.text
+    draft=response.json()
+    assert client.post(url,json={}).json()==draft
+    assert draft["world"]["protagonist_name"]=="林远"
+    assert draft["world"]["opening_location_id"]=="hall"
+    assert draft["world"]["world_bible"]["era"]=="修仙古代"
+    assert "unreviewed" not in draft["world"]["world_bible"]["mechanics"]
+    assert draft["candidates"]["wcs_proposals"]["relationships"][1]["status"]=="invalid_endpoint"
+    revision=draft["revision"]["revision_id"]
+    did=draft["draft_id"]
+    assert client.post("/api/worlds/review/compile",json={"prompt":"new","draft_id":did,"expected_revision_id":revision}).status_code==409
+    world=draft["world"]
+    world["title"]="审核后青山宗"
+    edited=client.post(f"/api/worlds/review/{did}/edit",json={"world":world,"expected_revision_id":revision})
+    assert edited.status_code==200,edited.text
+    new=edited.json()
+    assert client.post(url,json={}).json()==new
+    assert client.post(f"/api/worlds/review/{did}/confirm",json={"expected_revision_id":revision,"confirmed":True}).status_code==409
+    confirmed=client.post(f"/api/worlds/review/{did}/confirm",json={"expected_revision_id":new["revision"]["revision_id"],"confirmed":True})
+    assert confirmed.status_code==200,confirmed.text
+    result=confirmed.json()
+    assert result["world_state"]["current_location_id"]=="hall"
+    assert result["opening_turn"]["speaker_name"]=="周长老"
+    assert set(result["world_state"]["events"][0]["participant_character_ids"])=={"hero","mentor"}
+    assert client.get("/api/worlds/construction/"+t["task_id"]).json()["status"]=="confirmed"
+    assert client.post(url,json={}).status_code==409
+    assert len(calls)==7
+    with get_connection() as db:
+        assert db.execute("SELECT COUNT(*) FROM game_sessions").fetchone()[0]==1
+
+
+def test_stage_failure_keeps_completed_products_and_blocks_review(fake):
+    client,calls,options=fake
+    options["invalid_stage"]=3
+    t=start(client)
+    assert t["status"]=="failed"
+    assert [s["status"] for s in t["stages"]]==["completed","completed","failed","pending","pending","pending","pending"]
+    assert client.post("/api/worlds/construction/"+t["task_id"]+"/review",json={}).status_code==409
+    assert len(calls)==3
