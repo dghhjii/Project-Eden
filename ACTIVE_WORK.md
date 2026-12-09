@@ -1,5 +1,11 @@
 # Project Eden — ACTIVE_WORK
 
+## 2026-12-09 — OAE2 D04 TARGETED_ACCEPTED / D05 READY
+- 唯一分支 `oae2/dynamic-organizations-20261209`；D04 接续 `d73b87b75a4730f5455d4c2205bc764569004f3e`，最终源码/测试/工作流候选 `8c0b65519c12c2a5fa077f20f790dd0a63f13c55`，此后仅文档，以实际远端 HEAD 为准。
+- D04 新增审核 GovernancePolicy 三种制度（加权表决、现任授权任免、URE 实力挑战），真实独立提案/表决/候选同意/结果、期限与资格重验、赞成/反对/弃权、秘密知情边界。成功真实改变既有职位/权限与动态组织 leader；和 D01/D02 按时间重放，禁旧直接继任绕过审核。支持审核经营暂停/恢复议案及实际生产消费者，NPC 自主发起，玩家亲自投票。复用 F3/F4/SQLite/OAE/F6/URE，未建第二权限表。边界：每组织一种模式、32名选民、4项待决、256治理回执；不执行任意自然语言议案或无限制夺权。
+- 首验 [CI 48241959773](https://github.com/dghhjii/Project-Eden/actions/runs/48241959773) 84 passed/3 failed/1 warning，9.84s；三个自主候选夹具的 worker 为 background，调整为实际独立模拟的 core，保留断言。最终 [CI 48242462881](https://github.com/dghhjii/Project-Eden/actions/runs/48242462881)，job 148092628559，精确候选 SHA：89 passed/0 failed/1 warning，9.60s。包括四题材 saved/ephemeral、重复任免、动态继任、资格失效、URE 胜负、真实经营决议、授权 NPC 自主任命及 D01–D03/OAE1 回归；各 SHA 不累加。
+- 下一唯一动作 D05：长期政治计划与集成，优先复用 F6/NPL/F7/现有组织机制，不重做 D01–D04，不抢先 WCS/UI2。D05 完整后才 OAE2 统一全量及正式退出。未全量、未真实 provider/真实存档、未合并 main。详见 docs/OAE_2_ARCHITECTURE.md §9。
+
 ## 2026-12-09 — OAE2 D03 TARGETED_ACCEPTED / D04 READY
 - 唯一分支 `oae2/dynamic-organizations-20261209`；D03 接续 `2fdc340433a6068eb402e023814f1e69c392b12d`，最终源码/测试/工作流候选 `83b5fcc333772a916e6437ab0d8fe7e4589bd257`，此后仅文档，以实际远端 HEAD 为准。
 - D03 实现审核 PoliticalPolicy、主观利益/野心/风险决策与真实权力竞争，复用 F6/OAE 效用、D01/D02 真实支持、URE 精确概率和重放、F3/F4/SQLite。八项场景权重含本人知悉的已接受情报；成功/失败真实转移影响力，零影响力可承担凝聚力损失；防重复计权、秘密泄漏给无关角色、伪造候选和重放。无新数据库/时钟/模型，旧世界默认不启用。D03 不越权修改职位或库存，任免/提案/表决与权力交接留 D04，长期谋划留 D05。
