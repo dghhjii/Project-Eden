@@ -310,6 +310,7 @@ export default function App() {
       let nextTurn: StoryTurn;
       let receivedState: WorldState | null = null;
       let metadata: Partial<RecipeTurnMetadata> = {};
+      let rewindHistory: string[] | null=null;
       const checkPreview = (result: { world_state: WorldState | null } & Partial<RecipeTurnMetadata>) => {
         if (result.recipePreview && (!result.world_state || !worldState ||
             result.world_state.turn_index !== worldState.turn_index || option)) {
@@ -325,6 +326,9 @@ export default function App() {
         nextTurn = result.turn;
         receivedState = result.world_state;
         metadata = result;
+        if (/^机制 [A-Za-z0-9_-]{1,64} (锚定|回溯)$/.test(action)) {
+          rewindHistory=result.rewind_history ?? null;
+        }
         setWorldState(receivedState);
         pendingSavedTurnRef.current = null;
         setNoDirectorIntervention(false);
@@ -376,7 +380,8 @@ export default function App() {
         setError("");
         return;
       }
-      setHistory((current) => [...current, action].slice(-6));
+      if (rewindHistory!==null) setHistory(rewindHistory);
+      else setHistory((current) => [...current, action].slice(-6));
       setTurn(nextTurn);
       setPlayerInput("");
       setError("");
