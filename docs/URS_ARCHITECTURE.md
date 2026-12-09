@@ -80,3 +80,7 @@ R04 latest [CI 48282142624](https://github.com/dghhjii/Project-Eden/actions/runs
 - 当前席位和委派来源随原 D01/D04 回放与 D10 组织基线保存。旧 motion identity 对默认无委派来源继续兼容。新任命在 F3 及 SQLite CAS 重核主体、候选、独立表决和成员变化。
 - [CI 48291632724](https://github.com/dghhjii/Project-Eden/actions/runs/48291632724) job 148260367300，候选 `b4dd96a7b406ca51832a9f94e990fa5ffce10d9e`：142 passed / 0 failed / 1 warning，30.08s；企业70/30、朝堂及宗门非产权根权力，实际外部提名与候选同意/拒绝、实际董事会任命执行负责人、撤任、信任影响效用。
 - 最新候选 `4d03fedbc9de1e09b5904f0db96ad5afe59f6e34` 增加授权监督查询、实际保存/临时 HTTP 以及真实 D10 compactor 恢复验证；[CI 48291956939](https://github.com/dghhjii/Project-Eden/actions/runs/48291956939) job 148261469834：**144 passed / 0 failed / 1 warning，27.90s**，已核实通过。R05E 有界范围冻结；未启动全量、未合并 main。
+
+## 正式退出（2026-12-09）
+
+URS R01–R05E 已正式有界退出：[PR #324](https://github.com/dghhjii/Project-Eden/pull/324) 已合并，实际合并提交 `ed15a269377acc220d39d6526b12f977ac474141`；冻结 PR head `eef4103293e3c15a2258a7df9e5ac072d04e4954`，原 main `1a844ff6a1a0578efad891e0f3671ec21bba159d`，实际 checkout `7f678c4150056cb6c0b7606c7186647a0018c6e1`。[CI 48292854200](https://github.com/dghhjii/Project-Eden/actions/runs/48292854200) 三任务全部 success；API job 148264553728：5352 passed / 0 failed / 3 skipped / 81 warnings，1197.01s，既有 U05 opt-in 1、未声明 effect flag 2；Web job 148264552860、Windows job 148264553508 均 success。compare 核实冻结 head→测试快照及 head→实际合并无文件差异。合并及后续纯文档更新 [skip ci]，不冒充重复 main CI。既有专项 144 passed（不累加）。限制见 URS_ARCHITECTURE：共同持有不强制共同出资，动态权益机会有界，委派效用不覆盖全部剧情类型，不新增自动奖惩；未接真实 provider 或真实存档。下一唯一阶段 WCS。
