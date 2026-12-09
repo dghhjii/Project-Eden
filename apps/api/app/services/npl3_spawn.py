@@ -272,7 +272,7 @@ def _event_id(world,entity,receipt):
 def project_world(world,state):
     available=templates(world)
     if not available:
-        if state is not None and any(r.ref.kind==KIND or STATE in r.components for r in state.entity_states):
+        if state is not None and any(r.ref.kind==KIND or bool({STATE,PENDING,CANCELLED}&set(r.components)) for r in state.entity_states):
             raise ValueError("unbound runtime activation")
         return world
     active=[entry for entry in available.values() if _record(state,entry) is not None]
@@ -362,7 +362,7 @@ def _validate_delayed_evidence(world,state,entry,record,*,terminal,born=False):
 def validate_snapshot(world,state):
     available=templates(world)
     if not available:
-        if any(r.ref.kind==KIND or STATE in r.components for r in state.entity_states):
+        if any(r.ref.kind==KIND or bool({STATE,PENDING,CANCELLED}&set(r.components)) for r in state.entity_states):
             raise ValueError("unbound runtime activation")
         return
     projected=project_world(world,state)
