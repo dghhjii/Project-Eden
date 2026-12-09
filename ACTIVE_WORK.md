@@ -1,5 +1,11 @@
 # Project Eden — ACTIVE_WORK
 
+## 2026-12-09 — URS R05 CAPITAL AUTONOMY / IN_PROGRESS
+- 用户批准 R05；继续唯一分支 `urs/rights-governance-20261209`，不重复 R01–R04。R04 最后候选 `33d9242b035b48f2a52eba2fcbae746b6039fc38`，[CI 48282142624](https://github.com/dghhjii/Project-Eden/actions/runs/48282142624) 99 passed / 0 failed / 1 warning，15.37s，已核实；无全量、main 未合并。
+- R05A 已提交：AME 实际成交贡献、实际支出扣减、审核常设分配、现金储备及比例/金额限制、现任代表及 D09 权限、真实股东现金转移、周期去重、既有权益行有界游标、SQLite CAS 复算。[CI 48283286606](https://github.com/dghhjii/Project-Eden/actions/runs/48283286606) candidate `1138764f361479fdbb6c61444c638bd33632a39a` 106 passed / 0 failed / 1 warning，16.34s。
+- R05B 已提交：可选章程票权比例及法定人数复用 D04 加权判定，增发仍需投资人和公司独立同意，分红仍按所有人权益，默认维持全体同意。旧治理承诺兼容。当前源码/测试候选 `55b437fe4a3962d66de5700a89873c87f042d98e`，需核实该 SHA 的 push CI。仅相关专项，不全量、不提前 WCS/UI2。
+- 下一动作：确认 R05B 实际测试结果，修复真实失败；继续 R05C 有界动态投资机会与实际融资、R05D D01 新组织权益登记及资金/治理联动。R05A 是单个审核经营市场的真实贡献分配，不是完整会计净利润；错过周期不追补，不宣称跨市场利润、动态投资或新公司自动登记已完成。R05B 只支持票权合并在同一权益池的章程金融决策；不伪造表决。详细边界见 [URS_ARCHITECTURE](docs/URS_ARCHITECTURE.md)。
+
 ## 2026-12-09 — URS R04 CONTINUATION / TARGETED_PENDING
 - 唯一开发分支 `urs/rights-governance-20261209`，基线 `1a844ff6a1a0578efad891e0f3671ec21bba159d`。最新源码/测试候选 `33d9242b035b48f2a52eba2fcbae746b6039fc38`，后续仅文档。main 未合并，未全量验收。
 - 已核实 [CI 48281059595](https://github.com/dghhjii/Project-Eden/actions/runs/48281059595) 91 passed / 0 failed / 1 warning，9.13s；[CI 48281719317](https://github.com/dghhjii/Project-Eden/actions/runs/48281719317) 95 passed / 0 failed / 1 warning，13.06s，候选 `e9b95ca97135d7f804045fc1d779fb66ebb3cc57`。实际寿命继承、集团逐层分红、48回合、撤回、超时、代表更换、实际存档回溯验证通过。
