@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field, SecretStr, StrictBool, StrictInt, StrictStr, model_validator, ConfigDict
+from pydantic import BaseModel, Field, SecretStr, StrictBool, StrictInt, StrictStr, model_validator, model_serializer, ConfigDict
 
 from app.domain.entities import EntityDefinition, EntityRef, EntityState, LEGACY_ENTITY_KINDS
 
@@ -54,6 +54,17 @@ class WorldLocation(BaseModel):
     parent_location_id: str | None = Field(default=None,max_length=64)
     connections: list[str] = Field(default_factory=list,max_length=32)
     provenance: Provenance = Field(default_factory=Provenance)
+
+    @model_serializer(mode="wrap")
+    def _serialize_location(self, handler):
+        data = handler(self)
+        # Preserve the exact pre-WCS canonical shape for old audit digests.
+        # Never omit a meaningful hierarchy or connection.
+        for key in ("location_level", "parent_location_id", "connections"):
+            if data.get(key) is None or data.get(key) == []:
+                data.pop(key, None)
+        return data
+
 
 
 class WorldFaction(BaseModel):
@@ -272,6 +283,16 @@ class WorldDefinition(BaseModel):
     choices: list[Choice] = Field(default_factory=list)
     # Default keeps saves created before World Bible support readable.
     world_bible: WorldBible = Field(default_factory=WorldBible)
+
+    @model_serializer(mode="wrap")
+    def _serialize_world(self, handler):
+        data = handler(self)
+        # Neutral WCS additions must not change confirmed legacy world hashes
+        # or invalidate archived URE proofs. Meaningful new values stay bound.
+        for key in ("opening_location_id", "opening_speaker_id", "opening_present_ids", "initial_relations"):
+            if data.get(key) is None or data.get(key) == []:
+                data.pop(key, None)
+        return data
 
 
 SceneMood = Literal["mystery", "warm", "tension", "somber", "serene"]
