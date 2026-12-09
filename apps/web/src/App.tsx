@@ -4,7 +4,7 @@ import { AppearanceEditor } from "./components/AppearanceEditor";
 import type { FullPortraitProfile } from "./lib/fullPortraitLibrary";
 import { InventoryPanel } from "./components/InventoryPanel";
 import { MechanismPanel } from "./components/MechanismPanel";
-import { requestMechanismDesign, type MechanismDesign } from "./lib/worldClient";
+import { requestMechanismDesign, type MechanismDesign, type MechanismPresentation } from "./lib/worldClient";
 import { FactionStatusPanel } from "./components/FactionStatusPanel";
 import { WorldEventTimeline } from "./components/WorldEventTimeline";
 import { WorldClock } from "./components/WorldClock";
@@ -424,14 +424,14 @@ export default function App() {
     }
   };
 
-  const designMechanism = async (action: "create"|"edit", key: string, text: string): Promise<MechanismDesign> => {
+  const designMechanism = async (action: "create"|"edit", key: string, text: string, presentation?: MechanismPresentation): Promise<MechanismDesign> => {
     if (!world || !worldState || submittingRef.current || structuredRetry || ephemeralMode==="offline") {
       throw new Error("当前无法规划机制。");
     }
     submittingRef.current=true;
     setBusy(true);
     try {
-      const result=await requestMechanismDesign(world,sessionId || ephemeralMode==="server" ? worldState : null,sessionId,action,key,text);
+      const result=await requestMechanismDesign(world,sessionId || ephemeralMode==="server" ? worldState : null,sessionId,action,key,text,presentation);
       serverContactRef.current=true;
       if (result.revision!==worldState.turn_index) throw new Error("配置预览版本已变化。");
       if (!sessionId && result.world_state) {
@@ -1555,7 +1555,7 @@ interface GameViewProps {
   mechanismApiState: WorldState | null;
   mechanismOnline: boolean;
   onMechanismContact: () => void;
-  onMechanismDesign: (action:"create"|"edit",key:string,text:string) => Promise<MechanismDesign>;
+  onMechanismDesign: (action:"create"|"edit",key:string,text:string,presentation?:MechanismPresentation) => Promise<MechanismDesign>;
   onSubmit: (event: FormEvent<HTMLFormElement>) => void;
   onExit: () => void;
 }
