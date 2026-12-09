@@ -189,3 +189,55 @@ def test_electorate_change_invalidates_motion_and_journal_is_immutable():
     bad.events[-1].known_by_character_ids=[]
     with pytest.raises(ValueError):
         validate_snapshot(world,bad)
+
+
+def test_reviewed_operating_proposal_changes_actual_shift_and_cannot_be_bypassed():
+    from test_oae_operations import case as operating_case
+    from app.services.oae_operations import pause_key,apply_due
+    world,state=operating_case("现代企业")
+    org=world.world_bible.mechanics[CONFIG]["organizations"]["guild"]
+    org["operating_shift"]["start_minute"]=700
+    org["governance"]={"mode":"vote","autonomous":False,"operating_decisions":True,
+        "weights":{"hero":10},"voting_minutes":240}
+    key=pause_key("guild")
+    unchanged,view=StateTransitionService.apply_oae_player_command(world,state,"组织 guild 暂停",scope=SCOPE)
+    assert view is None and unchanged==state
+    state=command(world,state,"组织治理 暂停经营 guild")
+    assert key not in state.flags
+    motion=identity(records(state)[-1])
+    state=command(world,state,"组织治理 表决 "+motion+" 赞成")
+    state=finish(world,state)
+    assert history(state)[2][motion].status=="passed"
+    assert state.flags[key]=="paused"
+    state=primary(world,state,700-state.minute_of_day)
+    end=primary(world,state,15)
+    assert apply_due(world,state,end,scope=SCOPE)==end
+    before=dict(end.faction_states[0].resource_levels)
+    state=command(world,end,"组织治理 恢复经营 guild")
+    motion=identity(records(state)[-1])
+    state=command(world,state,"组织治理 表决 "+motion+" 赞成")
+    state=finish(world,state)
+    assert history(state)[2][motion].status=="passed" and key not in state.flags
+    minutes=1440-state.minute_of_day+700
+    while minutes:
+        step=min(720,minutes)
+        state=primary(world,state,step)
+        minutes-=step
+    end=primary(world,state,15)
+    after=apply_due(world,state,end,scope=SCOPE)
+    assert after.faction_states[0].resource_levels=={"原料":before["原料"]-2,"成果":before["成果"]+3}
+
+
+def test_authorized_npc_independently_proposes_and_fills_vacant_role():
+    world,state=case(mode="appointment",autonomous=True)
+    org=world.world_bible.mechanics[CONFIG]["organizations"]["guild"]
+    org["offices"]["clerk"]={"title":"文书","actions":["other"],"rank":10}
+    state,event=tick(world,state)
+    assert event and records(state)[-1].actor=="mira"
+    motion=records(state)[-1]
+    assert motion.motion.operation=="appoint" and motion.motion.candidate=="worker"
+    assert motion.motion.office=="clerk"
+    state=finish(world,state)
+    assert history(state)[2][identity(motion)].status=="passed"
+    assert permitted(world,state,"guild","worker","other")
+    assert not permitted(world,state,"guild","worker","trade")
