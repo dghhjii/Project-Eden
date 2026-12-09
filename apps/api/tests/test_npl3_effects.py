@@ -250,3 +250,47 @@ def test_existing_opportunity_not_free_claim_and_replay():
         after.turn_index+1,player_action="领取试行名额")
     assert outcome.state.entity_attributes["character:hero"]["credit"]==1
     assert not claim_available(world,outcome.state,"slot")
+
+
+@pytest.mark.parametrize("scope",[("ephemeral","ephemeral"),("saved","synthetic-npl3-check")])
+def test_v2_check_modifier_actual_f3_replay_and_pause(scope):
+    from test_objective_resolution import mechanics as check_mechanics
+    from app.services.objective_resolution import replay_public_check
+    from app.services.world_profile import resolve_world_profile
+    from app.services.npl3_modifiers import project_package
+
+    world,_=world_case()
+    world.world_bible.mechanics=check_mechanics(
+        formula_version=2, probability_exponent=2, difficulty=90, efficiency_bp=0)
+    state=create_initial_world_state(world)
+    actor="character:hero"
+
+    def attempt(snapshot, expected):
+        result=StateTransitionService.apply_with_outcome(
+            world,snapshot,StateDelta(time_advance_minutes=15,rule_actions=[
+                RuleActionProposal(action_id="practice",summary="练习")]),
+            snapshot.turn_index+1,player_action="练习",replay_scope=scope)
+        assert result.status=="accepted",result.warnings
+        after=result.state
+        event=next(e for e in after.events if e.turn_index==after.turn_index and e.event_type=="rule_action")
+        sample=replay_public_check(event.summary,world_id=world.id,scope=scope,
+            attempt_id=event.id,actor_key=actor)
+        assert sample.accepted is expected
+        assert after.entity_attributes[actor]["energy"]==snapshot.entity_attributes[actor]["energy"]-5
+        assert after.entity_attributes[actor]["progress"]==snapshot.entity_attributes[actor]["progress"]+(10 if expected else 1)
+        return after
+
+    attempt(state,False)
+    state=configure(world,state,"v2-boost",mods(
+        modifier("objective_check.efficiency_bp","override",20000,rule="practice"),
+        modifier("objective_check.difficulty","override",0,rule="practice"),
+        modifier("objective_check.probability_exponent","override",4,rule="practice")),scope)
+    base=resolve_world_profile(world.world_bible).rule_package
+    effective=project_package(world,state,base,"hero","practice")
+    assert effective.actions["practice"].objective_check.probability_exponent==4
+    assert base.actions["practice"].objective_check.probability_exponent==2
+    after=attempt(state,True)
+    after,view=StateTransitionService.apply_npl3_command(world,after,"机制 live-v2-boost 暂停",scope=scope)
+    assert view
+    assert project_package(world,after,base,"hero","practice") is base
+    attempt(after,False)
