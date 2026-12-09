@@ -263,3 +263,18 @@ def test_corrupt_task_backup_rejected_atomically(fake,tmp_path):
     with pytest.raises(ValueError):
         restore_database_backup(bad.read_bytes())
     assert wcs.get(t["task_id"])==t
+
+
+def test_final_candidate_failure_never_marks_stage_seven_complete(fake,monkeypatch):
+    from app.services import wcs_pipeline
+    client,calls,_=fake
+    def reject(task):
+        raise ValueError("synthetic final consistency rejection")
+    monkeypatch.setattr(wcs_pipeline,"candidate",reject)
+    t=start(client)
+    assert t["status"]=="failed"
+    assert t["stages"][-1]["status"]=="failed"
+    assert t["stages"][-1]["product"] is None
+    assert len(calls)==7
+    assert t["budget"]["charged_usd"]==0.0014
+    assert client.post("/api/worlds/construction/"+t["task_id"]+"/review",json={}).status_code==409
