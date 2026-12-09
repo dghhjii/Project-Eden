@@ -15,9 +15,10 @@ const statuses: Record<string,string> = { queued:"排队",running:"执行中",st
 const active = (status: string) => ["queued","running","stage_ready"].includes(status);
 export function rememberedConstruction(): string | null { try { const id=localStorage.getItem(KEY); return id && /^[a-f0-9]{32}$/.test(id) ? id : null; } catch { return null; } }
 export function forgetConstruction() { try { localStorage.removeItem(KEY); } catch { /* unavailable */ } }
+class ConstructionHttpError extends Error { constructor(public status:number,message:string){super(message);} }
 async function call<T>(path: string, body?: object): Promise<T> {
   const r=await fetch(BASE+path,body===undefined?undefined:{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
-  if(!r.ok) { let msg="构筑接口 HTTP "+r.status; try { const p=await r.json(); if(typeof p.detail==="string") msg=p.detail; } catch { /* not JSON */ } throw new Error(msg); }
+  if(!r.ok) { let msg="构筑接口 HTTP "+r.status; try { const p=await r.json(); if(typeof p.detail==="string") msg=p.detail; } catch { /* not JSON */ } throw new ConstructionHttpError(r.status,msg); }
   return r.json() as Promise<T>;
 }
 export async function startConstruction(prompt:string,source_text:string,source_name:string) {
@@ -26,7 +27,7 @@ export async function startConstruction(prompt:string,source_text:string,source_
   const id=existing || Array.from(crypto.getRandomValues(new Uint8Array(16)),v=>v.toString(16).padStart(2,"0")).join("");
   localStorage.setItem(KEY,id);
   if(existing) return existing;
-  await call<Task>("",{task_id:id,prompt,source_text,source_name});
+  try{await call<Task>("",{task_id:id,prompt,source_text,source_name});}catch(e){if(e instanceof ConstructionHttpError&&e.status>=400&&e.status<500)forgetConstruction();throw e;}
   return id;
 }
 
@@ -61,11 +62,11 @@ export function ConstructionRelations({characters,factions,edges}:{characters:Pe
 }
 
 export function ConstructionStudio({id,onReview,onExit}:{id:string;onReview:(review:ReviewDraft)=>void;onExit:()=>void}) {
-  const [task,setTask]=useState<Task|null>(null),[error,setError]=useState(""),[busy,setBusy]=useState(false),[selected,setSelected]=useState(1);
+  const [task,setTask]=useState<Task|null>(null),[error,setError]=useState(""),[busy,setBusy]=useState(false),[selected,setSelected]=useState(1),[missing,setMissing]=useState(false);
   useEffect(()=>{
     let stopped=false;let timer:ReturnType<typeof setTimeout>|undefined;
     const poll=async()=>{try{const t=await call<Task>("/"+id);if(stopped)return;setTask(t);setError("");if(active(t.status))timer=setTimeout(poll,1200);}
-    catch(e){if(stopped)return;setError(e instanceof Error?e.message:"连接中断");timer=setTimeout(poll,2500);}};
+    catch(e){if(stopped)return;setError(e instanceof Error?e.message:"连接中断");if(e instanceof ConstructionHttpError&&e.status===404){setMissing(true);return;}timer=setTimeout(poll,2500);}};
     void poll();return()=>{stopped=true;if(timer)clearTimeout(timer);};
   },[id]);
   const products=Object.fromEntries((task?.stages||[]).map(s=>[s.number,s.product]));
@@ -83,6 +84,7 @@ export function ConstructionStudio({id,onReview,onExit}:{id:string;onReview:(rev
       {task.budget.charges.map((c,i)=><p key={i}>阶段 {c.stage} · {c.model} · 输入 {c.input_tokens??"未返回"} / 输出 {c.output_tokens??"未返回"} token · {c.source}</p>)}</>}
       {error&&<p role="alert">{error}（不自动重新构筑）</p>}{task?.error&&<p role="alert">{task.error}</p>}
     </section>
+    {!task&&<div className="preview-actions"><button className="button-quiet" onClick={onExit}>返回首页（保留任务编号）</button>{missing&&<button className="button-quiet" onClick={()=>{forgetConstruction();onExit();}}>清除不存在的任务编号</button>}</div>}
     {task&&<><section className="preview-card"><h2>阶段成果</h2>{task.stages.map(s=><button key={s.number} className="button-quiet" onClick={()=>setSelected(s.number)} aria-pressed={selected===s.number}>{s.number}. {s.name} · {statuses[s.status]||s.status}</button>)}<pre style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere",maxHeight:350,overflow:"auto"}}>{products[selected]?JSON.stringify(products[selected],null,2):"该阶段暂无已接受成果"}</pre></section>
     {locations.length>0&&<section className="preview-card"><ConstructionMap locations={locations}/></section>}
     {(characters.length>0||factions.length>0)&&<section className="preview-card"><ConstructionRelations characters={characters} factions={factions} edges={edges}/></section>}
