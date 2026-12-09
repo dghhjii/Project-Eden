@@ -51,7 +51,7 @@ def case(genre,*,loop=False,trade=True):
         components={npl.CONFIG:ComponentInstance(type_id=npl.CONFIG,data={
             "owner_id":"mira","authority":"external_grant","attribute_id":"skill",
             "amount":const(1),"max_delta":1,"max_executions":50,
-            "trigger":{"kind":"period","period_minutes":15}})}))
+            "trigger":{"kind":"period","period_minutes":15,"catch_up":True}})}))
     if loop:
         policy(world,keepers=("mira",),loop_after_minutes=45,max_restores=1)
     return world,resource
