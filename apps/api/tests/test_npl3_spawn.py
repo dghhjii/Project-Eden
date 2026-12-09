@@ -200,100 +200,6 @@ def test_event_driven_birth_uses_real_two_parent_consent_and_supports_multiple_c
     candidate,event=candidate_state(world,before,action.state,proposal,receipts=action.receipts,scope=SCOPE)
     assert event is not None
     validate_extension_entity_states(world,candidate)
-    from app.services.state_transition import _historical_event_rejection,StateTransitionService
-    assert _historical_event_rejection(action.state) is None, _historical_event_rejection(action.state)
-    assert _historical_event_rejection(candidate) is None, _historical_event_rejection(candidate)
-    f3_state,f3_event=StateTransitionService.apply_npl3_occurrence(
-        world,before,action.state,proposal,receipts=action.receipts,scope=SCOPE)
-    assert f3_event is not None, "F3 rejected an independently valid event birth candidate"
-    after=mechanism.apply_due(world,before,action.state,receipts=action.receipts,scope=SCOPE)
-    assert {c.id for c in project_world(world,after).world_bible.characters}>={c.id for c in children}
-    edges=lineage_edges(world,after)
-    for child in children:
-        assert {(e.parent_id,e.child_id) for e in edges if e.child_id==child.id}=={
-            ("hero",child.id),("mira",child.id)}
-        assert "character:"+child.id in after.entity_attributes
-        assert birth_minute(world,after,child.id)==clock(after)
-    event=next(e for e in after.events if e.actor_ref==EntityRef(kind=KIND,id="new-group"))
-    assert event.caused_by_event_ids==[accepted.event_id]
-    assert {"hero","mira",*(c.id for c in children)}<=set(event.known_by_character_ids)
-    assert migrate_world_state(world,after.model_dump(mode="json"))[0]==after
-
-
-def test_event_driven_birth_does_not_fire_without_target_consent():
-    from app.schemas import RuleActionProposal
-    from app.services import npl3_mechanism as mechanism
-    world,_=case()
-    world.world_bible.mechanics["attributes"]["family_consent"]={"label":"生育意愿","kind":"boolean","default":False}
-    world.world_bible.mechanics["actions"]["family_birth"]={
-        "label":"共同决定生育","minutes":30,"requires_target":True,"same_location":True,
-        "success_percent":100,"conditions":[{"role":"target","attribute":"family_consent","op":"eq","value":True}]}
-    mira=next(c for c in world.world_bible.characters if c.id=="mira")
-    mira.daily_schedule=[NPCScheduleEntry(id="home",start_minute=0,end_minute=1440,location_id="port",activity="在家")]
-    child=CharacterProfile(id="npl3spawn-child-no-consent",name="未出生",role="子女",
-        simulation_tier="supporting",provenance=Provenance(note="Synthetic reviewed profile"))
-    template=world.world_bible.entities[0].components[CONFIG].data
-    template.update({"characters":[child.model_dump(mode="json")],"faction":None,"organization":None,"location":None,
-        "parents":[{"parent_id":"hero","child_id":child.id},{"parent_id":"mira","child_id":child.id}]})
-    state=create_initial_world_state(world)
-    birth=bundle(effects=[{"kind":"spawn_group","template_id":"new-group"}])
-    birth["trigger"]={"kind":"event","event_type":"rule_action","event_rule_id":"family_birth","event_outcome":"success"}
-    state=configure(world,state,"birth",birth)
-    action=StateTransitionService.apply_with_outcome(world,state,StateDelta(time_advance_minutes=30,
-        rule_actions=[RuleActionProposal(action_id="family_birth",target_entity_id="character:mira",summary="请求组建家庭")]),
-        state.turn_index+1,player_action="提出请求")
-    after=mechanism.apply_due(world,state,action.state,receipts=action.receipts,scope=SCOPE)
-    assert child.id not in [c.id for c in project_world(world,after).world_bible.characters]
-
-
-def test_event_driven_birth_uses_real_two_parent_consent_and_supports_multiple_children():
-    from app.schemas import RuleActionProposal
-    from app.services.npl3_spawn import lineage_edges,birth_minute
-    from app.services import npl3_mechanism as mechanism
-    from app.services.opportunity_rules import clock
-    from app.services.state_transition import RuleActionAcceptance
-    world,_=case()
-    world.world_bible.mechanics["attributes"]["family_consent"]={"label":"生育意愿","kind":"boolean","default":False}
-    world.world_bible.mechanics["actions"]["family_birth"]={
-        "label":"共同决定生育","minutes":30,"requires_target":True,"same_location":True,
-        "success_percent":100,"conditions":[{"role":"target","attribute":"family_consent","op":"eq","value":True}]}
-    mira=next(c for c in world.world_bible.characters if c.id=="mira")
-    mira.daily_schedule=[NPCScheduleEntry(id="home",start_minute=0,end_minute=1440,location_id="port",activity="在家")]
-    provenance=Provenance(note="Synthetic reviewed newborn profile")
-    children=[CharacterProfile(id=f"npl3spawn-child-{suffix}",name=f"新生儿{suffix}",role="子女",
-        simulation_tier="supporting",daily_schedule=[NPCScheduleEntry(id="home",start_minute=0,end_minute=1440,
-            location_id="port",activity="休息")],provenance=provenance) for suffix in ("a","b")]
-    template=world.world_bible.entities[0].components[CONFIG].data
-    template.update({"characters":[c.model_dump(mode="json") for c in children],"faction":None,
-        "organization":None,"location":None,"tasks":[],
-        "parents":[{"parent_id":parent,"child_id":child.id,"read_attributes":["skill"]}
-            for child in children for parent in ("hero","mira")]})
-    state=create_initial_world_state(world)
-    state.entity_attributes["character:mira"]["family_consent"]=True
-    birth=bundle(effects=[{"kind":"spawn_group","template_id":"new-group"}])
-    birth["trigger"]={"kind":"event","event_type":"rule_action","event_rule_id":"family_birth","event_outcome":"success"}
-    state=configure(world,state,"birth",birth)
-    before=state
-    action=StateTransitionService.apply_with_outcome(world,state,StateDelta(time_advance_minutes=30,
-        rule_actions=[RuleActionProposal(action_id="family_birth",target_entity_id="character:mira",summary="双方同意组建家庭")]),
-        state.turn_index+1,player_action="共同决定生育")
-    assert action.status=="accepted",action.warnings
-    accepted=next(r for r in action.receipts if isinstance(r,RuleActionAcceptance))
-    assert accepted.outcome=="success" and accepted.target_keys==("character:mira",)
-    source=next(e for e in action.state.events if e.id==accepted.event_id)
-    assert source.event_type=="rule_action"
-    assert source.actor_ref==EntityRef(kind="character",id="hero")
-    assert "hero" in source.known_by_character_ids
-    assert source.source_action_id==accepted.action_id
-    assert source.model_dump_json()==accepted.event_json
-    config=mechanism.configs(world,action.state)["live-birth"]
-    proposal=mechanism._proposal(world,before,action.state,"live-birth",config,receipts=action.receipts,scope=SCOPE)
-    assert proposal is not None
-    from app.services.npl3_mechanism import candidate_state
-    from app.compat.legacy_entities import validate_extension_entity_states
-    candidate,event=candidate_state(world,before,action.state,proposal,receipts=action.receipts,scope=SCOPE)
-    assert event is not None
-    validate_extension_entity_states(world,candidate)
     from app.services.state_transition import _historical_event_rejection
     assert _historical_event_rejection(action.state) is None
     assert _historical_event_rejection(candidate) is None
@@ -337,3 +243,62 @@ def test_event_driven_birth_does_not_fire_without_target_consent():
         state.turn_index+1,player_action="提出请求")
     after=mechanism.apply_due(world,state,action.state,receipts=action.receipts,scope=SCOPE)
     assert child.id not in [c.id for c in project_world(world,after).world_bible.characters]
+
+
+def test_reviewed_npc_scheduled_native_activation_uses_actual_owner_location():
+    from app.services import npl3_mechanism as mechanism
+    from app.services.opportunity_rules import clock
+
+    world,_=case()
+    world.world_bible.locations.append(WorldLocation(id="market",name="市集",description="另一处地点"))
+    mira=next(c for c in world.world_bible.characters if c.id=="mira")
+    mira.daily_schedule=[NPCScheduleEntry(id="market",start_minute=0,end_minute=1440,
+        location_id="market",activity="经营")]
+    template=world.world_bible.entities[0].components[CONFIG].data
+    template["owner_id"]="mira"
+    template["parents"]=[]
+    template["characters"][0]["daily_schedule"]=[NPCScheduleEntry(id="market",start_minute=0,
+        end_minute=1440,location_id="market",activity="工作").model_dump(mode="json")]
+    template["tasks"]=[{"actor_id":ID,"goal_id":"work","title":"检查新工坊","location_id":"market"}]
+    spec=dict(config(),owner_id="mira",trigger={"kind":"delay","delay_minutes":15},max_executions=1)
+    world.world_bible.entities.append(EntityDefinition(
+        ref=EntityRef(kind=mechanism.KIND,id="npc-founder"),name="审核自主经营",
+        provenance=EntityProvenance(note="Synthetic reviewed NPC authority"),
+        components={mechanism.CONFIG:ComponentInstance(type_id=mechanism.CONFIG,data=spec)}))
+    state=create_initial_world_state(world)
+    assert state.current_location_id=="port"
+    assert any(p.character_id=="mira" and p.location_id=="market" for p in state.npc_presence)
+    assert ID not in build_action_validation_context(world,state).characters_by_id
+
+    # The player cannot create another actor's mechanism or borrow its template.
+    unchanged,view=StateTransitionService.apply_npl3_command(
+        world,state,configuration("steal-npc",config()),scope=SCOPE)
+    assert unchanged==state and view is None
+    unchanged,view=StateTransitionService.apply_npl3_command(
+        world,state,configuration("impersonate",spec),scope=SCOPE)
+    assert unchanged==state and view is None
+
+    def advance(before,minutes):
+        transition=StateTransitionService.apply_with_outcome(world,before,
+            StateDelta(time_advance_minutes=minutes),before.turn_index+1,player_action="等待")
+        assert transition.status=="accepted",transition.warnings
+        return mechanism.apply_due(world,before,transition.state,receipts=transition.receipts,scope=SCOPE)
+
+    early=advance(state,10)
+    assert ID not in build_action_validation_context(world,early).characters_by_id
+    after=advance(early,5)
+    assert ID in build_action_validation_context(world,after).characters_by_id
+    assert after.current_location_id=="port"
+    assert "character:"+ID in after.entity_attributes
+    assert any(row.faction_id==ORG and ID in row.member_character_ids for row in after.faction_states)
+    assert any(t.goal_character_id==ID and t.location_id=="market" for t in after.tasks)
+    event=next(e for e in after.events if e.actor_ref==EntityRef(kind=KIND,id="new-group"))
+    assert event.location_id=="market"
+    assert event.known_by_character_ids==["mira",ID]
+    assert mechanism.cursor_for(after,mechanism.configs(world,after)["npc-founder"][0],
+        mechanism.configs(world,after)["npc-founder"][3]).count==1
+    assert clock(after)-clock(state)==15
+    assert migrate_world_state(world,after.model_dump(mode="json"))[0]==after
+    later=advance(after,15)
+    assert sum(e.actor_ref==EntityRef(kind=KIND,id="new-group") for e in later.events)==1
+    assert len([r for r in later.faction_states if r.faction_id==ORG])==1
