@@ -30,7 +30,7 @@ jobs:
         run: python -m pip install -r requirements.txt
       - name: Record exact SHA and check NPL3 design and family consumers
         run: |
-          echo 'Verify E19 automatic choice, actual action settlement, configuration and ownership'
+          echo 'Verify E19 automatic choice, actual action settlement, depleted funds and execution cap'
           git rev-parse HEAD
           export EDEN_DATABASE_PATH="$RUNNER_TEMP/eden-npl3-targeted.sqlite3"
           python -m pytest tests/test_npl3_automation.py tests/test_npl3_configuration.py -q -ra --durations=10
