@@ -1,8 +1,12 @@
 # 当前阶段状态（2026-12-09）
 
-2026-12-09 最新用户决定：F11 → OAE 1.0 → NPL 3.0 → OAE 2.0 → OAE 2.1 → AME → 世界构筑升级（WCS）→ UI 2.0 → F10。各项功能依次开发并正式退出；F10仍为全部功能完成后的最终真实模型验收，不是新增功能开发。此前冲突排期均为历史。
+2026-12-09 最新用户决定：F11 → OAE 1.0 → NPL 3.0 → OAE 2.0 → OAE 2.1 → AME → URS → 世界构筑升级（WCS）→ UI 2.0 → F10。各项功能依次开发并正式退出；F10仍为全部功能完成后的最终真实模型验收，不是新增功能开发。此前冲突排期均为历史。
 
-F11、OAE1、NPL3、OAE2、OAE2.1、AME 均已正式有界退出。当前下一唯一阶段：世界构筑升级 WCS。既有正式验收记录保持原证据。
+F11、OAE1、NPL3、OAE2、OAE2.1、AME 均已正式有界退出。当前阶段 URS（R01–R05E）已完成有界功能开发，正在统一验收，尚未正式退出；退出后进入世界构筑升级 WCS。既有正式验收记录保持原证据。
+
+## URS — READY_FOR_ACCEPTANCE（2026-12-09）
+
+R01–R05E 生产/测试冻结候选 `4d03fedbc9de1e09b5904f0db96ad5afe59f6e34`，基线 main `1a844ff6a1a0578efad891e0f3671ec21bba159d`；[专项 CI 48291956939](https://github.com/dghhjii/Project-Eden/actions/runs/48291956939) 144 passed / 0 failed / 1 warning，27.90s。用户授权完整阶段收尾，[PR #324](https://github.com/dghhjii/Project-Eden/pull/324) 统一全量验收，未合并。实际范围、消费者及边界见 [URS_ARCHITECTURE](URS_ARCHITECTURE.md)。后续文档修改不改变生产/测试文件；必须核实实际 PR 测试树及全量日志后方可 GITHUB_ACCEPTED / COMPLETED。无真实 provider 或真实玩家存档。
 
 ## AME — GITHUB_ACCEPTED / COMPLETED（2026-12-09）
 
