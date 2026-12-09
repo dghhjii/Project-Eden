@@ -78,6 +78,8 @@ def create_session(
     from app.services.npl_dsl_compiler import validate_creation
     validate_creation(world, review_receipt)
     validate_world_source_spans(world, source_text)
+    if world.initial_relations and review_receipt is None:
+        raise ValueError("Initial relations require explicit world review")
     world_json = _json(world.model_dump(mode="json"))
     # A caller or opening generator cannot predeclare a settled result.
     opening_turn = opening_turn.model_copy(update={"story_result": None})
