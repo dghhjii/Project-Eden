@@ -337,7 +337,7 @@ def control_profile(world,state,fid,actor,action):
     subordinates=[]
     if office is not None and effective:
         for other,oid in offices.items():
-            if other==actor or _office(world,state,fid,other)!=oid:
+            if other==actor or action not in p.offices[oid].actions or _office(world,state,fid,other)!=oid:
                 continue
             chain=p.offices[oid].reports_to
             while chain is not None:
