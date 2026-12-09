@@ -42,20 +42,44 @@ def capture_growth(before,after,event,actor_key):
     return (GrowthReceipt(event.id,actor_key,event.model_dump_json(),changes),) if changes else ()
 
 
+FEEDBACK_EVENTS=frozenset({"descendant_growth","member_growth"})
+FEEDBACK_OPS=frozenset({"descendant_delta","member_delta"})
+
+
+def feedback_key(expr):
+    selector=expr.selector
+    scope=selector.kind
+    if scope=="organization_members":
+        scope+=":"+selector.id
+    return (scope,expr.key)
+
+
 def feedback_receipt(world,previous,state,owner,spec,receipts):
     from app.services.state_transition import RuleActionAcceptance
     from app.services.npl3_lineage import descendant_permissions
     def requested(expr):
-        if expr.op=="descendant_delta":
-            yield (expr.selector.kind,expr.key)
+        if expr.op in FEEDBACK_OPS:
+            yield feedback_key(expr)
         for arg in expr.args:
             yield from requested(arg)
     reads=set(requested(spec.amount))
     if not reads:
         return None
-    # A newly recognized edge cannot retroactively reward earlier growth in the turn.
-    grants={scope:descendant_permissions(world,owner,depth=1 if scope=="children" else 4,state=previous)
-            for scope,_ in reads}
+    # Neither a new member nor a newly recognized child can retroactively
+    # reward earlier growth. Organization read authority must remain current.
+    from app.services.npl3_mechanism import ScopeSelector,select_refs
+    from app.services.npl3_life import dead
+    grants={}
+    for scope in {scope for scope,_ in reads}:
+        if scope.startswith("organization_members:"):
+            selector=ScopeSelector(kind="organization_members",id=scope.split(":",1)[1])
+            before={r.id for r in select_refs(world,previous,owner,selector)}
+            after={r.id for r in select_refs(world,state,owner,selector)}
+            grants[scope]={actor:set(spec.member_reads) for actor in before&after
+                           if actor!=owner and not dead(world,state,actor)}
+        else:
+            grants[scope]=descendant_permissions(world,owner,
+                depth=1 if scope=="children" else 4,state=previous)
     old={ev.id for ev in previous.events}
     events={ev.id:ev for ev in state.events if ev.id not in old and ev.turn_index==state.turn_index}
     accepted={}
