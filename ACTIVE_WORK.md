@@ -1,6 +1,13 @@
 # Project Eden — ACTIVE_WORK
 
-## 2026-12-10 — UI03/04 PLAYABLE CANDIDATE / UI05–06 REMAINING
+## 2026-12-10 — UI05/06 IMPLEMENTED / UI2 INTEGRATION REMAINING
+
+- 用户批准继续 UI05/06。唯一分支 `ui2/player-interface-20261209`，前序纯文档交接 `fbfddef66153a835c7cc1750238114ec4c57a9ea`；已提交剧情消息与对白历史、实际在场角色选择/多人展示、真实 NPC 到访提示、隐藏界面、只读自动回放、题材快捷预设/初始身份/信息模式、存档搜索/改名/独立副本、本地帮助。旧有世界审核、原著索引、备份恢复和 F11 演出接口保留。无新模型调用、无真实玩家数据。
+- 独立副本使用原有 SQLite 事务、存档独占 lease、当前版本检查、完整世界状态/运行时/对白/原著索引/立绘记录复制和原服务校验。普通历史仅复制真实叙事行，不能用新会话身份伪造早期状态哈希；新副本当前回合建立新承诺，原档历史证据不变。含会话绑定检定、对抗、组合审计、回溯锚点/证明、未结算配方用量的档案拒绝独立复制，提供原有完整数据库备份替代；不是所有档案都可独立分叉。多人自由互动是填入真实行动请求由玩家提交，只有已有结构化规则能保证按实际契约执行；不强迫 NPC 自主行为。消息仅显示保留的可见事件；历史回放不提交回合。
+- 精确前序 `701162d00edd1df45229f1d4458e42ad5be58ff8`，[CI 48433463210](https://github.com/dghhjii/Project-Eden/actions/runs/48433463210) API 14 passed / 1 warning (2.88s)，Web 7 定向 + 1 实际浏览器产品流程通过，typecheck/构建通过。初次两个候选前端类型错误已修复，未将失败计入成功数。最新生产候选 `522efd180e12d254892d1ac6d38803887b95b03e`，[CI 48433700684](https://github.com/dghhjii/Project-Eden/actions/runs/48433700684) API job 148766771021 14 passed / 0 failed / 1 warning (3.29s)，Web 类型检查、定向及生产构建已通过；最新真实浏览器 product-flow 尚未完成，下一次必须核对结果。最新增量增加真实在场展示、身份与信息模式、原著索引复制验证。禁止跨版本累加测试数。
+- 剩余：UI03/04 原有连续行动/重大事件中断、更多可调规则参数、完整对抗/经济历史等尚未穷尽；UI06 会话绑定证据的独立分叉属于明确未支持边界，不得假称完成。UI07 必须按冻结决策做真实五题材、Web/Windows、完整体验及权限/隐私/回滚验收，核对整段缺口、按需补齐后一次全量。未开启正式 PR，未合并 main，F10 不提前。纯文档交接不改变测试树。
+
+## 历史 2026-12-10 — UI03/04 PLAYABLE CANDIDATE / UI05–06 REMAINING
 
 - 用户明确要求 UI 尽可能把**已有玩法变成实际可游玩体验**，后续开发以真实可执行入口为优先；不能只展示底层数据或用自由文本、假按钮冒充结算。UI01/02 的精确复验基线 `b08835e79df0b0d50b740935d56f24e78187f63c`，[CI 48345430615](https://github.com/dghhjii/Project-Eden/actions/runs/48345430615) success。
 - UI03/04 精确前序候选 `56d1167e38bfd596ffa61c7e206e4e1d58d5770b`，[CI 48428392285](https://github.com/dghhjii/Project-Eden/actions/runs/48428392285) API 6 passed / 1 warning、Web success；真实 F8 浏览器覆盖存档、指定35分钟等待、地图移动与结算回执。最新生产候选 `e9e64d109542209ab29cdf7bf6fccfb625018c85`，[CI 48429085156](https://github.com/dghhjii/Project-Eden/actions/runs/48429085156) API 10 passed / 0 failed / 1 warning (2.50s)，Web 定向、typecheck、构建及真实浏览器 product-flow 通过。数字不跨候选累加。最新增量复用 URS 实际表决资格，外部股东/主权持有人可提治理案但不成为经理，现代、朝堂、修仙、校园四题材真实 HTTP 专项通过；已知/全信息的行动权限一致。纯文档交接不改变生产代码。
