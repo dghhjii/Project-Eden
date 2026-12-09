@@ -220,6 +220,11 @@ def _canonical(row):
 
 def _read(world, state):
     entries = u.configurations(world)
+    from app.services.urs_foundation import entries as formations
+    dynamic=formations(world,state)
+    if set(entries)&set(dynamic) or len(entries)+len(dynamic)>u.MAX_POOLS:
+        raise ValueError("formation rights pool collision or capacity")
+    entries.update(dynamic)
     rows = [r for r in state.entity_states if r.ref.kind == u.KIND or u.CONFIG in r.components or u.STATE in r.components]
     if len(rows) != len(entries) or len({r.ref.storage_key for r in rows}) != len(rows):
         raise ValueError("missing, duplicate or unbound rights pool")
@@ -339,6 +344,8 @@ def actor_for(world,state,s,principal,*,action="internal_reform",target=None,deb
     from app.services.oae2_lifecycle import retired
     from app.services.oae_organization import policies, organization_roster
     from app.services.oae2_authority import operation_allowed
+    from app.services.npl3_spawn import project_world
+    world=project_world(world,state)
     if principal.kind=="character":
         return None if dead(world,state,principal.id) else principal.id
     fid=principal.id
@@ -379,7 +386,9 @@ def _reset_reason(world,state,s,t,old):
 
 def _turn_available(state,journals,journal):
     from app.services.oae2_governance import records as governance_records
-    return (len(journal)<MAX_SIGNATURES
+    from app.services.oae2_lifecycle import records as lifecycle_records
+    return (not any(r.turn==state.turn_index for r in lifecycle_records(state))
+        and len(journal)<MAX_SIGNATURES
         and not any(r.turn==state.turn_index for rs in journals.values() for r in rs)
         and not any(r.turn==state.turn_index for r in governance_records(state)))
 
@@ -579,11 +588,17 @@ def restore_replay_event_pressure(before,after,candidate):
 
 
 def validate_continuation(world,before,after):
+    from app.services.urs_foundation import validate_continuation as validate_formation
+    validate_formation(world,before,after)
     _,_,old=_read(world,before)
     _,_,new=_read(world,after)
+    if not set(old)<=set(new):
+        raise ValueError("rights pool disappeared")
     additions=[]
     for key,rs in new.items():
-        prior=old[key]
+        prior=old.get(key,[])
+        if key not in old and rs:
+            raise ValueError("new formation has unauthorized signatures")
         if rs[:len(prior)]!=prior:
             raise ValueError("rights history cannot be rewritten")
         additions.extend((key,r) for r in rs[len(prior):])
