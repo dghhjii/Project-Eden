@@ -83,7 +83,9 @@ def catalogue(world,state):
     attrs={key:{"label":a.label,"unit":a.unit,"minimum":a.minimum,"maximum":a.maximum}
            for key,a in package.attributes.items() if a.kind=="integer" and a.minimum is not None
            and a.maximum is not None and key not in _protected(package)}
-    rules={key:{"label":rule.label,"modifier_slots":slot_registry(world,package,key)}
+    from app.services.npl3_automation import supported_rule
+    rules={key:{"label":rule.label,"modifier_slots":slot_registry(world,package,key),
+                "automation_eligible":supported_rule(world,package,key)}
            for key,rule in package.actions.items()}
     # IDs and types only, not secret descriptions, NPC state or hidden events.
     reviewed=[]
@@ -119,7 +121,15 @@ def panel(world,state):
             elif cursor.enabled:
                 if (spec.trigger.kind=="manual" and spec.authority!="modifier"
                         and cursor.count<spec.max_executions):
-                    commands.append("使用")
+                    if spec.authority=="automation":
+                        from app.services.npl3_automation import select
+                        try:
+                            select(world,state,key,("ephemeral","ephemeral"))
+                            commands.append("使用")
+                        except (ValueError,TypeError,KeyError,StopIteration):
+                            pass
+                    else:
+                        commands.append("使用")
                 commands.append("暂停")
             else:
                 commands.append("恢复")
@@ -158,6 +168,20 @@ def _admit(world,state,command):
 
 
 def _local(request,cat):
+    auto=re.fullmatch(r"自动(?:选择)?[:：]?\s*(.+?)\s*[。]?",request.text.strip())
+    if auto:
+        labels=[label.strip() for label in re.split(r"[、，,]",auto.group(1))]
+        ids=[]
+        for label in labels:
+            hits=[key for key,rule in cat["rules"].items()
+                  if rule["automation_eligible"] and label in (key,rule["label"])]
+            if len(hits)!=1:
+                return None
+            ids.append(hits[0])
+        if 1<=len(ids)<=8 and len(set(ids))==len(ids):
+            return m.ConfigurationCommand(action=request.action,key=request.key,
+                spec=m.Mechanism(owner_id=cat["owner_id"],authority="automation",
+                    trigger=m.Trigger(kind="manual"),auto_rule_ids=ids))
     match=re.fullmatch(r"(每天|每月|主动使用时)\s*(?:给我|为我)?\s*(增加|减少)\s*([0-9]{1,9})\s*(?:点|单位)?\s*(.+?)\s*[。]?",request.text.strip())
     if not match:
         return None
@@ -248,7 +272,7 @@ async def propose(world,state,request,runtime,port):
 
 def _detached_trial(world,state,command):
     spec=command.spec
-    if spec.trigger.kind!="manual" or spec.authority=="modifier":
+    if spec.trigger.kind!="manual" or spec.authority in {"modifier","automation"}:
         return {"status":"not_tested","message":"自动触发或被动修正需在实际触发时结算。"}
     if spec.bundle is not None:
         steps=[*spec.bundle.costs,*spec.bundle.effects]
