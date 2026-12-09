@@ -517,7 +517,7 @@ def settle(world,state,actor,command,*,autonomous=False):
     spec=roots.get(rootid)
     from app.services.oae2_membership import records as social_records
     from app.services.oae2_governance import records as governance_records
-    if (any(e.turn_index==state.turn_index and e.id.startswith("oae2-campaign-") for e in state.events)
+    if (any(e.turn_index==state.turn_index and e.id.startswith(("oae2-campaign-","oae2-authority-")) for e in state.events)
             or spec is None or source in closed or actor is None or dead(world,state,actor)
             or len(records(state))>=MAX_RECEIPTS or any(r.turn==state.turn_index for r in [*records(state),*social_records(state),*governance_records(state)])
             or autonomous and (actor==_player(world) or not spec.autonomous)
@@ -624,6 +624,14 @@ def settle(world,state,actor,command,*,autonomous=False):
         _row(result,source).cohesion=0
     else:
         raise ValueError("unsupported lifecycle operation")
+    if op in {"split","merge","dissolve"}:
+        from app.services.oae2_authority import operation_allowed
+        debits=dict(stock)
+        for key,amount in accounts.items():
+            debits[key]=debits.get(key,0)+amount
+        if not operation_allowed(world,state,source,actor,"internal_reform",
+                target=target if op!="split" else None,debits=debits):
+            raise ValueError("organization reorganization exceeds jurisdiction or debit ceiling")
     r=Occurrence(turn=state.turn_index,minute=(state.day_index-1)*1440+state.minute_of_day,
         operation=op,actor=actor,source=source,target=target,root=rootid,name=name,kind=kind,
         members=moved,leader=leader,stock=stock,accounts=accounts,location=_location(world,state,actor),autonomous=autonomous)
