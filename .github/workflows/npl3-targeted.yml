@@ -27,8 +27,38 @@ jobs:
           cache: pip
           cache-dependency-path: apps/api/requirements.txt
       - run: python -m pip install -r requirements.txt
-      - name: Retest only exploration and farm fixture failures
+      - name: Verify G10 final actual panel projection
         run: |
           git rev-parse HEAD
           export EDEN_DATABASE_PATH="$RUNNER_TEMP/eden-npl3-targeted.sqlite3"
-          python -m pytest tests/test_npl3_exit_scenarios.py -k 'E14 or E15' -q -ra --durations=5
+          python -m pytest tests/test_npl3_exit_scenarios.py -k 'E09 or panel_actual' -q -ra --durations=5
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      EDEN_BUDGET_ENABLED: "false"
+      JEV_ENABLED: "false"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: apps/api/requirements.txt
+      - run: python -m pip install -r apps/api/requirements.txt
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+      - working-directory: apps/web
+        run: npm ci
+      - working-directory: apps/web
+        run: npm run typecheck
+      - working-directory: apps/web
+        run: npx playwright install --with-deps chromium
+      - name: Actual NPL3 browser including reviewed NPC loop
+        working-directory: apps/web
+        run: |
+          git rev-parse HEAD
+          node --test tests/npl3MechanismFlow.browser.mjs
