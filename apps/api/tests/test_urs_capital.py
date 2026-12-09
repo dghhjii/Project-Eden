@@ -344,3 +344,107 @@ def test_nonproperty_formation_authority_survives_actual_leader_replacement():
     assert not u.has_right(world,state,M,child,"root_authority")
     assert permitted(world,state,fid,"mira","internal_reform")
     assert not permitted(world,state,fid,"hero","internal_reform")
+
+
+def test_actual_autonomous_nonmarket_opportunity_without_player_consent():
+    from test_urs_integration import individual_world,W
+    from app.services.oae_organization import CONFIG
+    world=individual_world("修仙宗门")
+    org=world.world_bible.mechanics[CONFIG]["organizations"]["guild"]
+    org["assignments"]={"worker":"manager"}
+    world.world_bible.mechanics["attributes"]["qualification"]={"label":"贡献与资格","kind":"integer","default":80,"minimum":0,"maximum":1000}
+    world.world_bible.entities=[rights_pool("access",G,[(M,1)],["use"],mode="eligibility",
+        representatives={"guild":"manager"},investment_policy={
+          "signal_attribute":"qualification","candidate_attribute":"qualification",
+          "minimum_candidate_value":50,"action":"internal_reform","interval_minutes":15,
+          "subscribers":[W.model_dump(mode="json")],"issue_units":1,"min_payment":0,"max_payment":0})]
+    start=create_initial_world_state(world,OPENING)
+    state=primary(world,start,1)
+    for _ in range(8):
+        previous=state
+        candidate=primary(world,state,15)
+        state,event=F3.apply_urs_rights(world,previous,candidate)
+        if u.has_right(world,state,W,G,"use"):
+            break
+    assert u.has_right(world,state,W,G,"use")
+    assert not u.has_right(world,state,H,G,"use")
+    assert not u.has_right(world,state,W,G,"ownership")
+    assert state.entity_attributes==start.entity_attributes
+    records=tx._read(world,state)[2]["access"]
+    assert len(records)==3 and all(r.actor!="hero" for r in records)
+    assert records[-1].settled
+    assert migrate_world_state(world,state.model_dump(mode="json"))[0]==state
+
+
+def test_actual_market_discovered_issue_reuses_generic_offer_and_consent():
+    from app.services.oae_organization import CONFIG
+    from app.services import urs_investment as opp
+    from test_urs_integration import consent
+    world,_=case()
+    raw=world.world_bible.entities[-1].components[u.CONFIG].data
+    raw.pop("standing_distribution")
+    raw["governs_offices"]=["manager"]
+    raw["financial_approval"]="charter"
+    raw["investment_policy"]={"market":"local","subscribers":[M.model_dump(mode="json")],
+        "issue_units":25,"min_payment":1,"max_payment":20,"cash_target":200}
+    world.world_bible.mechanics[CONFIG]["organizations"]["guild"]["governance"]={
+        "mode":"vote","autonomous":False}
+    start=create_initial_world_state(world,OPENING)
+    state=advance(world,start,60)
+    probe=primary(world,state,0)
+    spec=u.current_entries(world,probe)["equity"][1]
+    options=opp.discover(world,probe,spec,[])
+    assert len(options)==1
+    key,(term,quote)=next(iter(options.items()))
+    assert term.units==25 and term.cash==12
+    state=consent(world,state,"equity",key,H)
+    state=consent(world,state,"equity",key,M)
+    assert not tx._read(world,state)[2]["equity"][-1].settled
+    state=consent(world,state,"equity",key,G,"worker")
+    assert tx._read(world,state)[2]["equity"][-1].settled
+    assert u.direct_fraction(world,state,H,G,"vote")==Fraction(60,125)
+    assert amount(state,M)==amount(start,M)-12
+    assert amount(state,G)==amount(start,G)+60+12
+    assert total(world,state)==total(world,start)
+
+
+@pytest.mark.parametrize("saved",[False,True])
+def test_npc_creates_noncommercial_organization_with_explicit_mandate_in_real_http(offline,monkeypatch,saved):
+    from test_oae2_lifecycle import case as lifecycle_case,total as lifecycle_total
+    from app.repositories.sessions import append_turn
+    from app.services.oae2_lifecycle import CONFIG as LIFE,records
+    from app.services.oae_organization import CONFIG as OAE
+    from test_urs_rights import ref
+    world,state=lifecycle_case("修仙宗门")
+    org=world.world_bible.mechanics[OAE]["organizations"]["guild"]
+    org["assignments"]={"mira":"manager"}
+    org["governance"]={"mode":"vote","autonomous":False}
+    world.world_bible.mechanics[LIFE]["roots"]["guild"]["formation_rights"]={
+        "kind":"organization","rights":["root_authority"],"representative_office":"manager",
+        "resource_attribute":"money","initial_amount":5,"reserve":10,"resource_action":"internal_reform"}
+    async def story(*args,**kwargs):
+        return OPENING,StateDelta(time_advance_minutes=15),"local-fallback",CacheMetrics()
+    monkeypatch.setattr(api,"direct_story_turn",story)
+    if saved:
+        sid=create_session(world,OPENING)["session_id"]
+        state.turn_index=1
+        assert append_turn(sid,"fixture",OPENING,["fixture"],state,0)==1
+        endpoint=f"/api/sessions/{sid}/turns"
+        body={"player_action":"观察","director_preference":"no_intervention"}
+    else:
+        endpoint="/api/game/turn"
+        body={"player_action":"观察","director_preference":"no_intervention",
+            "world":world.model_dump(mode="json"),"world_state":state.model_dump(mode="json")}
+    response=offline.post(endpoint,json=body)
+    assert response.status_code==200,response.text
+    result=WorldState.model_validate(response.json()["world_state"])
+    r,=records(result)
+    assert r.autonomous and r.actor=="mira" and "hero" not in r.members
+    child=ref("faction",r.target)
+    assert u.has_right(world,result,G,child,"root_authority")
+    assert not u.has_right(world,result,M,child,"root_authority")
+    assert not u.has_right(world,result,G,child,"ownership")
+    assert lifecycle_total(result)==lifecycle_total(state)
+    assert amount(result,child)==5
+    if saved:
+        assert get_session(sid)["world_state"]==result
