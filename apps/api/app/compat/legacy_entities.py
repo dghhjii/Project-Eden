@@ -171,6 +171,8 @@ def build_legacy_entity_catalog(world: WorldDefinition, state: WorldState | None
         from app.services.npl3_spawn import runtime_template_definitions
         definitions.extend(runtime_definitions(world, state))
         definitions.extend(runtime_template_definitions(world))
+        from app.services.oae2_lifecycle import runtime_definitions as lifecycle_definitions
+        definitions.extend(lifecycle_definitions(world,state))
         from app.services.npl3_effects import runtime_assets, runtime_attribute_checkpoints
         definitions.extend(runtime_assets(world,state))
         definitions.extend(runtime_attribute_checkpoints(world,state))
@@ -207,6 +209,8 @@ def validate_extension_entity_states(
         return []
     from app.services.ure_cohort_initialization import validate_cohort_snapshot
     validate_cohort_snapshot(world, state)
+    from app.services.oae2_lifecycle import validate_snapshot as validate_lifecycle
+    validate_lifecycle(world,state)
     return _validate_extension_states_against_catalog(
         build_legacy_entity_catalog(world, state),
         state,
