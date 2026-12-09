@@ -131,7 +131,8 @@ def policies(world):
                 any(not 0<=weight<=100 or characters[actor]!=1 for actor,weight in gov.weights.items())
                 or len(set(gov.offices))!=len(gov.offices)
                 or not set(gov.offices)<=set(policy.offices)
-                or gov.mode=="strength" and gov.strength_attribute is None):
+                or gov.mode=="strength" and gov.strength_attribute is None
+                or gov.operating_decisions and (gov.mode=="strength" or policy.operating_shift is None)):
             raise ValueError("invalid reviewed governance policy")
         shift = policy.operating_shift
         if shift is not None and (
@@ -358,6 +359,15 @@ def perceived_power(world, state, faction_id, viewer_id, actor_id, action):
         if len(events) == 1:
             rank = policy.offices[spec.office_id].rank if spec.office_id else None
             observed.append((facts["accepted_turn"], rank))
+    from app.services.oae2_governance import history,identity
+    motions,_,closed=history(state)
+    for key,r in closed.items():
+        m=motions[key].motion
+        if (r.faction==faction_id and r.status=="passed"
+                and actor_id in (m.incumbent,m.candidate)
+                and any(e.id==identity(r) and viewer_id in e.known_by_character_ids for e in state.events)):
+            rank=policy.offices[m.office].rank if m.candidate==actor_id else None
+            observed.append((r.turn,rank))
     latest = max(observed, key=lambda item: item[0]) if observed else None
     return {"own_authority": actual["authorized"] if actual is not None else None,
             "own_rank": actual["office_rank"] if actual is not None else None,
