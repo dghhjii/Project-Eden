@@ -1,6 +1,12 @@
 # Project Eden — ACTIVE_WORK
 
-## 2026-12-10 — UI03/04 PLAYABLE ACTIONS CANDIDATE
+## 2026-12-10 — UI03/04 PLAYABLE CANDIDATE / UI05–06 REMAINING
+
+- 用户明确要求 UI 尽可能把**已有玩法变成实际可游玩体验**，后续开发以真实可执行入口为优先；不能只展示底层数据或用自由文本、假按钮冒充结算。UI01/02 的精确复验基线 `b08835e79df0b0d50b740935d56f24e78187f63c`，[CI 48345430615](https://github.com/dghhjii/Project-Eden/actions/runs/48345430615) success。
+- UI03/04 精确前序候选 `56d1167e38bfd596ffa61c7e206e4e1d58d5770b`，[CI 48428392285](https://github.com/dghhjii/Project-Eden/actions/runs/48428392285) API 6 passed / 1 warning、Web success；真实 F8 浏览器覆盖存档、指定35分钟等待、地图移动与结算回执。最新生产候选 `e9e64d109542209ab29cdf7bf6fccfb625018c85`，[CI 48429085156](https://github.com/dghhjii/Project-Eden/actions/runs/48429085156) API 10 passed / 0 failed / 1 warning (2.50s)，Web 定向、typecheck、构建及真实浏览器 product-flow 通过。数字不跨候选累加。最新增量复用 URS 实际表决资格，外部股东/主权持有人可提治理案但不成为经理，现代、朝堂、修仙、校园四题材真实 HTTP 专项通过；已知/全信息的行动权限一致。纯文档交接不改变生产代码。
+- 可操作能力：指定时间、层级地图、规则行动分类/真实审核投入与可能产出、组织经营/治理/任免/分合/继任/邀请/联盟/秘密支持、权益同意签署、关系图及实际回合变化；复用原有机制面板、结构化 token 和 F3/F4 权威链。移动沿用确定性45分钟基线；不伪造距离。菜单最多96个制度入口、128次治理探测，参数受已审核规则约束，不宣称任意数量/投入均可编辑；NPC 意愿与独立同意不保证成功。仍缺连续行动/重大事件中断、完整可调参数与对抗/经济历史呈现，以及 UI05（消息、历史、多人演出）、UI06（存档快照/预设/帮助）的冻结范围。下一步先核实最终 Web 复验，继续补齐这些入口；仅 UI07 整体统一验收，不提前合并 main 或接真实 provider。
+
+## 历史 2026-12-10 — UI03/04 PLAYABLE ACTIONS CANDIDATE
 
 - 用户要求尽可能将既有玩法变成真实可玩体验。UI01/02 精确基线 `b08835e79df0b0d50b740935d56f24e78187f63c`，[CI 48345430615](https://github.com/dghhjii/Project-Eden/actions/runs/48345430615) success。当前增量：独立行动菜单、既有组织管理/治理/权限/关系/权益命令入口、组织创建/分裂参数表单、真实 F3 等待和地图移动（固定45分钟沿现有 fallback，非距离估算）、层级地图与关系网络、已接受回合真实差异报告。只读发现无写入；操作仍走既有回合与权限校验。未全量验收；现有审批、提名/邀请等只显示可提出的请求而不是预测NPC意愿或保证成功。待专项验证及进一步覆盖 UI03–06 的完整冻结范围，不宣称全部玩法完成。
 
