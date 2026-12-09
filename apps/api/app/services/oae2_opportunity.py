@@ -228,6 +228,8 @@ def _score(rule,stocks,ability):
 def _event(world,state,r):
     people={c.id:c.name for c in world.world_bible.characters}
     factions={f.id:f.name for f in world.world_bible.factions}
+    from app.services.oae_organization import policies
+    title=policies(world)[r.faction].opportunities[r.opportunity].title
     text={"start":"发现发展机会并开始筹备","success":"完成发展任务","failure":"发展任务执行失败","cancel":"发展任务因条件变化取消"}[r.stage]
     if r.stage in {"success","failure"}:
         text+="；"+ "、".join(f"{k}{v:+d}" for k,v in r.changes.items() if v)
@@ -235,7 +237,7 @@ def _event(world,state,r):
     event=WorldEventRecord(id=identity(r),turn_index=r.turn,event_type="faction_action",
         actor_ref=EntityRef(kind="character",id=r.actor),target_refs=[EntityRef(kind="faction",id=r.faction)],
         source_action_id=identity(r),participant_character_ids=[r.actor],known_by_character_ids=r.audience,
-        location_id=r.location,summary=f"{people[r.actor]}为{factions[r.faction]}{text}。"[:500],
+        location_id=r.location,summary=f"{people[r.actor]}为{factions[r.faction]}{text}（{title}）。"[:500],
         caused_by_event_ids=[r.project] if r.project and any(e.id==r.project for e in state.events) else [],
         day_index=state.day_index,minute_of_day=state.minute_of_day,world_time=state.world_time,importance=3)
     return event
@@ -317,7 +319,8 @@ def candidate_state(world,previous,state,*,scope):
         r.merit=points
         r.proof=proof
         return _append(world,state,r)
-    if len(active)>=MAX_ACTIVE or len(journal)+len(active)+2>MAX_RECEIPTS:
+    if (len(active)>=MAX_ACTIVE or len(journal)+len(active)+2>MAX_RECEIPTS
+            or len(state.entity_states)+len(active)+2>2000):
         return state,None
     fids=sorted(fid for fid,p in configs.items() if p.opportunities and not retired(state,fid))
     if not fids:
