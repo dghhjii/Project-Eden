@@ -280,7 +280,7 @@ V1 不依赖 Live2D、语音、音乐或视频动画，除非用户另行决定�
 
 ### OAE 1.0 → NPL3 → OAE 2.0 → WCS
 
-OAE 1.0 已正式退出；依次完成 [金手指系统](NPL_3_ARCHITECTURE.md)、[OAE 2.0 动态组织与权力演化](OAE_2_ARCHITECTURE.md)（D01–D05，复用 NPL3 共享底层）、[独立世界构筑升级](WORLD_CONSTRUCTION_STUDIO.md)，各自正式退出后进入下一项。
+OAE 1.0 已正式退出；依次完成 [金手指系统](NPL_3_ARCHITECTURE.md)、[OAE 2.0 动态组织与权力演化](OAE_2_ARCHITECTURE.md)（D01–D09 已正式退出，复用 NPL3 共享底层）、[独立世界构筑升级](WORLD_CONSTRUCTION_STUDIO.md)，各自正式退出后进入下一项。
 
 ### UI 2.0 — 玩家交互系统（WCS 正式验收后）
 
