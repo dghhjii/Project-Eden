@@ -206,7 +206,7 @@ def panel(world,state):
         if pending is not None and owner in pending.source_parent_ids:
             family.append({"template_id":entry[0].ref.id,"remaining_minutes":max(
                 0,pending.conceived_minute+entry[1].gestation_minutes-m.clock(state))})
-    return {"revision":state.turn_index,"available":catalogue(world,state) is not None,
+    return {"revision":state.turn_index,"available":owner is not None and resolve_world_profile(world.world_bible).rule_package is not None,
             "items":items,"family":family,"rewinds":[],
             "disclosure_recipients":[{"id":c.id,"name":c.name} for c in world.world_bible.characters
                 if c.id!=owner and any(p.character_id==c.id and p.location_id==state.current_location_id
