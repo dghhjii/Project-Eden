@@ -69,9 +69,24 @@ def total_money(world,state):
 def runner(offline,monkeypatch,world,saved):
     async def story(*args,**kwargs):
         return OPENING,StateDelta(time_advance_minutes=15),"local-fallback",CacheMetrics()
+    if saved:
+        response=offline.post("/api/worlds/review/compile",json={"prompt":"合成审核集成测试"})
+        assert response.status_code==200,response.text
+        draft=response.json()
+        world.id=draft["world"]["id"]
+        path=f"/api/worlds/review/{draft['draft_id']}"
+        edited=offline.post(path+"/edit",json={"expected_revision_id":draft["revision"]["revision_id"],
+            "world":world.model_dump(mode="json")})
+        assert edited.status_code==200,edited.text
+        confirmed=offline.post(path+"/confirm",json={"expected_revision_id":edited.json()["revision"]["revision_id"],
+            "confirmed":True})
+        assert confirmed.status_code==200,confirmed.text
+        sid=confirmed.json()["session_id"]
+        state=get_session(sid)["world_state"]
+    else:
+        sid=None
+        state=create_initial_world_state(world,OPENING)
     monkeypatch.setattr(api,"direct_story_turn",story)
-    sid=create_session(world,OPENING)["session_id"] if saved else None
-    state=get_session(sid)["world_state"] if saved else create_initial_world_state(world,OPENING)
     def call(action="观察",request_id=None):
         nonlocal state
         body={"player_action":action,"director_preference":"no_intervention"}
