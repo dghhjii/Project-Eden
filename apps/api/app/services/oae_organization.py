@@ -12,6 +12,7 @@ from pydantic import Field, StrictInt, StrictStr, StrictBool
 from app.domain.entities import DomainModel
 from app.services.oae2_governance import GovernancePolicy
 from app.services.oae2_campaign import CampaignPolicy
+from app.services.oae2_opportunity import OpportunityPolicy, MeritPolicy
 
 CONFIG = "eden_oae_organizations"
 Action = Literal["diplomacy", "trade", "intelligence", "sabotage",
@@ -91,6 +92,8 @@ class OrganizationPolicy(DomainModel):
     politics: PoliticalPolicy | None = None
     governance: GovernancePolicy | None = None
     campaign: CampaignPolicy | None = None
+    opportunities: dict[StrictStr, OpportunityPolicy] = Field(default_factory=dict,max_length=8)
+    merit: MeritPolicy | None = None
     # Reviewed goal -> ordered URE capability IDs. Rebound at creation/execution.
     recipe_templates: dict[StrictStr, list[StrictStr] | ReviewedRecipeTemplate] = Field(default_factory=dict, max_length=8)
     governance_intents: dict[StrictStr, GovernanceIntent] = Field(default_factory=dict, max_length=8)
@@ -142,6 +145,17 @@ def policies(world):
                 or campaign.resource is not None and campaign.resource not in faction.resources
                 or campaign.resource is None and campaign.minimum_resource!=0):
             raise ValueError("invalid reviewed political campaign policy")
+        for key,opportunity in policy.opportunities.items():
+            names=set(opportunity.inputs)|set(opportunity.outputs)
+            if (not 1<=len(key)<=64
+                    or sum(l.id==opportunity.location_id for l in world.world_bible.locations)!=1
+                    or not names<=set(faction.resources) or set(opportunity.inputs)&set(opportunity.outputs)
+                    or set(opportunity.values)!=names or set(opportunity.demand)!=set(opportunity.outputs)
+                    or any(not 1<=v<=20 for v in (*opportunity.inputs.values(),*opportunity.outputs.values()))
+                    or any(not 1<=v<=100 for v in opportunity.values.values())
+                    or any(not opportunity.outputs[k]<=v<=100 for k,v in opportunity.demand.items())
+                    or opportunity.ability_attribute is None and opportunity.minimum_ability!=0):
+                raise ValueError("invalid reviewed organization opportunity")
         shift = policy.operating_shift
         if shift is not None and (
                 shift.start_minute + shift.minutes > 1440
@@ -334,7 +348,11 @@ def power_profile(world, state, faction_id, actor_id, action):
                   and r.source_character_id != actor_id)
     from app.services.oae2_membership import active_support,active_alliances
     pledged=active_support(world,state,faction_id)
-    return {"pledged_support_count":len(pledged),
+    from app.services.oae2_opportunity import merit
+    contribution=merit(state,faction_id,actor_id) if policy.merit else 0
+    return {**({"merit":contribution,"earned_influence":max(0,contribution)*policy.merit.reputation_weight}
+               if policy.merit else {}),
+            "pledged_support_count":len(pledged),
             "active_alliance_count":sum(faction_id in pair for pair in active_alliances(world,state)),
             "member": actor_id in members and actor_id in row.member_character_ids,
             "authorized": authority, "office_rank": office.rank if office else None,
@@ -377,7 +395,9 @@ def perceived_power(world, state, faction_id, viewer_id, actor_id, action):
             rank=policy.offices[m.office].rank if m.candidate==actor_id else None
             observed.append((r.turn,rank))
     latest = max(observed, key=lambda item: item[0]) if observed else None
-    return {"own_authority": actual["authorized"] if actual is not None else None,
+    from app.services.oae2_opportunity import merit
+    return {**({"known_merit":merit(state,faction_id,actor_id,viewer=viewer_id)} if policy.merit else {}),
+            "own_authority": actual["authorized"] if actual is not None else None,
             "own_rank": actual["office_rank"] if actual is not None else None,
             "last_known_rank": latest[1] if latest else None,
             "last_known_turn": latest[0] if latest else None,
