@@ -1,5 +1,11 @@
 # Project Eden — ACTIVE_WORK
 
+## 2026-12-09 — OAE2 D02 TARGETED_ACCEPTED / D03 READY
+- 接续唯一分支 `oae2/dynamic-organizations-20261209`，D01 起点 `b6a1768e5cabbf5389ab35c81bd541c1b204dd08`。D02 源码/测试/工作流最终候选 `689232e9f5972777cac5268caae9ce5c0da1935a`，此后仅文档。以实际远端 HEAD 为准。
+- D02：审核 RootPolicy.membership；NPC 自主邀请、独立接受/拒绝、重复邀请和拒绝冷却、真实加入/退出/多重成员/倒戈撤职、外部或成员秘密支持/撤回、双边临时联盟与解盟/到期。D01/D02 按时间顺序统一重放成员/职位变化；复用 FactionState、现有 F6 有向关系、F3/F4/SQLite。支持与制度权限分离；power_profile 新增真实支持和联盟数，玩家仅获本人知情记录。每接受回合最多一项组织结构或社会操作、最多8待回应提议/128社会回执；固定 N03 及 NPL3 交易代表绑定保守保护；动态负责人离职需先交接。旧世界默认不启用新政策；WCS/UI2 后续完善。
+- [CI 48237410288](https://github.com/dghhjii/Project-Eden/actions/runs/48237410288)，`d6adb297a025486e394e259b6623c6b9335bb473`，38 passed/0 failed/1 warning，9.36s，四题材 saved/ephemeral HTTP 和 D01/旧 OAE/实际订单直接回归。最终 [CI 48237674762](https://github.com/dghhjii/Project-Eden/actions/runs/48237674762)，`689232e9f5972777cac5268caae9ce5c0da1935a`，6 passed/0 failed/11 deselected/1 warning，2.68s：无玩家组织命令的 NPC 对 NPC 邀请→独立接受真实两回合（saved/ephemeral），外部支持与拒绝冷却等；各精确 SHA 分开记录，不累加。
+- 详见 docs/OAE_2_ARCHITECTURE.md §7。下一唯一动作 D03 通用权力与利益竞争：使用既有支持、职权、资源、个人实力、知情、目标与风险，复用 URE 竞争与既有 OAE 效用；不要重做 D01/D02 或抢先 D04/D05。未跑全量、未接真实 provider/真实存档、未合并 main；完整 OAE2 才统一验收。
+
 ## 2026-12-09 — OAE2 D01 TARGETED_ACCEPTED / D02 READY
 - 用户批准 OAE2 强化朝堂式政治博弈，企业、社团、宗门等同一机制；要求本轮一次完成 D01，中途不停止报告。唯一分支 `oae2/dynamic-organizations-20261209`，main 基线 `03f8cec44981abdf40ebacc38630d72f97451a73`；源码/测试/工作流最终候选 `5c1f11d2987ba64406411fff2f0597f77f0394e3`，其后仅文档。以远端 HEAD 为准。
 - D01：稳定运行时组织 ID、正式/非正式类型、父子组织、实际创建/分裂/合并/解散/继承、现有成员/资源/权限与持久化消费者；F4 本地自主候选、独立同意、知情隔离、原子资源转移、退出身份保留与撤权。复用 NPL3/F1/FactionState/F3/F4/SQLite，不建第二账本。静态根可分裂；合并、解散、继承作用于动态组织。固定交易方等不可重绑定引用阻断结构变化而非擅自转移义务；上限16运行时组织（含退出）、64回执、50势力行、每回合一次生命周期。
