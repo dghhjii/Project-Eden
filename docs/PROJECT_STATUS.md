@@ -2,7 +2,11 @@
 
 2026-12-09 最新用户决定：F11 → OAE 1.0 → NPL 3.0 → OAE 2.0 → OAE 2.1 → AME → URS → 世界构筑升级（WCS）→ UI 2.0 → F10。各项功能依次开发并正式退出；F10仍为全部功能完成后的最终真实模型验收，不是新增功能开发。此前冲突排期均为历史。
 
-F11、OAE1、NPL3、OAE2、OAE2.1、AME、URS 均已正式有界退出。当前下一唯一阶段：世界构筑升级 WCS，尚未开始。既有正式验收记录保持原证据。
+F11、OAE1、NPL3、OAE2、OAE2.1、AME、URS、WCS 均已正式有界退出。当前下一唯一阶段：UI 2.0，尚未开始。既有正式验收记录保持原证据。
+
+## WCS — GITHUB_ACCEPTED / COMPLETED（2026-12-09）
+
+WCS01–04 已正式有界退出：[PR #325](https://github.com/dghhjii/Project-Eden/pull/325) 合并提交 `1bc837c80a8ee6d4a23c1749409e8be22fd2ecd1`；冻结 head `1e28bd6eb98718bb2fdbc246efef5cfb1a64c912`，原 main `40840caa0912ed26d683221bce2f36004613f9ef`，实际测试快照 `91767050a138e535c39746967674b7acb1b0c958`。compare 核实 head→测试快照及 head→实际合并无文件差异。[CI 48313911255](https://github.com/dghhjii/Project-Eden/actions/runs/48313911255) 三任务 success；API job 148338075720：5365 passed / 0 failed / 3 skipped / 81 warnings，693.89s；Web job 148338075457：43 passed / 0 failed，含五题材真实浏览器构筑确认；Windows job 148338074798 success。初验 CI 48309390086 的 10 项失败均已修复：v14 版本断言和新增空字段破坏旧世界审计摘要，修复保留非空字段完整性绑定与原历史审计验证；专项 CI 48313896689 56 passed（不累加）。合并与后续纯文档使用 [skip ci]，不重复全量。边界：真实 provider 质量/实际账单留 F10，API 重启后未确认手动修订受 F5 内存工作区限制；没有真实玩家存档或真实 provider。下一唯一阶段 UI2，尚未开始。
 
 ## URS — GITHUB_ACCEPTED / COMPLETED（2026-12-09）
 
