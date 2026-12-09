@@ -138,6 +138,64 @@ test("NPL3 live browser: design, auto-action, scoped persona, pause, reload and 
     assert.equal(replayed.world_state.turn_index,anchorBefore.world_state.turn_index+1);
     assert.equal(replayed.world_state.entity_attributes["character:hero"].skill,1);
     assert.deepEqual((await read(path)).world_state,replayed.world_state);
+
+    // The real F5 revision/confirmation path configures the NPC loop.
+    // No hidden automatic save or fabricated backend response.
+    await page.close();
+    page=await browser.newPage();
+    const initialSessions=(await read("/api/sessions")).sessions.length;
+    await page.goto(url);
+    await page.locator(".nav-cta").click();
+    await page.getByRole("textbox").first().fill("合成轮回世界测试");
+    await page.getByRole("button",{name:/构筑世界档案/}).click();
+    await page.getByRole("heading",{name:"待审核 · 第 1 版"}).waitFor();
+    await page.getByText("NPC 轮回与记忆继承",{exact:true}).click();
+    await page.getByLabel("轮回能力持有人").selectOption("mira");
+    await page.getByLabel("自动重置条件").selectOption("elapsed");
+    await page.getByLabel("轮回间隔（游戏分钟）").fill("15");
+    await page.getByLabel("最大轮回次数").fill("1");
+    const [edited]=await Promise.all([
+      page.waitForResponse(r=>r.url().endsWith("/edit")&&r.request().method()==="POST"),
+      page.getByRole("button",{name:"生成轮回配置修订版（不开始游戏）"}).click()]);
+    assert.equal(edited.status(),200,await edited.text());
+    const reviewed=await edited.json();
+    assert.equal(reviewed.revision.origin,"manual_edit");
+    const policy=reviewed.world.world_bible.entities.find(e=>e.ref.kind==="rewind_policy"&&e.components.eden_npl3_rewind_policy?.data.reset_trigger);
+    assert.deepEqual(policy.components.eden_npl3_rewind_policy.data.memory_keepers,["mira"]);
+    assert.equal((await read("/api/sessions")).sessions.length,initialSessions);
+    await page.getByRole("heading",{name:"待审核 · 第 2 版"}).waitFor();
+    const [confirmation]=await Promise.all([
+      page.waitForResponse(r=>r.url().endsWith("/confirm")&&r.request().method()==="POST"),
+      page.getByRole("button",{name:/确认第 2 版并创建新存档/}).click()]);
+    assert.equal(confirmation.status(),200,await confirmation.text());
+    const created=await confirmation.json();
+    const loopPath="/api/sessions/"+created.session_id;
+    const opening=await read(loopPath);
+    await page.getByText("本机自动存档已开启",{exact:true}).waitFor();
+    await page.getByRole("textbox",{name:"输入自己的行动"}).fill("练习");
+    const [reset]=await Promise.all([
+      page.waitForResponse(r=>r.url().endsWith(loopPath+"/turns")&&r.request().method()==="POST"),
+      page.getByRole("button",{name:"提交行动"}).click()]);
+    assert.equal(reset.status(),200,await reset.text());
+    const restored=await reset.json();
+    assert.equal(restored.turn_index,0);
+    assert.deepEqual(restored.rewind_history,opening.history);
+    assert.deepEqual(restored.world_state.entity_attributes,opening.world_state.entity_attributes);
+    const archive=restored.world_state.entity_states.find(row=>row.components.eden_npl3_loop_memory).components.eden_npl3_loop_memory.data;
+    assert.deepEqual(Object.keys(archive.by_owner),["mira"]);
+    assert.ok(archive.by_owner.mira.length);
+    assert.deepEqual((await read(loopPath)).world_state,restored.world_state);
+    // After exhaustion, the next browser turn advances normally rather than
+    // being rejected by a stale client revision or an abandoned action ID.
+    await page.getByRole("textbox",{name:"输入自己的行动"}).fill("练习");
+    const [normal]=await Promise.all([
+      page.waitForResponse(r=>r.url().endsWith(loopPath+"/turns")&&r.request().method()==="POST"),
+      page.getByRole("button",{name:"提交行动"}).click()]);
+    assert.equal(normal.status(),200,await normal.text());
+    const next=await normal.json();
+    assert.equal(next.turn_index,1);
+    assert.equal(next.world_state.entity_attributes["character:hero"].skill,1);
+    assert.deepEqual((await read(loopPath)).world_state,next.world_state);
   }catch(error){
     throw new Error("NPL3 browser flow failed: "+error.stack+"\nBackend output:\n"+output);
   }finally{
