@@ -122,3 +122,62 @@ def test_actual_http_autonomous_rivalry(offline,monkeypatch,saved):
     assert row(after,"guild").influence+row(after,"rival").influence==100
     if saved:
         assert get_session(sid)["world_state"]==after
+
+
+def test_secret_dual_support_is_neutral_in_actual_power_but_not_leaked():
+    from app.services.oae2_lifecycle import CONFIG as LIFE
+    from test_oae2_membership import social
+    world,state=case()
+    orgs=world.world_bible.mechanics[CONFIG]["organizations"]
+    roots=world.world_bible.mechanics[LIFE]["roots"]
+    roots["guild"]["membership"]={"autonomous":False}
+    roots["rival"]={"autonomous":False,"membership":{"autonomous":False}}
+    for p in orgs.values():
+        p["offices"]["manager"]["actions"].append("internal_reform")
+        p["politics"]["weights"]={"influence":10,"support":1}
+    # Both commitments are actual, separate accepted D02 receipts.
+    one=social(world,state,"组织关系 支持 guild")
+    base=primary(world,one,15)
+    p,=proposals_for(world,one,base)
+    assert actual_power(world,base,p)==(511,501)
+    two=social(world,one,"组织关系 支持 rival")
+    base2=primary(world,two,15)
+    q,=proposals_for(world,two,base2)
+    assert actual_power(world,base2,q)==(501,501)
+    assert p.score==q.score  # Mira does not know the private rival pledge.
+
+
+def test_zero_influence_dynamic_faction_can_risk_cohesion_and_win_or_lose():
+    from app.services.oae2_lifecycle import records
+    from test_oae2_lifecycle import player
+    world,state=case()
+    org=world.world_bible.mechanics[CONFIG]["organizations"]["guild"]
+    org["offices"]["manager"]["actions"].append("internal_reform")
+    org["politics"]["weights"]={"authority":10}
+    other=world.world_bible.mechanics[CONFIG]["organizations"]["rival"]
+    other["politics"]["weights"]={"authority":10}
+    # Founder and Mira have independent consent, then Mira leads the split.
+    state.npc_relationships.append(NPCRelationshipRecord(source_character_id="mira",
+        target_character_id="hero",trust=80,respect=80))
+    state=player(world,state,"组织演化 分裂 guild faction 新派系 mira")
+    fid=records(state)[-1].target
+    assert row(state,fid).influence==0
+    baseline=primary(world,state,15)
+    proposal,=proposals_for(world,state,baseline)
+    assert proposal.source==fid and proposal.actor=="mira"
+    outcomes=set()
+    for i in range(24):
+        after,event=StateTransitionService.apply_oae2_politics(world,state,baseline,proposal,
+            scope=("saved","synthetic-"+str(i)))
+        assert event is not None
+        assert row(after,fid).influence+row(after,"rival").influence==50
+        if row(after,fid).influence:
+            outcomes.add("win")
+            assert row(after,fid).influence==2 and row(after,fid).cohesion==50
+        else:
+            outcomes.add("loss")
+            assert row(after,fid).cohesion==48
+        assert total(after)==total(baseline)
+        if len(outcomes)==2:
+            break
+    assert outcomes=={"win","loss"}
