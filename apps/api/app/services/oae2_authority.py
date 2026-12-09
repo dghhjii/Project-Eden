@@ -182,8 +182,16 @@ def _commit(configs,fid,action,kind,issuer_faction,issuer_office,recipient_offic
         if (control is None or not control.delegable or issuer_faction!=fid
                 or control.office!=issuer_office or issuer_office==recipient_office):
             raise ValueError("invalid reviewed exclusive delegation")
+        issuer=p.offices[issuer_office]
+        own=issuer.jurisdictions.get(action)
+        scope=recipient.jurisdictions.get(action)
+        if own and (own.approver_office is not None or own.targets is not None and
+                (scope is None or scope.targets is None or not set(scope.targets)<=set(own.targets))
+                or own.debit_limits is not None and (scope is None or scope.debit_limits is None
+                    or any(v>own.debit_limits.get(k,0) for k,v in scope.debit_limits.items()))):
+            raise ValueError("delegation cannot expand authority")
         term=control.delegate_minutes
-        material=[control.model_dump(mode="json"),recipient.model_dump(mode="json")]
+        material=[control.model_dump(mode="json"),issuer.model_dump(mode="json"),recipient.model_dump(mode="json")]
     else:
         scope=recipient.jurisdictions.get(action)
         if (scope is None or scope.approver_office!=issuer_office
@@ -200,8 +208,33 @@ def _live(world,state,configs,r):
         return False
     try:
         expected,_=_commit(configs,r.faction,r.action,r.kind,r.issuer_faction,r.issuer_office,r.recipient_office)
-        return (expected==r.configuration and _office(world,state,r.faction,r.recipient)==r.recipient_office
-                and _office(world,state,r.issuer_faction,r.issuer)==r.issuer_office)
+        if not (expected==r.configuration and _office(world,state,r.faction,r.recipient)==r.recipient_office
+                and _office(world,state,r.issuer_faction,r.issuer)==r.issuer_office):
+            return False
+        # A departure or accepted office change permanently invalidates the
+        # old grant, even if the person is later restored to the same title.
+        from app.services.oae2_governance import office_changes
+        from app.services.oae2_membership import membership_changes
+        from app.services.oae2_lifecycle import records as lifecycle_records
+        parties={(r.faction,r.recipient),(r.issuer_faction,r.issuer)}
+        if any(t>r.turn and any((f,a) in parties for a in (m.incumbent,m.candidate) if a)
+               for t,f,m in office_changes(state)):
+            return False
+        if any(t>r.turn and (f,a) in parties for t,f,a,_ in membership_changes(state)):
+            return False
+        if any(x.turn>r.turn and x.operation!="create" and
+               any((f,a) in parties for f in (x.source,x.target) for a in x.members)
+               for x in lifecycle_records(state)):
+            return False
+        from app.services import npl_social_information as n03
+        for e in n03.definitions(world):
+            _,spec,fp=n03.config_for(world,e.ref.storage_key)
+            if ((spec.faction_id,spec.target_id) in parties
+                    and spec.operation in {"membership_change","authority_change"}):
+                row=n03._row(world,state,e,fp)
+                if row is not None and row.components[n03.STATE].data["accepted_turn"]>r.turn:
+                    return False
+        return True
     except (ValueError,TypeError,KeyError):
         return False
 
@@ -309,7 +342,7 @@ def control_profile(world,state,fid,actor,action):
             chain=p.offices[oid].reports_to
             while chain is not None:
                 if chain==offices[actor] or responsible==actor and chain==p.institution.controls.get(action,Control(office=offices[actor])).office:
-                    if _trust(state,other,actor)>=0:
+                    if _trust(state,other,actor)>0:
                         subordinates.append(other)
                     break
                 chain=p.offices[chain].reports_to
@@ -399,7 +432,8 @@ def settle(world,state,actor,command):
     from app.services.oae_operations import append_receipt
     world=project_world(world,state)
     journal=records(state)
-    if (len(journal)>=MAX_RECORDS or any(r.turn==state.turn_index for r in journal)
+    if (any(e.turn_index==state.turn_index and e.id.startswith(("oae2-life-","oae2-social-","oae2-gov-","oae2-campaign-")) for e in state.events)
+            or len(journal)>=MAX_RECORDS or any(r.turn==state.turn_index for r in journal)
             or len(state.entity_states)>=2000):
         raise ValueError("authority journal capacity")
     r=_grant(world,state,actor,*command)
