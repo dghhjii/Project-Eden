@@ -47,7 +47,7 @@ class Charge(BaseModel):
     input_ceiling: int=Field(ge=1)
     output_ceiling: int=Field(ge=1)
     reserved: int=Field(ge=0,le=LIMIT)
-    charged: int=Field(ge=0)=0
+    charged: int=Field(default=0,ge=0)
     input_tokens: int|None=Field(default=None,ge=0)
     output_tokens: int|None=Field(default=None,ge=0)
     source: Literal["reserved","reported_usage","conservative_reserve"]="reserved"
