@@ -296,7 +296,7 @@ def _action(world,previous,state,*,scope):
                 continue
             stage="won" if resolution.status=="passed" else "lost"
             return _append(world,state,make(first,key,stage,evidence=result_id),run)
-    if any(e.turn_index==state.turn_index and e.id.startswith(("oae2-life-","oae2-social-","oae2-gov-","oae2-politics-",PREFIX))
+    if any(e.turn_index==state.turn_index and e.id.startswith(("oae2-life-","oae2-social-","oae2-gov-","oae2-politics-","oae2-authority-",PREFIX))
            for e in state.events):
         return state,None
     for key,run in sorted(active.items(),key=lambda x:(x[1][-1].turn,x[0])):
