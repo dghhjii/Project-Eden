@@ -304,6 +304,61 @@ def project_world(world,state):
     return projected
 
 
+def _validate_delayed_evidence(world,state,entry,record,*,terminal,born=False):
+    entity,spec,fp=entry
+    parents={p.parent_id for p in spec.parents}
+    if (not spec.gestation_minutes or len(parents)!=2 or set(record.source_parent_ids)!=parents
+            or spec.owner_id not in parents or not record.source_event_id or not record.source_action_id
+            or not record.source_rule_id or not record.source_mechanism_id
+            or record.event_id!=_event_id(world,entity,record.receipt)):
+        raise ValueError("invalid delayed family identity")
+    from app.services.world_profile import resolve_world_profile
+    package=resolve_world_profile(world.world_bible).rule_package
+    rule=package.actions.get(record.source_rule_id) if package else None
+    if (rule is None or not rule.requires_target or not rule.same_location
+            or sum(c.role=="target" and c.attribute=="family_consent" and c.op=="eq"
+                   and c.value is True for c in rule.conditions)!=1):
+        raise ValueError("delayed family source rule not reviewed")
+    def retained(event_id,turn):
+        hits=[e for e in state.events if e.id==event_id]
+        if not hits and len(state.events)==200 and turn<state.turn_index:
+            return None
+        if len(hits)!=1 or hits[0].turn_index!=turn:
+            raise ValueError("delayed family receipt missing or wrong turn")
+        return hits[0]
+    source=retained(record.source_event_id,record.conceived_turn)
+    partner=next(iter(parents-{spec.owner_id}))
+    if source is not None and (source.event_type!="rule_action"
+            or source.actor_ref!=EntityRef(kind="character",id=spec.owner_id)
+            or source.source_action_id!=record.source_action_id
+            or EntityRef(kind="character",id=partner) not in source.target_refs
+            or source.location_id is None
+            or (source.day_index-1)*1440+source.minute_of_day>record.conceived_minute):
+        raise ValueError("delayed family source receipt mismatch")
+    mechanism=retained(record.receipt,record.conceived_turn)
+    if mechanism is not None and (mechanism.actor_ref!=EntityRef(kind="custom_mechanism",id=record.source_mechanism_id)
+            or mechanism.source_action_id!=record.receipt
+            or mechanism.known_by_character_ids!=[spec.owner_id]
+            or EntityRef(kind="character",id=spec.owner_id) not in mechanism.target_refs
+            or (mechanism.day_index-1)*1440+mechanism.minute_of_day!=record.conceived_minute
+            or source is not None and source.id not in mechanism.caused_by_event_ids):
+        raise ValueError("delayed family mechanism receipt mismatch")
+    if terminal:
+        event=retained(record.event_id,record.turn)
+        expected_known=[spec.owner_id,partner,*([c.id for c in spec.characters] if born else [])]
+        targets=[EntityRef(kind="character",id=p) for p in record.source_parent_ids]
+        if born:
+            targets.extend(EntityRef(kind="character",id=c.id) for c in spec.characters)
+        if event is not None and (event.actor_ref!=entity.ref or event.event_type!="story_event"
+                or event.source_action_id!=record.event_id or event.known_by_character_ids!=expected_known
+                or event.target_refs!=targets
+                or (event.day_index-1)*1440+event.minute_of_day!=record.activated_minute
+                or source is not None and source.id not in event.caused_by_event_ids):
+            raise ValueError("delayed family terminal receipt mismatch")
+    elif any(e.id==record.event_id for e in state.events):
+        raise ValueError("pending family cannot claim delivery receipt")
+
+
 def validate_snapshot(world,state):
     available=templates(world)
     if not available:
@@ -558,8 +613,29 @@ def activate(world,state,owner,step,identity,*,receipt=None,mechanism_id=None):
     record=Activation(fingerprint=fp,turn=state.turn_index,activated_minute=clock(state),receipt=identity,event_id=event_id,
         source_event_id=source_event_id,source_rule_id=source_rule_id,source_action_id=source_action_id,
         source_mechanism_id=source_mechanism_id,source_parent_ids=source_parent_ids)
-    state.entity_states.append(EntityState(ref=entity.ref,components={STATE:ComponentInstance(
-        type_id=STATE,data=record.model_dump(mode="json"))}))
+    if spec.gestation_minutes:
+        for other in templates(world).values():
+            pending=_stage_record(state,other,PENDING)
+            if pending is not None and set(pending.source_parent_ids)&set(source_parent_ids):
+                raise ValueError("a reviewed parent is already awaiting delivery")
+        record=record.model_copy(update={"conceived_turn":state.turn_index,"conceived_minute":clock(state)})
+        _write_stage(state,entity,record,PENDING)
+        return f"家庭生育计划已受理；预计在{spec.gestation_minutes}游戏分钟后结算。"
+    return _materialize(world,state,(entity,spec,fp),record,
+        receipt.location_id if source_event_id else owner_location)
+
+
+def _materialize(world,state,entry,record,location):
+    from app.services.state_transition import _ensure_entity_attributes,resolve_npc_presence
+    from app.services.world_profile import resolve_world_profile
+    from app.services.oae_operations import append_receipt
+    from app.services.oae_organization import policies,organization_roster
+    entity,spec,fp=entry
+    owner=spec.owner_id
+    event_id=record.event_id
+    source_parent_ids=record.source_parent_ids
+    source_event_id=record.source_event_id
+    _write_stage(state,entity,record,STATE)
     projected=project_world(world,state)
     _ensure_entity_attributes(state,projected,resolve_world_profile(projected.world_bible).rule_package)
     if spec.faction:
@@ -575,7 +651,7 @@ def activate(world,state,owner,step,identity,*,receipt=None,mechanism_id=None):
     for actor in spec.characters:
         state.npc_goals.extend(NPCGoalRecord(character_id=actor.id,goal_id=g.id,
             last_event_id=event_id,last_updated_turn=state.turn_index) for g in actor.goals)
-    state.npc_presence=resolve_npc_presence(projected,state.day_index,state.minute_of_day,state.npc_travel)
+    state.npc_presence=resolve_npc_presence(projected,state.day_index,state.minute_of_day,state.npc_travel,life_state=state)
     parents=[EntityRef(kind="character",id=p) for p in source_parent_ids]
     child_refs=[EntityRef(kind="character",id=c.id) for c in spec.characters]
     event=WorldEventRecord(id=event_id,turn_index=state.turn_index,event_type="story_event",
@@ -585,8 +661,8 @@ def activate(world,state,owner,step,identity,*,receipt=None,mechanism_id=None):
             (("factions","faction"),("locations","location")) for p in _profiles(spec)[key]]],
         participant_character_ids=[*source_parent_ids,*[c.id for c in spec.characters]],
         known_by_character_ids=[owner,*[p for p in source_parent_ids if p!=owner],*[c.id for c in spec.characters]],
-        caused_by_event_ids=[source_event_id] if source_event_id else [],
-        source_action_id=event_id,location_id=receipt.location_id if source_event_id else owner_location,
+        caused_by_event_ids=[source_event_id] if source_event_id and any(e.id==source_event_id for e in state.events) else [],
+        source_action_id=event_id,location_id=location,
         day_index=state.day_index,minute_of_day=state.minute_of_day,world_time=state.world_time)
     append_receipt(state,event)
     from app.services.npl3_mechanism import digest
@@ -598,6 +674,44 @@ def activate(world,state,owner,step,identity,*,receipt=None,mechanism_id=None):
             goal_character_id=task.actor_id,goal_id=task.goal_id,location_id=task.location_id,
             related_event_ids=[event_id],created_turn=state.turn_index,updated_turn=state.turn_index))
     return event.summary
+
+
+def resolve_pending(world,previous,state):
+    """F3-owned deterministic lifecycle, triggered only by accepted clock advance."""
+    from app.services.opportunity_rules import clock
+    from app.services.npl3_life import dead
+    from app.services.oae_operations import append_receipt
+    if state.turn_index!=previous.turn_index+1 or not 0<clock(state)-clock(previous)<=720:
+        return state
+    candidates=[]
+    for entry in templates(world).values():
+        record=_stage_record(state,entry,PENDING)
+        if record is None or record.conceived_turn>=state.turn_index:
+            continue
+        cancelled=any(dead(world,state,parent) for parent in record.source_parent_ids)
+        if cancelled or clock(state)>=record.conceived_minute+entry[1].gestation_minutes:
+            candidates.append((entry,record,cancelled))
+    if not candidates:
+        return state
+    result=state.model_copy(deep=True)
+    for entry,record,cancelled in candidates:
+        entity,spec,fp=entry
+        terminal=record.model_copy(update={"turn":state.turn_index,"activated_minute":clock(state)})
+        # Parent owner is the actual player for the reviewed family action.
+        location=result.current_location_id
+        if not cancelled:
+            _materialize(world,result,entry,terminal,location)
+            continue
+        _write_stage(result,entity,terminal,CANCELLED)
+        parents=record.source_parent_ids
+        cause=[record.source_event_id] if any(e.id==record.source_event_id for e in result.events) else []
+        append_receipt(result,WorldEventRecord(id=terminal.event_id,turn_index=result.turn_index,
+            event_type="story_event",summary="家庭生育计划终止：已审核生命状态不再满足条件。",
+            actor_ref=entity.ref,target_refs=[EntityRef(kind="character",id=p) for p in parents],
+            known_by_character_ids=[spec.owner_id,*[p for p in parents if p!=spec.owner_id]],
+            participant_character_ids=parents,caused_by_event_ids=cause,source_action_id=terminal.event_id,
+            location_id=location,day_index=result.day_index,minute_of_day=result.minute_of_day,world_time=result.world_time))
+    return result
 
 
 def birth_minute(world,state,actor_id):
