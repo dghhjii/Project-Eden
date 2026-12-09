@@ -1,5 +1,10 @@
 # Project Eden — ACTIVE_WORK
 
+## 2026-12-09 — NPL3-04 BROWSER FOLLOW-UP
+- 初次浏览器 [CI 48207188082](https://github.com/dghhjii/Project-Eden/actions/runs/48207188082)，候选 `7c0f10cf67f3b551efa659a94ccff77522d2ac32`，在表现方式 select 的精确可访问名称定位超时，0通过1失败，尚未执行完整流程。
+- 已为操作/表现方式/语气/知情范围 select 添加显式 aria-label，生产 UI 提交 `86e4a44f43ced2c6442b2f0f0bb11b7071338bd8`；新浏览器候选 `6a3a53a1fb1bfbc245640cc554f23f775aeab447`，[CI 48207540124](https://github.com/dghhjii/Project-Eden/actions/runs/48207540124) 已启动，仅新增浏览器场景；截至本次交接未确认最终结果。不能称浏览器验收通过。先查这一运行结果，修复实际失败后继续 E01–E20 证据收口，不做全量。
+- 其余已验证 E19/G10 生产后端结果仍按下文精确 SHA；NPL3-04 未退出，无主分支合并。
+
 ## 2026-12-09 — NPL3-04 IN_PROGRESS / E19 AND G10 TARGETED_ACCEPTED
 - 用户继续开发，仍仅 NPL3 整体完成时全量。唯一分支 `npl3/custom-mechanisms-20261208`。本次完成 E19 普通行动自动候选与 G10 玩家可见表现/知情范围；最后生产/类型/专项候选 `ef2863f2e8e5922f509005f73399968640612879`，新增浏览器候选 `7c0f10cf67f3b551efa659a94ccff77522d2ac32`，后续仅文档。以实际远端 HEAD 为准。
 - E19：`automation`、`auto_rule_ids` 1–8个有序普通规则，明确使用时选择当前 F8 合法行动（含实际能力门禁），经过普通 F2/F3 回合真实时间/成本/效果/回执/保存；首选不可用按顺序换项，实际失败也按一次已结算行动记账。禁止目标、高影响、专用晋升/剧情组合/对抗，暂停、无候选、耗尽次数拒绝。每次自动行动均由玩家显式触发，不后台无限挂机。首验8通过1失败因测试夹具超既有20总效果门槛，修正夹具不放松生产门槛；[CI 48206337469](https://github.com/dghhjii/Project-Eden/actions/runs/48206337469) `8cf41edc48cd215837ad8739574f77b045a1610d` 10通过0失败1警告2.70s。
