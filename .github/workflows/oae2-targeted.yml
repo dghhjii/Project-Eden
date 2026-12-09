@@ -10,7 +10,7 @@ concurrency:
   group: oae2-targeted-${{ github.ref }}
   cancel-in-progress: false
 jobs:
-  d01:
+  d03:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     defaults:
@@ -27,8 +27,8 @@ jobs:
           cache: pip
           cache-dependency-path: apps/api/requirements.txt
       - run: python -m pip install -r requirements.txt
-      - name: D02 final autonomous recruitment and refusal safeguards
+      - name: D03 influence contests, replay and direct OAE regressions
         run: |
           git rev-parse HEAD
-          export EDEN_DATABASE_PATH="$RUNNER_TEMP/eden-oae2-d01.sqlite3"
-          python -m pytest tests/test_oae2_membership.py -k 'autonomous_npc_to_npc or outsider_support or autonomous_inviter or private_support or refusal_then' -q -ra --durations=5
+          export EDEN_DATABASE_PATH="$RUNNER_TEMP/eden-oae2-d03.sqlite3"
+          python -m pytest tests/test_oae2_politics.py tests/test_oae2_membership.py tests/test_oae2_lifecycle.py tests/test_oae_organization.py tests/test_oae_operations.py -q -ra --durations=5
