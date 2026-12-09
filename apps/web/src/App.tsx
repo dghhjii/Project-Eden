@@ -328,6 +328,8 @@ export default function App() {
       return;
     }
     if (structuredRetry && option !== structuredRetry) return;
+    const pendingRaw=pendingSavedTurnRef.current;
+    if(pendingRaw&&!pendingRaw.selection&&pendingRaw.action!==action){setError("上次行动结果尚未确认。请先重试同一行动或重新载入存档。");return;}
     if (option && (!worldState || (option !== structuredRetry &&
         !currentOptions?.includes(option) && !currentCohortPromotions?.includes(option) &&
         currentRecipe?.metadata.recipeOffer?.option !== option))) return;
@@ -444,6 +446,7 @@ export default function App() {
       } else {
         // A network failure does not prove that the server did not commit.
         // Retain the pending ID for another submission of this exact action.
+        if (!option&&sessionId&&actionError instanceof SavedTurnRequestError&&actionError.status>=400&&actionError.status<500&&!actionError.reloadRequired) pendingSavedTurnRef.current=null;
         if (option) {
           if (actionError instanceof SavedTurnRequestError && actionError.status >= 400 && actionError.status < 500) {
             setStructuredRetry(null);
@@ -548,6 +551,7 @@ export default function App() {
         setDirectorStyle={setDirectorStyle}
         directorStyleEnabled={ephemeralMode !== "offline"}
         preferenceLocked={pendingSavedTurnRef.current !== null}
+        pendingRawAction={pendingSavedTurnRef.current&&!pendingSavedTurnRef.current.selection?pendingSavedTurnRef.current.action:null}
         lastReceipt={lastReceipt?.world===world&&lastReceipt.after===worldState?lastReceipt:null}
         options={currentOptions ?? []}
         cohortPromotions={currentCohortPromotions ?? []}
@@ -1560,6 +1564,7 @@ interface GameViewProps {
   setDirectorStyle: (value: DirectorStyle) => void;
   directorStyleEnabled: boolean;
   preferenceLocked: boolean;
+  pendingRawAction:string|null;
   options: StructuredActionOption[];
   lastReceipt:Receipt|null;
   cohortPromotions: StructuredActionOption[];
@@ -1746,6 +1751,7 @@ function GameView(props: GameViewProps) {
               <button type="submit" disabled={props.busy || !!props.structuredRetry || !props.playerInput.trim()} aria-label="提交行动">{props.busy ? "…" : "↑"}</button>
             </form>
             {props.error && <p className="form-error save-error" role="alert">{props.error}</p>}
+            {props.pendingRawAction&&!props.busy&&<button type="button" className="choice-button" onClick={()=>void props.onAction(props.pendingRawAction!)}>重试未确认行动：{props.pendingRawAction}</button>}
           </div>
         </section>
         <div className="game-bottomline"><span>静态立绘 / AI 剧情演出</span><span>{props.busy ? "剧情导演正在思考" : "你的选择将决定接下来的故事"}</span><span>伊甸原型 0.1</span></div>

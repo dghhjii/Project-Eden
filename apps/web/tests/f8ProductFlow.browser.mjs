@@ -173,6 +173,18 @@ test("F8 live browser: import, review, play, feedback, save and restore", { time
     await page.locator(".world-state-location").getByText("档案馆", { exact: true }).waitFor();
     await page.locator(".world-state-metrics").getByText("2 处", { exact: true }).waitFor();
     assert.equal((await read(sessionPath)).turn_count, 4);
+    await page.getByRole("button",{name:"主动行动",exact:true}).click();
+    await page.getByLabel("等待分钟数").fill("35");
+    const fifth=await clickTurn(page.getByRole("button",{name:"等待",exact:true}),5);
+    assert.equal((fifth.world_state.day_index-fourth.world_state.day_index)*1440+fifth.world_state.minute_of_day-fourth.world_state.minute_of_day,35);
+    await page.locator(".ui-turn-receipt summary").click();
+    await page.locator(".ui-turn-receipt").getByText("35 分钟",{exact:true}).waitFor();
+    await page.getByRole("button",{name:"世界地图",exact:true}).click();
+    const travel=page.locator(".ui-map-travel").filter({hasText:"港口"});
+    await travel.waitFor();
+    const sixth=await clickTurn(travel,6);
+    assert.equal(sixth.world_state.current_location_id,"harbor");
+    assert.equal((await read(sessionPath)).turn_count,6);
   } catch (error) {
     throw new Error("Live F8 browser flow failed: " + error.stack + "\nBackend output:\n" + output);
   } finally {
