@@ -123,6 +123,8 @@ def settle_command(world, state, command):
     participants = [player]
     causes = []
     if action in {"暂停", "恢复"}:
+        if policy.governance and policy.governance.operating_decisions:
+            raise ValueError("该经营决策必须由治理议案批准。")
         if policy.operating_shift is None:
             raise ValueError("该组织没有审核经营班次。")
         if action == "暂停":
@@ -196,8 +198,22 @@ def command_choices(world, state, *, faction_id=None):
         actions = ["查看"]
         if faction_id is not None and view["can_manage"]:
             actions.append("会议")
-            if policies(world)[fid].operating_shift is not None:
-                actions.append("恢复" if view["paused"] else "暂停")
+            policy=policies(world)[fid]
+            if policy.operating_shift is not None:
+                if policy.governance and policy.governance.operating_decisions:
+                    from app.services.oae2_governance import _motion,history
+                    motions,_,closed=history(state)
+                    op="resume" if view["paused"] else "pause"
+                    if not any(k not in closed and o.faction==fid for k,o in motions.items()):
+                        try:
+                            _motion(world,state,_player(world),op,(fid,))
+                            label="恢复经营" if op=="resume" else "暂停经营"
+                            choices.append(Choice(id="oae-command-"+digest([fid,op])[:32],
+                                label=f"组织治理 {label} {fid}",intent="organization"))
+                        except (ValueError,TypeError,KeyError,AttributeError,StopIteration):
+                            pass
+                else:
+                    actions.append("恢复" if view["paused"] else "暂停")
         if view["can_manage"]:
             from app.services.npl_social_information import definitions
             for definition in definitions(world):
