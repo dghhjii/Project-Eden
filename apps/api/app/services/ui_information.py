@@ -13,12 +13,32 @@ def project(world,state,*,all_information=False):
     from app.services.npl3_mechanism import player
     world=project_world(world,state)
     owner=player(world)
-    result={"revision":state.turn_index,"all_information":all_information,"organizations":[],"economy":[],"rights":[]}
+    result={"revision":state.turn_index,"all_information":all_information,"organizations":[],"economy":[],"rights":[],"assets":[],"player":[]}
     if not owner and not all_information:
         return result
     names={c.id:c.name for c in world.world_bible.characters}
     factions={f.id:f.name for f in world.world_bible.factions}
     cfg=policies(world)
+    from app.services import npl3_effects as assets,npl3_life as life
+    from app.services.opportunity_rules import clock
+    if owner:
+        status=life.status(world,state,owner)
+        if status:
+            result["player"].append(_group(owner,"生命状态",[("生命",status["health"]),("年龄（世界分钟）",status["age_minutes"]),("寿命上限（世界分钟）",status["lifespan_minutes"]),("状态","死亡" if status["dead"] else "存活"),("保护截至（世界分钟）",status["protected_until"] or None)]))
+    if any(assets.ASSET in row.components for row in state.entity_states):
+        assets.runtime_assets(world,state)
+        templates=assets.templates(world)
+        for row in state.entity_states:
+            if assets.ASSET not in row.components:
+                continue
+            record=assets.AssetRecord.model_validate(row.components[assets.ASSET].data)
+            if (not all_information and record.owner!=owner) or record.retired or record.expires_minute is not None and clock(state)>=record.expires_minute:
+                continue
+            entity,spec,_=templates[record.template_id]
+            labels={"item":"物品","ability":"能力","asset":"资产"}
+            rows=[("分类",labels[spec.kind]),("所有者",names.get(record.owner,record.owner)),("说明",entity.description),("取得回合",record.turn),("到期（世界分钟）",record.expires_minute)]
+            rows.extend((key,value) for key,value in row.attributes.items())
+            result["assets"].append(_group(row.ref.id,entity.name,rows))
     markets={}
     for row in state.faction_states:
         fid=row.faction_id

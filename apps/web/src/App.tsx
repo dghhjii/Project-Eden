@@ -1613,7 +1613,7 @@ function GameView(props: GameViewProps) {
   );
   return (
     <main className={"game-page eden-game theme-"+visualTheme(props.world.world_bible.genre,props.world.world_bible.era)}>
-      <div className={"game-shell ui-layout-"+props.preferences.layout+(navCollapsed?" ui-nav-collapsed":"")+(panelOpen?"":" ui-panel-closed")+(panelWide&&panelOpen?" ui-panel-wide":"")}>
+      <div inert={settingsOpen} className={"game-shell ui-layout-"+props.preferences.layout+(navCollapsed?" ui-nav-collapsed":"")+(panelOpen?"":" ui-panel-closed")+(panelWide&&panelOpen?" ui-panel-wide":"")}>
         <div className="ui-scene">
         <SceneStage
           key={props.worldState?.turn_index ?? props.turn.chapter}
@@ -1658,7 +1658,7 @@ function GameView(props: GameViewProps) {
 
           </div>}
           {currentTab==="overview"&&props.sourceIndex&&<div className="world-source-index"><small>原著资料 · 已建立本机索引</small><b>{props.sourceIndex.source_name}</b><p>{props.sourceIndex.chapter_count} 章 · {props.sourceIndex.chunk_count} 个片段 · {props.sourceIndex.character_count.toLocaleString()} 字</p></div>}
-          <section className="ui-dynamic" aria-label="世界动态"><button type="button" aria-expanded={dynamicOpen} onClick={()=>setDynamicOpen(v=>!v)}>{dynamicOpen?"收起动态":"展开动态"}</button>{dynamicOpen&&<><small>{all?"全部信息模式":"仅玩家已知"}</small><WorldEventTimeline projection={playerEvents}/></>}</section>
+          <section className="ui-dynamic" aria-label="世界动态"><button type="button" aria-expanded={dynamicOpen} onClick={()=>setDynamicOpen(v=>!v)}>{dynamicOpen?"收起动态":"展开动态"}</button>{dynamicOpen&&<><small>{all?"全部信息模式":"仅玩家已知"}</small><WorldEventTimeline projection={playerEvents} all={all}/></>}</section>
         </aside>
         <section className="dialogue-panel" aria-live="polite">
           <div className="dialogue-copy">

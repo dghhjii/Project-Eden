@@ -69,6 +69,7 @@ test("F8 live browser: import, review, play, feedback, save and restore", { time
     world.world_bible.characters.find(c => c.id === "hero").name = "港口旅人";
     world.protagonist_name = "港口旅人";
     world.protagonist_role = "库存记录员";
+    world.world_bible.characters.find(c=>c.id==="mira").secret="UI2_PRIVATE_FIXTURE";
     await editor.fill(JSON.stringify(world));
     await page.getByRole("button", { name: "生成修订版（不保存）" }).click();
     await page.getByRole("heading", { name: "待审核 · 第 2 版" }).waitFor();
@@ -82,6 +83,22 @@ test("F8 live browser: import, review, play, feedback, save and restore", { time
     const sid = summary.session_id;
     const sessionPath = "/api/sessions/" + sid;
     await page.locator(".director-style select").selectOption("daily_life");
+    assert.equal(await page.locator("html").getAttribute("data-eden-theme"),"light");
+    await page.getByRole("button",{name:"人物档案",exact:true}).click();
+    assert.equal(await page.getByText("UI2_PRIVATE_FIXTURE",{exact:true}).count(),0);
+    await page.getByRole("button",{name:"游戏设置",exact:true}).click();
+    await page.getByLabel("信息模式",{exact:true}).selectOption("all");
+    await page.getByLabel("主题",{exact:true}).selectOption("dark");
+    assert.equal(await page.locator("html").getAttribute("data-eden-theme"),"dark");
+    await page.getByRole("button",{name:"← 返回游戏"}).click();
+    await page.locator(".ui-info-card").filter({hasText:"米拉"}).locator("summary").click();
+    await page.getByText("UI2_PRIVATE_FIXTURE",{exact:true}).waitFor();
+    await page.getByRole("button",{name:"游戏设置",exact:true}).click();
+    await page.getByLabel("信息模式",{exact:true}).selectOption("known");
+    await page.getByLabel("主题",{exact:true}).selectOption("light");
+    await page.getByRole("button",{name:"← 返回游戏"}).click();
+    assert.equal(await page.getByText("UI2_PRIVATE_FIXTURE",{exact:true}).count(),0);
+    await page.getByRole("button",{name:"总览",exact:true}).click();
     assert.equal((await read(sessionPath)).world_state.turn_index, 0);
     const trusted = () => page.locator('[aria-label="可信行动"]');
     const clickTurn = async (button, revision) => {

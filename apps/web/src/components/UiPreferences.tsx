@@ -1,4 +1,4 @@
-import {useEffect,useState} from "react";
+import {useEffect,useRef,useState} from "react";
 export type UiPreferences={theme:"light"|"dark";layout:"immersive"|"balanced"|"management";information:"known"|"all";fontSize:14|16|18;zoom:90|100|110|125;textSpeed:"instant"|"fast"|"normal";transitions:boolean};
 const KEY="eden.ui.preferences.v1";
 export const DEFAULT_UI:UiPreferences={theme:"light",layout:"balanced",information:"known",fontSize:16,zoom:100,textSpeed:"instant",transitions:true};
@@ -27,7 +27,9 @@ export function DisplaySettings({value,onChange}:{value:UiPreferences;onChange:(
  </section>;
 }
 export function RevealText({text,speed}:{text:string;speed:UiPreferences["textSpeed"]}){
- const [shown,setShown]=useState(text.length);
- useEffect(()=>{if(speed==="instant"){setShown(text.length);return;}setShown(0);let count=0;const timer=window.setInterval(()=>{count=Math.min(text.length,count+2);setShown(count);if(count===text.length)window.clearInterval(timer);},speed==="fast"?12:38);return()=>window.clearInterval(timer);},[text,speed]);
- return <span onClick={()=>setShown(text.length)}>{speed==="instant"?text:text.slice(0,shown)}</span>;
+ const [frame,setFrame]=useState({text,count:text.length});
+ const timer=useRef<number|null>(null);
+ const stop=()=>{if(timer.current!==null){window.clearInterval(timer.current);timer.current=null;}};
+ useEffect(()=>{stop();if(speed==="instant"){setFrame({text,count:text.length});return;}let count=0;setFrame({text,count});timer.current=window.setInterval(()=>{count=Math.min(text.length,count+2);setFrame({text,count});if(count>=text.length)stop();},speed==="fast"?12:38);return stop;},[text,speed]);
+ return <span onClick={()=>{stop();setFrame({text,count:text.length});}}>{speed==="instant"?text:frame.text===text?text.slice(0,frame.count):""}</span>;
 }

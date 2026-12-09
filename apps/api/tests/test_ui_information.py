@@ -29,3 +29,16 @@ def test_ephemeral_information_http(offline):
         assert response.status_code==200,response.text
         assert response.json()["revision"]==state.turn_index
         assert response.json()["all_information"]==(mode=="true")
+
+
+def test_saved_information_does_not_advance_or_mutate(offline):
+    from app.repositories.sessions import create_session,get_session
+    from test_oae_operations import OPENING
+    world=world_case()
+    sid=create_session(world,OPENING)["session_id"]
+    before=get_session(sid,read_only=True)["world_state"]
+    for mode in ("true","false"):
+        response=offline.get(f"/api/sessions/{sid}/ui-information?all_information={mode}")
+        assert response.status_code==200,response.text
+        assert response.json()["revision"]==before.turn_index
+        assert get_session(sid,read_only=True)["world_state"]==before
