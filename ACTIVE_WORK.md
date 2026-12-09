@@ -1,6 +1,11 @@
 # Project Eden — ACTIVE_WORK
 
-## 2026-12-09 — NPL3.1 P01–P05 IMPLEMENTED / FULL ACCEPTANCE REQUESTED
+## 2026-12-09 — NPL3.1 COMPLETED / UI2 READY
+
+- NPL3.1 P01–P05 正式有界退出：[PR #327](https://github.com/dghhjii/Project-Eden/pull/327) 已合并，实际合并提交 `12623155d47da2e8ff8a00e7a9df4b5b3fd8cdd0`；冻结 head `8dafa7e47528033e640f78dbadf2512d86048c1d`，原 main `303fbacc984878ca9199ff30439c7bffcfacf866`，实际测试合并快照 `1d8c756aa614993c1872cc1350dfea6f57a7d6d8`；compare 核实冻结 head→测试快照与 head→实际合并均无文件差异。[CI 48337139070](https://github.com/dghhjii/Project-Eden/actions/runs/48337139070) 三项 success：API job 148421191195，5403 passed / 0 failed / 3 skipped / 81 warnings，832.94s；Web job 148421191343，43 passed / 0 failed，类型检查及生产构建通过；Windows job 148421190300，启动与存档恢复通过。初验 218 passed / 8 setup errors（CI 48336321827），仅补 offline fixture 导入；[定向复验 48337063811](https://github.com/dghhjii/Project-Eden/actions/runs/48337063811) 8 passed / 7 deselected，2.69s，精确冻结 head，非累加。边界：本人权益与可知组织状态、八类已接受事件、每机制每回合至多一次、玩家显式制度操作及有界主观效用，不是任意动态规则或强制 NPC 行动。无真实 provider、真实玩家存档；真实模型质量留 F10。合并与纯文档交接 [skip ci]，不冒充重复 main CI。下一唯一阶段 UI2，尚未开始。
+- 下一动作：读取 [UI2 专项](docs/UI_2_ARCHITECTURE.md)，创建唯一 UI2 分支，实施 UI01–UI07，整体验收退出后进入 F10；不重复 NPL3.1 或 WSI。以下交接为历史。
+
+## 历史 2026-12-09 — NPL3.1 P01–P05 IMPLEMENTED / FULL ACCEPTANCE REQUESTED
 
 - 用户批准插入 NPL3.1；唯一开发分支 `npl31/system-capability-orchestration-20261209`，main 已验收基线 `303fbacc984878ca9199ff30439c7bffcfacf866`。P01–P05 有界源码已提交，详见 [NPL3.1](docs/NPL_31_ARCHITECTURE.md)。初验 64 passed（CI 48333181297，0ed1eaa），第二切片 131 passed（CI 48334864986，575ed8a）；后续最终候选补齐真实业务回执数值、参数消费者和四题材 saved/ephemeral HTTP 检查。最终结果须核对远端实际 HEAD 与对应 CI，禁止累加不同候选测试数。
 - 用户已授权统一全量。精确候选 `c23cf3fbe3d5187614d77eb62a84548792bcfeb6` 的 CI 48336321827：218 passed / 8 setup errors / 1 warning，135.12s。8 项均为新 HTTP 测试遗漏 `offline` fixture 导入；本次只补该导入，不改生产代码、不减断言。定向复验只覆盖新增 HTTP 八例；完整 PR CI 仍执行所有后端/Web/Windows，禁止在实测结果未齐前合并。WSI 已正式退出，不重复其开发；不提前使用真实 provider/真实玩家数据。现有 WSI 历史交接中 UI2 READY 已被本次插入决定替代。
