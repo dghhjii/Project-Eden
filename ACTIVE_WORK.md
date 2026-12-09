@@ -1,5 +1,9 @@
 # Project Eden — ACTIVE_WORK
 
+## 2026-12-09 — OAE2 COMPLETED / WCS READY
+- OAE 2.0 D01–D09 正式有界退出：PR #321 已合并，实际合并提交 `a828ee6c954cc73a43a55e1cfc1e1091d39b4a1e`；冻结 PR head `dffd666f2e361d2eae37702faae564fd0d5959bb`，基线 `03f8cec44981abdf40ebacc38630d72f97451a73`，三项工作实际 checkout 合并快照 `a0190383f14923f88e76a2f741671757918da165`。[CI 48252664035](https://github.com/dghhjii/Project-Eden/actions/runs/48252664035) 三任务 success；API job 148126751674：5240 passed / 0 failed / 3 skipped / 81 warnings，1068.64s；Web job 148126752781：typecheck、request identity、review browser、F8 synthetic product flow、production build 通过；Windows job 148126752189：启动、进程身份、SQLite、备份恢复、重启、幂等及关闭通过。三个 skip 为既有 U05 opt-in benchmark 1、未声明 effect 的 flag evidence 2。compare 核实 head→实际 merge 和 head→测试快照均无文件差异。合并提交 [skip ci] 避免重复全量，不宣称另一次 main CI 已通过。真实 provider、真实玩家存档未使用；OAE2 专门超长规模压力测试及无限自由行政模拟不在已实测范围。下一唯一阶段 WCS，尚未开始编码。
+- 下一次开发先读 docs/WORLD_CONSTRUCTION_STUDIO.md 并核对最新 main；本轮只完成正式验收、合并及交接，不擅自启动新功能或重复全量。
+
 ## 2026-12-09 — OAE2 D01–D09 ACCEPTANCE_RUNNING (L3)
 - 用户明确要求执行统一全量验收，取代上一条暂停全量的指令。重开 PR #321，base `03f8cec44981abdf40ebacc38630d72f97451a73`，原候选 `ec6bfdc6c58be66f86ef4e27061e4b15688c1b63`；本次仅交接记录触发正式 CI，不改变已专项通过的生产/测试树。原候选的最后提交含 [skip ci]，重开 PR 未发现工作流，因此使用本次非跳过提交触发；以实际远端新 HEAD 及测试合并树为验收身份。
 - 既有 CI 三项并行：后端 pytest 全量、Web typecheck/test/review-page/product-flow/build、Windows 启动/SQLite/备份恢复/重启/幂等/停止。仅合成数据和模拟 provider；未取得实测结果前不合并、不退出、不开始 WCS。按 G06 失败增量复验，禁止机械重跑。
