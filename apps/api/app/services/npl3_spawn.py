@@ -2,7 +2,7 @@
 
 WorldBible remains immutable. A small extension record authorizes detached
 native profile projection into existing F2/F3/F6/OAE consumers. Every
-template has unique pre-reviewed identities; activation is one-shot.
+template has bounded, deterministically derived reviewed instance identities.
 """
 import re
 from pydantic import Field,StrictInt,StrictStr
@@ -14,6 +14,7 @@ KIND="spawn_template"
 CONFIG="eden_npl3_spawn_template"
 STATE="eden_npl3_spawn_state"
 PREFIX="npl3spawn-"
+SLOT_PREFIX="npl3slot-"
 
 
 class Parent(DomainModel):
@@ -31,6 +32,7 @@ class InitialTask(DomainModel):
 
 class Template(DomainModel):
     owner_id: StrictStr=Field(min_length=1,max_length=64)
+    repeat_limit: StrictInt=Field(default=1,ge=1,le=8)
     characters: list[CharacterProfile]=Field(default_factory=list,max_length=8)
     faction: WorldFaction|None=None
     organization: OrganizationPolicy|None=None
@@ -62,14 +64,91 @@ def _profiles(spec):
             "locations":[spec.location] if spec.location else []}
 
 
+def _slot_id(root,index):
+    from app.services.npl3_mechanism import digest
+    return SLOT_PREFIX+digest([root,index])[:40]
+
+
+def _clone_template(entity,spec,index):
+    """Instantiate a reviewed batch; rebind only explicit native references."""
+    from app.services.npl3_mechanism import digest
+    def new_id(kind,old):
+        return PREFIX+digest([entity.ref.id,index,kind,old])[:40]
+    actors={c.id:new_id("character",c.id) for c in spec.characters}
+    factions={spec.faction.id:new_id("faction",spec.faction.id)} if spec.faction else {}
+    locations={spec.location.id:new_id("location",spec.location.id)} if spec.location else {}
+    names={c.name:f"{c.name}（{index}）" for c in spec.characters}
+    children=[c.model_copy(deep=True,update={
+        "id":actors[c.id],"name":names[c.name],
+        "faction_ids":[factions.get(v,v) for v in c.faction_ids],
+        "daily_schedule":[item.model_copy(update={"location_id":locations.get(item.location_id,item.location_id)})
+                          for item in c.daily_schedule]}) for c in spec.characters]
+    faction=spec.faction.model_copy(deep=True,update={
+        "id":factions[spec.faction.id],"name":f"{spec.faction.name}（{index}）",
+        "leader":actors.get(spec.faction.leader,names.get(spec.faction.leader,spec.faction.leader))}) if spec.faction else None
+    location=spec.location.model_copy(deep=True,update={
+        "id":locations[spec.location.id],"name":f"{spec.location.name}（{index}）"}) if spec.location else None
+    organization=None
+    if spec.organization:
+        policy=spec.organization
+        shift=policy.operating_shift
+        organization=policy.model_copy(deep=True,update={
+            "assignments":{actors.get(key,key):value for key,value in policy.assignments.items()},
+            "parent_id":factions.get(policy.parent_id,policy.parent_id),
+            "operating_shift":shift.model_copy(update={"location_id":locations.get(shift.location_id,shift.location_id)}) if shift else None})
+    clone=spec.model_copy(deep=True,update={
+        "repeat_limit":1,"characters":children,"faction":faction,"location":location,
+        "organization":organization,
+        "parents":[p.model_copy(update={"child_id":actors[p.child_id]}) for p in spec.parents],
+        "tasks":[t.model_copy(update={"actor_id":actors[t.actor_id],
+                    "location_id":locations.get(t.location_id,t.location_id)}) for t in spec.tasks]})
+    return entity.model_copy(deep=True,update={
+        "ref":EntityRef(kind=KIND,id=_slot_id(entity.ref.id,index)),
+        "components":{CONFIG:ComponentInstance(type_id=CONFIG,data=clone.model_dump(mode="json"))}})
+
+
+def _expanded_rows(world):
+    roots=[e for e in world.world_bible.entities if e.ref.kind==KIND or CONFIG in e.components]
+    if len(roots)>16 or any(e.ref.id.startswith(SLOT_PREFIX) for e in roots):
+        raise ValueError("runtime template capacity or reserved identity")
+    rows=[]
+    for entity in roots:
+        rows.append(entity)
+        if CONFIG not in entity.components:
+            continue
+        spec=Template.model_validate(entity.components[CONFIG].data)
+        for index in range(2,spec.repeat_limit+1):
+            rows.append(_clone_template(entity,spec,index))
+    if len(rows)>64:
+        raise ValueError("runtime template instance capacity")
+    return rows
+
+
+def runtime_template_definitions(world):
+    # The legacy catalog recognizes deterministic extension identities without
+    # materializing or mutating the original authored WorldBible.
+    return tuple(entry[0] for entry in templates(world).values()
+                 if entry[0].ref.id.startswith(SLOT_PREFIX))
+
+
+def _next_slot(world,state,root):
+    if not root or root.startswith(SLOT_PREFIX):
+        raise ValueError("only reviewed root template is selectable")
+    available=templates(world)
+    first=available[root]
+    for ident in (root,*(_slot_id(root,i) for i in range(2,first[1].repeat_limit+1))):
+        entry=available[ident]
+        if _record(state,entry) is None:
+            return entry
+    raise ValueError("runtime template instance capacity exhausted")
+
+
 def templates(world):
     from app.services.npl3_mechanism import digest
     from app.services.world_profile import resolve_world_profile
-    rows=[e for e in world.world_bible.entities if e.ref.kind==KIND or CONFIG in e.components]
+    rows=_expanded_rows(world)
     if not rows:
         return {}
-    if len(rows)>16:
-        raise ValueError("runtime template capacity")
     native=_native(world)
     base={key:[p for p in values if not p.id.startswith(PREFIX)] for key,values in native.items()}
     ids={key:{p.id for p in values} for key,values in base.items()}
@@ -198,6 +277,17 @@ def validate_snapshot(world,state):
     package=resolve_world_profile(projected.world_bible).rule_package
     refs={entry[0].ref.storage_key:entry for entry in available.values()}
     active_profiles={key:set() for key in _native(world)}
+    # Repeated slots are consumed in reviewed order, even after reload.
+    for root,entry in available.items():
+        if root.startswith(SLOT_PREFIX):
+            continue
+        gap=False
+        for ident in (root,*(_slot_id(root,i) for i in range(2,entry[1].repeat_limit+1))):
+            record=_record(state,available[ident])
+            if record is None:
+                gap=True
+            elif gap:
+                raise ValueError("runtime instance slot sequence has a gap")
     for row in state.entity_states:
         if row.ref.kind!=KIND and STATE not in row.components:
             continue
@@ -295,7 +385,7 @@ def lineage_edges(world,state):
 
 def validate_step(world,mechanism,step):
     entry=templates(world).get(step.template_id)
-    if (entry is None or mechanism.owner_id!=entry[1].owner_id
+    if (entry is None or step.template_id.startswith(SLOT_PREFIX) or mechanism.owner_id!=entry[1].owner_id
             or set(step.model_dump(exclude_none=True))!={"kind","template_id","minimum_level"}
             or mechanism.bundle is None or len(mechanism.bundle.effects)!=1
             or mechanism.bundle.effects[0].kind!="spawn_group"
@@ -308,11 +398,12 @@ def validate_step(world,mechanism,step):
         if mechanism.owner_id!=player(world):
             raise ValueError("manual runtime activation is player scoped")
         return
-    if trigger.kind in {"delay","condition"}:
-        # One-shot reviewed identities only. No new scheduler or arbitrary
-        # generation, and no bypass of the distinct two-parent birth path.
-        if mechanism.max_executions!=1 or spec.parents:
-            raise ValueError("scheduled activation requires a one-shot non-family template")
+    if trigger.kind in {"delay","condition","period"}:
+        # Reuse the existing scheduler; bounded non-family template slots
+        # cannot bypass the separate accepted two-parent birth path.
+        if (spec.parents or trigger.catch_up or mechanism.max_executions>spec.repeat_limit
+                or trigger.kind=="delay" and mechanism.max_executions!=1):
+            raise ValueError("scheduled activation exceeds reviewed instance capacity")
         return
     if mechanism.owner_id!=player(world):
         raise ValueError("event-driven birth currently requires player owner")
@@ -349,13 +440,13 @@ def activate(world,state,owner,step,identity,*,receipt=None,mechanism_id=None):
     source_action_id=None
     source_mechanism_id=None
     source_parent_ids=[]
+    entity,spec,fp=_next_slot(world,state,step.template_id)
     if trigger.kind=="event":
         from app.services.state_transition import RuleActionAcceptance
         if (not isinstance(receipt,RuleActionAcceptance) or trigger.event_type!="rule_action"
                 or trigger.event_outcome!="success" or receipt.outcome!="success"
                 or receipt.rule_id!=trigger.event_rule_id or receipt.actor_key!="character:"+owner):
             raise ValueError("runtime birth requires exact accepted family-action receipt")
-        entity,spec,fp=templates(world)[step.template_id]
         parent_ids={p.parent_id for p in spec.parents}
         partners=parent_ids-{owner}
         if len(parent_ids)!=2 or len(partners)!=1 or receipt.target_keys!=("character:"+next(iter(partners)),):
@@ -381,9 +472,8 @@ def activate(world,state,owner,step,identity,*,receipt=None,mechanism_id=None):
         source_action_id=receipt.action_id
         source_mechanism_id=mechanism_id
         source_parent_ids=sorted(parent_ids)
-    elif trigger.kind not in {"manual","delay","condition"}:
+    elif trigger.kind not in {"manual","delay","condition","period"}:
         raise ValueError("unsupported runtime activation trigger")
-    entity,spec,fp=templates(world)[step.template_id]
     if owner!=spec.owner_id or _record(state,(entity,spec,fp)) is not None:
         raise ValueError("runtime activation already used or wrong owner")
     if owner==player(world):
@@ -392,7 +482,7 @@ def activate(world,state,owner,step,identity,*,receipt=None,mechanism_id=None):
         # An NPC acts at its authoritative location, not wherever the player
         # happens to be. The scheduler has already checked the owner's life,
         # trigger, acquisition and execution budget.
-        if trigger.kind not in {"delay","condition"}:
+        if trigger.kind not in {"delay","condition","period"}:
             raise ValueError("NPC activation requires an authorized scheduled trigger")
         locations=[p.location_id for p in state.npc_presence if p.character_id==owner]
         if len(locations)!=1 or locations[0] is None:
