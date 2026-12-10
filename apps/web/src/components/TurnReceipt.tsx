@@ -17,6 +17,26 @@ export function receiptRows({world,before,after}:Receipt,all:boolean){
  }
  const oldIds=new Set(before.events.map(e=>e.id));
  const events=visibleEvents(world,after,all).filter(e=>!oldIds.has(e.id));
+ // All-information mode can show the real net turn changes of accepted
+ // rule participants, but not attribute them solely to a single solver.
+ if(all){
+   const keys=new Set<string>();
+   for(const e of events.filter(e=>e.event_type==="rule_action"&&e.source_action_id===e.id)){
+     for(const ref of [e.actor_ref,...(e.target_refs??[])]){
+       if(ref&&(ref.kind==="character"||ref.kind==="faction"))keys.add(ref.kind+":"+ref.id);
+     }
+   }
+   keys.delete("character:"+player);
+   const defs=(world.world_bible.mechanics?.attributes??{}) as Record<string,{label?:string;unit?:string}>;
+   for(const key of keys){
+     const id=key.slice(key.indexOf(":")+1),name=key.startsWith("character:")?world.world_bible.characters.find(c=>c.id===id)?.name:world.world_bible.factions.find(f=>f.id===id)?.name;
+     const a=before.entity_attributes?.[key]??{},b=after.entity_attributes?.[key]??{};
+     for(const attribute of new Set([...Object.keys(a),...Object.keys(b)]))if(a[attribute]!==b[attribute]){
+       const d=defs[attribute];
+       rows.push({label:(name??id)+" · "+(d?.label??attribute)+"（回合净变化）",value:String(a[attribute]??"未记录")+" → "+String(b[attribute]??"未记录")+(d?.unit?" "+d.unit:"")});
+     }
+   }
+ }
  return {rows,events};
 }
 export function TurnReceipt({receipt,all}:{receipt:Receipt;all:boolean}){

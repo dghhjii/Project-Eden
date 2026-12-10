@@ -85,14 +85,14 @@ def local_turn(world,state,action):
     return turn,delta
 
 
-def catalogue(world,state,*,all_information=False):
+def catalogue(world,state,*,all_information=False,include_opportunities=False):
     from app.services.npl3_spawn import project_world
     from app.services.npl3_life import dead
     from app.services.oae_organization import policies,organization_roster,permitted
     from app.services import oae_management as mg,oae2_governance as gov,oae2_membership as social,oae2_authority as authority,urs_transactions as rights,oae2_lifecycle as lifecycle
     world=project_world(world,state)
     actor=_player(world)
-    out={"revision":state.turn_index,"all_information":all_information,"actions":[],"locations":[],"forms":[]}
+    out={"revision":state.turn_index,"all_information":all_information,"actions":[],"locations":[],"forms":[],"opportunities":[]}
     if actor is None:
         return out
     known=_known_locations(world,state,actor)
@@ -109,6 +109,9 @@ def catalogue(world,state,*,all_information=False):
             "move":f"界面行动 {state.turn_index} 移动 {l.id}" if l.id in moves else None,
             "minutes":45 if l.id in moves else None,
             "reason":None if l.id in moves or l.id==state.current_location_id else "当前没有已确认的直接通路或进入权限"})
+    if include_opportunities:
+        from app.services.ui_opportunities import project as opportunities
+        out["opportunities"]=opportunities(world,state,actor,all_information)
     if dead(world,state,actor):
         return out
     seen=set()

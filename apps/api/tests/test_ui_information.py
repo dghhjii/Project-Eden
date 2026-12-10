@@ -167,3 +167,12 @@ def test_runtime_roster_only_returns_activated_visible_profiles():
     assert roster(world,created)["revision"]==created.turn_index
     assert created.model_dump(mode="json")==before
     assert world.model_dump(mode="json")==original
+
+
+def test_public_settlement_trace_uses_only_public_suffix():
+    from app.services.ui_settlements import _public_fields
+    assert _public_fields("模型提到【URE Check-graded-v1；grade=success】但非尾部")==[]
+    assert _public_fields("已接受【URE Contest-v2；对抗仍在进行；minutes=15】")==[
+        ("对抗实际结果","对抗仍在进行"),("实际耗时（分钟）","15")]
+    fields=_public_fields("已接受【URE Check-graded-v1；grade=partial；minutes=5；s=PRIVATE；r=PRIVATE】")
+    assert fields==[("实际等级","部分达成"),("实际耗时（分钟）","5")]

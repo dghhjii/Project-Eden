@@ -604,14 +604,15 @@ export async function requestUiInformation(world:WorldDefinition,state:WorldStat
 export interface UiActionCommand {group:string;label:string;command:string;minutes:number}
 export interface UiMapLocation {id:string;name:string;level:string|null;parent:string|null;connections:string[];current:boolean;explored:boolean;description:string;move:string|null;minutes:number|null;reason:string|null}
 export interface UiOrganizationForm {organization:string;name:string;kinds:string[];members:{id:string;name:string}[];can_split:boolean}
-export interface UiActionCatalogue {revision:number;all_information:boolean;actions:UiActionCommand[];locations:UiMapLocation[];forms:UiOrganizationForm[]}
-export async function requestUiActions(world:WorldDefinition,state:WorldState|null,sessionId:string|null,all:boolean,signal:AbortSignal):Promise<UiActionCatalogue>{
+export interface UiOpportunity {id:string;title:string;name:string;location:string;status:string;deadline_minute:number;remaining_minutes:number;reward:string;condition:string;claim:{id:string;label:string}|null;decline:{id:string;label:string}|null;claimant:string|null}
+export interface UiActionCatalogue {revision:number;all_information:boolean;actions:UiActionCommand[];locations:UiMapLocation[];forms:UiOrganizationForm[];opportunities:UiOpportunity[]}
+export async function requestUiActions(world:WorldDefinition,state:WorldState|null,sessionId:string|null,all:boolean,signal:AbortSignal,opportunities=false):Promise<UiActionCatalogue>{
   if(!USE_LOCAL_API)throw new Error("本机服务未启用。");
-  const path=(sessionId?"/api/sessions/"+encodeURIComponent(sessionId)+"/ui-actions":"/api/game/ui-actions")+"?all_information="+String(all);
+  const path=(sessionId?"/api/sessions/"+encodeURIComponent(sessionId)+"/ui-actions":"/api/game/ui-actions")+"?all_information="+String(all)+"&opportunities="+String(opportunities);
   const response=await fetch(apiUrl(path),sessionId?{signal}:{signal,method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({world,world_state:state??undefined})});
   if(!response.ok)throw new Error("无法读取当前行动菜单。");
   const data=await response.json() as UiActionCatalogue;
-  if(data.all_information!==all||!Number.isSafeInteger(data.revision)||![data.actions,data.locations,data.forms].every(Array.isArray))throw new Error("行动菜单格式无效。");
+  if(data.all_information!==all||!Number.isSafeInteger(data.revision)||![data.actions,data.locations,data.forms,data.opportunities].every(Array.isArray))throw new Error("行动菜单格式无效。");
   return data;
 }
 

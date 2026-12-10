@@ -108,3 +108,31 @@ def test_paged_rules_preserve_shortcut_limit_and_exact_selection(offline):
     assert result.json()["world_state"]["turn_index"]==before["turn_index"]+1
     stale=saved_turn(offline,sid,selected,request_id="ui-stale")
     assert stale.status_code==409
+
+
+def test_opportunity_workbench_uses_real_open_claim_and_saved_revision(offline,monkeypatch):
+    from test_director_opportunities import prepare,configure,configure_api,LABEL
+    from test_f6_exit_matrix import seed,ok
+    from test_structured_actions import saved_options,choose,saved_turn
+    from app.repositories.sessions import get_session
+    world,initial,payload=prepare()
+    configure(world,goal="g2")
+    configure_api(monkeypatch,payload)
+    sid=seed(world,initial)
+    url=f"/api/sessions/{sid}/ui-actions?opportunities=true"
+    assert ok(offline.get(url))["opportunities"]==[]
+    opened=ok(offline.post(f"/api/sessions/{sid}/turns",json={"player_action":"观察","request_id":"ui-open"}))
+    before=get_session(sid)["world_state"]
+    for mode in ("true","false"):
+        panel=ok(offline.get(url+"&all_information="+mode))
+        offer,=panel["opportunities"]
+        assert panel["revision"]==opened["world_state"]["turn_index"]
+        assert offer["status"]=="可领取" and offer["claim"]["label"]==LABEL
+        assert offer["remaining_minutes"]==120
+        assert "积分 +1" in offer["reward"]
+    assert get_session(sid)["world_state"]==before
+    option=choose(saved_options(offline,sid),"opportunity_slot")
+    result=ok(saved_turn(offline,sid,option,"ui-claim"))
+    offer,=ok(offline.get(url))["opportunities"]
+    assert offer["status"]=="本人已领取" and offer["claim"] is None
+    assert result["world_state"]["entity_attributes"]["character:hero"]["credit"]==1

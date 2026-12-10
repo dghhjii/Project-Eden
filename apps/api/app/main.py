@@ -627,23 +627,23 @@ def saved_action_options_endpoint(session_id: str, page: int | None = None, q: s
 
 
 @app.post("/api/game/ui-actions")
-def ephemeral_ui_actions(request: ActionOptionsRequest, all_information: bool = False):
+def ephemeral_ui_actions(request: ActionOptionsRequest, all_information: bool = False, opportunities: bool = False):
     from app.services.ui_actions import catalogue
     state=_ephemeral_snapshot(request.world,request.world_state)
     try:
-        return catalogue(request.world,state,all_information=all_information)
+        return catalogue(request.world,state,all_information=all_information,include_opportunities=opportunities)
     except (ValueError,TypeError,KeyError,AttributeError,StopIteration):
         raise HTTPException(status_code=409,detail="当前行动菜单不可用。") from None
 
 
 @app.get("/api/sessions/{session_id}/ui-actions")
-def saved_ui_actions(session_id: str, all_information: bool = False):
+def saved_ui_actions(session_id: str, all_information: bool = False, opportunities: bool = False):
     from app.services.ui_actions import catalogue
     session=get_session(session_id,read_only=True)
     if session is None:
         raise HTTPException(status_code=404,detail="存档不存在。")
     try:
-        return catalogue(session["world"],session["world_state"],all_information=all_information)
+        return catalogue(session["world"],session["world_state"],all_information=all_information,include_opportunities=opportunities)
     except (ValueError,TypeError,KeyError,AttributeError,StopIteration):
         raise HTTPException(status_code=409,detail="当前行动菜单不可用。") from None
 

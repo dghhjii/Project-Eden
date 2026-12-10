@@ -17,6 +17,14 @@ export function ruleDetails(world:WorldDefinition,state:WorldState|null,option:S
  const conditions=rows(rule.conditions).filter(c=>c.role==="actor"||c.role===undefined).map(c=>label(c.attribute)+" "+(ops[String(c.op)]??scalar(c.op))+" "+val(c.value)+unit(c.attribute)+(Object.prototype.hasOwnProperty.call(current,String(c.attribute))?"（当前 "+val(current[String(c.attribute)])+unit(c.attribute)+"）":""));
  const effects=(v:unknown)=>rows(v).filter(c=>c.role==="actor"||c.role===undefined).map(c=>label(c.attribute)+" "+(ops[String(c.op)]??scalar(c.op))+" "+val(c.value)+unit(c.attribute));
  const costs=effects(rule.costs),possible=effects(rule.success_effects),failure=effects(rule.failure_effects);
+ const work=obj(rule.objective_work);
+ if(work.kind==="progress"||work.kind==="production"){
+   for(const i of rows(work.inputs))costs.push(label(i.attribute)+"：每"+(work.kind==="progress"?"分钟":"批")+" "+scalar(i.amount)+unit(i.attribute));
+   possible.push(label(work.output_attribute)+"：由已审核"+(work.kind==="progress"?"长期项目":"批次生产")+"规则实际结算"+unit(work.output_attribute));
+   if(work.kind==="production")conditions.push("计划批数："+scalar(work.requested_batches)+"；每批 "+scalar(work.minutes_per_batch)+" 分钟");
+ }
+ const allocation=obj(rule.reviewed_allocation);
+ if(allocation.version===1){conditions.push("分配方式："+(allocation.policy==="max_min"?"最大最小公平":"按优先级")+"；审核库存 "+scalar(allocation.stock_ticks)+" "+scalar(allocation.resource_unit)+"；审核容量 "+scalar(allocation.capacity_ticks));possible.push(label(allocation.resource_attribute)+"：按现有分配规则实际结算，不承诺个人获得量");}
  const production=obj(rule.reviewed_production);
  if(production.version===1){costs.push(label(production.input_attribute)+"：每批 "+scalar(production.input_per_batch)+unit(production.input_attribute));possible.push(label(production.output_attribute)+"：按审核生产计划实际结算");}
  if(production.version===2){conditions.push("审核批次数："+scalar(production.requested_batches)+"；每批 "+scalar(production.minutes_per_batch)+" 分钟");for(const outcome of rows(production.outcomes)){const grade=({standard:"标准",high:"高品质",executed_failure:"执行失败"} as Record<string,string>)[String(outcome.grade)]??"审核结果";costs.push(grade+"投入："+rows(outcome.inputs).map(i=>label(i.attribute)+" "+scalar(i.amount)+unit(i.attribute)).join("、"));possible.push(grade+"产出："+(rows(outcome.outputs).map(i=>label(i.attribute)+" "+scalar(i.amount)+unit(i.attribute)).join("、")||"无"));}}

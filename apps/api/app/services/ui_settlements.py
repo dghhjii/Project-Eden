@@ -27,6 +27,34 @@ def _family(rule):
     return ("长期项目" if work.kind=="progress" else "生产") if work else None
 
 
+def _public_fields(summary):
+    """Format the existing bounded public URE suffix; never open audit inputs."""
+    import re
+    fields=[]
+    # Limit parsing to the actual trailing public trace(s); narrative preceding
+    # that trace is shown verbatim but is not used to synthesize numeric data.
+    suffix=re.search(r"(?:【URE [^【】]*】)+$",summary)
+    if not suffix:
+        return fields
+    labels={"grade":"实际等级","minutes":"实际耗时（分钟）","status":"组合状态",
+            "outcome":"实际结果","nodes":"已结算节点数","cursor":"剩余节点数",
+            "时间":"实际/申请耗时","积分":"双方积分变化","专用额度":"双方专用额度变化",
+            "准备度":"双方准备度变化","目标":"审核目标","批次":"实际/申请批次",
+            "速率":"审核速率","约束":"结算约束","末态零分原因":"停滞原因",
+            "初始未截顶可计分":"双方初始可计分","双方满准备度每轮潜在积分":"双方潜在积分"}
+    grades={"success":"成功","partial":"部分达成","executed_failure":"执行失败","failure":"失败",
+            "completed":"完成","paused":"暂停","stopped":"停止"}
+    for block in re.findall(r"【URE ([^【】]*)】",suffix.group(0)):
+        parts=block.split("；")
+        if parts[0].startswith("Contest-v2") and len(parts)>1:
+            fields.append(("对抗实际结果",parts[1]))
+        for item in parts[1:]:
+            key,sep,value=item.partition("=")
+            if sep and key in labels:
+                fields.append((labels[key],grades.get(value,value)))
+    return fields
+
+
 def project(world,state,owner,all_information,scope):
     package=resolve_world_profile(world.world_bible).rule_package
     actions=package.actions if package else {}
@@ -58,7 +86,7 @@ def project(world,state,owner,all_information,scope):
               ("行动者",names.get(e.actor_ref.storage_key,e.actor_ref.id)),
               ("地点",places.get(e.location_id,e.location_id)),
               ("对象","、".join(names.get(ref.storage_key,ref.id) for ref in e.target_refs) or None),
-              ("真实已接受事件",e.summary)]
+              ("真实已接受事件",e.summary),*_public_fields(e.summary)]
         settlements.append(_group(e.id,f"第 {e.turn_index} 回合 · {title}",rows))
     projects=[]
     for checkpoint in decode_checkpoints(state.ure_progress_checkpoints_json,world_id=world.id,scope=scope):

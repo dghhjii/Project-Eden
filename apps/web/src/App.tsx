@@ -464,7 +464,7 @@ export default function App() {
             const invalidRule=!!plan.rule&&(!ruleEvent||!ruleEvent.summary.includes("行动成功。")||receivedState.current_location_id!==worldState.current_location_id);
             if(invalidRule){stopSequence("未确认规则成功或地点已改变，连续规则行动已停止。");}
             else if(elapsed!==plan.minutes||nextTurn.story_result||important){
-              stopSequence(important?"重要事件中断："+important.summary:nextTurn.story_result?"剧情结果已出现，连续行动已停止。":"实际时间与计划不一致，连续行动已停止。");
+              stopSequence(important?"重要事件中断："+important.summary:nextTurn.story_result?(plan.rule?"剧情结果已出现，连续行动已停止。":"剧情结果已出现，连续等待已停止。"):"实际时间与计划不一致，连续行动已停止。");
             }else if(plan.remaining<=1){
               stopSequence((plan.rule?"连续规则行动":"连续等待")+"完成，共 "+(plan.completed+1)+" 个实际接受回合。");
             }else{
