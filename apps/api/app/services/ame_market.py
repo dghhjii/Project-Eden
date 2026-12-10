@@ -1063,10 +1063,14 @@ def _evolution_metrics(spec,p):
 
 def metric(world,state,owner,market,key,*,before=False):
     """Reviewed NPL3 read of aggregates only, never a pool balance or rival's data."""
-    from app.services.oae_organization import permitted,organization_roster
     entry=configurations(world,state).get(market)
     if entry is None:
         raise ValueError("unknown market")
+    return _metric(world,state,owner,entry,key,before=before)
+
+
+def _metric(world,state,owner,entry,key,*,before=False,pool=None):
+    from app.services.oae_organization import permitted,organization_roster
     e,s,_,fp=entry
     project=key.removeprefix("knowledge:") if key.startswith("knowledge:") else None
     if key not in metric_keys(s):
@@ -1088,7 +1092,7 @@ def metric(world,state,owner,market,key,*,before=False):
     if not any(owner in organization_roster(world,state,fid)[0]
             and permitted(world,state,fid,owner,"internal_reform") for fid in fids):
         raise ValueError("market metric requires actual connected organization management authority")
-    p=_pool(state,e,s,fp)
+    p=_pool(state,e,s,fp) if pool is None else pool
     if key.startswith("pressure:") and p.last and not any(ev.id==_event_id(world,e,p.last.period) and owner in ev.known_by_character_ids for ev in state.events):
         raise ValueError("social pressure requires personally known accepted evidence")
     if project is not None:
@@ -2225,6 +2229,40 @@ def organization_markets(world,state,faction,viewer):
             "phase":p.macro.phase if p.macro else None,
             "own_trade":trade.model_dump(mode="json") if trade and viewer in trade.audience else None})
     return out
+
+
+def uses_evolution(spec):
+    return bool(spec.society or spec.credit or spec.obligation or spec.obligations
+                or spec.adaptive or spec.catchup_limit>1)
+
+
+def evolution_panel(world,state,viewer):
+    """Bounded player projection, derived only from the same authorized metric reads.
+
+    No private balance, hidden individual report, or unreviewed configuration.
+    A known relay remains a subjective event, never a numerical truth grant.
+    """
+    if not viewer:
+        return []
+    rows=[]
+    for key,entry in sorted(configurations(world,state).items()):
+        e,s,_,fp=entry
+        if not uses_evolution(s):
+            continue
+        p=_pool(state,e,s,fp)
+        facts={}
+        for name in sorted(metric_keys(s)):
+            try:
+                facts[name]=_metric(world,state,viewer,entry,name,pool=p)
+            except (ValueError,KeyError,StopIteration):
+                continue
+        if not facts:
+            continue
+        rows.append({"id":key,"name":e.name,"resource":s.resource,"facts":facts,
+                     "period":p.last.period if p.last else 0,
+                     "pending_periods":max(0,_period(s,state)-(p.last.period if p.last else 0))
+                         if s.catchup_limit>1 else 0})
+    return rows
 
 
 def visible_notices(world,state):
