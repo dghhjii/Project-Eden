@@ -1178,3 +1178,26 @@ def test_mastered_knowledge_changes_actual_existing_ure_work_solver(kind):
     after=run(s)
     assert after["progress"]==2*before["progress"]
     assert after["energy"]==before["energy"]
+
+
+def test_independent_knowledge_usage_right_is_real_and_not_shared_between_projects():
+    from app.services.state_engine import create_initial_world_state
+    from test_urs_rights import ref,pool as rights_pool
+    from test_urs_integration import term,consent,H,W
+    policy=society(household_need_bp=1000,projects=[
+        project("a",materials_required=4,faction="guild",actor="worker",cash_per_period=1,use_rights_pool="license-a"),
+        project("b",materials_required=4,faction="guild",actor="worker",cash_per_period=1,use_rights_pool="license-b")])
+    w,_=case(base(demand=0,background={"production":20}))
+    w.world_bible.entities[0].components[ame.CONFIG].data["society"]=policy
+    w.world_bible.entities.append(rights_pool("license-a",ref("location",policy["region_id"]),[(H,1)],["use"],
+        mode="exclusive",transfer_rule="consent",terms={"grant":term("grant",H,W,1,npc={"worker":100})}))
+    w.world_bible.entities.append(rights_pool("license-b",ref(ame.KIND,"local"),[(H,1)],["use"],mode="exclusive"))
+    s=create_initial_world_state(w,OPENING)
+    s=advance(w,s)
+    assert pool(w,s).society.projects["a"].mastered_turn and pool(w,s).society.projects["b"].mastered_turn
+    assert ame.metric(w,s,"worker","local","knowledge:a")==0
+    assert ame.metric(w,s,"worker","local","knowledge:b")==0
+    s=consent(w,s,"license-a","grant",H)
+    s=consent(w,s,"license-a","grant",W)
+    assert ame.metric(w,s,"worker","local","knowledge:a")==1
+    assert ame.metric(w,s,"worker","local","knowledge:b")==0
