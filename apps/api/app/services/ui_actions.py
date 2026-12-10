@@ -122,7 +122,7 @@ def catalogue(world,state,*,all_information=False):
     def friendly(command):
         return " ".join(names.get(token,factions.get(token,token)) for token in command.split())
     for service,group in ((gov,"治理与表决"),(social,"组织关系"),(authority,"授权审批"),(rights,"权益交易")):
-        for choice in service.player_choices(world,state):
+        for choice in service.player_choices(world,state,limit=24 if service is rights or service is authority else 18):
             if choice.label!="权益 查看":
                 add(group,friendly(choice.label),choice.label)
     # Reuse the exact existing management and governance gates. Do not call

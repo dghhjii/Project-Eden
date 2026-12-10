@@ -520,7 +520,7 @@ def autonomous_candidate(world,previous,state):
     return None
 
 
-def player_choices(world,state):
+def player_choices(world,state,*,limit=8):
     from app.services.npl3_spawn import project_world
     from app.services.oae2_lifecycle import _player
     from app.services.oae_organization import policies,organization_roster
@@ -547,7 +547,7 @@ def player_choices(world,state):
                         continue
                     options.append((kind,args,f"组织权限 {label} {fid} {recipient} {action}"))
     from app.services.oae_operations import digest
-    return [Choice(id=PREFIX+digest(label)[:32],label=label,intent="organization") for _,_,label in options[:8]]
+    return [Choice(id=PREFIX+digest(label)[:32],label=label,intent="organization") for _,_,label in options[:limit]]
 
 
 def validate_snapshot(world,state):

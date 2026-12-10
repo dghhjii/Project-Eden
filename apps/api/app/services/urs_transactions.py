@@ -575,7 +575,7 @@ def autonomous_candidate(world,previous,state):
     return None
 
 
-def player_choices(world,state):
+def player_choices(world,state,*,limit=3):
     from app.services.oae2_lifecycle import _player
     player=_player(world)
     from app.services.urs_governance import player_view
@@ -590,7 +590,7 @@ def player_choices(world,state):
                     from app.services.oae_operations import digest
                     label=f"权益 撤回 {key} {term} {principal.storage_key}"
                     out.append(Choice(id="urs-"+digest(label)[:32],label=label,intent="organization"))
-                    if len(out)>=3:
+                    if len(out)>=limit:
                         return out
         probe=state.model_copy(update={"turn_index":state.turn_index+1})
         for term,(t,quote) in investment.choices(world,probe,s,journals[key]).items():
@@ -604,7 +604,7 @@ def player_choices(world,state):
                 from app.services.oae_operations import digest
                 label=f"权益 同意 {key} {term} {principal.storage_key}"
                 out.append(Choice(id="urs-"+digest(label)[:32],label=label,intent="organization"))
-                if len(out)>=3:
+                if len(out)>=limit:
                     return out
     return out
 
