@@ -49,6 +49,29 @@ class RationPolicy(DomainModel):
     entitlement_bp: StrictInt = Field(ge=1,le=BP)
 
 
+class NaturalResource(DomainModel):
+    capacity: StrictInt = Field(ge=1,le=10**9)
+    initial_stock: StrictInt = Field(ge=0,le=10**9)
+    regeneration: StrictInt = Field(default=0,ge=0,le=10**9)
+
+    @model_validator(mode="after")
+    def bounds(self):
+        if self.initial_stock>self.capacity or self.regeneration>self.capacity:
+            raise ValueError("invalid renewable resource capacity")
+        return self
+
+
+class Development(DomainModel):
+    """Reviewed investment in productive infrastructure, not a free capacity increase."""
+    faction: StrictStr = Field(pattern=r"^[A-Za-z0-9_-]{1,54}$")
+    actor: StrictStr = Field(min_length=1,max_length=64)
+    cash_per_stage: StrictInt = Field(ge=1,le=10**8)
+    materials_per_stage: StrictInt = Field(ge=1,le=10**9)
+    stages: StrictInt = Field(ge=1,le=16)
+    yield_bonus_bp: StrictInt = Field(ge=1,le=BP)
+    cash_reserve: StrictInt = Field(default=0,ge=0,le=10**9)
+
+
 class Society(DomainModel):
     region_id: StrictStr = Field(min_length=1, max_length=64)
     cohorts: list[Cohort] = Field(min_length=1, max_length=8)
@@ -58,6 +81,8 @@ class Society(DomainModel):
     knowledge: Knowledge | None = None
     migrations: list[MigrationRoute] = Field(default_factory=list, max_length=4)
     ration: RationPolicy | None = None
+    natural: NaturalResource | None = None
+    development: Development | None = None
 
     @model_validator(mode="after")
     def bounds(self):
@@ -79,6 +104,8 @@ class Society(DomainModel):
 class SocietyState(DomainModel):
     populations: dict[StrictStr, StrictInt] = Field(max_length=8)
     research_materials: StrictInt = Field(default=0, ge=0, le=10**9)
+    natural_stock: StrictInt | None = Field(default=None,ge=0,le=10**9)
+    development_stages: StrictInt = Field(default=0,ge=0,le=16)
 
 
 class EvolutionReceipt(DomainModel):
@@ -86,6 +113,10 @@ class EvolutionReceipt(DomainModel):
     household_need: StrictInt = Field(ge=0, le=10**9)
     research_used: StrictInt = Field(default=0, ge=0, le=10**9)
     source_ready: StrictBool = True
+    natural_regenerated: StrictInt = Field(default=0,ge=0,le=10**9)
+    natural_extracted: StrictInt = Field(default=0,ge=0,le=10**9)
+    investment_cash: StrictInt = Field(default=0,ge=0,le=10**8)
+    investment_materials: StrictInt = Field(default=0,ge=0,le=10**9)
     rights_units: dict[StrictStr, StrictInt] = Field(default_factory=dict,max_length=8)
     rights_issued: StrictInt = Field(default=0,ge=0,le=10**9)
     rations: dict[StrictStr, StrictInt] = Field(default_factory=dict,max_length=8)
@@ -97,14 +128,18 @@ class EvolutionReceipt(DomainModel):
 
 
 def initial(policy):
-    return SocietyState(populations={g.id: g.initial for g in policy.cohorts})
+    return SocietyState(populations={g.id: g.initial for g in policy.cohorts},
+        natural_stock=policy.natural.initial_stock if policy.natural else None)
 
 
 def validate(policy, cursor):
     if (cursor is None or set(cursor.populations) != {g.id for g in policy.cohorts}
             or any(not 0 <= n <= MAX_POPULATION for n in cursor.populations.values())
             or sum(cursor.populations.values()) > policy.carrying_capacity
-            or cursor.research_materials > (policy.knowledge.materials_required if policy.knowledge else 0)):
+            or cursor.research_materials > (policy.knowledge.materials_required if policy.knowledge else 0)
+            or (cursor.natural_stock is None)!=(policy.natural is None)
+            or policy.natural and cursor.natural_stock>policy.natural.capacity
+            or cursor.development_stages>(policy.development.stages if policy.development else 0)):
         raise ValueError("invalid society cursor")
 
 
@@ -116,7 +151,26 @@ def need(policy, cursor):
 def productivity(policy, cursor):
     validate(policy, cursor)
     k = policy.knowledge
-    return BP + (k.yield_bonus_bp if k and cursor.research_materials == k.materials_required else 0)
+    bonus=(k.yield_bonus_bp if k and cursor.research_materials == k.materials_required else 0)
+    d=policy.development
+    if d:
+        bonus+=d.yield_bonus_bp*cursor.development_stages//d.stages
+    return BP+bonus
+
+
+def extraction(policy,cursor,potential):
+    validate(policy,cursor)
+    if not policy.natural:
+        return potential,0,0
+    n=policy.natural
+    regenerated=min(n.regeneration,n.capacity-cursor.natural_stock)
+    extracted=min(potential,cursor.natural_stock+regenerated)
+    return extracted,regenerated,extracted
+
+
+def investment_budget(policy,cursor,available):
+    d=policy.development
+    return d.materials_per_stage if d and cursor.development_stages<d.stages and available>=d.materials_per_stage else 0
 
 
 def research_budget(policy, cursor, available, *, source_ready=True):
@@ -206,11 +260,16 @@ def ration_distribution(policy,cursor,consumed,units,issued):
 
 
 def evolve(policy, cursor, *, consumed, research_used, inbound=None, outbound=None, source_ready=True,
-           rights_units=None,rights_issued=0):
+           rights_units=None,rights_issued=0,harvest_potential=0,investment_cash=0,investment_materials=0):
     """Simultaneous bounded flows: population conserved except births/deaths."""
     inbound={} if inbound is None else inbound
     outbound={} if outbound is None else outbound
     opening=cursor
+    _,regenerated,extracted=extraction(policy,cursor,harvest_potential)
+    d=policy.development
+    if (investment_cash or investment_materials) and (not d or cursor.development_stages>=d.stages
+            or investment_cash!=d.cash_per_stage or investment_materials!=d.materials_per_stage):
+        raise ValueError("unreviewed infrastructure stage")
     cursor=migrate(policy,cursor,inbound,outbound)
     demand = need(policy, cursor)
     if not 0 <= consumed <= demand or not 0 <= research_used <= research_budget(policy, cursor, 10**9,source_ready=source_ready):
@@ -244,12 +303,16 @@ def evolve(policy, cursor, *, consumed, research_used, inbound=None, outbound=No
             closing[g.id] -= count
             closing[g.mobility_target] += count
             moved += count
-    result = SocietyState(populations=closing, research_materials=cursor.research_materials + research_used)
+    result = SocietyState(populations=closing, research_materials=cursor.research_materials + research_used,
+        natural_stock=cursor.natural_stock+regenerated-extracted if policy.natural else None,
+        development_stages=cursor.development_stages+int(bool(investment_cash)))
     validate(policy, result)
     receipt = EvolutionReceipt(opening=opening, household_need=demand,
         research_used=research_used, births=born, deaths=deaths, moved=moved,
         inbound=inbound,outbound=outbound,source_ready=source_ready,
-        rights_units=rights_units,rights_issued=rights_issued,rations=rations)
+        rights_units=rights_units,rights_issued=rights_issued,rations=rations,
+        natural_regenerated=regenerated,natural_extracted=extracted,
+        investment_cash=investment_cash,investment_materials=investment_materials)
     return result, receipt
 
 
