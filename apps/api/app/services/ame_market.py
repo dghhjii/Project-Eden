@@ -15,6 +15,7 @@ from app.services.oae_operations import clock, digest, append_receipt, pause_key
 from app.services.ure_allocation import AllocationClaim, AllocationRequest, resolve_allocation, FORMULA_VERSION
 from app.services.ure_math import Quantity
 from app.services.rule_engine import checked_integer_add
+from app.services import uwe_evolution as uwe
 
 KIND = "abstract_market"
 CONFIG = "eden_ame_market"
@@ -161,13 +162,16 @@ class Market(DomainModel):
     background: Background | None = None
     macro: MacroPolicy | None = None
     imports: list[ImportRoute] = Field(default_factory=list, max_length=8)
+    society: uwe.Society | None = None
+    credit: uwe.CreditPolicy | None = None
 
     @model_validator(mode="after")
     def limits(self):
         if (not self.min_price <= self.base_price <= self.max_price
                 or self.initial_cash > self.cash_capacity or self.initial_stock > self.stock_capacity
                 or self.market_type == "internal" and (self.external_cash or self.external_stock)
-                or (self.traders or self.formation_traders or self.cash_flows) and self.cash_attribute is None
+                or (self.traders or self.formation_traders or self.cash_flows or self.credit) and self.cash_attribute is None
+                or self.society is not None and (self.background is None or self.background.self_use != 0)
                 or len({x.faction for x in self.traders}) != len(self.traders)
                 or len({x.faction for x in self.formation_traders})!=len(self.formation_traders)
                 or any(t.unit_value is None for t in self.formation_traders)
@@ -260,6 +264,8 @@ class Period(DomainModel):
     exports: dict[str, Transfer] = Field(default_factory=dict,max_length=MAX_MARKETS)
     trades: dict[str, Trade] = Field(default_factory=dict,max_length=MAX_PARTIES)
     prior_metrics: dict[str, StrictInt] | None = Field(default=None,max_length=4)
+    evolution: uwe.EvolutionReceipt | None = None
+    credit: uwe.CreditReceipt | None = None
 
 
 class Pool(DomainModel):
@@ -273,6 +279,8 @@ class Pool(DomainModel):
     last: Period | None = None
     macro: MacroCursor | None = None
     merit: dict[str, MeritTotal] = Field(default_factory=dict,max_length=4*MAX_PARTIES)
+    society: uwe.SocietyState | None = None
+    credit: uwe.CreditState | None = None
 
 
 def _account(world, spec):
@@ -299,6 +307,7 @@ def configurations(world,state=None):
     factions = {f.id:f for f in world.world_bible.factions}
     people = {c.id:c for c in world.world_bible.characters}
     result = {}
+    regions = set()
     for e in entities:
         if (e.ref.kind != KIND or set(e.components) != {CONFIG} or e.attribute_schema
                 or e.components[CONFIG].schema_version != 1 or e.ref.id in result
@@ -308,7 +317,12 @@ def configurations(world,state=None):
         spec = Market.model_validate(e.components[CONFIG].data)
         account = _account(world, spec)
         tax = spec.background.tax if spec.background else None
-        bindings = [*spec.traders, *spec.formation_traders, *spec.cash_flows, *([tax] if tax else [])]
+        if spec.society:
+            region=spec.society.region_id
+            if region in regions or not any(l.id==region for l in world.world_bible.locations):
+                raise ValueError("society requires one reviewed population market per region")
+            regions.add(region)
+        bindings = [*spec.traders, *spec.formation_traders, *spec.cash_flows, *([tax] if tax else []), *([spec.credit] if spec.credit else [])]
         for b in bindings:
             if b.faction not in factions or b.faction not in orgs or b.actor not in people:
                 raise ValueError("unknown reviewed market participant")
@@ -323,7 +337,7 @@ def configurations(world,state=None):
                         or any(a not in people or b.faction not in people[a].faction_ids for a in b.report_to)
                         or b.location_id is not None and not any(l.id==b.location_id for l in world.world_bible.locations)):
                     raise ValueError("unbound autonomous market candidates or reports")
-            if not isinstance(b, CashFlow) and spec.resource not in factions[b.faction].resources:
+            if not isinstance(b, (CashFlow, uwe.CreditPolicy)) and spec.resource not in factions[b.faction].resources:
                 raise ValueError("market resource not in canonical faction inventory")
         # The account schema participates in the binding, just as in NPL3 orders.
         fp = digest([e.model_dump(mode="json"), account.model_dump(mode="json") if account else None])
@@ -351,6 +365,8 @@ def configurations(world,state=None):
                 spec=spec.model_copy(update={"traders":[*spec.traders,*dynamic]})
                 if len(spec.traders)>MAX_PARTIES:
                     raise ValueError("runtime market formation participant capacity")
+        if spec.credit and len({x.faction for x in [*spec.traders,*spec.cash_flows,*([tax] if tax else []),spec.credit]})>2*MAX_PARTIES+1:
+            raise ValueError("credit exceeds market receipt capacity")
         result[e.ref.id] = (e, spec, account, fp)
     for key,(_,spec,_,_) in result.items():
         if spec.macro and any(dep not in result or dep==key for dep in spec.macro.dependencies):
@@ -367,11 +383,22 @@ def _initial(spec, fp):
     return Pool(fingerprint=fp, cash=spec.initial_cash, stock=spec.initial_stock,
                 reserve=spec.background.initial_reserve if spec.background else 0, price=spec.base_price,
                 macro=MacroCursor(capacity_bp=spec.macro.initial_capacity_bp,
-                    employment_bp=min(10000,spec.macro.initial_capacity_bp)) if spec.macro else None)
+                    employment_bp=min(10000,spec.macro.initial_capacity_bp)) if spec.macro else None,
+                society=uwe.initial(spec.society) if spec.society else None,
+                credit=uwe.CreditState() if spec.credit else None)
 
 
 def _store(state, entity, pool):
-    row = EntityState(ref=entity.ref, components={STATE:ComponentInstance(type_id=STATE,data=pool.model_dump(mode="json"))})
+    data=pool.model_dump(mode="json")
+    # Preserve exact legacy serialization when an extension is disabled.
+    for key in ("society","credit"):
+        if data[key] is None:
+            del data[key]
+    if data["last"] is not None:
+        for key in ("evolution","credit"):
+            if data["last"][key] is None:
+                del data["last"][key]
+    row = EntityState(ref=entity.ref, components={STATE:ComponentInstance(type_id=STATE,data=data)})
     state.entity_states = [r for r in state.entity_states if r.ref != entity.ref] + [row]
 
 
@@ -403,6 +430,24 @@ def _pool(state,e,spec,fp):
             raise ValueError("unsettled market must equal initial endowment")
         return p
     r=p.last
+    if ((p.society is None)!=(spec.society is None) or (r.evolution is None)!=(spec.society is None)
+            or (p.credit is None)!=(spec.credit is None) or (r.credit is None)!=(spec.credit is None)):
+        raise ValueError("unbound evolution or credit cursor")
+    research=0
+    productivity=10000
+    if spec.society:
+        v=r.evolution
+        productivity=uwe.productivity(spec.society,v.opening)
+        available=r.opening_reserve-r.seed_used+r.harvest-r.household_used-r.tax_paid
+        research=uwe.research_budget(spec.society,v.opening,max(0,available-spec.background.reserve_target))
+        expected,receipt=uwe.evolve(spec.society,v.opening,consumed=r.household_used,research_used=research)
+        if expected!=p.society or receipt!=v:
+            raise ValueError("invalid society settlement")
+    if spec.credit:
+        v=r.credit
+        expected,receipt=uwe.credit_result(spec.credit,v.opening,r.period,draw=v.draw,paid=v.paid)
+        if expected!=p.credit or receipt!=v:
+            raise ValueError("invalid credit settlement")
     if (p.macro is None)!=(spec.macro is None) or (r.macro is None)!=(spec.macro is None):
         raise ValueError("macro binding mismatch")
     if spec.macro:
@@ -424,7 +469,7 @@ def _pool(state,e,spec,fp):
     import_cost=sum(t.quantity*t.price for t in r.imports.values())
     export_income=sum(t.quantity*t.price for t in r.exports.values())
     tax=spec.background.tax if spec.background else None
-    parties={x.faction for x in [*spec.traders,*spec.cash_flows,*([tax] if tax else [])]}
+    parties={x.faction for x in [*spec.traders,*spec.cash_flows,*([tax] if tax else []),*([spec.credit] if spec.credit else [])]}
     if (r.period>_period(spec,state) or r.turn>state.turn_index
             or not set(r.changes)<=parties or r.external_cash>spec.external_cash or r.external_stock>spec.external_stock
             or p.external_cash_total<r.external_cash or p.external_stock_total<r.external_stock
@@ -435,15 +480,15 @@ def _pool(state,e,spec,fp):
             or p.cash!=r.opening_cash+r.external_cash+export_income-import_cost-sum(c.cash for c in r.changes.values())
             or p.stock!=r.opening_stock+r.external_stock+imported-exported+r.surplus+r.bought-r.sold-r.consumed
             or sum(c.goods for c in r.changes.values())!=r.tax_paid+r.sold-r.bought
-            or p.reserve!=r.opening_reserve-r.seed_used+r.harvest-r.household_used-r.tax_paid-r.surplus-r.overflow):
+            or p.reserve!=r.opening_reserve-r.seed_used+r.harvest-r.household_used-r.tax_paid-r.surplus-r.overflow-research):
         raise ValueError("market accounting invariant")
     if spec.background:
         b=spec.background
         expected_seed=min(r.opening_reserve,b.seed_need)
-        expected_harvest=_harvest(b,expected_seed,r.macro)
+        expected_harvest=_harvest(b,expected_seed,r.macro,productivity)
         expected_tax=0 if tax is None else tax.amount or expected_harvest*tax.rate_bp//10000
         if (r.seed_used!=expected_seed or r.harvest!=expected_harvest
-                or r.household_used+r.household_shortfall!=b.self_use or r.tax_due!=expected_tax):
+                or r.household_used+r.household_shortfall!=(r.evolution.household_need if r.evolution else b.self_use) or r.tax_due!=expected_tax):
             raise ValueError("invalid background production or distribution")
     elif any((r.opening_reserve,r.seed_used,r.harvest,r.household_used,r.household_shortfall,r.tax_due,r.tax_paid,r.surplus,r.overflow)):
         raise ValueError("unreviewed background production")
@@ -640,8 +685,11 @@ def _audience(spec,p):
         change=r.changes.get(b.faction)
         t=r.trades.get(b.faction)
         traded=(t.quantity*p.price*(1 if t.side=="sell" else -1)) if t else 0
-        if change and change.cash!=traded:
+        credit_net=(r.credit.draw-r.credit.paid if r.credit and spec.credit.faction==b.faction else 0)
+        if change and change.cash!=traded+credit_net:
             people.add(b.actor)
+    if r.credit and (r.credit.draw or r.credit.due):
+        people.add(spec.credit.actor)
     if spec.background and spec.background.tax and r.tax_paid:
         people.add(spec.background.tax.actor)
     return sorted(people)
@@ -656,8 +704,9 @@ def _shock(spec,period):
     return next((s.production_bp for s in spec.macro.shocks if s.start<=period<=s.end),10000)
 
 
-def _harvest(b,seed,macro):
+def _harvest(b,seed,macro,productivity=10000):
     raw=b.production*seed//b.seed_need if b.seed_need else b.production
+    raw=min(MAX_AMOUNT,raw*productivity//10000)
     return min(MAX_AMOUNT,raw*macro.capacity_bp*macro.shock_bp*macro.input_bp//10**12) if macro else raw
 
 
@@ -891,13 +940,14 @@ def _settle(world,previous,state,e,spec,account,fp,*,emit,prior,imports,exports,
     if spec.background:
         b=spec.background
         r.seed_used=min(p.reserve,b.seed_need)
-        r.harvest=_harvest(b,r.seed_used,r.macro)
+        r.harvest=_harvest(b,r.seed_used,r.macro,uwe.productivity(spec.society,p.society) if spec.society else 10000)
         available=p.reserve-r.seed_used+r.harvest
         # Preserve next planting stock first, then self-use, then reviewed
         # in-kind fiscal obligations, reserve target, and finally market supply.
         seed_hold=min(available,b.seed_need)
-        r.household_used=min(b.self_use,available-seed_hold)
-        r.household_shortfall=b.self_use-r.household_used
+        need=uwe.need(spec.society,p.society) if spec.society else b.self_use
+        r.household_used=min(need,available-seed_hold)
+        r.household_shortfall=need-r.household_used
         available-=r.household_used
         if b.tax:
             t=b.tax
@@ -909,10 +959,33 @@ def _settle(world,previous,state,e,spec,account,fp,*,emit,prior,imports,exports,
             available-=r.tax_paid
         p.reserve=min(b.reserve_target,available)
         excess=available-p.reserve
+        if spec.society:
+            research=uwe.research_budget(spec.society,p.society,excess)
+            p.society,r.evolution=uwe.evolve(spec.society,p.society,consumed=r.household_used,research_used=research)
+            excess-=research
         r.surplus=min(excess,spec.stock_capacity-p.stock)
         # Explicit recorded overflow; never silently create a second stock.
         r.overflow=excess-r.surplus
         p.stock+=r.surplus
+
+    # Reviewed one-off credit draw and due installments. Use the same real
+    # accounts, permission gates and exact reversible change receipt as trade.
+    if spec.credit:
+        loan=spec.credit
+        due=uwe.credit_due(loan,p.credit,period)
+        draw=paid=0
+        if _eligible(world,previous,state,e,loan,{}):
+            balance=_cash(state,loan.faction,spec,account)
+            if due:
+                paid=min(due,balance,spec.cash_capacity-p.cash)
+                paid=_permitted_quantity(world,previous,state,e,loan,paid,spec.cash_attribute) if paid else 0
+            elif (p.credit.draw_period is None and balance<loan.draw_below_cash
+                    and p.cash>=loan.principal and account.maximum-balance>=loan.principal):
+                draw=loan.principal
+        if draw or paid:
+            _change(state,spec,account,r,loan.faction,cash=draw-paid)
+            p.cash+=paid-draw
+        p.credit,r.credit=uwe.credit_result(loan,p.credit,period,draw=draw,paid=paid)
 
     # Fixed/aggregate or balance-proportional standing transfers (payroll,
     # rent, levy, subsidy). Partial payment is explicit in the period summary.
