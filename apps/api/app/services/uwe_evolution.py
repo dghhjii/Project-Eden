@@ -123,6 +123,7 @@ class Society(DomainModel):
     carrying_capacity: StrictInt = Field(ge=1, le=MAX_POPULATION)
     # Integer quantity of household goods per population quantum, in bp.
     household_need_bp: StrictInt = Field(ge=1, le=BP)
+    demographic_carry: StrictBool=False
     knowledge: Knowledge | None = None
     projects: list[ResearchProject] = Field(default_factory=list,max_length=4)
     migrations: list[MigrationRoute] = Field(default_factory=list, max_length=4)
@@ -176,6 +177,8 @@ class Society(DomainModel):
 
 class SocietyState(DomainModel):
     populations: dict[StrictStr, StrictInt] = Field(max_length=8)
+    birth_remainders: dict[StrictStr,StrictInt]=Field(default_factory=dict,max_length=8)
+    death_remainders: dict[StrictStr,StrictInt]=Field(default_factory=dict,max_length=8)
     research_materials: StrictInt = Field(default=0, ge=0, le=10**9)
     projects: dict[StrictStr,ResearchCursor]=Field(default_factory=dict,max_length=4)
     natural_stock: StrictInt | None = Field(default=None,ge=0,le=10**9)
@@ -221,6 +224,8 @@ def initial(policy):
     return SocietyState(populations={g.id:g.initial-sum(m.origin=="reserved" and m.cohort==g.id for m in policy.named_members) for g in policy.cohorts},
         natural_stock=policy.natural.initial_stock if policy.natural else None,
         projects={p.key:ResearchCursor() for p in policy.projects},
+        birth_remainders={g.id:0 for g in policy.cohorts} if policy.demographic_carry else {},
+        death_remainders={g.id:0 for g in policy.cohorts} if policy.demographic_carry else {},
         named_stages={m.actor:{"native":"unobserved","birth":"unborn","reserved":"reserved"}[m.origin] for m in policy.named_members})
 
 
@@ -233,6 +238,10 @@ def validate(policy, cursor):
             or any(not 0 <= n <= MAX_POPULATION for n in cursor.populations.values())
             or sum(cursor.populations.values()) > capacity(policy)
             or set(cursor.named_stages)!={m.actor for m in policy.named_members}
+            or set(cursor.birth_remainders)!=(set(cursor.populations) if policy.demographic_carry else set())
+            or set(cursor.death_remainders)!=(set(cursor.populations) if policy.demographic_carry else set())
+            or any(not 0<=n<BP*BP for n in cursor.birth_remainders.values())
+            or any(not 0<=n<BP for n in cursor.death_remainders.values())
             or set(cursor.projects)!={p.key for p in policy.projects}
             or any(cursor.projects[p.key].materials>p.materials_required or
                    (cursor.projects[p.key].mastered_turn is not None)!=(cursor.projects[p.key].materials==p.materials_required)
@@ -436,17 +445,27 @@ def evolve(policy, cursor, *, consumed, research_used, inbound=None, outbound=No
     survivors = {}
     births = {}
     deaths = 0
+    br={}
+    dr={}
     for g in sorted(policy.cohorts, key=lambda x: x.id):
         n = cursor.populations[g.id]
-        d = min(n, n * min(BP, g.deaths_bp + g.shortage_deaths_bp * pressure[g.id] // BP) // BP)
+        mortality=n*min(BP,g.deaths_bp+g.shortage_deaths_bp*pressure[g.id]//BP)
+        d,death_rem=divmod(mortality+(cursor.death_remainders.get(g.id,0) if n else 0),BP)
+        d=min(n,d)
         deaths += d
-        survivors[g.id] = n - d
-        births[g.id] = (n - d) * g.births_bp * (BP - pressure[g.id]) // (BP * BP)
+        survivors[g.id] = n-d
+        birth_num=(n-d)*g.births_bp*(BP-pressure[g.id])
+        births[g.id],birth_rem=divmod(birth_num+(cursor.birth_remainders.get(g.id,0) if n>d else 0),BP*BP)
+        if policy.demographic_carry:
+            dr[g.id]=death_rem if n>d else 0
+            br[g.id]=birth_rem if n>d else 0
     room = capacity(policy) - sum(survivors.values())
     born = 0
     for key in sorted(births):
         add = min(room, births[key])
         room -= add
+        if policy.demographic_carry and (add<births[key] or room==0):
+            br[key]=0
         born += add
         survivors[key] += add
     closing = dict(survivors)
@@ -481,6 +500,10 @@ def evolve(policy, cursor, *, consumed, research_used, inbound=None, outbound=No
     if research_cash!=(k.cash_per_period if k and research_used else 0):
         raise ValueError("research must use actual reviewed cash budget")
     income=cursor.income if income is None else income
+    if policy.demographic_carry:
+        for key,n in closing.items():
+            if not n:
+                br[key]=dr[key]=0
     progress=cursor.research_materials+research_used
     mastered=cursor.mastered_turn
     if turn_index is not None:
@@ -489,6 +512,7 @@ def evolve(policy, cursor, *, consumed, research_used, inbound=None, outbound=No
         if policy.knowledge and progress==policy.knowledge.materials_required and mastered is None:
             mastered=turn_index
     result = SocietyState(populations=closing, research_materials=progress,projects=projects,
+        birth_remainders=br,death_remainders=dr,
         natural_stock=cursor.natural_stock+regenerated-extracted if policy.natural else None,
         development_stages=cursor.development_stages+int(bool(investment_cash)),mastered_turn=mastered,named_stages=named_stages,income=income)
     validate(policy, result)
