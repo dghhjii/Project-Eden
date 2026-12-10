@@ -1136,6 +1136,9 @@ async def coordinate_turn(
     if route is not None and route.mode == "local" and interface_turn is None:
         turn = finalize_local_action_turn(turn, route, context)
     turn = reconcile_story_turn(turn, context)
+    if model not in {"local-rule-engine", "local-fallback", "budget-fallback"} and not (route is not None and route.mode == "local"):
+        from app.services.director_system_context import annotate_unbound_finance
+        turn = annotate_unbound_finance(request.world,turn)
     if shared_enabled:
         turn = reconcile_shared_opportunity_result(turn, context, post_primary, tuple(accepted_npc_claim_events))
         turn = reconcile_shared_opportunity_expiry(turn, context, post_primary, outcome.accepted_expiry_events)
@@ -1239,6 +1242,15 @@ async def coordinate_turn(
             additions = [notice for notice in report_notices if notice not in turn.narration]
             if additions:
                 turn = turn.model_copy(update={"narration": turn.narration + "\n\n" + "\n".join(additions)})
+    if not planning_only and any(e.turn_index==next_state.turn_index
+            and e.source_action_id==e.id and e.id.startswith(("urs-","oae2-work-","oae2-gov-"))
+            for e in next_state.events):
+        from app.services.director_system_context import current_settlement_notices
+        from app.services.event_semantics import retained_event_semantics
+        additions=[n for n in current_settlement_notices(request.world,current_state,next_state,
+            retained_event_semantics(request.world,next_state)) if n not in turn.narration]
+        if additions:
+            turn=turn.model_copy(update={"narration":turn.narration+"\n\n"+"\n".join(additions)})
     # Replace any model-supplied result with the authoritative F3 projection.
     turn = turn.model_copy(update={"story_result": StateTransitionService.project_story_result(
         request.world, next_state,
