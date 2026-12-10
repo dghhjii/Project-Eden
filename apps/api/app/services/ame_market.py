@@ -170,7 +170,8 @@ class Market(DomainModel):
         if (not self.min_price <= self.base_price <= self.max_price
                 or self.initial_cash > self.cash_capacity or self.initial_stock > self.stock_capacity
                 or self.market_type == "internal" and (self.external_cash or self.external_stock)
-                or (self.traders or self.formation_traders or self.cash_flows or self.credit) and self.cash_attribute is None
+                or (self.traders or self.formation_traders or self.cash_flows or self.credit
+                    or self.society and self.society.development) and self.cash_attribute is None
                 or self.society is not None and (self.background is None or self.background.self_use != 0)
                 or len({x.faction for x in self.traders}) != len(self.traders)
                 or len({x.faction for x in self.formation_traders})!=len(self.formation_traders)
@@ -326,7 +327,8 @@ def configurations(world,state=None):
             cohort_count+=len(spec.society.cohorts)
             if len(regions)>8 or cohort_count>64:
                 raise ValueError("reviewed society capacity")
-        bindings = [*spec.traders, *spec.formation_traders, *spec.cash_flows, *([tax] if tax else []), *([spec.credit] if spec.credit else [])]
+        development=spec.society.development if spec.society else None
+        bindings = [*spec.traders, *spec.formation_traders, *spec.cash_flows, *([tax] if tax else []), *([spec.credit] if spec.credit else []), *([development] if development else [])]
         for b in bindings:
             if b.faction not in factions or b.faction not in orgs or b.actor not in people:
                 raise ValueError("unknown reviewed market participant")
@@ -341,7 +343,7 @@ def configurations(world,state=None):
                         or any(a not in people or b.faction not in people[a].faction_ids for a in b.report_to)
                         or b.location_id is not None and not any(l.id==b.location_id for l in world.world_bible.locations)):
                     raise ValueError("unbound autonomous market candidates or reports")
-            if not isinstance(b, (CashFlow, uwe.CreditPolicy)) and spec.resource not in factions[b.faction].resources:
+            if not isinstance(b, (CashFlow, uwe.CreditPolicy, uwe.Development)) and spec.resource not in factions[b.faction].resources:
                 raise ValueError("market resource not in canonical faction inventory")
         # The account schema participates in the binding, just as in NPL3 orders.
         fp = digest([e.model_dump(mode="json"), account.model_dump(mode="json") if account else None])
@@ -369,7 +371,7 @@ def configurations(world,state=None):
                 spec=spec.model_copy(update={"traders":[*spec.traders,*dynamic]})
                 if len(spec.traders)>MAX_PARTIES:
                     raise ValueError("runtime market formation participant capacity")
-        if spec.credit and len({x.faction for x in [*spec.traders,*spec.cash_flows,*([tax] if tax else []),spec.credit]})>2*MAX_PARTIES+1:
+        if (spec.credit or development) and len({x.faction for x in [*spec.traders,*spec.cash_flows,*([tax] if tax else []),*([spec.credit] if spec.credit else []),*([development] if development else [])]})>2*MAX_PARTIES+1:
             raise ValueError("credit exceeds market receipt capacity")
         result[e.ref.id] = (e, spec, account, fp)
     locations={l.id:l for l in world.world_bible.locations}
@@ -482,16 +484,22 @@ def _pool(state,e,spec,fp):
     if ((p.society is None)!=(spec.society is None) or (r.evolution is None)!=(spec.society is None)
             or (p.credit is None)!=(spec.credit is None) or (r.credit is None)!=(spec.credit is None)):
         raise ValueError("unbound evolution or credit cursor")
-    research=0
+    research=investment=0
     productivity=10000
     if spec.society:
         v=r.evolution
         productivity=uwe.productivity(spec.society,v.opening)
         available=r.opening_reserve-r.seed_used+r.harvest-r.household_used-r.tax_paid
-        research=uwe.research_budget(spec.society,v.opening,max(0,available-spec.background.reserve_target),source_ready=v.source_ready)
+        excess=max(0,available-spec.background.reserve_target)
+        research=uwe.research_budget(spec.society,v.opening,excess,source_ready=v.source_ready)
+        investment=v.investment_materials
+        if investment>uwe.investment_budget(spec.society,v.opening,excess-research):
+            raise ValueError("investment exceeds available surplus")
+        potential=_harvest(spec.background,min(r.opening_reserve,spec.background.seed_need),r.macro,productivity)
         expected,receipt=uwe.evolve(spec.society,v.opening,consumed=r.household_used,research_used=research,
             inbound=v.inbound,outbound=v.outbound,source_ready=v.source_ready,
-            rights_units=v.rights_units,rights_issued=v.rights_issued)
+            rights_units=v.rights_units,rights_issued=v.rights_issued,
+             harvest_potential=potential,investment_cash=v.investment_cash,investment_materials=investment)
         if expected!=p.society or receipt!=v:
             raise ValueError("invalid society settlement")
     if spec.credit:
@@ -520,7 +528,8 @@ def _pool(state,e,spec,fp):
     import_cost=sum(t.quantity*t.price for t in r.imports.values())
     export_income=sum(t.quantity*t.price for t in r.exports.values())
     tax=spec.background.tax if spec.background else None
-    parties={x.faction for x in [*spec.traders,*spec.cash_flows,*([tax] if tax else []),*([spec.credit] if spec.credit else [])]}
+    development=spec.society.development if spec.society else None
+    parties={x.faction for x in [*spec.traders,*spec.cash_flows,*([tax] if tax else []),*([spec.credit] if spec.credit else []),*([development] if development else [])]}
     if (r.period>_period(spec,state) or r.turn>state.turn_index
             or not set(r.changes)<=parties or r.external_cash>spec.external_cash or r.external_stock>spec.external_stock
             or p.external_cash_total<r.external_cash or p.external_stock_total<r.external_stock
@@ -531,12 +540,14 @@ def _pool(state,e,spec,fp):
             or p.cash!=r.opening_cash+r.external_cash+export_income-import_cost-sum(c.cash for c in r.changes.values())
             or p.stock!=r.opening_stock+r.external_stock+imported-exported+r.surplus+r.bought-r.sold-r.consumed
             or sum(c.goods for c in r.changes.values())!=r.tax_paid+r.sold-r.bought
-            or p.reserve!=r.opening_reserve-r.seed_used+r.harvest-r.household_used-r.tax_paid-r.surplus-r.overflow-research):
+            or p.reserve!=r.opening_reserve-r.seed_used+r.harvest-r.household_used-r.tax_paid-r.surplus-r.overflow-research-investment):
         raise ValueError("market accounting invariant")
     if spec.background:
         b=spec.background
         expected_seed=min(r.opening_reserve,b.seed_need)
         expected_harvest=_harvest(b,expected_seed,r.macro,productivity)
+        if spec.society:
+            expected_harvest,_,_=uwe.extraction(spec.society,r.evolution.opening,expected_harvest)
         expected_tax=0 if tax is None else tax.amount or expected_harvest*tax.rate_bp//10000
         if (r.seed_used!=expected_seed or r.harvest!=expected_harvest
                 or r.household_used+r.household_shortfall!=(r.evolution.household_need if r.evolution else b.self_use) or r.tax_due!=expected_tax):
@@ -760,10 +771,14 @@ def _audience(spec,p):
         t=r.trades.get(b.faction)
         traded=(t.quantity*p.price*(1 if t.side=="sell" else -1)) if t else 0
         credit_net=(r.credit.draw-r.credit.paid if r.credit and spec.credit.faction==b.faction else 0)
-        if change and change.cash!=traded+credit_net:
+        investment_net=(-r.evolution.investment_cash if r.evolution and spec.society.development
+                        and spec.society.development.faction==b.faction else 0)
+        if change and change.cash!=traded+credit_net+investment_net:
             people.add(b.actor)
     if r.credit and (r.credit.draw or r.credit.paid):
         people.add(spec.credit.actor)
+    if r.evolution and r.evolution.investment_cash:
+        people.add(spec.society.development.actor)
     if spec.background and spec.background.tax and r.tax_paid:
         people.add(spec.background.tax.actor)
     return sorted(people)
@@ -1052,7 +1067,8 @@ def _settle(world,previous,state,e,spec,account,fp,*,emit,prior,imports,exports,
     if spec.background:
         b=spec.background
         r.seed_used=min(p.reserve,b.seed_need)
-        r.harvest=_harvest(b,r.seed_used,r.macro,uwe.productivity(spec.society,p.society) if spec.society else 10000)
+        potential=_harvest(b,r.seed_used,r.macro,uwe.productivity(spec.society,p.society) if spec.society else 10000)
+        r.harvest=uwe.extraction(spec.society,p.society,potential)[0] if spec.society else potential
         available=p.reserve-r.seed_used+r.harvest
         # Preserve next planting stock first, then self-use, then reviewed
         # in-kind fiscal obligations, reserve target, and finally market supply.
@@ -1074,10 +1090,23 @@ def _settle(world,previous,state,e,spec,account,fp,*,emit,prior,imports,exports,
         excess=available-p.reserve
         if spec.society:
             research=uwe.research_budget(spec.society,p.society,excess,source_ready=knowledge_ready)
+            investment=uwe.investment_budget(spec.society,p.society,excess-research)
+            d=spec.society.development
+            paid=0
+            if investment and _eligible(world,previous,state,e,d,{}):
+                balance=_cash(state,d.faction,spec,account)
+                if (balance-d.cash_reserve>=d.cash_per_stage and spec.cash_capacity-p.cash>=d.cash_per_stage
+                        and _permitted_quantity(world,previous,state,e,d,d.cash_per_stage,spec.cash_attribute)==d.cash_per_stage):
+                    paid=d.cash_per_stage
+                    _change(state,spec,account,r,d.faction,cash=-paid)
+                    p.cash+=paid
+            if not paid:
+                investment=0
             p.society,r.evolution=uwe.evolve(spec.society,p.society,consumed=r.household_used,research_used=research,
                 inbound=migration_in,outbound=migration_out,source_ready=knowledge_ready,
-                rights_units=rights_units,rights_issued=rights_issued)
-            excess-=research
+                rights_units=rights_units,rights_issued=rights_issued,harvest_potential=potential,
+                investment_cash=paid,investment_materials=investment)
+            excess-=research+investment
         r.surplus=min(excess,spec.stock_capacity-p.stock)
         # Explicit recorded overflow; never silently create a second stock.
         r.overflow=excess-r.surplus
