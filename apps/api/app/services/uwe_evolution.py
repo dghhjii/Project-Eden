@@ -385,3 +385,59 @@ def credit_result(policy, cursor, period, *, draw=0, paid=0):
     })
     validate_credit(policy, result, period)
     return result, CreditReceipt(opening=cursor, draw=draw, due=due, paid=paid)
+
+
+class ObligationPolicy(DomainModel):
+    """Finite reviewed standing payment contract. No automatic asset seizure."""
+    faction: StrictStr = Field(pattern=r"^[A-Za-z0-9_-]{1,54}$")
+    actor: StrictStr = Field(min_length=1,max_length=64)
+    direction: Literal["faction_to_market","market_to_faction"]
+    amount: StrictInt = Field(ge=1,le=10**7)
+    start_period: StrictInt = Field(default=1,ge=1,le=10**12)
+    periods: StrictInt = Field(ge=1,le=120)
+    payment_limit: StrictInt = Field(ge=1,le=10**9)
+    cash_reserve: StrictInt = Field(default=0,ge=0,le=10**9)
+
+
+class ObligationState(DomainModel):
+    billed_periods: StrictInt = Field(default=0,ge=0,le=120)
+    paid: StrictInt = Field(default=0,ge=0,le=12*10**8)
+    arrears: StrictInt = Field(default=0,ge=0,le=12*10**8)
+    missed_settlements: StrictInt = Field(default=0,ge=0,le=10**12)
+
+
+class ObligationReceipt(DomainModel):
+    opening: ObligationState
+    accrued: StrictInt = Field(ge=0,le=12*10**8)
+    due: StrictInt = Field(ge=0,le=12*10**8)
+    paid: StrictInt = Field(ge=0,le=10**9)
+
+
+def obligation_count(policy,period):
+    return max(0,min(policy.periods,period-policy.start_period+1))
+
+
+def validate_obligation(policy,cursor,period):
+    if (cursor is None or cursor.billed_periods>obligation_count(policy,period)
+            or cursor.paid+cursor.arrears!=cursor.billed_periods*policy.amount
+            or cursor.missed_settlements>period
+            or (cursor.billed_periods==0 and cursor!=ObligationState())):
+        raise ValueError("invalid standing obligation cursor")
+
+
+def obligation_due(policy,cursor,period):
+    validate_obligation(policy,cursor,period)
+    n=obligation_count(policy,period)
+    accrued=(n-cursor.billed_periods)*policy.amount
+    return accrued,cursor.arrears+accrued
+
+
+def obligation_result(policy,cursor,period,*,paid):
+    accrued,due=obligation_due(policy,cursor,period)
+    if not 0<=paid<=min(due,policy.payment_limit):
+        raise ValueError("invalid obligation payment")
+    closing=ObligationState(billed_periods=obligation_count(policy,period),
+        paid=cursor.paid+paid,arrears=due-paid,
+        missed_settlements=cursor.missed_settlements+int(paid<due))
+    validate_obligation(policy,closing,period)
+    return closing,ObligationReceipt(opening=cursor,accrued=accrued,due=due,paid=paid)
