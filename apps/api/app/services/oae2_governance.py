@@ -476,6 +476,11 @@ def settle(world,state,actor,command,*,scope,autonomous=False):
     return result,event
 
 
+def _operating_benefit(world,state,faction,actor,base):
+    from app.services.ame_market import social_benefit
+    return base+social_benefit(world,state,actor,faction,"resume")-social_benefit(world,state,actor,faction,"pause")
+
+
 def _npc_vote(world,state,original,actor):
     from app.services.oae2_membership import _trust
     from app.services.oae_local_decision import _personal
@@ -485,7 +490,7 @@ def _npc_vote(world,state,original,actor):
     if m.operation in OPERATING:
         from app.services.oae_local_decision import _utility
         p=policies(world)[original.faction]
-        score=_utility(person,state,p.decision,"other",p.operating_shift.benefit)
+        score=_utility(person,state,p.decision,"other",_operating_benefit(world,state,original.faction,actor,p.operating_shift.benefit))
         return "abstain" if not score else "yes" if (score<0)==(m.operation=="pause") else "no"
     if actor==m.incumbent:
         return "no"
@@ -555,7 +560,7 @@ def autonomous_candidate(world,previous,state):
             for actor in sorted(members)[:16]:
                 if actor==player or dead(world,state,actor) or people[actor].simulation_tier=="background":
                     continue
-                score=_utility(people[actor],state,p.decision,"other",p.operating_shift.benefit)
+                score=_utility(people[actor],state,p.decision,"other",_operating_benefit(world,state,fid,actor,p.operating_shift.benefit))
                 if not score or (score>0)!=paused:
                     continue
                 try:

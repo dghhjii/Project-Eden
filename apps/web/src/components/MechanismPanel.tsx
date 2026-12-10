@@ -14,6 +14,22 @@ interface Props {
   onDesign: (action: "create" | "edit", key: string, text: string, presentation?: MechanismPresentation) => Promise<MechanismDesign>;
 }
 
+const evolutionLabels: Record<string,string> = {
+  price:"参考价格",unmet:"市场消费缺口",employment_bp:"就业指数",phase:"经济状态",
+  population:"聚合人口",household_shortfall:"基本生活物资缺口",credit_balance:"本组织贷款余额",
+  arrears:"本组织合同欠付",policy_active:"条件政策"
+};
+function evolutionFact(key:string,value:number): [string,string] {
+  const label=evolutionLabels[key] || (key.startsWith("knowledge:")?"技术 "+key.slice(10):
+    key.startsWith("pressure:")?"群体压力 "+key.slice(9):key);
+  const display=key==="phase" ? (["平衡","短缺","生产过剩","衰退","恢复"][value] ?? "未知") :
+    key==="policy_active" ? (value?"启用":"常态") :
+    key.startsWith("knowledge:") ? (value?"已掌握且可用":"尚未掌握或无使用权") :
+    key==="employment_bp" || key.startsWith("pressure:") ? (value/100).toLocaleString("zh-CN")+"%" :
+    value.toLocaleString("zh-CN");
+  return [label,display];
+}
+
 export function MechanismPanel(props: Props) {
   const [open,setOpen]=useState(false);
   const [data,setData]=useState<MechanismPanelData|null>(null);
@@ -61,12 +77,24 @@ export function MechanismPanel(props: Props) {
     finally {setPlanning(false);}
   };
   return <details className="choice-list" onToggle={event=>setOpen(event.currentTarget.open)}>
-    <summary>自定义机制 / 金手指</summary>
+    <summary>世界演化 / 自定义机制 / 金手指</summary>
     {open && <>
       {!props.online && <small>离线不运行自定义机制。</small>}
       {error && <p role="alert" className="form-error">{error}</p>}
       {props.online && !data && !error && <small>正在读取权威机制状态……</small>}
       {data && data.revision===revision && <>
+        {!!data.world_evolution?.length && <section aria-label="世界演化">
+          <b>世界演化 · 当前可知事实</b>
+          <small style={{display:"block"}}>仅显示经后端权限核验的状态，未显示的指标不代表为零。</small>
+          {data.world_evolution.map(row=><div className="world-state-relationship" key={row.id}>
+            <b>{row.name} · {row.resource}</b>
+            <small>已结算周期 {row.period}{row.pending_periods>0?" · 待补算 "+row.pending_periods+" 期":""}</small>
+            {Object.entries(row.facts).map(([key,value])=>{
+              const [label,display]=evolutionFact(key,value);
+              return <small style={{display:"block"}} key={key}>{label}：{display}</small>;
+            })}
+          </div>)}
+        </section>}
         {data.items.length===0 && data.rewinds.length===0 && <small>目前没有归你持有的机制。</small>}
         {(data.resources?.length || data.abilities?.length) ? <details>
           <summary>当前资源与已拥有能力</summary>

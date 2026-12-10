@@ -62,7 +62,7 @@ class Trigger(DomainModel):
     catch_up: StrictBool = False
     phase_minute: StrictInt = Field(default=0, ge=0, le=525599)
     event_type: Literal["rule_action", "npc_action", "descendant_growth", "member_growth",
-                        "organization_lifecycle", "governance_resolution", "rights_settlement", "market_trade",
+                        "organization_lifecycle", "governance_resolution", "rights_settlement", "market_trade", "market_evolution",
                         "authority_change", "organization_achievement", "rights_distribution", "political_campaign_result"] | None = None
     event_rule_id: StrictStr | None = Field(default=None, max_length=64)
     event_scope: StrictStr | None = Field(default=None, min_length=1, max_length=64)
@@ -333,8 +333,9 @@ def validate_expr(expr, package, world, *, member_reads=(), depth=0, nodes=None)
         from app.services.npl31_bridge import validate_right_metric
         validate_right_metric(world, expr.scope, expr.key)
     elif expr.op == "market_metric":
-        from app.services.ame_market import METRICS,configurations as markets
-        if expr.key not in METRICS or expr.scope not in markets(world):
+        from app.services.ame_market import metric_keys,configurations as markets
+        entry=markets(world).get(expr.scope)
+        if entry is None or expr.key not in metric_keys(entry[1]):
             raise ValueError("unknown reviewed market metric")
     elif expr.op == "relationship":
         if sum(c.id == expr.key for c in world.world_bible.characters) != 1:
@@ -901,7 +902,7 @@ def _proposal(world, previous, state, key, config, *, manual=None, receipts=(), 
         if receipt is None:
             return None
         source=receipt.sources[0]
-    elif tr.event_type in {"organization_lifecycle", "governance_resolution", "rights_settlement", "market_trade",
+    elif tr.event_type in {"organization_lifecycle", "governance_resolution", "rights_settlement", "market_trade", "market_evolution",
                           "authority_change", "organization_achievement", "rights_distribution", "political_campaign_result"}:
         from app.services.npl31_bridge import accepted_source, event_value
         source=accepted_source(world,previous,state,owner,tr.event_type,cursor,scope=tr.event_scope)

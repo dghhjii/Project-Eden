@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from app.domain.entities import EntityRef
 
 EVENT_TYPES = ("organization_lifecycle", "governance_resolution",
-               "rights_settlement", "market_trade", "authority_change",
+               "rights_settlement", "market_trade", "market_evolution", "authority_change",
                "organization_achievement", "rights_distribution", "political_campaign_result")
 VALUE_EVENTS={"market_trade","organization_achievement","rights_distribution"}
 VALUE_KEYS={"quantity","net","merit","revenue","distribution"}
@@ -26,7 +26,7 @@ def validate_event_scope(world,tr):
         return
     if tr.event_type not in EVENT_TYPES:
         raise ValueError("event scope requires a registered system event")
-    if tr.event_type=="market_trade":
+    if tr.event_type in {"market_trade","market_evolution"}:
         from app.services.ame_market import configurations
         if tr.event_scope not in configurations(world):
             raise ValueError("unknown market event scope")
@@ -101,12 +101,16 @@ def catalogue(world, state, owner):
     holder = EntityRef(kind="character",id=owner)
     markets=[]
     # The same runtime authorization as the actual metric, not a new read grant.
-    for key,(entity,_,_,_) in sorted(ame.configurations(world).items()):
-        try:
-            ame.metric(world,state,owner,key,"price")
-        except (ValueError,KeyError,StopIteration):
-            continue
-        markets.append({"id":key,"name":entity.name,"metrics":sorted(ame.METRICS)})
+    for key,(entity,spec,_,_) in sorted(ame.configurations(world).items()):
+        metrics=[]
+        for metric in sorted(ame.metric_keys(spec)):
+            try:
+                ame.metric(world,state,owner,key,metric)
+            except (ValueError,KeyError,StopIteration):
+                continue
+            metrics.append(metric)
+        if metrics:
+            markets.append({"id":key,"name":entity.name,"metrics":metrics})
     rights={}
     for _,spec in u.current_entries(world,state).values():
         if spec.target.kind != "faction" or not any(h.holder==holder for h in spec.holders):
@@ -164,13 +168,15 @@ def _source_ids(world, state, owner, kind):
             if r is not None and r.turn==state.turn_index:
                 result.add(cap._event_id(key,r))
         return result
-    if kind=="market_trade":
+    if kind in {"market_trade","market_evolution"}:
         from app.services import ame_market as ame
         result=set()
         for entity,spec,_,fp in ame.configurations(world,state).values():
-            last=ame._pool(state,entity,spec,fp).last
+            p=ame._pool(state,entity,spec,fp)
+            last=p.last
             if (last is not None and last.turn==state.turn_index
-                    and any(owner in trade.audience for trade in last.trades.values())):
+                    and (any(owner in trade.audience for trade in last.trades.values()) if kind=="market_trade"
+                         else owner in ame._audience(spec,p) and ame.evolution_changed(spec,p))):
                 result.add(ame._event_id(world,entity,last.period))
         return result
     raise ValueError("unsupported system event listener")
@@ -193,7 +199,7 @@ def accepted_source(world, previous, state, owner, kind, cursor, *, scope=None):
                 continue
             if scope is not None:
                 refs=[event.actor_ref,*event.target_refs]
-                if not any(ref is not None and ref.id==scope and ref.kind==("abstract_market" if kind=="market_trade" else "faction") for ref in refs):
+                if not any(ref is not None and ref.id==scope and ref.kind==("abstract_market" if kind in {"market_trade","market_evolution"} else "faction") for ref in refs):
                     continue
             # For a late event, never reward a mechanism created in or after
             # its source minute; current-turn events are prospective.

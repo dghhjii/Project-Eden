@@ -67,9 +67,9 @@ PRODUCTS={2:Foundation,3:Geography,4:Institutions,5:People,6:Audit,7:Opening}
 GUIDES={
 2:"构筑背景、时代、历史、具体世界规则。不要生成地点、角色或开局。",
 3:"建立实际地点层级。location_level 为 world/region/city/building/floor/room，parent_location_id 引用上层地点；connections 为已有地点ID。不要输出坐标。",
-4:"组织与经济：使用通用组织/资源/利益描述，列 factions/conflicts；mechanics/entities 仅为待审核的现有 WorldBible 配置建议，不得声称已授权。新组织参加市场须有已审核的生命周期根制度、权益成立规则及 formation_traders 具名代表模板；未确认前不得生成账户或交易权限。无把握留空。",
-5:"构筑符合意图的人物、人格、目标、日程和所属组织。包含真实玩家角色档案，不添加默认引路人。relationships 单列候选边，端点必须存在。关系证据为描述而非已验证事实。",
-6:"检查前述增量与玩家意图。issues 记录问题；如需定向修复，仅选一个 repair_stage 2-5 并输出该阶段完整替代对象 repair，其他阶段不得改写；无修复时两个字段为 null。",
+4:"组织与经济：使用通用组织/资源/利益描述，列 factions/conflicts；mechanics/entities 仅为待审核的现有 WorldBible 配置建议，不得声称已授权。新组织参加市场须有已审核的生命周期根制度、权益成立规则及 formation_traders 具名代表模板；未确认前不得生成账户或交易权限。世界演化按题材需要采用现有 AME society 聚合群体、承载量、技术、信用、义务及 adaptive 条件政策，避免逐人模拟或新增引擎。所有资源、地点、组织、权益及具名代表须使用稳定ID；后续人物阶段须提供对应成员/目标。catchup_limit>1 仅用于孤立纯聚合市场。无把握留空。",
+5:"构筑符合意图的人物、人格、目标、日程和所属组织。包含真实玩家角色档案，不添加默认引路人。relationships 单列候选边，端点必须存在。关系证据为描述而非已验证事实。核对上一阶段市场代表、观察者、战略目标等稳定ID；不得将玩家冒充自动交易代表。",
+6:"检查前述增量与玩家意图。issues 记录问题；如需定向修复，仅选一个 repair_stage 2-5 并输出该阶段完整替代对象 repair，其他阶段不得改写；核查市场、技术、权属和社会演化的真实跨阶段引用及有界配置；无修复时两个字段为 null。",
 7:"生成具体可玩开局。player_id 对应玩家身份，location_id 指向实际地点，speaker_id 和 present_ids 对应已有角色，包含玩家和发言者，恰好三项切合当前场景的行动。不使用固定信件或默认引路人。",
 }
 
@@ -187,6 +187,45 @@ def accept(task,stage,payload):
     _validate({**task.products,str(stage):p})
     return p
 
+def evolution_review(world,org):
+    """Inspect proposed native market definitions on a detached world only.
+
+    A failed check is an actionable draft issue, never an accepted effect.
+    The player can correct raw JSON in the existing revision editor.
+    """
+    from app.services import ame_market as ame
+    from app.services.oae_organization import policies
+    from app.services.urs_rights import configurations as rights
+    targets=[e for e in org.entities if e.ref.kind==ame.KIND or ame.CONFIG in e.components]
+    if not targets:
+        return None
+    summaries=[]
+    for e in targets:
+        try:
+            spec=ame.Market.model_validate(e.components[ame.CONFIG].data)
+            if ame.uses_evolution(spec):
+                summaries.append({"id":e.ref.id,"name":e.name,"region":spec.society.region_id if spec.society else None,
+                    "cohorts":len(spec.society.cohorts) if spec.society else 0,
+                    "technologies":len(spec.society.projects)+int(spec.society.knowledge is not None) if spec.society else 0,
+                    "credit":spec.credit is not None,"obligations":len(spec.obligations)+int(spec.obligation is not None),
+                    "adaptive":spec.adaptive is not None,"catchup_limit":spec.catchup_limit})
+        except (ValueError,TypeError,KeyError):
+            summaries.append({"id":e.ref.id,"name":e.name,"invalid":True})
+    if not summaries:
+        return None
+    trial=world.model_copy(deep=True)
+    trial.world_bible.mechanics.update(org.mechanics)
+    trial.world_bible.entities.extend(org.entities)
+    issue=None
+    try:
+        policies(trial)
+        rights(trial)
+        ame.configurations(trial)
+    except (ValueError,TypeError,KeyError,StopIteration,AttributeError):
+        issue="市场配置或跨阶段引用不合法，请在修订编辑器中核对地点、成员、资源、权益、参数和依赖。"
+    return {"status":"needs_revision" if issue else "pending_review","markets":summaries,"issue":issue}
+
+
 def candidate(task):
     """Use F5 evidence classification and existing WorldReview; no fallback."""
     from app.services import world_compiler as compiler
@@ -222,8 +261,10 @@ def candidate(task):
     people_ids={c.id for c in people.characters};faction_ids={f.id for f in org.factions}
     refs={"character":people_ids,"faction":faction_ids}
     edges=[{**e.model_dump(mode="json"),"status":"pending_review" if e.source_id in refs[e.source_kind] and e.target_id in refs[e.target_kind] and (e.source_kind,e.source_id)!=(e.target_kind,e.target_id) else "invalid_endpoint"} for e in people.relationships]
+    evolution=evolution_review(preview,org)
     return result,{"relationships":edges,"mechanics":org.mechanics,
                    "entities":[e.model_dump(mode="json") for e in org.entities],"issues":p["6"]["issues"],
+                   **({"world_evolution":evolution} if evolution else {}),
                    "status":"pending_review"}
 
 

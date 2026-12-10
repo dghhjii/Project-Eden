@@ -1338,6 +1338,7 @@ function WorldPreview({ world, review, busy, error, onBack, onEdit, onAbandon, o
   const bible = world.world_bible;
   const report = review?.candidates.review_candidates;
   const proposals=review?.candidates.wcs_proposals;
+  const evolution=proposals?.world_evolution as {status:string;issue:string|null;markets:{id:string;name:string;region?:string|null;cohorts?:number;technologies?:number;credit?:boolean;obligations?:number;adaptive?:boolean;catchup_limit?:number;invalid?:boolean}[]}|undefined;
   const [selectedEdges,setSelectedEdges]=useState<number[]>([]);
   const [includeMechanics,setIncludeMechanics]=useState(false);
   const edges=(Array.isArray(proposals?.relationships)?proposals.relationships:[]) as {source_kind:string;source_id:string;target_kind:string;target_id:string;relation_type:string;evidence:string;status:string}[];
@@ -1383,6 +1384,15 @@ function WorldPreview({ world, review, busy, error, onBack, onEdit, onAbandon, o
         </div>
       </section>
 
+      {evolution&&Array.isArray(evolution.markets)&&<section className="preview-card" aria-label="世界演化配置候选">
+        <h2>世界演化配置 · 待审核</h2>
+        <p>{evolution.status==="needs_revision"?"配置需要修订，尚未通过引用校验。":"候选已通过基础配置检查，仍需主动载入修订并确认。"} 不会自动启用。</p>
+        {evolution.issue&&<p className="form-error">{evolution.issue}</p>}
+        {evolution.markets.map(row=><article className="world-state-relationship" key={row.id}>
+          <b>{row.name} · {row.id}</b>
+          {row.invalid?<small>配置格式无效，请修订原始数据。</small>:<small>地区 {row.region??"未绑定"} · 群体 {row.cohorts??0} · 技术 {row.technologies??0} · 合同 {row.obligations??0}{row.credit?" · 信用":""}{row.adaptive?" · 条件政策":""}{(row.catchup_limit??1)>1?" · 有限补算":""}</small>}
+        </article>)}
+      </section>}
       {proposals&&<section className="preview-card"><h2>待审核制度与关系建议</h2><p>选择需要纳入修订的候选。关系数值默认中性，可在 JSON 中修改。候选没有自动获得权限，须经过后端校验、生成修订版及最终确认。</p>{edges.map((e,i)=><p key={i}><label><input type="checkbox" disabled={busy||!supported(e)} checked={selectedEdges.includes(i)} onChange={v=>setSelectedEdges(old=>v.target.checked?[...old,i]:old.filter(x=>x!==i))}/>{e.source_id} → {e.target_id} · {e.relation_type} {supported(e)?"":"（不可直接导入）"}</label></p>)}<label><input type="checkbox" checked={includeMechanics} disabled={busy} onChange={e=>setIncludeMechanics(e.target.checked)}/>将候选制度及实体配置载入编辑器（仍需审查）</label><p><button className="button-quiet" disabled={busy||editing||(!includeMechanics&&!selectedEdges.length)} onClick={prepareRevision}>将选中建议载入修订</button></p><details><summary>查看候选原始数据</summary><pre style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere",maxHeight:420,overflow:"auto"}}>{JSON.stringify(proposals,null,2)}</pre></details></section>}
       <section className="preview-stats" aria-label="世界档案统计">
         {stats.map((item) => (

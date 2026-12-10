@@ -393,6 +393,37 @@ def _turn_available(state,journals,journal):
         and not any(r.turn==state.turn_index for r in governance_records(state)))
 
 
+def _check_property_security(world,state,key,s,t,term):
+    """Respect reviewed AME collateral on real URS units. No forced consent."""
+    from app.services import ame_market as ame
+    for definition in world.world_bible.entities:
+        if definition.ref.kind!=ame.KIND or ame.CONFIG not in definition.components:
+            continue
+        raw=definition.components[ame.CONFIG].data.get("credit") or {}
+        pledge=raw.get("property_pledge")
+        if not pledge or pledge.get("pool")!=key:
+            continue
+        spec=ame.Market.model_validate(definition.components[ame.CONFIG].data)
+        loan=spec.credit
+        collateral=loan.property_pledge
+        disposition=s.terms[collateral.enforcement_term]
+        rows=[r for r in state.entity_states if r.ref==definition.ref and ame.STATE in r.components]
+        if len(rows)!=1:
+            raise ValueError("missing secured credit state")
+        credit=ame.Pool.model_validate(rows[0].components[ame.STATE].data).credit
+        if credit is None:
+            raise ValueError("missing secured credit cursor")
+        active=credit.draw_period is not None and credit.balance>0 and not credit.property_realized
+        if term==collateral.enforcement_term:
+            if (not active or credit.missed_periods<loan.enforce_after_misses
+                    or credit.balance<collateral.value):
+                raise ValueError("property disposition requires actual outstanding default")
+        elif active and t.source==disposition.source:
+            owned=sum(h.units for h in s.holders if h.holder==disposition.source)
+            if owned-t.units<disposition.units:
+                raise ValueError("reviewed property units are reserved for active secured obligation")
+
+
 def _check(world,state,key,term,principal,actor,*,autonomous):
     from app.services.oae2_lifecycle import _player
     from app.services.npl3_life import dead
@@ -401,6 +432,7 @@ def _check(world,state,key,term,principal,actor,*,autonomous):
     _,_,journals=_read(world,state)
     journal=journals[key]
     t,quote=investment.resolve(world,state,s,journal,term)
+    _check_property_security(world,state,key,s,t,term)
     if not _turn_available(state,journals,journal):
         raise ValueError("rights turn or journal unavailable")
     active=_active(journal)
@@ -416,8 +448,12 @@ def _check(world,state,key,term,principal,actor,*,autonomous):
         or not actor or autonomous!=(actor!=_player(world))
         or _signer(world,state,s,t,principal)!=actor):
         raise ValueError("current independent rights consent required")
-    if autonomous and (not investment.interest(world,state,s,t,principal,actor,quote) or next(c for c in world.world_bible.characters if c.id==actor).simulation_tier=="background"):
-        raise ValueError("NPC has no positive reviewed interest")
+    if autonomous:
+        from app.services.ame_market import institution_interest
+        social= institution_interest(world,state,actor,key,term) if quote is None else None
+        willing=(social>0 and t.npc_values.get(actor,0)+social>0) if social is not None else investment.interest(world,state,s,t,principal,actor,quote)
+        if not willing or next(c for c in world.world_bible.characters if c.id==actor).simulation_tier=="background":
+            raise ValueError("NPC has no positive reviewed interest")
     if t.operation=="inherit" and not dead(world,state,t.source.id):
         raise ValueError("succession requires actual death")
     if any(r.principal.storage_key not in required or _signer(world,state,s,t,r.principal)!=r.actor for r in old):

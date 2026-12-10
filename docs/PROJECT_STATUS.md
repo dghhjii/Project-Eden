@@ -1,8 +1,12 @@
-# 当前阶段状态（2026-12-09）
+# 当前阶段状态（2026-12-10）
 
-2026-12-09 最新用户决定：F11 → OAE 1.0 → NPL 3.0 → OAE 2.0 → OAE 2.1 → AME → URS → 世界构筑升级（WCS）→ WSI 全系统集成 → NPL 3.1 → UI 2.0 → F10。各项功能依次开发并正式退出；F10仍为全部功能完成后的最终真实模型验收，不是新增功能开发。此前冲突排期均为历史。
+2026-12-10 最新用户决定：F11 → OAE 1.0 → NPL 3.0 → OAE 2.0 → OAE 2.1 → AME → URS → 世界构筑升级（WCS）→ WSI 全系统集成 → NPL 3.1 → UWE → UI 2.0 → F10。各项功能依次开发并正式退出；F10仍为全部功能完成后的最终真实模型验收，不是新增功能开发。此前冲突排期均为历史。
 
-F11、OAE1、NPL3、OAE2、OAE2.1、AME、URS、WCS、WSI、NPL3.1 均已正式有界退出。当前下一唯一阶段：UI 2.0，尚未开始。既有正式验收记录保持原证据。
+F11、OAE1、NPL3、OAE2、OAE2.1、AME、URS、WCS、WSI、NPL3.1、UWE 均已正式有界退出。当前下一唯一阶段：UI 2.0，尚未开始。既有正式验收记录保持原证据。
+
+## UWE — GITHUB_ACCEPTED / COMPLETED（2026-12-10）
+
+UWE01–04 正式有界退出：[PR #328](https://github.com/dghhjii/Project-Eden/pull/328) 已合并，实际合并 `ef4c9b4a28758793fddda383530744d6d123b530`；冻结生产/测试 `b6c4525877875eb0957695f0854d97a5da5b1fe8`，最终 PR head `5b7203df3a8f6830ba9c8eb22053fafddded4ab6`，原 main `c1fd0fc4356a28b9ce698b9618dc8c6da1925cb7`，实际测试树 `a22bae429cfd9e9cd356affa585b2746ae5171db`。compare 核实冻结生产候选→PR head 仅三份文档，head→测试树及 head→实际合并均无文件差异。[CI 48472533024](https://github.com/dghhjii/Project-Eden/actions/runs/48472533024) 三项 success 且日志 checkout 一致：API job 148900050170，5525 passed / 0 failed / 3 skipped / 81 warnings，732.11s（既有 U05 opt-in 1、未声明 effect flag 2）；Web job 148900049651，43 passed / 0 failed、类型检查和生产构建通过；Windows job 148900050052，启动与存档恢复通过。独立专项 CI 48466013670：365 passed、UWE 实际浏览器 1 passed，不累加；首次开 PR 因 head 含跳过标记未触发，纯文档提交修复，另有自动触发专项不计入全量。边界：审核配置、有限人口/组织/规则、真实72/24/24回合及500聚合数学周期而非500年游戏；非任意历史补算、非完整UI2、无真实 provider/真实玩家存档。合并及纯文档更新 [skip ci]，不冒充重复 main CI。下一唯一阶段 UI2，尚未开始。
 
 ## NPL 3.1 — GITHUB_ACCEPTED / COMPLETED（2026-12-09）
 
