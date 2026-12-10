@@ -3,6 +3,7 @@ import type { WorldDefinition, WorldState } from "../types";
 import { requestMechanismPanel, type MechanismPanelData, type MechanismDesign, type MechanismPresentation } from "../lib/worldClient";
 
 interface Props {
+  mode?:"combined"|"world"|"mechanisms";
   world: WorldDefinition;
   state: WorldState | null;
   apiState: WorldState | null;
@@ -31,7 +32,7 @@ function evolutionFact(key:string,value:number): [string,string] {
 }
 
 export function MechanismPanel(props: Props) {
-  const [open,setOpen]=useState(false);
+  const [open,setOpen]=useState(props.mode==="world"||props.mode==="mechanisms");
   const [data,setData]=useState<MechanismPanelData|null>(null);
   const [error,setError]=useState("");
   const [action,setAction]=useState<"create"|"edit">("create");
@@ -76,14 +77,14 @@ export function MechanismPanel(props: Props) {
     catch(err){setError(err instanceof Error ? err.message : "配置预览失败。");}
     finally {setPlanning(false);}
   };
-  return <details className="choice-list" onToggle={event=>setOpen(event.currentTarget.open)}>
-    <summary>世界演化 / 自定义机制 / 金手指</summary>
+  return <details className="choice-list" open={open} onToggle={event=>setOpen(event.currentTarget.open)}>
+    <summary>{props.mode==="world"?"地区与世界演化":props.mode==="mechanisms"?"自定义机制 / 金手指":"世界演化 / 自定义机制 / 金手指"}</summary>
     {open && <>
       {!props.online && <small>离线不运行自定义机制。</small>}
       {error && <p role="alert" className="form-error">{error}</p>}
       {props.online && !data && !error && <small>正在读取权威机制状态……</small>}
       {data && data.revision===revision && <>
-        {!!data.world_evolution?.length && <section aria-label="世界演化">
+        {props.mode!=="mechanisms"&&!!data.world_evolution?.length && <section aria-label="世界演化">
           <b>世界演化 · 当前可知事实</b>
           <small style={{display:"block"}}>仅显示经后端权限核验的状态，未显示的指标不代表为零。</small>
           {data.world_evolution.map(row=><div className="world-state-relationship" key={row.id}>
@@ -95,6 +96,8 @@ export function MechanismPanel(props: Props) {
             })}
           </div>)}
         </section>}
+        {props.mode==="world"&&!data.world_evolution?.length&&<p>没有当前获授权的演化数据；此世界可能未启用演化配置，或当前身份无查看权限。</p>}
+        {props.mode!=="world"&&<>
         {data.items.length===0 && data.rewinds.length===0 && <small>目前没有归你持有的机制。</small>}
         {(data.resources?.length || data.abilities?.length) ? <details>
           <summary>当前资源与已拥有能力</summary>
@@ -183,6 +186,7 @@ export function MechanismPanel(props: Props) {
             <button type="button" className="button-quiet" disabled={locked} onClick={()=>setOffer(null)}>放弃（不执行）</button>
           </div>}
         </div>}
+        </>}
       </>}
     </>}
   </details>;

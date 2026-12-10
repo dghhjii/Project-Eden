@@ -50,7 +50,8 @@ test("UWE live browser reads authorized saved evolution facts after a real turn"
     const show=async balance=>{
       await page.goto(url);
       await page.getByRole("button",{name:"继续故事"}).click();
-      await page.getByText("世界演化 / 自定义机制 / 金手指",{exact:true}).click();
+      await page.getByRole("button",{name:"世界演化",exact:true}).click();
+      assert.equal(await page.locator(".game-shell").evaluate(el=>el.classList.contains("ui-workspace-active")),true);
       const panel=page.getByRole("region",{name:"世界演化"});
       await panel.getByText("聚合人口：100",{exact:true}).waitFor();
       await panel.getByText("本组织贷款余额："+balance,{exact:true}).waitFor();

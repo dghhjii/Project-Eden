@@ -1855,3 +1855,23 @@ body{zoom:var(--ui-zoom)}
 .ui-save-controls{margin-top:8px;flex-basis:100%;width:100%}.saved-card{flex-wrap:wrap}.ui-genre-presets{margin:10px 0;border-bottom:1px solid var(--ui-border);padding-bottom:8px}
 
 .ui-scene-controls{position:absolute;z-index:12;right:10px;top:10px;display:flex;flex-wrap:wrap;gap:6px;max-width:70%;justify-content:flex-end}.ui-scene-controls button{background:#172135dc;color:white;border:1px solid #ffffff60;border-radius:6px;padding:7px;font-size:12px;cursor:pointer}.ui-scene-controls button[aria-pressed=true]{background:#304e8a}.ui-empty-presence{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);color:white;padding:10px;background:#172135bf;border-radius:5px}
+
+/* Central workspace: one authority-backed panel, not a second copy of the state. */
+.ui-workspace-nav .ui-nav-group{display:flex;flex-direction:column;gap:4px}
+.ui-workspace-nav .ui-nav-primary{display:flex;align-items:center;gap:8px;min-height:38px}
+.ui-nav-primary>span:first-child{font-size:1.2em;min-width:18px;text-align:center}
+.ui-nav-secondary{display:grid;gap:4px;padding-left:9px;border-left:2px solid var(--ui-border)}
+.ui-nav-secondary button{font-size:.76em;padding:6px!important}
+.eden-game .game-shell.ui-workspace-active{grid-template-columns:124px minmax(0,1fr) minmax(210px,260px);grid-template-rows:auto minmax(300px,1fr) auto;grid-template-areas:"header header header" "nav workspace rail" "nav dialogue rail";align-items:start}
+.eden-game .game-shell.ui-workspace-active.ui-nav-collapsed{grid-template-columns:46px minmax(0,1fr) minmax(210px,260px)}
+.eden-game .ui-workspace-active .ui-scene{display:none}
+.eden-game .ui-workspace-active .world-state-note{grid-area:workspace;position:relative;inset:auto;width:auto;max-height:none;min-width:0;min-height:330px;align-self:stretch;padding:18px;font-size:1.04em}
+.eden-game .ui-workspace-active.ui-panel-wide .world-state-note{position:relative;inset:auto;grid-column:2/-1;z-index:2;box-shadow:none}
+.eden-game .ui-workspace-active.ui-panel-wide .ui-workspace-rail{display:none}
+.ui-workspace-rail{grid-area:rail;min-width:0;overflow-wrap:anywhere;align-self:stretch;background:var(--ui-surface);border:1px solid var(--ui-border);border-radius:8px;padding:12px;color:var(--ui-ink);font-size:.82em}
+.ui-workspace-rail button{display:block;width:100%;margin:5px 0;text-align:left;font:inherit;color:var(--ui-ink);background:var(--ui-surface);border:1px solid var(--ui-border);padding:8px;border-radius:5px;cursor:pointer}
+.ui-workspace-rail h3{font-size:1em;margin:14px 0 4px}
+.eden-game .ui-workspace-active .ui-info-content,.eden-game .ui-workspace-active .ui-playable,.eden-game .ui-workspace-active .ui-story-tools{font-size:.92em}
+.eden-game .ui-workspace-active .ui-map-grid{grid-template-columns:repeat(auto-fit,minmax(145px,1fr))}
+.eden-game .ui-workspace-active .dialogue-panel{min-height:180px}
+@media(max-width:900px){.eden-game .game-shell.ui-workspace-active,.eden-game .game-shell.ui-workspace-active.ui-nav-collapsed{grid-template-columns:72px minmax(0,1fr);grid-template-areas:"header header" "nav workspace" "nav dialogue" "rail rail";grid-template-rows:auto minmax(260px,1fr) auto auto}.eden-game .ui-workspace-active .world-state-note{padding:9px}.ui-nav-secondary{padding-left:2px}.ui-workspace-nav .ui-nav-primary{gap:3px;padding:6px}.ui-workspace-active .dialogue-panel{grid-template-columns:1fr}.ui-workspace-rail{max-height:220px;overflow:auto}}

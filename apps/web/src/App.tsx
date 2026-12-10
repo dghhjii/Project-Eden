@@ -10,6 +10,7 @@ import { MechanismPanel } from "./components/MechanismPanel";
 import { NpcLoopReviewPanel } from "./components/NpcLoopReviewPanel";
 import { requestMechanismDesign, type MechanismDesign, type MechanismPresentation } from "./lib/worldClient";
 import { InformationPanel, informationTabs, type InformationTab } from "./components/InformationPanel";
+import { WorkspaceNavigation, workspaceTab } from "./components/WorkspaceNavigation";
 import { PlayableActions } from "./components/PlayableActions";
 import { TurnReceipt, type Receipt } from "./components/TurnReceipt";
 import { ownAttributes, eventProjection, visibleCharacters } from "./lib/uiInformation";
@@ -1651,6 +1652,9 @@ function GameView(props: GameViewProps) {
   const [navCollapsed,setNavCollapsed]=useState(false);
   const [panelOpen,setPanelOpen]=useState(props.preferences.layout!=="immersive");
   const [panelWide,setPanelWide]=useState(false);
+  const workspace=panelOpen&&workspaceTab(currentTab);
+  const returnStory=()=>{setTab("overview");setPanelOpen(props.preferences.layout!=="immersive");setPanelWide(false);};
+  const selectTab=(id:InformationTab)=>{setTab(id);setPanelOpen(true);setPanelWide(false);};
   useEffect(()=>{setPanelOpen(props.preferences.layout!=="immersive");setPanelWide(false);},[props.preferences.layout]);
   const [editingAppearance,setEditingAppearance] = useState(false);
   const [appliedAppearance,setAppliedAppearance] = useState<{scope:string;characterId:string;profile:FullPortraitProfile} | null>(null);
@@ -1684,7 +1688,7 @@ function GameView(props: GameViewProps) {
   );
   return (
     <main className={"game-page eden-game theme-"+visualTheme(props.world.world_bible.genre,props.world.world_bible.era)+(hideInterface?" ui-hide-interface":"")}>
-      <div inert={settingsOpen} className={"game-shell ui-layout-"+props.preferences.layout+(navCollapsed?" ui-nav-collapsed":"")+(panelOpen?"":" ui-panel-closed")+(panelWide&&panelOpen?" ui-panel-wide":"")}>
+      <div inert={settingsOpen} className={"game-shell ui-layout-"+props.preferences.layout+(navCollapsed?" ui-nav-collapsed":"")+(panelOpen?"":" ui-panel-closed")+(panelWide&&panelOpen?" ui-panel-wide":"")+(workspace?" ui-workspace-active":"")}>
         <div className="ui-scene">
         <SceneStage
           key={props.worldState?.turn_index ?? props.turn.chapter}
@@ -1714,12 +1718,16 @@ function GameView(props: GameViewProps) {
           player={player} sessionId={props.sessionId} applied={currentAppearance?.profile}
           onApply={profile=>setAppliedAppearance({scope:appearanceScope,characterId:player.id,profile})}
           onClose={()=>setEditingAppearance(false)} />}
-        <nav className="ui-game-nav" aria-label="游戏导航"><button title="折叠导航" aria-label="折叠导航" aria-expanded={!navCollapsed} onClick={()=>setNavCollapsed(!navCollapsed)}>☰ {!navCollapsed&&"菜单"}</button>
-          {tabs.map(item=><button type="button" key={item.id} title={item.label} aria-label={item.label} aria-pressed={panelOpen&&currentTab===item.id} onClick={()=>{setTab(item.id);setPanelOpen(true);setPanelWide(false);}}>{item.icon} {!navCollapsed&&item.label}</button>)}
-          <button title="游戏设置" disabled={props.busy||props.preferenceLocked||!!props.structuredRetry} onClick={()=>setSettingsOpen(true)}>⚙ {!navCollapsed&&"设置"}</button>
-        </nav>
+        <WorkspaceNavigation tabs={tabs} tab={currentTab} opened={panelOpen} collapsed={navCollapsed} onCollapse={()=>setNavCollapsed(v=>!v)} onSelect={selectTab} onSettings={()=>setSettingsOpen(true)} locked={props.busy||props.preferenceLocked||!!props.structuredRetry}/>
+        {workspace&&<aside className="ui-workspace-rail" aria-label="当前世界动态">
+          <button type="button" onClick={returnStory}>← 返回剧情</button>
+          <h3>当前世界</h3><p>{currentLocation?.name||"位置尚未明确"}</p><WorldClock worldState={props.worldState}/>
+          <h3>在场人物（{present.length}）</h3>{present.slice(0,8).map(p=><button type="button" key={p.id} onClick={()=>{setTarget(p.id);selectTab("interactions")}}>{p.name}</button>)}
+          <h3>近期动态</h3><WorldEventTimeline projection={playerEvents} all={all}/>
+          <button type="button" onClick={()=>selectTab("messages")}>查看消息</button>
+        </aside>
         <aside className="world-side-note world-state-note" hidden={!panelOpen} aria-label="世界信息面板">
-          <div className="ui-panel-tools"><b>{tabs.find(x=>x.id===currentTab)?.label||"总览"}</b><button aria-label="全屏展开面板" onClick={()=>setPanelWide(!panelWide)}>{panelWide?"还原":"展开"}</button><button aria-label="关闭面板" onClick={()=>{setPanelOpen(false);setPanelWide(false)}}>×</button></div>
+          <div className="ui-panel-tools"><b>{tabs.find(x=>x.id===currentTab)?.label||"总览"}</b>{workspace&&<button type="button" onClick={returnStory}>返回剧情</button>}<button aria-label="全屏展开面板" onClick={()=>setPanelWide(!panelWide)}>{panelWide?"还原":"展开"}</button><button aria-label="关闭面板" onClick={()=>{if(workspace)returnStory();else setPanelOpen(false);setPanelWide(false)}}>×</button></div>
           <div className="world-state-location"><small>当前地点</small><b>{currentLocation?.name||"位置尚未明确"}</b></div>
           <div className="world-state-metrics"><div><small>世界时间</small><WorldClock worldState={props.worldState}/></div><div><small>已探索</small><b>{props.worldState?.explored_location_ids.length??0} 处</b></div><div><small>{all?"全部记录":"已知事件"}</small><b>{playerEvents.count}</b></div></div>
           <InformationPanel world={props.world} state={props.worldState} sessionId={props.sessionId} online={props.mechanismOnline} apiState={props.mechanismApiState} tab={panelOpen?currentTab:"overview"} all={all}/>
@@ -1731,14 +1739,14 @@ function GameView(props: GameViewProps) {
           {panelOpen&&currentTab==="help"&&<HelpPanel/>}
           {currentTab==="overview"&&relationship&&<div className="world-state-relationship"><small>{props.turn.speaker_name} · 人物关系</small><b>{relationship.label||"关系变化中"} · {relationship.score>0?"+":""}{relationship.score}</b></div>}
           {(currentTab==="overview"||currentTab==="resources")&&props.worldState&&<InventoryPanel inventory={props.worldState.inventory}/>}
-          {(currentTab==="overview"||currentTab==="mechanisms")&&<div>
-          <MechanismPanel key={JSON.stringify([props.sessionId,props.world.id])} world={props.world} state={props.worldState} apiState={props.mechanismApiState}
-            sessionId={props.sessionId} online={props.mechanismOnline} disabled={props.busy || !!props.structuredRetry}
+          {(currentTab==="overview"||currentTab==="mechanisms"||currentTab==="world")&&<div>
+          <MechanismPanel key={JSON.stringify([props.sessionId,props.world.id,currentTab])} mode={currentTab==="world"?"world":currentTab==="mechanisms"?"mechanisms":"combined"} world={props.world} state={props.worldState} apiState={props.mechanismApiState}
+            sessionId={props.sessionId} online={props.mechanismOnline} disabled={props.busy || !!props.structuredRetry||props.preferenceLocked}
             onContact={props.onMechanismContact} onDesign={props.onMechanismDesign} onAction={props.onAction} />
 
           </div>}
           {currentTab==="overview"&&props.sourceIndex&&<div className="world-source-index"><small>原著资料 · 已建立本机索引</small><b>{props.sourceIndex.source_name}</b><p>{props.sourceIndex.chapter_count} 章 · {props.sourceIndex.chunk_count} 个片段 · {props.sourceIndex.character_count.toLocaleString()} 字</p></div>}
-          <section className="ui-dynamic" aria-label="世界动态"><button type="button" aria-expanded={dynamicOpen} onClick={()=>setDynamicOpen(v=>!v)}>{dynamicOpen?"收起动态":"展开动态"}</button>{dynamicOpen&&<><small>{all?"全部信息模式":"仅玩家已知"}</small><WorldEventTimeline projection={playerEvents} all={all}/></>}</section>
+          {!workspace&&<section className="ui-dynamic" aria-label="世界动态"><button type="button" aria-expanded={dynamicOpen} onClick={()=>setDynamicOpen(v=>!v)}>{dynamicOpen?"收起动态":"展开动态"}</button>{dynamicOpen&&<><small>{all?"全部信息模式":"仅玩家已知"}</small><WorldEventTimeline projection={playerEvents} all={all}/></>}</section>}
         </aside>
         <section className="dialogue-panel" aria-live="polite">
           <div className="dialogue-copy">
@@ -1752,7 +1760,7 @@ function GameView(props: GameViewProps) {
             )}
             {props.lastReceipt&&<TurnReceipt receipt={props.lastReceipt} all={all}/>}
             {(contacts.length>0||major.length>0)&&<button type="button" className="ui-contact-notice" onClick={()=>{setTab(contacts.length?"interactions":"messages");setPanelOpen(true)}}>{contacts.length?"人物动态："+contacts[0].summary:"重要事件："+major[0].event.summary}</button>}
-            <div className="ui-story-buttons"><button type="button" onClick={()=>{setTab("history");setPanelOpen(true)}}>查看对白历史</button><button type="button" onClick={()=>{setTab("interactions");setPanelOpen(true)}}>在场人物（{present.length}）</button></div>
+            <div className="ui-story-buttons"><button type="button" onClick={()=>selectTab("map")}>移动</button><button type="button" onClick={()=>selectTab("actions")}>行动与等待</button><button type="button" onClick={()=>{setTab("history");setPanelOpen(true)}}>查看对白历史</button><button type="button" onClick={()=>{setTab("interactions");setPanelOpen(true)}}>在场人物（{present.length}）</button></div>
             <div className="narration-label"><span /> 旁白</div>
             <p className="narration-text"><RevealText text={props.turn.narration} speed={props.preferences.textSpeed}/></p>
             <div className="speaker-line"><strong>{props.turn.speaker_name}</strong><span>{props.turn.speaker_role}</span></div>
