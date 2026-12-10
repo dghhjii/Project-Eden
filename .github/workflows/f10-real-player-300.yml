@@ -1,0 +1,157 @@
+name: F10 actual player audit (300-turn final product candidate)
+on:
+  push:
+    branches: ["f10/real-provider-acceptance-20261210"]
+    paths: [".github/workflows/f10-real-player-300.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: eden-f10-player-300
+  cancel-in-progress: false
+jobs:
+  play:
+    if: github.ref == 'refs/heads/f10/real-provider-acceptance-20261210'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      max-parallel: 9
+      matrix:
+        include:
+          - case: enterprise
+            turns: 20
+          - case: historical
+            turns: 20
+          - case: cultivation
+            turns: 20
+          - case: campus
+            turns: 20
+          - case: scifi
+            turns: 20
+          - case: integration-enterprise
+            turns: 30
+          - case: integration-historical
+            turns: 30
+          - case: integration-cultivation
+            turns: 30
+          - case: integration-campus
+            turns: 30
+          - case: integration-scifi
+            turns: 30
+          - case: evolution
+            turns: 50
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: apps/api/requirements.txt
+      - working-directory: apps/api
+        run: python -m py_compile scripts/f10_real_player.py
+      - run: pip install -r apps/api/requirements.txt
+      - name: Actual player session (not a unit-test count)
+        working-directory: apps/api
+        env:
+          LLM_API_KEY: ${{ secrets.EDEN_TEST_API_KEY }}
+          EDEN_F10_BROAD_AUDIT: "1"
+          EDEN_F10_TARGET_TURNS: ${{ matrix.turns }}
+          EDEN_F10_REPORT: ${{ github.workspace }}/f10-report-${{ matrix.case }}.json
+        run: python scripts/f10_real_player.py "${{ matrix.case }}"
+      - name: Sanitized report, including failures
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: f10-300-${{ matrix.case }}
+          path: f10-report-${{ matrix.case }}.json
+          retention-days: 7
+          if-no-files-found: error
+  specialist:
+    if: github.ref == 'refs/heads/f10/real-provider-acceptance-20261210'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      max-parallel: 9
+      matrix:
+        case: [jev, proposal-enterprise, proposal-historical, proposal-cultivation, proposal-campus, proposal-rights, proposal-rights-pending]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: apps/api/requirements.txt
+      - name: Offline syntax preflight
+        working-directory: apps/api
+        run: python -m py_compile scripts/f10_real_player.py
+      - name: Install API dependencies
+        working-directory: apps/api
+        run: pip install -r requirements.txt
+      - name: Real player session
+        working-directory: apps/api
+        env:
+          LLM_API_KEY: ${{ secrets.EDEN_TEST_API_KEY }}
+          EDEN_F10_REPORT: ${{ github.workspace }}/f10-report-${{ matrix.case }}.json
+        run: python scripts/f10_real_player.py "${{ matrix.case }}"
+      - name: Sanitized audit report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: f10-300-specialist-${{ matrix.case }}
+          path: f10-report-${{ matrix.case }}.json
+          retention-days: 7
+          if-no-files-found: ignore
+  offline:
+    if: github.ref == 'refs/heads/f10/real-provider-acceptance-20261210'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      max-parallel: 5
+      matrix:
+        suite: [construction, routing, institutions, evolution, objective-loop]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: apps/api/requirements.txt
+      - run: pip install -r apps/api/requirements.txt
+      - name: Independent offline contract regression (no secret)
+        working-directory: apps/api
+        shell: bash
+        run: |
+          case "${{ matrix.suite }}" in
+            construction) tests="tests/test_wcs_tasks.py tests/test_world_review_lifecycle.py";;
+            routing) tests="tests/test_completion_port.py tests/test_prompt_builder.py tests/test_ui_information.py";;
+            institutions) tests="tests/test_wsi_dynamic_world.py tests/test_oae_operations.py tests/test_ui_actions.py tests/test_urs_rights.py";;
+            evolution) tests="tests/test_uwe_evolution.py tests/test_ame_market.py";;
+            objective-loop) tests="tests/test_ure_contest_api_integration.py tests/test_npl3_loop_memory.py tests/test_structured_actions.py";;
+          esac
+          python -m pytest $tests -q
+  web:
+    if: github.ref == 'refs/heads/f10/real-provider-acceptance-20261210'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: apps/api/requirements.txt
+      - run: pip install -r apps/api/requirements.txt
+      - working-directory: apps/web
+        run: npm ci && npm run typecheck && npm run build
+      - working-directory: apps/web
+        run: npx playwright install --with-deps chromium
+      - working-directory: apps/web
+        run: node --test tests/wcsFlow.browser.mjs
