@@ -453,7 +453,10 @@ def test_f10_candidate_diagnostics_identify_invalid_rule_keys():
               "5":{"characters":[{"id":"hero","name":"玩家"}]}}
     assert any("unknown_extra" in issue and "extra_forbidden" in issue for issue in institution_candidate_issues(products))
     products["4"]["mechanics"]={"version":1,"attributes":{"energy":{"label":"精力","kind":"integer","default":50,"minimum":0,"maximum":100}},"actions":{"practice":{"label":"练习","minutes":15,"costs":[{"role":"actor","attribute":"energy","op":"add","value":-1}]}}}
-    assert not institution_candidate_issues(products)
+    assert institution_candidate_issues(products)==["消耗型属性缺少恢复行动: energy"]
+    from app.services.wcr_construction import recovery_candidates
+    products["4"]["mechanics"], recovery = recovery_candidates(products["4"]["mechanics"])
+    assert recovery and not institution_candidate_issues(products)
 
 def test_f10_wcs_membership_candidates_complete_explicit_review_without_automatic_grant(fake):
     from app.services.oae_organization import CONFIG
