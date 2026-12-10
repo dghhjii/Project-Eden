@@ -85,6 +85,7 @@ test("F8 live browser: import, review, play, feedback, save and restore", { time
     await page.locator(".director-style select").selectOption("daily_life");
     assert.equal(await page.locator("html").getAttribute("data-eden-theme"),"light");
     await page.getByRole("button",{name:"人物档案",exact:true}).click();
+    await page.getByRole("textbox",{name:"查找当前记录"}).waitFor();
     assert.equal(await page.getByText("UI2_PRIVATE_FIXTURE",{exact:true}).count(),0);
     await page.getByRole("button",{name:"游戏设置",exact:true}).click();
     await page.getByLabel("信息模式",{exact:true}).selectOption("all");

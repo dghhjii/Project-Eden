@@ -76,7 +76,41 @@ def _characters(world,state,owner,all_information,known_events):
     return groups
 
 
-def project(world,state,*,all_information=False,include_evolution=False,include_characters=False):
+def _processes(world,state):
+    """Director-only process state is available only in explicit all-information mode."""
+    names={c.id:c.name for c in world.world_bible.characters}
+    titles={(c.id,g.id):g.title for c in world.world_bible.characters for g in c.goals}
+    threads={t.id:t for t in state.story_threads}
+    events={e.id:e for e in state.events}
+    status={"active":"运行中","paused":"暂停","terminal":"已终止","completed":"已完成"}
+    reasons={"thread_stalled":"剧情停滞","thread_dormant":"剧情休眠","definition_changed":"审核定义变更","definition_missing":"审核定义缺失"}
+    outcomes={"resolved":"解决","failed":"失败","abandoned":"放弃","superseded":"被后续流程取代"}
+    groups=[]
+    for p in state.npl_program_instances:
+        g=p.thread_goal
+        t=threads.get(p.thread_id)
+        rows=[("人物",names.get(g.character_id,g.character_id)),("目标",titles.get((g.character_id,g.goal_id),g.goal_id)),
+              ("流程",status.get(p.status,p.status)),("执行",status.get(p.execution_status,p.execution_status)),
+              ("暂停原因",reasons.get(p.pause_reason,p.pause_reason)),("终止结果",outcomes.get(p.terminal_outcome,p.terminal_outcome)),
+              ("创建回合",p.created_turn),("更新回合",p.updated_turn),("剩余审核效果预算",p.remaining_effect_budget),
+              ("已结算阶段数",len(p.completed_stage_keys)),("已接受执行回执数",len(p.execution_receipt_ids))]
+        if t:
+            rows.append(("关联剧情状态",{"developing":"发展中","stalled":"停滞","dormant":"休眠","resolving":"收束中","resolved":"解决","failed":"失败","abandoned":"放弃","merged":"合并","split":"拆分"}.get(t.state,t.state)))
+        if p.wait_boundary:
+            w=p.wait_boundary
+            rows.extend([("等待类型","延迟" if w.kind=="delay" else "有界重复"),("到期（世界分钟）",w.due_minute),
+                         ("剩余等待（分钟）",max(0,w.due_minute-((state.day_index-1)*1440+state.minute_of_day)))])
+            if w.kind=="repeat":
+                rows.append(("尚待结算的有界次数",w.remaining_iterations))
+        rows.extend(("已结算阶段",key) for key in p.completed_stage_keys)
+        for event_id in dict.fromkeys([p.start_event_id,*p.last_transition_event_ids,*p.aftermath_event_ids]):
+            if event_id in events:
+                rows.append(("保留的真实事件",events[event_id].summary))
+        groups.append(_group(p.id,p.program_id+" · "+titles.get((g.character_id,g.goal_id),g.goal_id),rows))
+    return groups
+
+
+def project(world,state,*,all_information=False,include_evolution=False,include_characters=False,include_processes=False):
     from app.services.npl3_spawn import project_world
     from app.services.oae_organization import policies,organization_roster
     from app.services.oae_management import organization_view
@@ -84,7 +118,7 @@ def project(world,state,*,all_information=False,include_evolution=False,include_
     from app.services.npl3_mechanism import player
     world=project_world(world,state)
     owner=player(world)
-    result={"revision":state.turn_index,"all_information":all_information,"organizations":[],"economy":[],"rights":[],"assets":[],"player":[],"evolution":[],"characters":[]}
+    result={"revision":state.turn_index,"all_information":all_information,"organizations":[],"economy":[],"rights":[],"assets":[],"player":[],"evolution":[],"characters":[],"processes":[]}
     if not owner and not all_information:
         return result
     names={c.id:c.name for c in world.world_bible.characters}
@@ -121,6 +155,8 @@ def project(world,state,*,all_information=False,include_evolution=False,include_
         known_people.update(e.participant_character_ids)
     if include_characters:
         result["characters"]=_characters(world,state,owner,all_information,known_events.values())
+    if include_processes and all_information:
+        result["processes"]=_processes(world,state)
     from app.services import oae2_governance as gov,oae2_opportunity as opp
     motions,ballots,closed=gov.history(state)
     governance_by={}

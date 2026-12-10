@@ -94,3 +94,23 @@ def test_character_directory_http_modes(offline):
         assert response.status_code==200,response.text
         assert isinstance(response.json()["characters"],list)
         assert response.json()["revision"]==state.turn_index
+
+
+def test_accepted_npl_process_directory_is_director_only_and_read_only():
+    from test_npl2_n09_lifecycle import _seeded_waiting_case
+    from app.services.state_transition import StateTransitionService
+    world,previous,_,observation,_,_=_seeded_waiting_case()
+    candidate=previous.model_copy(deep=True)
+    candidate.turn_index+=1
+    state,warnings=StateTransitionService.apply_npl_program_instance_reconciliation(
+        world,previous,candidate,(observation,))
+    assert not warnings and len(state.npl_program_instances)==1
+    before=state.model_dump(mode="json")
+    assert project(world,state,include_processes=True)["processes"]==[]
+    assert project(world,state,all_information=True)["processes"]==[]
+    record,=project(world,state,all_information=True,include_processes=True)["processes"]
+    assert record["id"]==state.npl_program_instances[0].id
+    assert {"label":"等待类型","value":"延迟"} in record["rows"]
+    assert {"label":"剩余等待（分钟）","value":"5"} in record["rows"]
+    assert {"label":"已结算阶段数","value":"0"} in record["rows"]
+    assert state.model_dump(mode="json")==before
