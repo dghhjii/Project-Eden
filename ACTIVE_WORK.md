@@ -1,9 +1,9 @@
 # Project Eden — ACTIVE_WORK
 
-## 2026-12-10 — UWE04 THIRD VERTICAL / VERIFYING
-- 唯一分支 `uwe/world-evolution-20261210`，生产/测试候选 `26bf4aa8c7f74bd52416a8cc83b6cd9a0718aca5`，[CI 48463400989](https://github.com/dghhjii/Project-Eden/actions/runs/48463400989)，Web job 148869200292 typecheck 成功；API job 148869200001 待核实。首轮356通过/2失败，隔离重复任务ID夹具，生产未改。非全量。
+## 2026-12-10 — UWE04 THIRD VERTICAL TARGETED_PASS / IN_PROGRESS
+- 唯一分支 `uwe/world-evolution-20261210`，生产/测试候选 `26bf4aa8c7f74bd52416a8cc83b6cd9a0718aca5`，[CI 48463400989](https://github.com/dghhjii/Project-Eden/actions/runs/48463400989)，Web job 148869200292 typecheck 成功；API job 148869200001 精确 checkout，358 passed, 1 warning in 42.41s，0 failed；之后仅文档。首轮356通过/2失败，隔离重复任务ID夹具，生产未改。非全量。
 - 交付 WCS 通用演化配置候选/跨阶段检查/既有手动修订与确认，原 mechanisms API 权限过滤的玩家世界演化面板；无新引擎、模型调用或数据表。UI 此次只做真实信息入口，尚未完整浏览器验收。
-- 下一动作：核对 API 专项，修复必要缺陷；继续长期模拟、存档及最终系统联动，之后统一全量验收。不扩大范围、不提前合并 main、不使用真实 provider/玩家存档。
+- 下一动作：本纵切 API 与前端类型专项通过；继续长期模拟、存档及最终系统联动，之后统一全量验收。不扩大范围、不提前合并 main、不使用真实 provider/玩家存档。
 
 ## 2026-12-10 — UWE04 SECOND VERTICAL TARGETED_PASS / IN_PROGRESS
 - 唯一分支 `uwe/world-evolution-20261210`，最新候选 `69e07fba7f01300adfd184efc89827e733bd9d81`，[CI 48460565646](https://github.com/dghhjii/Project-Eden/actions/runs/48460565646)，job 148859580074 精确 checkout，341 passed / 0 failed / 1 warning，36.93s；之后仅文档。首次340通过/1失败（测试尝试接受伪造受众被 F3 正确拒绝，修复测试并保留未知情拒绝断言，生产未改）。
