@@ -114,3 +114,9 @@
 - 新增真实 loopback 浏览器测试 uweEvolutionFlow.browser.mjs，临时数据库真实保存/继续故事/展开游戏面板/读取经权限校验的人口及借款余额，再经实际 saved HTTP 回合推进及重新加载，验证界面更新。仅模型端口使用 synthetic/fallback，不拦截前端 HTTP。
 - 最新候选 `ec412f88553db9d109ce72a6aa3cb8df8041177c`，[CI 48465632473](https://github.com/dghhjii/Project-Eden/actions/runs/48465632473)，API job 148876903876、浏览器 job 148876904201、前端 typecheck job 148876904230；API job 精确 checkout，362 passed / 0 failed / 1 warning，48.69s；Web typecheck success；browser job 在安装阶段失败，Ubuntu 26.04 不支持既有 Playwright 1.56.1，尚未运行浏览器测试。已固定浏览器 runner 到 ubuntu-24.04，生产和测试内容不变。前序专项被新候选替换，不累加通过数。仅相关专项，未全量。
 - 下一步：核对本候选三项实际结果并修复必要缺陷；确认 UWE 冻结的有界范围与保留限制，进入统一全量验收。不要把不同题材的短期长跑等同于真实多世纪游戏时钟验收，不再新增无界或题材特定功能。
+
+
+## UWE04 收尾专项通过（有界实现完成，待统一全量验收）
+- 最终实际候选 `b6c4525877875eb0957695f0854d97a5da5b1fe8`，[CI 48466013670](https://github.com/dghhjii/Project-Eden/actions/runs/48466013670)，精确 checkout。API job 148878112774：**365 passed / 0 failed / 1 warning，43.30s**；Web typecheck job 148878112440 success；真实 browser job 148878112916：**1 passed / 0 failed**。修正浏览器 runner 到 Ubuntu 24.04 后实际执行测试，非仅安装通过。前序362通过不累加。
+- 在真实 WSI/F3 多地区、多市场72/24/24接受回合及实际 SQLite 回溯重放基础上，额外30/100/500个聚合数学周期验证人口、资源、技术进度与有界状态；这不是500年完整游戏时钟（720分钟/回合上限未修改）。全部测试仅临时世界、fake/mock/本地 fallback。当前四包按已交付有界范围收尾；不声称实现无限组织/人口、任意合约与代码、全世界任意跨多年逐期补算，或全部 UI2 功能。原20项设计及早期未实现清单是历史计划，后续各纵切及本条才是实际交付证据。
+- 下一唯一动作：在冻结候选上统一全量 API/Web/Windows 验收，依据实际 CI 结果修复缺陷，正式退出 UWE 后进入 UI2，最后 F10。当前未全量、未合并 main。之后仅交接/路线文档 [skip ci]。
