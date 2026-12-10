@@ -81,7 +81,17 @@ export interface MechanismPresentation {
   visibility: "private" | "co_present" | "selected";
   recipients: string[];
 }
+export interface WorldEvolutionMarket {
+  id: string;
+  name: string;
+  resource: string;
+  facts: Record<string, number>;
+  period: number;
+  pending_periods: number;
+}
+
 export interface MechanismPanelData {
+  world_evolution?: WorldEvolutionMarket[];
   revision: number;
   available: boolean;
   items: { key: string; name: string; details: string; commands: string[]; editable: boolean;
@@ -129,6 +139,12 @@ export async function requestMechanismPanel(world: WorldDefinition, state: World
         !Number.isSafeInteger(item.max_turn_distance) || item.max_turn_distance<1 || item.max_turn_distance>128 ||
         typeof item.pending_usage!=="boolean" || !Array.isArray(item.commands) ||
         item.commands.some(command=>!["锚定","回溯"].includes(command))) ||
+      (data.world_evolution !== undefined && (!Array.isArray(data.world_evolution) || data.world_evolution.length>32 ||
+        data.world_evolution.some(row=>!row || typeof row.id!=="string" || typeof row.name!=="string" ||
+          typeof row.resource!=="string" || !Number.isSafeInteger(row.period) || row.period<0 ||
+          !Number.isSafeInteger(row.pending_periods) || row.pending_periods<0 ||
+          !row.facts || typeof row.facts!=="object" || Array.isArray(row.facts) ||
+          Object.keys(row.facts).length>32 || Object.values(row.facts).some(v=>!Number.isSafeInteger(v)||v<0)))) ||
       !Array.isArray(data.disclosure_recipients) || data.disclosure_recipients.some(item=>typeof item.id!=="string" || typeof item.name!=="string") ||
       data.items.some(item => !/^[A-Za-z0-9_-]{1,64}$/.test(item.key) || typeof item.details !== "string" ||
         !Array.isArray(item.commands) || item.commands.some(command => !["使用","暂停","恢复","删除","领取"].includes(command)))) {
