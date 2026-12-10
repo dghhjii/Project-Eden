@@ -1138,6 +1138,62 @@ def _named_stages(world,state,policy,life_entries):
     return result
 
 
+def regional_population(world,state):
+    """Read-only actual regional presence; no extra population or residence ledger.
+
+    Anonymous residents use the last accepted society cursor. Registered living
+    actors count once at their actual location (nearest reviewed region ancestor).
+    Unmaterialized reserved actors remain in their reviewed home cohort; a living
+    traveler without a resolved region is counted outside, not duplicated.
+    This is presence, not a permanent domicile or migration policy.
+    """
+    from app.services.npl3_life import policies as life_policies, _status
+    from app.services.npl3_spawn import project_world
+    from app.services.npl3_mechanism import player
+    from app.services.state_transition import resolve_npc_presence
+    entries=configurations(world,state)
+    societies=[(e,s,fp) for e,s,_,fp in entries.values() if s.society]
+    if not societies:
+        return {"regions":{},"outside":0,"total":0}
+    regions={}
+    for e,s,fp in societies:
+        p=_pool(state,e,s,fp)
+        regions[s.society.region_id]={"anonymous":sum(p.society.populations.values()),"named":0,"reserved":0,"total":0}
+    outside=0
+    if any(s.society.named_members for _,s,_ in societies):
+        life=life_policies(world)
+        projected=project_world(world,state)
+        presence={r.character_id:r.location_id for r in resolve_npc_presence(
+            projected,state.day_index,state.minute_of_day,state.npc_travel,life_state=state)}
+        presence[player(world)]=state.current_location_id
+        parents={loc.id:loc.parent_location_id for loc in projected.world_bible.locations}
+        def region_for(location):
+            seen=set()
+            while location and location not in seen:
+                if location in regions:
+                    return location
+                seen.add(location)
+                location=parents.get(location)
+            return None
+        for _,s,_ in societies:
+            for member in s.society.named_members:
+                actual=_status(world,state,life[member.actor])
+                if actual is None:
+                    if member.origin=="reserved":
+                        regions[s.society.region_id]["reserved"]+=1
+                    continue
+                if actual["dead"]:
+                    continue
+                destination=region_for(presence.get(member.actor))
+                if destination is None:
+                    outside+=1
+                else:
+                    regions[destination]["named"]+=1
+    for values in regions.values():
+        values["total"]=values["anonymous"]+values["named"]+values["reserved"]
+    return {"regions":regions,"outside":outside,"total":sum(v["total"] for v in regions.values())+outside}
+
+
 def _settle(world,previous,state,e,spec,account,fp,*,emit,prior,imports,exports,committed,legacy=False,
             migration_in=None,migration_out=None,knowledge_ready=True,credit_drawn=None,
             rights_units=None,rights_issued=0,named_stages=None):
