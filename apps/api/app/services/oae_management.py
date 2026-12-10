@@ -119,6 +119,21 @@ def approval_proposal(world, state, command):
         summary="玩家依据独立同意事件批准已审核的组织成员或职位变更。")
 
 
+def meeting_officers(world, state, faction_id, player):
+    """Shared read/settlement eligibility; no consent or disclosure on read."""
+    from app.services.state_transition import resolve_npc_presence
+    if not state.current_location_id:
+        return []
+    members, offices = organization_roster(world, state, faction_id)
+    present = {p.character_id for p in resolve_npc_presence(
+        world, state.day_index, state.minute_of_day, state.npc_travel)
+               if p.location_id == state.current_location_id}
+    policy = policies(world)[faction_id]
+    return sorted((cid for cid in members & present if cid != player and cid in offices
+                   and permitted(world, state, faction_id, cid, "other")),
+                  key=lambda cid: (-policy.offices[offices[cid]].rank, cid))[:3]
+
+
 def settle_command(world, state, command):
     """Called only by F3 after the exact player input advances the revision.
     Management does not create NPC consent or transfer stock.
@@ -155,14 +170,7 @@ def settle_command(world, state, command):
     elif action == "会议":
         # Only present authorized officers may report their personally known
         # accepted work. No forced vote, private memory or arbitrary disclosure.
-        from app.services.state_transition import resolve_npc_presence
-        members, offices = organization_roster(world, state, faction_id)
-        present = {p.character_id for p in resolve_npc_presence(
-            world, state.day_index, state.minute_of_day, state.npc_travel)
-                   if p.location_id == state.current_location_id}
-        officers = sorted((id for id in members & present if id != player and id in offices
-                           and permitted(world, state, faction_id, id, "other")),
-                          key=lambda id: (-policy.offices[offices[id]].rank, id))[:3]
+        officers = meeting_officers(world, state, faction_id, player)
         if not state.current_location_id or not officers:
             raise ValueError("当前地点没有可参会的授权组织代表。")
         reports = [e for e in state.events if e.actor_ref == ref
@@ -229,7 +237,8 @@ def command_choices(world, state, *, faction_id=None):
             continue
         actions = ["查看"]
         if faction_id is not None and view["can_manage"]:
-            actions.append("会议")
+            if meeting_officers(world, state, fid, _player(world)):
+                actions.append("会议")
             policy=policies(world)[fid]
             if policy.operating_shift is not None:
                 if policy.governance and policy.governance.operating_decisions:

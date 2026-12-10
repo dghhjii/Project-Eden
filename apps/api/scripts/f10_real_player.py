@@ -208,7 +208,7 @@ def play(client,sid,result,target):
         if response.status_code!=200:
             row["unchanged"]=get(client,path)["world_state"]==old
             if kind=="institution":
-                row["command_family"]=" ".join(command.split()[:2])[:48]
+                row["command_family"]=" ".join(command.split()[:3])[:64]
             try:
                 detail=response.json().get("detail")
                 if isinstance(detail,dict):row["reject_code"]=str(detail.get("code",""))[:48]

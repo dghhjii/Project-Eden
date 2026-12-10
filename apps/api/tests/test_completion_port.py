@@ -87,7 +87,7 @@ def test_adapter_and_mock_share_response_contract(monkeypatch, payload, valid):
     calls = []
     class FakeHTTP:
         def __init__(self, timeout):
-            assert timeout.read == 60.0
+            assert timeout.read == 240.0
         async def __aenter__(self):
             return self
         async def __aexit__(self, *args):
@@ -123,8 +123,8 @@ def test_adapter_and_mock_share_response_contract(monkeypatch, payload, valid):
     assert url == "https://fixture.invalid/v1/custom/completions"
     assert headers["Authorization"] == "Bearer fixture-only"
     assert body == {"model": "explicit-configured-model", "messages": MESSAGES,
-                    "temperature": 0.65, "max_tokens": 8192}
-    assert mock.calls[0].messages == MESSAGES and mock.calls[0].max_tokens == 8192
+                    "temperature": 0.65, "max_tokens": 9999}
+    assert mock.calls[0].messages == MESSAGES and mock.calls[0].max_tokens == 9999
 
 
 def test_deterministic_mock_and_stable_story_prefix():
@@ -359,3 +359,14 @@ def test_real_sql_rollback_then_same_request_retry(monkeypatch, case):
     assert client.post(url, json=request).status_code == 409
     assert_trace(traces[2], "saved", "aborted", 0)
     assert len(mock.calls) == 2
+
+
+def test_f10_expanded_completion_transport_ceiling_and_timeout(monkeypatch):
+    from app.services.completion_port import prepare_completion
+    from app.services.llm_client import primary_timeout_seconds
+    assert prepare_completion(MESSAGES,24576).max_tokens==24576
+    assert prepare_completion(MESSAGES,99999).max_tokens==24576
+    assert prepare_completion(MESSAGES,8192).max_tokens==8192
+    for raw,expected in (("60",60),("240",240),("600",600),("0",240),("bad",240)):
+        monkeypatch.setenv("LLM_TIMEOUT_SECONDS",raw)
+        assert primary_timeout_seconds()==expected

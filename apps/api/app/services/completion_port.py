@@ -46,7 +46,7 @@ def prepare_completion(
     # Preserve exact message order/content for stable prompt prefix caching.
     return CompletionRequest(
         deepcopy(messages),
-        None if max_tokens is None else max(1, min(8192, int(max_tokens))),
+        None if max_tokens is None else max(1, min(24576, int(max_tokens))),
     )
 
 

@@ -29,7 +29,8 @@ STAGES=("意图与证据","世界基础","地理地点","组织经济","人物�
 INSTANCE=uuid.uuid4().hex
 MAX_TASKS=128
 MAX_ACTIVE=8
-MAX_OUTPUT_TOKENS=8192
+MAX_OUTPUT_TOKENS=24576
+STAGE_OUTPUT_TOKENS=(8192,12288,12288,24576,24576,24576,12288)
 
 
 class TaskConflict(ValueError):
@@ -297,7 +298,8 @@ async def run_stage(task_id,generation,stage):
             messages=pipeline.messages(t,stage)
             manifest=None
         ceiling=sum(len(m["content"].encode("utf-8")) for m in messages)+512
-        reserve=_cost(pricing,ceiling,MAX_OUTPUT_TOKENS)
+        output_ceiling=STAGE_OUTPUT_TOKENS[stage-1]
+        reserve=_cost(pricing,ceiling,output_ceiling)
         spent=sum(c.charged for c in t.charges)
         audit_reserve=AUDIT_RESERVE if stage<6 else 0
         if reserve is None or spent+reserve+audit_reserve>LIMIT:
@@ -317,7 +319,7 @@ async def run_stage(task_id,generation,stage):
         t.status="running"
         t.stages[stage-1]="running"
         t.charges.append(Charge(stage=stage,model=client.model,input_ceiling=ceiling,
-                                output_ceiling=MAX_OUTPUT_TOKENS,reserved=reserve))
+                                output_ceiling=output_ceiling,reserved=reserve))
         _log(t,"reserved",stage)
         _log(t,"started",stage)
         _write(db,t)
@@ -326,7 +328,7 @@ async def run_stage(task_id,generation,stage):
     product=None
     error=None
     try:
-        result=await client.complete(messages,max_tokens=MAX_OUTPUT_TOKENS)
+        result=await client.complete(messages,max_tokens=output_ceiling)
         if len(result.content.encode("utf-8"))>256_000:
             raise ValueError("oversized stage response")
         raw=parse_json_content(result.content)

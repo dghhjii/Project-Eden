@@ -237,3 +237,18 @@ def test_actual_player_approval_requires_independent_consent_and_exact_command()
     assert "worker" not in organization_roster(world, result, "guild")[0]
     assert n03.proposals_for(world, result) == ()
     assert migrate_world_state(world, result.model_dump(mode="json"))[0] == result
+
+
+def test_f10_meeting_menu_uses_same_officer_gate_as_settlement():
+    from app.services.oae_management import command_choices,meeting_officers,settle_command
+    from app.services.ui_actions import catalogue
+    world,state=case()
+    # Manager retains internal reform, but no officer may report.
+    policy=world.world_bible.mechanics[CONFIG]["organizations"]["guild"]
+    for office in policy["offices"].values():
+        office["actions"]=[a for a in office["actions"] if a!="other"]
+    assert not meeting_officers(world,state,"guild","hero")
+    assert "组织 guild 会议" not in [c.label for c in command_choices(world,state,faction_id="guild")]
+    assert "组织 guild 会议" not in [c["command"] for c in catalogue(world,state,institutions=True)["actions"]]
+    with pytest.raises(ValueError):
+        settle_command(world,state,("guild","会议"))
