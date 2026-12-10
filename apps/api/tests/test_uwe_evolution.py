@@ -494,3 +494,36 @@ def test_real_knowledge_unlocks_actual_ure_organization_project():
 def test_wrong_technology_identity_is_rejected():
     with pytest.raises(ValueError):
         technology_work_world(key="unknown")
+
+
+def test_reviewed_dormant_cohort_activates_then_merges_when_small():
+    policy=society(household_need_bp=10000,cohorts=[
+        {"id":"source","initial":100,"mobility_target":"new","mobility_bp":10000},
+        {"id":"new","initial":0,"deaths_bp":5000,"merge_target":"stable","merge_below":10},
+        {"id":"stable","initial":0}])
+    w,s=case(base(demand=0,background={"production":80},society=policy))
+    s=advance(w,s)
+    p=pool(w,s)
+    assert p.society.populations=={"source":80,"new":20,"stable":0}
+    assert p.last.evolution.activated==["new"]
+    s=advance(w,s)
+    p=pool(w,s)
+    # Ten deaths and 16 additional transfers under pressure prevent early merger.
+    assert p.society.populations=={"source":64,"new":26,"stable":0}
+    assert not p.last.evolution.merged
+
+
+def test_small_cohort_merge_conserves_population_and_rejects_cycles():
+    policy=society(household_need_bp=1000,cohorts=[
+        {"id":"small","initial":9,"merge_target":"stable","merge_below":10},
+        {"id":"stable","initial":91}])
+    w,s=case(base(demand=0,background={"production":100},society=policy))
+    s=advance(w,s)
+    p=pool(w,s)
+    assert p.society.populations=={"small":0,"stable":100}
+    assert p.last.evolution.retired==["small"] and p.last.evolution.merged=={"small":9}
+    bad=society(cohorts=[
+        {"id":"a","initial":50,"merge_target":"b","merge_below":10},
+        {"id":"b","initial":50,"merge_target":"a","merge_below":10}])
+    with pytest.raises(ValueError):
+        case(base(demand=0,background={"production":100},society=bad))
