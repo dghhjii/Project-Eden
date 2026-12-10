@@ -125,6 +125,13 @@ class NamedMember(DomainModel):
 NamedStage=Literal["unobserved","unborn","reserved","child","adult","elder","dead"]
 
 
+class SocialRoute(DomainModel):
+    source: StrictStr=Field(min_length=1,max_length=64)
+    recipient: StrictStr=Field(min_length=1,max_length=64)
+    trust_minimum: StrictInt=Field(default=30,ge=0,le=100)
+    distortion_bp: StrictInt=Field(default=0,ge=-2000,le=2000)
+
+
 class SocialMandate(DomainModel):
     """Reviewed aggregate concerns; representatives remain independent actors."""
     cohort: StrictStr=Field(min_length=1,max_length=32)
@@ -135,11 +142,22 @@ class SocialMandate(DomainModel):
     memory_minutes: StrictInt=Field(default=1440,ge=15,le=5256000)
     goal_id: StrictStr|None=Field(default=None,min_length=1,max_length=64)
     influence: StrictInt=Field(default=30,ge=1,le=100)
+    routes: list[SocialRoute]=Field(default_factory=list,max_length=8)
 
     @model_validator(mode="after")
     def bias(self):
-        if any(not -2000<=v<=2000 for v in self.observers.values()):
-            raise ValueError("bounded subjective observation bias")
+        if (any(not -2000<=v<=2000 for v in self.observers.values())
+                or len({r.recipient for r in self.routes})!=len(self.routes)
+                or any(r.source==r.recipient or r.source not in self.observers or r.recipient not in self.observers for r in self.routes)):
+            raise ValueError("invalid subjective observation or communication route")
+        edges={r.recipient:r.source for r in self.routes}
+        for key in edges:
+            seen=set()
+            while key in edges:
+                if key in seen:
+                    raise ValueError("cyclic social relay")
+                seen.add(key)
+                key=edges[key]
         return self
 
 
@@ -182,6 +200,7 @@ class Society(DomainModel):
         reserved={key:sum(m.origin=="reserved" and m.cohort==key for m in self.named_members) for key in ids}
         if (len(ids) != len(self.cohorts)
                 or any(m.cohort not in ids for m in self.social_mandates)
+                or sum(len(m.routes) for m in self.social_mandates)>8
                 or len({(m.cohort,m.faction,m.response) for m in self.social_mandates})!=len(self.social_mandates)
                 or not 0 < sum(g.initial for g in self.cohorts) <= self.carrying_capacity
                 or len({(r.destination,r.cohort) for r in self.migrations})!=len(self.migrations)
