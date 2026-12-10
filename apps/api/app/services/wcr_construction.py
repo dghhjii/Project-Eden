@@ -51,12 +51,12 @@ def recovery_candidates(mechanics):
         rule_id="wcr_recover_"+key
         if rule_id in actions or len(actions)>=64:
             continue
-        rule=ActionRule(label="休整恢复"+spec.label[:70],minutes=120,success_percent=100,
+        rule=ActionRule(label="休整恢复"+spec.label[:70],minutes=60,success_percent=100,
                         conditions=[{"attribute":key,"role":"actor","op":"lte",
                                      "value":spec.maximum-amount}],
                         success_effects=[{"attribute":key,"role":"actor","op":"add","value":amount}])
         actions[rule_id]=rule.model_dump(mode="json")
-        added.append({"action_id":rule_id,"attribute":key,"amount":amount,"minutes":120,
+        added.append({"action_id":rule_id,"attribute":key,"amount":amount,"minutes":60,
                       "status":"pending_review","reason":"消耗型体力属性缺少可执行恢复规则"})
     return out,added
 
