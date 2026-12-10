@@ -183,13 +183,15 @@ def validate_technology_binding(world,rule):
     knowledge=knowledge_definition(spec.society,requirement.key)
     if knowledge is None or knowledge.key!=requirement.key or spec.society.region_id!=rule.location_id:
         raise ValueError("unbound opportunity technology identity or region")
+    if knowledge.use_rights_pool and requirement.rights_pool!=knowledge.use_rights_pool:
+        raise ValueError("opportunity must honor reviewed knowledge usage right")
     if requirement.rights_pool:
         from app.services import urs_rights as urs
         rights=[e for e in world.world_bible.entities if e.ref.kind==urs.KIND and e.ref.id==requirement.rights_pool]
         if len(rights)!=1 or urs.CONFIG not in rights[0].components:
             raise ValueError("unbound technology usage rights")
         policy=urs.RightsPool.model_validate(rights[0].components[urs.CONFIG].data)
-        if policy.target!=matches[0].ref or "use" not in policy.rights:
+        if (not knowledge.use_rights_pool and policy.target!=matches[0].ref) or "use" not in policy.rights:
             raise ValueError("technology requires actual reviewed use right")
 
 
