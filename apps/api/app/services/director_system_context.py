@@ -136,3 +136,67 @@ def stalled_thread_hints(state,threads):
             rows.append({"thread_id":thread["thread_id"],"turns_since_recorded_progress":age,
                          "state":thread["state"],"last_progress_event_id":thread.get("last_progress_event_id")})
     return sorted(rows,key=lambda row:(-row["turns_since_recorded_progress"],row["thread_id"]))[:8]
+
+
+# F10: voluntary face-to-face reports of retained native lifecycle occurrences.
+# A report is a NEW story event, never a rewrite of the source's audience.
+REPORT_PREFIX="native-report-"
+REPORT_WINDOW=30
+MAX_REPORT_CANDIDATES=4
+
+def lifecycle_report_candidates(world,state,semantics):
+    from hashlib import sha256
+    from app.services.opportunity_rules import protagonist
+    from app.services import oae2_lifecycle as lifecycle
+    player=protagonist(world)
+    if player is None:
+        return []
+    try:
+        occurrences={lifecycle._event_id(r):r for r in lifecycle.records(state)}
+    except (ValueError,TypeError,KeyError):
+        return []
+    if not occurrences:
+        return []
+    evidence={s.event_id:s for s in semantics}
+    present={p.character_id for p in state.npc_presence
+             if p.location_id==state.current_location_id}
+    already_reported={source for event in state.events
+        if player.id in event.known_by_character_ids and event.event_type=="story_event"
+        and event.id.startswith(f"turn-{event.turn_index}-{REPORT_PREFIX}")
+        for source in event.caused_by_event_ids}
+    result=[]
+    for event in sorted(state.events,key=lambda e:(e.turn_index,e.id),reverse=True):
+        record=occurrences.get(event.id)
+        row=evidence.get(event.id)
+        if (record is None or row is None or event.event_type!="faction_action"
+                or event.source_action_id!=event.id or record.turn!=event.turn_index
+                or not 0<=state.turn_index-event.turn_index<=REPORT_WINDOW
+                or event.id in already_reported or player.id in row.known_by_character_ids
+                or record.actor==player.id or record.actor not in present
+                or record.actor not in row.known_by_character_ids
+                or record.actor not in row.participant_character_ids):
+            continue
+        # Exact native receipt summary, not the private accounts, resource amounts
+        # or ballots. No claim about present-day ownership or authority.
+        expected={"create":"成立组织：","split":"组织分立：","merge":"组织合并：",
+                  "dissolve":"组织解散：","inherit":"组织负责人继任："}[record.operation]+(record.name or record.source)
+        if event.summary!=expected:
+            continue
+        report_id=REPORT_PREFIX+sha256((event.id+"|"+player.id).encode()).hexdigest()[:32]
+        result.append({"id":report_id,"summary":"组织情况报告："+expected,
+            "location_id":state.current_location_id,"participant_character_ids":[record.actor,player.id],
+            "known_by_character_ids":[record.actor,player.id],"caused_by_event_ids":[event.id],
+            "importance":3,"inventory_effects":[],"flag_effects":[]})
+        if len(result)>=MAX_REPORT_CANDIDATES:
+            break
+    return result
+
+def accepted_report_proposal(proposal,candidates,participants,causes):
+    """Only exact, currently co-present candidate; no additional effects."""
+    matches=[c for c in candidates if c["id"]==proposal.id]
+    if len(matches)!=1:
+        return False
+    candidate=matches[0]
+    return (proposal.model_dump(mode="json")==candidate
+            and set(participants)==set(candidate["participant_character_ids"])
+            and list(causes)==candidate["caused_by_event_ids"])
