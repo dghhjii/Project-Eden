@@ -1735,5 +1735,11 @@ def test_actual_evolution_reaches_existing_npl_effect_once_with_exact_source(tri
         assert any(event.id in e.caused_by_event_ids for e in out.events if e.id.startswith("npl3-"))
         hidden=s.model_copy(deep=True)
         next(e for e in hidden.events if e.id==event.id).known_by_character_ids=[]
-        detached=primary(w,hidden,1)
-        assert npl.apply_due(w,hidden,detached).entity_attributes["character:worker"]["money"]==initial
+        # F3 must reject the altered audience, rather than accepting an invalid
+        # save merely to test the listener's knowledge gate.
+        with pytest.raises(ValueError,match="market period receipt mismatch"):
+            primary(w,hidden,1)
+        from app.services.npl31_bridge import accepted_source
+        e,_,_,fp=npl.configs(w,s)["response"]
+        cursor=npl.cursor_for(s,e,fp)
+        assert accepted_source(w,s,candidate,"mira","market_evolution",cursor,scope="local") is None
