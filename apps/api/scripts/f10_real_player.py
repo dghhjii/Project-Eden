@@ -104,7 +104,7 @@ def get(client,path):return require(client.get(path),"GET")
 def post(client,path,body):return require(client.post(path,json=body),"POST")
 def configure(db,key):
     os.environ.update({"EDEN_DATABASE_PATH":str(db),"LLM_BASE_URL":BASE,"LLM_API_KEY":key,
-      "LLM_MODEL":MODELS[BASE+"/chat/completions"],"LLM_CHAT_COMPLETIONS_PATH":"/chat/completions",
+      "LLM_MODEL":MODELS[BASE+"/chat/completions"],"LLM_CHAT_COMPLETIONS_PATH":"/chat/completions","LLM_TIMEOUT_SECONDS":"240",
       "JEV_ENABLED":"true","JEV_MODEL":MODELS[BASE+"/systemone"],
       "EDEN_BUDGET_ENABLED":"true","EDEN_SESSION_BUDGET_USD":"5","EDEN_STORY_RESERVE_RATIO":"0",
       "EDEN_PRIMARY_MAX_OUTPUT_TOKENS":"8192",
@@ -202,10 +202,18 @@ def play(client,sid,result,target):
         else:body["player_action"]="我根据已经发生的事情和掌握的事实，与身边的人商量下一步可行的计划。"
         if "player_action" not in body and "structured_action" not in body:body["player_action"]="观察当前情况"
         response=client.post(path+"/turns",json=body)
+        command=body.get("player_action","")
         row={"n":n,"kind":kind,"http":response.status_code,"seconds":round(time.monotonic()-start,2),"provider_calls":len(CALLS)-first,"before_revision":old["turn_index"]}
         result["turns"].append(row)
         if response.status_code!=200:
             row["unchanged"]=get(client,path)["world_state"]==old
+            if kind=="institution":
+                row["command_family"]=" ".join(command.split()[:2])[:48]
+            try:
+                detail=response.json().get("detail")
+                if isinstance(detail,dict):row["reject_code"]=str(detail.get("code",""))[:48]
+            except (ValueError,TypeError):pass
+            log("rejected family=%s code=%s"%(row.get("command_family",""),row.get("reject_code","")))
             save();log("turn=%d kind=%s rejected http=%s unchanged=%s"%(n,kind,response.status_code,row["unchanged"]))
             continue
         payload=response.json();before=payload["world_state"];saved=get(client,path)
@@ -234,6 +242,176 @@ def play(client,sid,result,target):
     result["story_real"]=sum(x["kind"]=="story" and x["http"]==200 and not x.get("fallback") for x in result["turns"])
     result["jev_calls"]=sum(c["requested_model"].startswith("typesafe") and c.get("status")==200 for c in CALLS)
     result["status"]="completed" if result["committed"]==target and result["story_real"]>0 and not result["fallbacks"] else "findings"
+def build_jev_consumer_fixture():
+    from app.schemas import (
+        CharacterProfile,
+        FactionStateRecord,
+        GameTurnRequest,
+        WorldBible,
+        WorldDefinition,
+        WorldEventRecord,
+        WorldFaction,
+        WorldState,
+    )
+
+    world = WorldDefinition(
+        id="real-model-jev-world",
+        title="港口商会联调世界",
+        tagline="用于真实 JEV 决策链路验证。",
+        premise="港口商会面临连续运输阻碍，需要成员根据已知信息作出判断。",
+        setting="虚构现代港口城市。",
+        protagonist_name="主角",
+        protagonist_role="商会新人",
+        opening_narration="商会刚收到一份运输受阻的报告。",
+        opening_line="我们先从最简单的事情开始。",
+        world_bible=WorldBible(
+            genre="现代经营",
+            era="当代",
+            tone="写实",
+            factions=[
+                WorldFaction(
+                    id="guild",
+                    name="港口商会",
+                    goal="保障货物运输、库存和商会长期稳定。",
+                    leader="米拉",
+                    methods="调整分工、协调运输、管理库存。",
+                    resources=["资金"],
+                )
+            ],
+            characters=[
+                CharacterProfile(
+                    id="hero",
+                    name="主角",
+                    role="商会新人",
+                    simulation_tier="core",
+                ),
+                CharacterProfile(
+                    id="mira",
+                    name="米拉",
+                    role="商会管理者",
+                    motivation="维持商会稳定，避免库存和成员利益受损。",
+                    personality=["谨慎", "务实"],
+                    faction_ids=["guild"],
+                    simulation_tier="supporting",
+                ),
+            ],
+            mechanics={
+                "version": 1,
+                "attributes": {
+                    "energy": {
+                        "label": "精力",
+                        "kind": "integer",
+                        "default": 50,
+                        "minimum": 0,
+                        "maximum": 100,
+                    },
+                    "skill": {
+                        "label": "熟练度",
+                        "kind": "integer",
+                        "default": 10,
+                        "minimum": 0,
+                        "maximum": 100,
+                    },
+                },
+                "actions": {
+                    "practice": {
+                        "label": "练习",
+                        "requires_target": False,
+                        "distinct_target": True,
+                        "same_location": False,
+                        "conditions": [],
+                        "costs": [
+                            {"role": "actor", "attribute": "energy", "op": "add", "value": -1}
+                        ],
+                        "success_effects": [
+                            {"role": "actor", "attribute": "skill", "op": "add", "value": 1}
+                        ],
+                        "failure_effects": [],
+                        "success_percent": 50,
+                        "minutes": 15,
+                    }
+                },
+            },
+        ),
+    )
+
+    state = WorldState(
+        schema_version=14,
+        turn_index=3,
+        world_time="第 1 天 23:50",
+        day_index=1,
+        minute_of_day=1430,
+        events=[
+            WorldEventRecord(
+                id="market-disruption",
+                turn_index=2,
+                day_index=1,
+                minute_of_day=1100,
+                world_time="第 1 天 18:20",
+                summary="港口货物运输再次受阻，库存即将耗尽，成员要求调整仓储与运输分工。",
+                known_by_character_ids=["mira"],
+                importance=4,
+            )
+        ],
+        faction_states=[
+            FactionStateRecord(
+                faction_id="guild",
+                member_character_ids=["mira"],
+                influence=55,
+                cohesion=62,
+                resource_levels={"资金": 48},
+                last_updated_turn=0,
+            )
+        ],
+        entity_attributes={"character:hero": {"energy": 50, "skill": 10}},
+    )
+    return world, state, GameTurnRequest(
+        world=world,
+        world_state=state,
+        player_action="我想练习",
+    )
+
+
+
+
+def jev_consumer(result):
+    global phase
+    import asyncio
+    from app.schemas import WorldLocation
+    from app.domain.runtime import SessionRuntimeMetadata
+    from app.services.budget_manager import prepare_runtime_budget
+    from app.services.turn_coordinator import coordinate_turn
+    from app.services.story_director import direct_story_turn
+    from app.services.decision_router import route_player_action
+    from app.services.social_transition import run_jev_social_simulation
+    from app.services.task_routing import classify_player_task
+    from app.services.state_transition import migrate_world_state
+    world,state,request=build_jev_consumer_fixture()
+    world.world_bible.locations=[WorldLocation(id="port",name="港口商会",description="合成场景")]
+    state.current_location_id="port"
+    state.explored_location_ids=["port"]
+    state,_=migrate_world_state(world,state.model_dump(mode="json"))
+    request=request.model_copy(update={"world":world,"world_state":state})
+    phase="jev-consumer"
+    result["eligibility"]=classify_player_task(request).route
+    runtime=prepare_runtime_budget(SessionRuntimeMetadata(),state.turn_index)
+    async def execute():
+        return await coordinate_turn(request,direct_story=direct_story_turn,
+            run_social=run_jev_social_simulation,route_player=route_player_action,runtime_metadata=runtime)
+    candidate=asyncio.run(execute())
+    route=candidate.route_decision
+    ledger={x.task_type for x in candidate.runtime_metadata.usage_ledger}
+    out=candidate.world_state
+    result.update(route=route.reason if route else None,model=candidate.model,
+        energy=out.entity_attributes.get("character:hero",{}).get("energy"),
+        revision=out.turn_index,day=out.day_index,minute=out.minute_of_day,
+        decisions=len(out.simulation_decisions),usage_tasks=sorted(ledger),
+        jev_calls=sum(c["requested_model"].startswith("typesafe") and c.get("status")==200 for c in CALLS))
+    result["status"]="completed" if (route is not None and route.mode=="local" and route.reason=="jev_confirmed_simple_action"
+        and out.turn_index==state.turn_index+1 and result["energy"]==49 and out.day_index==2 and out.minute_of_day==5
+        and result["decisions"]>0 and {"action_routing","social_simulation"}.issubset(ledger) and result["jev_calls"]>=2) else "findings"
+    log("JEV consumer result="+json.dumps({k:v for k,v in result.items() if k!="turns"},ensure_ascii=False))
+
 def run():
     global phase
     case=sys.argv[1]
@@ -251,8 +429,11 @@ def run():
             llm_client.httpx=adapter;jev_client.httpx=adapter
             logging.disable(logging.CRITICAL)
             with TestClient(app,raise_server_exceptions=False) as client:
-                sid=construction(client,case,result) if case in CASES else fixture(client,case,result)
-                play(client,sid,result,16 if case in CASES else 30)
+                if case=="jev":
+                    jev_consumer(result)
+                else:
+                    sid=construction(client,case,result) if case in CASES else fixture(client,case,result)
+                    play(client,sid,result,16 if case in CASES else 30)
         RESULT["status"]=result["status"]
     except Exception as e:
         result["status"]="findings";result["failure"]={"phase":phase,"type":type(e).__name__,"code":str(e) if type(e) is RuntimeError and (str(e).startswith(("GET HTTP ","POST HTTP ","WCS not completed","WCS candidate review rejected"))) else "sanitized"}

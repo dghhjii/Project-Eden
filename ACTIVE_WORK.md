@@ -1,5 +1,11 @@
 # Project Eden — ACTIVE_WORK
 
+## 2026-12-10 — F10 ROUND 2 COMPLETE / ROUND 3 RECHECK
+
+- 首轮 evolution 30次尝试中25回合接受、15次真实DeepSeek、5次制度命令409且均未污染存档；JEV 0，两个回合各3个警告。第二轮 integration 30/30连续实际保存重载、20次真实DeepSeek、无fallback、JEV 0；不是完整双模型验收。五题材第一阶段全部通过，但后续全部失败：企业/修仙/科幻阶段2，古代阶段2预算保留停止，校园阶段3。实际artifact确认企业阶段2 finish_reason=length、4096 completion tokens（723 reasoning），校园阶段3 4096 tokens（3749 reasoning），古代阶段2全部4096用于reasoning且正文空。真实用量与初次预留不同，不是已耗尽0.50世界预算。
+- 修复：WCS预留与请求上限8192，简化各阶段提示、普通规则构筑示例、主模型超时可配置240秒默认；完整性门槛不放宽，finish_reason=length拒绝并保留已返回用量。导演上下文增加限于玩家知情范围的真实本地组织/权益/资产/演化等只读投影，不授予行动权；新增回归。另跑强制JEV语义路由+跨日NPC/势力实际消费用例，复验五题材与evolution，记录409命令类别。原integration30回合证据保留；新增生产修改后仍需正式综合验证。
+- 尚未完成：生成世界的实际规则覆盖和候选审核、JEV社会消费、所有专业系统自然语言意图→真实行动能力、组织拒绝根因、实际UI视觉、长时间真实剧情一致性、正式F10验收。不得凭成功HTTP或fallback宣布完成。
+
 ## 2026-12-10 — F10 REAL PLAYER AUDIT / BLOCKERS FOUND
 
 - 首轮真实 [48494579150](https://github.com/dghhjii/Project-Eden/actions/runs/48494579150)：五题材全部 DeepSeek HTTP 200、WCS 第一阶段结构或来源校验失败，未生成世界、零回合。企业 artifact 实证真实 finish_reason=stop、content_chars=638、287输入/418输出token、$0.0005877用量估算；非网络/密钥/预算故障。精确字段原因原日志未保留，不虚构根因。

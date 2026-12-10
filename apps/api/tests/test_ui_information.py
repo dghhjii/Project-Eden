@@ -260,3 +260,23 @@ def test_political_network_private_other_holder_hidden():
     assert any(e["kind"]=="rights" and e["source"]=="character:hero" and "40/100" in e["label"] for e in known["edges"])
     assert not any(e["kind"]=="rights" and e["source"]=="character:mira" for e in known["edges"])
     assert any(e["kind"]=="rights" and e["source"]=="character:mira" and "60/100" in e["label"] for e in full["edges"])
+
+
+def test_f10_story_director_receives_only_player_known_system_facts():
+    import json
+    from app.schemas import GameTurnRequest
+    from app.services.prompt_builder import build_story_messages
+    world=world_case()
+    hero,mira,guild=ref("character","hero"),ref("character","mira"),ref("faction","guild")
+    world.world_bible.entities=[pool("equity",guild,[(hero,40),(mira,60)],["ownership","revenue"])]
+    state=create_initial_world_state(world)
+    before=state.model_dump(mode="json")
+    messages=build_story_messages(GameTurnRequest(world=world,world_state=state,player_action="查看我的权益"))
+    dynamic=json.loads(messages[2]["content"].split("\n",1)[1])
+    facts=dynamic["player_known_local_system_facts"]
+    assert facts["revision"]==state.turn_index
+    rights=str(facts["sections"]["rights"])
+    assert "40/100" in rights and "60/100" not in rights
+    assert len(json.dumps(facts,ensure_ascii=False))<12000
+    assert "不得自动知道" in dynamic["local_system_facts_policy"]
+    assert state.model_dump(mode="json")==before
