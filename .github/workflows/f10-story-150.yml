@@ -1,0 +1,43 @@
+name: F10 narrative-driven enterprise 150
+on:
+  push:
+    branches: ["f10/story-150-20261210"]
+    paths: [".github/workflows/f10-story-150.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: eden-f10-story-150
+  cancel-in-progress: false
+jobs:
+  story:
+    if: github.ref == 'refs/heads/f10/story-150-20261210'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: apps/api/requirements.txt
+      - run: pip install -r apps/api/requirements.txt
+      - name: Offline preflight
+        working-directory: apps/api
+        run: |
+          python -m py_compile scripts/f10_story_150.py
+          PYTHONPATH=scripts python -c "import f10_story_150 as s; s.enterprise.reviewed_world(); assert s.TARGET == 150"
+      - name: Real player and game, one synthetic save
+        working-directory: apps/api
+        env:
+          LLM_API_KEY: ${{ secrets.EDEN_TEST_API_KEY }}
+          EDEN_F10_REPORT: ${{ github.workspace }}/f10-story-150.json
+        run: python scripts/f10_story_150.py
+      - name: Fictional story and state evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: f10-story-150-report
+          path: f10-story-150.json
+          retention-days: 7
+          if-no-files-found: warn
