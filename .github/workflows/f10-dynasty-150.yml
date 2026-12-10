@@ -1,4 +1,4 @@
-name: F10 ancient dynasty single-save 150-turn simulation
+name: F10 ancient dynasty single-save 150-turn simulation - opening repair
 on:
   push:
     branches: ["f10/real-provider-acceptance-20261210"]
