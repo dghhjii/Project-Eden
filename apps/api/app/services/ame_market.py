@@ -173,7 +173,8 @@ class Market(DomainModel):
                 or self.market_type == "internal" and (self.external_cash or self.external_stock)
                 or (self.traders or self.formation_traders or self.cash_flows or self.credit
                     or self.obligation or self.society and self.society.development) and self.cash_attribute is None
-                or self.society is not None and (self.background is None or self.background.self_use != 0)
+                or self.society is not None and (self.background is None or self.background.self_use != 0
+                    or self.society.discretionary_need_bp is not None and self.demand!=0)
                 or len({x.faction for x in self.traders}) != len(self.traders)
                 or len({x.faction for x in self.formation_traders})!=len(self.formation_traders)
                 or any(t.unit_value is None for t in self.formation_traders)
@@ -493,7 +494,7 @@ def _pool(state,e,spec,fp):
     productivity=10000
     if spec.society:
         v=r.evolution
-        productivity=uwe.productivity(spec.society,v.opening)
+        productivity=uwe.productivity(spec.society,v.opening,r.macro.employment_bp if r.macro else 10000)
         available=r.opening_reserve-r.seed_used+r.harvest-r.household_used-r.tax_paid
         excess=max(0,available-spec.background.reserve_target)
         research=uwe.research_budget(spec.society,v.opening,excess,source_ready=v.source_ready)
@@ -525,7 +526,7 @@ def _pool(state,e,spec,fp):
                 or p.macro.capacity_bp!=r.macro.capacity_bp or p.macro.employment_bp!=r.macro.employment_bp
                 or p.macro.pending_target_bp is not None and not m.min_capacity_bp<=p.macro.pending_target_bp<=m.max_capacity_bp
                 or p.macro.pending_period is not None and p.macro.pending_period<=r.period
-                or r.macro.payroll_paid>r.macro.payroll_due or r.macro.demand!=_macro_demand(spec,r.macro.employment_bp)
+                or r.macro.payroll_paid>r.macro.payroll_due or r.macro.demand!=_macro_demand(spec,r.macro.employment_bp,r.evolution.opening if r.evolution else None)
                 or r.macro.shock_bp!=_shock(spec,r.period)):
             raise ValueError("invalid macro cursor")
     _validate_merit(spec,p)
@@ -545,7 +546,7 @@ def _pool(state,e,spec,fp):
             or p.external_cash_total<r.external_cash or p.external_stock_total<r.external_stock
             or spec.market_type=="internal" and (p.external_cash_total or p.external_stock_total)
             or r.cash_paid>r.cash_due or r.tax_paid>r.tax_due
-            or r.bought>r.offered or r.consumed+r.unmet!=(r.macro.demand if r.macro else spec.demand)
+            or r.bought>r.offered or r.consumed+r.unmet!=(r.macro.demand if r.macro else _base_demand(spec,r.evolution.opening if r.evolution else None))
             or p.price!=_quote(spec,r.quote_demand,r.quote_supply)
             or p.cash!=r.opening_cash+r.external_cash+export_income-import_cost-sum(c.cash for c in r.changes.values())
             or p.stock!=r.opening_stock+r.external_stock+imported-exported+r.surplus+r.bought-r.sold-r.consumed
@@ -798,9 +799,15 @@ def _audience(spec,p):
     return sorted(people)
 
 
-def _macro_demand(spec,employment):
+def _base_demand(spec,society_state=None):
+    if spec.society and spec.society.discretionary_need_bp is not None:
+        return uwe.discretionary_demand(spec.society,society_state)
+    return spec.demand
+
+
+def _macro_demand(spec,employment,society_state=None):
     floor=spec.macro.demand_floor_bp
-    return spec.demand*(floor+(10000-floor)*employment//10000)//10000
+    return _base_demand(spec,society_state)*(floor+(10000-floor)*employment//10000)//10000
 
 
 def _shock(spec,period):
@@ -837,7 +844,7 @@ def _begin_macro(spec,p,period,prior):
         if last and last.consumed+last.unmet:
             input_bp=min(input_bp,10000*last.consumed//(last.consumed+last.unmet))
     return MacroPeriod(capacity_bp=c.capacity_bp,employment_bp=c.employment_bp,
-        demand=_macro_demand(spec,c.employment_bp),shock_bp=_shock(spec,period),input_bp=input_bp)
+        demand=_macro_demand(spec,c.employment_bp,p.society),shock_bp=_shock(spec,period),input_bp=input_bp)
 
 
 def _end_macro(spec,p,r):
@@ -849,7 +856,7 @@ def _end_macro(spec,p,r):
             or r.overflow>0)
     wage_gap=r.macro.payroll_paid<r.macro.payroll_due
     shortage=r.unmet>0 or r.household_shortfall>0
-    if wage_gap or (c.employment_bp<5000 and (excess or r.macro.demand<spec.demand)):
+    if wage_gap or (c.employment_bp<5000 and (excess or r.macro.demand<_base_demand(spec,r.evolution.opening if r.evolution else None))):
         c.phase="recession"
     elif excess:
         c.phase="overproduction"
@@ -1068,7 +1075,7 @@ def _settle(world,previous,state,e,spec,account,fp,*,emit,prior,imports,exports,
     r=Period(period=period,turn=state.turn_index,opening_cash=p.cash,opening_stock=p.stock,opening_reserve=p.reserve,
              imports=imports,exports=exports,prior_metrics=_metrics(p))
     r.macro=_begin_macro(spec,p,period,prior)
-    demand=r.macro.demand if r.macro else spec.demand
+    demand=r.macro.demand if r.macro else _base_demand(spec,p.society)
     p.stock+=sum(t.quantity for t in imports.values())-sum(t.quantity for t in exports.values())
     p.cash+=sum(t.quantity*t.price for t in exports.values())-sum(t.quantity*t.price for t in imports.values())
     # External flows are explicit finite sources; internal markets never mint cash.
@@ -1081,7 +1088,7 @@ def _settle(world,previous,state,e,spec,account,fp,*,emit,prior,imports,exports,
     if spec.background:
         b=spec.background
         r.seed_used=min(p.reserve,b.seed_need)
-        potential=_harvest(b,r.seed_used,r.macro,uwe.productivity(spec.society,p.society) if spec.society else 10000)
+        potential=_harvest(b,r.seed_used,r.macro,uwe.productivity(spec.society,p.society,r.macro.employment_bp if r.macro else 10000) if spec.society else 10000)
         r.harvest=uwe.extraction(spec.society,p.society,potential)[0] if spec.society else potential
         available=p.reserve-r.seed_used+r.harvest
         # Preserve next planting stock first, then self-use, then reviewed
