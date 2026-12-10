@@ -55,6 +55,9 @@ test("UWE live browser reads authorized saved evolution facts after a real turn"
       const panel=page.getByRole("region",{name:"世界演化"});
       await panel.getByText("聚合人口：100",{exact:true}).waitFor();
       await panel.getByText("本组织贷款余额："+balance,{exact:true}).waitFor();
+      const credit=page.locator(".ui-info-card").filter({hasText:"信贷与担保"});
+      await credit.getByText("实际余额",{exact:true}).waitFor();
+      await credit.getByText(String(balance),{exact:true}).waitFor();
       assert.equal(await panel.getByText("基本生活物资缺口：50",{exact:true}).count(),1);
       assert.equal(await panel.getByText(/^cash：|^stock：/).count(),0);
     };

@@ -60,10 +60,8 @@ def project(world,state,*,all_information=False,include_evolution=False):
         result_status=closed.get(key)
         if result_status and (all_information or gov.identity(result_status) in known_events):
             status={"passed":"通过","rejected":"未通过","stale":"失效"}[result_status.status]
-        elif result_status:
-            status="结果尚未知"
         else:
-            status="待结算" if clock(state)<m.deadline else "已到期，待结算"
+            status="尚未获知结果" if clock(state)<m.deadline else "已到期，尚未获知结果"
         lines=[("议案",operations.get(m.operation,m.operation)+" · "+m.office),("状态",status),
             ("提案人",names.get(o.actor,o.actor)),("候选人",names.get(m.candidate,m.candidate)),("现任",names.get(m.incumbent,m.incumbent)),
             ("截止（世界分钟）",m.deadline),("表决方式","秘密" if m.secret else "公开"),

@@ -80,6 +80,11 @@ def test_external_governance_is_playable_without_management(offline,genre,root):
     assert result.status_code==200,result.text
     after=WorldState.model_validate(result.json()["world_state"])
     assert gov.records(after)[-1].motion.electorate=={"hero":1 if root else 100}
+    from app.services.ui_information import project
+    snapshot=project(world,after)
+    motion=next(row for row in snapshot["organizations"] if "治理议案" in row["title"])
+    assert any(row["label"]=="本人表决权重" for row in motion["rows"])
+    assert not any(row["label"].startswith("表决 · ") for row in motion["rows"])
 
 
 def test_paged_rules_preserve_shortcut_limit_and_exact_selection(offline):

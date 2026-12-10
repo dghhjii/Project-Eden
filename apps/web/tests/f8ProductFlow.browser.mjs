@@ -217,6 +217,25 @@ test("F8 live browser: import, review, play, feedback, save and restore", { time
     assert.ok(copy&&copy.session_id!==sid);
     assert.deepEqual((await read("/api/sessions/"+copy.session_id)).world_state,sixth.world_state);
     assert.equal((await read(sessionPath)).turn_count,6);
+    // Search is a real read-only admission operation, not a local mock.
+    await page.getByRole("button",{name:"主动行动",exact:true}).click();
+    await page.getByLabel("搜索审核行动").fill("检查库存");
+    await page.getByRole("button",{name:"搜索行动目录",exact:true}).click();
+    const rule=page.locator(".ui-playable").getByRole("button",{name:/检查库存/});
+    await rule.waitFor();
+    assert.equal((await read(sessionPath)).turn_count,6);
+    await rule.click();
+    const seventh=await clickTurn(page.getByRole("button",{name:"执行规则行动",exact:true}),7);
+    assert.equal(seventh.world_state.turn_index,7);
+    await page.getByLabel("等待分钟数").fill("5");
+    await page.getByLabel("连续等待次数").fill("2");
+    await page.getByRole("button",{name:"开始连续等待",exact:true}).click();
+    await page.getByText(/连续等待完成，共 2 个实际接受回合|重要事件中断：|剧情结果已出现，连续等待已停止/).waitFor({timeout:30000});
+    const afterSequence=await read(sessionPath);
+    const count=afterSequence.turn_count-7;
+    assert.ok(count===1||count===2);
+    assert.equal((afterSequence.world_state.day_index-seventh.world_state.day_index)*1440+afterSequence.world_state.minute_of_day-seventh.world_state.minute_of_day,count*5);
+    assert.equal((await read("/api/sessions/"+copy.session_id)).turn_count,6);
   } catch (error) {
     throw new Error("Live F8 browser flow failed: " + error.stack + "\nBackend output:\n" + output);
   } finally {
