@@ -40,6 +40,51 @@ def project(world,state,*,all_information=False):
             rows.extend((key,value) for key,value in row.attributes.items())
             result["assets"].append(_group(row.ref.id,entity.name,rows))
     markets={}
+    # Only accepted records whose audience includes the viewer are disclosed
+    # in known-information mode. Secret ballots remain independent.
+    known_events={e.id:e for e in state.events if all_information or owner in e.known_by_character_ids}
+    known_people={owner}
+    known_people.update(r.character_id for r in state.relationships)
+    known_people.update(p.character_id for p in state.npc_presence if p.location_id==state.current_location_id)
+    for e in known_events.values():
+        known_people.update(e.participant_character_ids)
+    from app.services import oae2_governance as gov,oae2_opportunity as opp
+    motions,ballots,closed=gov.history(state)
+    governance_by={}
+    operations={"appoint":"任命","revoke":"罢免","transfer":"交接","pause":"暂停经营","resume":"恢复经营"}
+    votes={"yes":"赞成","no":"反对","abstain":"弃权"}
+    for key,o in motions.items():
+        m=o.motion
+        if not all_information and key not in known_events:
+            continue
+        result_status=closed.get(key)
+        if result_status and (all_information or gov.identity(result_status) in known_events):
+            status={"passed":"通过","rejected":"未通过","stale":"失效"}[result_status.status]
+        elif result_status:
+            status="结果尚未知"
+        else:
+            status="待结算" if clock(state)<m.deadline else "已到期，待结算"
+        lines=[("议案",operations.get(m.operation,m.operation)+" · "+m.office),("状态",status),
+            ("提案人",names.get(o.actor,o.actor)),("候选人",names.get(m.candidate,m.candidate)),("现任",names.get(m.incumbent,m.incumbent)),
+            ("截止（世界分钟）",m.deadline),("表决方式","秘密" if m.secret else "公开"),
+            ("本人表决权重",m.electorate.get(owner) if owner in m.electorate else None)]
+        if owner in ballots[key]:
+            lines.append(("本人表决",votes.get(ballots[key][owner],ballots[key][owner])))
+        if all_information or not m.secret:
+            public=ballots[key] if all_information else {r.actor:r.vote for r in gov.records(state)
+                if r.kind=="ballot" and r.proposal==key and gov.identity(r) in known_events}
+            lines.extend(("表决 · "+names.get(cid,cid),votes.get(v,v)) for cid,v in sorted(public.items()))
+        governance_by.setdefault(o.faction,[]).append(_group(key,factions.get(o.faction,o.faction)+" · 治理议案",lines))
+    opportunity_by={}
+    for r in opp.records(state):
+        if not all_information and (owner not in r.audience or opp.identity(r) not in known_events):
+            continue
+        lines=[("负责人",names.get(r.actor,r.actor)),("项目",r.opportunity),("阶段",{"start":"已启动","success":"已完成","failure":"失败","cancel":"取消"}[r.stage]),
+                ("回合",r.turn)]
+        if r.stage in ("success","failure"):
+            lines.extend([("实际净收益评价",r.net),("功绩变化",r.merit)])
+            lines.extend(("实际账户变化 · "+k,v) for k,v in r.changes.items())
+        opportunity_by.setdefault(r.faction,[]).append(_group(opp.identity(r),factions.get(r.faction,r.faction)+" · 经营项目",lines))
     for row in state.faction_states:
         fid=row.faction_id
         if not all_information and fid not in cfg:
@@ -49,7 +94,11 @@ def project(world,state,*,all_information=False):
             continue
         details=[]
         if view:
-            details.extend([("本人职位",view["office"]),("管理权限","具备" if view["can_manage"] else "锁定：当前无内部改革权限")])
+            details.extend([("本人职位",view["office"]),("管理权限","具备" if view["can_manage"] else "锁定：当前无内部改革权限"),("经营状态","暂停" if view["paused"] else "运行" if view["paused"] is not None else None)])
+            details.extend(("已知支持者",names.get(cid,cid)) for cid in view.get("known_supporters",[]))
+            details.extend(("已知联盟",name) for name in view.get("known_allies",[]))
+            for mandate in view.get("delegated_offices",[]):
+                details.append(("委派职责",factions.get(mandate["organization"],mandate["organization"])+" · "+names.get(mandate["actor"],mandate["actor"])+" · "+mandate["office"]+" · 已知功绩 "+str(mandate["known_merit"])))
             for action,profile in view.get("own_authority",{}).items():
                 details.append((action,"名义："+str(profile["nominal_authority"])+"；实际："+str(profile["effective_authority"])))
             details.extend(("已知功绩 · "+names.get(key,key),value) for key,value in view.get("known_merit",{}).items() if value)
@@ -61,13 +110,17 @@ def project(world,state,*,all_information=False):
             details.extend(("资源 · "+key,value) for key,value in row.resource_levels.items())
             # Existing authorization is the sole gate for the hidden-mode management view.
             details.extend(("账户 · "+key,value) for key,value in state.entity_attributes.get("faction:"+fid,{}).items())
-            if all_information:
-                if fid in cfg:
-                    members,offices=organization_roster(world,state,fid)
-                    details.extend(("成员",names.get(cid,cid)+" · "+(cfg[fid].offices[offices[cid]].title if cid in offices else "普通成员")) for cid in sorted(members))
-                else:
-                    details.extend(("成员",names.get(cid,cid)) for cid in row.member_character_ids)
+            if fid in cfg:
+                members,offices=organization_roster(world,state,fid)
+                details.extend(("成员",names.get(cid,cid)+" · "+(cfg[fid].offices[offices[cid]].title if cid in offices else "普通成员")) for cid in sorted(members) if all_information or cid in known_people)
+                if cfg[fid].parent_id and (all_information or cfg[fid].parent_id in cfg and organization_view(world,state,cfg[fid].parent_id) is not None):
+                    details.append(("上级组织",factions.get(cfg[fid].parent_id,cfg[fid].parent_id)))
+            elif all_information:
+                details.extend(("成员",names.get(cid,cid)) for cid in row.member_character_ids)
         result["organizations"].append(_group(fid,factions.get(fid,fid),details))
+    # External shareholders may have governance records without membership.
+    for groups in governance_by.values():result["organizations"].extend(groups[-16:])
+    for groups in opportunity_by.values():result["organizations"].extend(groups[-16:])
     if all_information:
         for key,(entity,spec,_,fp) in ame.configurations(world,state).items():
             pool=ame._pool(state,entity,spec,fp)
@@ -84,13 +137,17 @@ def project(world,state,*,all_information=False):
         if trade:
             rows.extend([("本人可知成交量",trade["quantity"]),("净收益评价",trade["net"]),("功绩",trade["points"])])
         result["economy"].append(_group(key,m["name"],rows))
+    for report in ame.known_trade_reports(world,state,None if all_information else owner):
+        result["economy"].append(_group(report["event_id"]+":"+report["faction_id"],"真实市场成交",[("组织",factions.get(report["faction_id"],report["faction_id"])),("负责人",names.get(report["actor_id"],report["actor_id"])),("市场",report["market_id"]),("回合",report["turn"]),("方向","买入" if report["side"]=="buy" else "卖出"),("成交量",report["quantity"]),("净收益评价",report["net"]),("功绩",report["points"])]))
     if all_information:
         labels={"ownership":"所有者权益","revenue":"收益权","vote":"表决权","root_authority":"最高制度权力","use":"使用资格"}
         for key,(entity,spec) in sorted(rights.current_entries(world,state).items()):
             rows=[("权益类型","、".join(labels[r] for r in spec.rights)),("发行单位",spec.issued_units)]
             for holding in spec.holders:
                 h=holding.holder
-                rows.append(("持有人",str((names if h.kind=="character" else factions).get(h.id,h.id))+" · "+str(holding.units)))
+                rows.append(("持有人",str((names if h.kind=="character" else factions).get(h.id,h.id))+" · "+str(holding.units)+"/"+str(spec.issued_units)))
+            for tid,term in spec.terms.items():
+                rows.append(("审核条款 · "+tid,term.operation+" · 单位 "+str(term.units)+" · 货款 "+str(term.cash)))
             result["rights"].append(_group(key,entity.name,rows))
     elif owner:
         for index,line in enumerate(ug.player_view(world,state)):
