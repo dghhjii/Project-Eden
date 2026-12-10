@@ -354,3 +354,52 @@ def current_settlement_notices(world,before,after,semantics):
             text+=f"（审核条款：权益单位 {facts['units']}；货款 {facts['cash']}，按存档账户单位。）"
         notices.append(text)
     return notices[:4]
+
+
+# Narrow diagnostic for invented fiat denominations in a world whose reviewed
+# integer accounts have no such unit. Never interpret arbitrary prose as a
+# financial transaction, and never infer a conversion from matching numbers.
+def unbound_fiat_claims(world,text):
+    import re
+    from app.services.world_profile import resolve_world_profile
+    package=resolve_world_profile(world.world_bible).rule_package
+    if package is None:
+        return ()
+    accounts=[spec for key,spec in package.attributes.items()
+              if spec.kind=="integer" and (key.lower() in {"money","cash","funds","currency"}
+                 or spec.label in {"资金","现金","货币","货款","银两","金币"})]
+    if not accounts:
+        return ()
+    units={str(spec.unit or "").lower() for spec in accounts}
+    patterns=((r"(?<![\w])(?:USD|US\$)\s*\d[\d,.]*|\d[\d,.]*\s*(?:万|亿)?美元",{"usd","dollar","us-dollar"}),
+              (r"(?<![\w])(?:CNY|RMB)\s*\d[\d,.]*|\d[\d,.]*\s*(?:万|亿)?元(?:人民币)?",{"cny","rmb","yuan"}))
+    return tuple(match.group(0) for pattern,accepted in patterns if not units.intersection(accepted)
+                 for match in re.finditer(pattern,text or "",flags=re.IGNORECASE))[:8]
+
+def unbound_completed_finance(world,text):
+    """Only explicit, non-hypothetical completed payment/settlement assertions."""
+    import re
+    for sentence in re.split(r"[。！？；\n]",text or ""):
+        if not unbound_fiat_claims(world,sentence):
+            continue
+        if re.search(r"计划|拟|建议|预算|如果|预计|尚未|未能|未支付|等待|希望|要求|承诺|申请|将|待|否认|声称|报价|估算",sentence):
+            continue
+        if re.search(r"已(?:经)?(?:实际)?(?:支付|转账|拨付|划拨|汇入|收取|到账|结算|发放|扣除|收到)|成功(?:支付|转账|到账|结算)|(?:支付|转账|拨付|货款|资金)[^。！？；]{0,40}(?:到账|已结算|已支付)",sentence):
+            return True
+    return False
+
+def annotate_unbound_finance(world,turn):
+    """Guard only unbound fiat wording, not character intentions or ordinary fiction."""
+    claims=unbound_fiat_claims(world,turn.narration+"\n"+turn.dialogue)
+    if not claims:
+        return turn
+    import re
+    # Keep hypothetical proposals and subjective character statements as prose.
+    # An explicit completed claim in the narrator's voice is not a receipt.
+    parts=re.split(r"([。！？；\n])",turn.narration)
+    narration="".join("该款项尚无对应的本地货币单位及结算回执" if
+                      unbound_completed_finance(world,part) else part for part in parts)
+    note="（剧情中的现实货币金额未绑定审核账户单位，不代表实际预算、支付或余额；以本地结算为准。）"
+    if note not in narration:
+        narration=(narration+"\n\n"+note).strip()
+    return turn.model_copy(update={"narration":narration})
