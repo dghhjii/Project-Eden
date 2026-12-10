@@ -328,6 +328,9 @@ def configurations(world,state=None):
         account = _account(world, spec)
         tax = spec.background.tax if spec.background else None
         if spec.society:
+            income_factions={f.faction for f in spec.cash_flows if f.direction=="market_to_faction"}
+            if any(g.income_faction and g.income_faction not in income_factions for g in spec.society.cohorts):
+                raise ValueError("cohort income requires actual reviewed market payment")
             region=spec.society.region_id
             if region in regions or not any(l.id==region for l in world.world_bible.locations):
                 raise ValueError("society requires one reviewed population market per region")
@@ -530,8 +533,9 @@ def _pool(state,e,spec,fp):
             inbound=v.inbound,outbound=v.outbound,source_ready=v.source_ready,
             rights_units=v.rights_units,rights_issued=v.rights_issued,
              harvest_potential=potential,investment_cash=v.investment_cash,investment_materials=investment,turn_index=r.turn,
-             named_stages=v.named_stages,research_cash=v.research_cash)
-        if expected!=p.society or receipt!=v:
+             named_stages=v.named_stages,research_cash=v.research_cash,income=v.income)
+        if (expected!=p.society or receipt!=v or set(v.income)!={g.id for g in spec.society.cohorts if g.income_faction}
+                or sum(v.income.values())>r.cash_paid):
             raise ValueError("invalid society settlement")
     if spec.credit:
         v=r.credit
@@ -1274,6 +1278,8 @@ def _settle(world,previous,state,e,spec,account,fp,*,emit,prior,imports,exports,
 
     # Fixed/aggregate or balance-proportional standing transfers (payroll,
     # rent, levy, subsidy). Partial payment is explicit in the period summary.
+    income_ids={g.income_faction:g.id for g in spec.society.cohorts if g.income_faction} if spec.society else {}
+    income={key:0 for key in income_ids.values()}
     for f in sorted(spec.cash_flows,key=lambda x:x.faction):
         if not _eligible(world,previous,state,e,f,{}):
             continue
@@ -1296,8 +1302,15 @@ def _settle(world,previous,state,e,spec,account,fp,*,emit,prior,imports,exports,
         _change(state,spec,account,r,f.faction,cash=delta)
         p.cash-=delta
         r.cash_paid+=n
+        if not outward and f.faction in income_ids:
+            income[income_ids[f.faction]]=n
         if f.employment_scaled:
             r.macro.payroll_paid+=n
+
+    if r.evolution and income:
+        p.society=p.society.model_copy(update={"income":income})
+        r.evolution=r.evolution.model_copy(update={"income":income})
+        uwe.validate(spec.society,p.society)
 
     # Determine offers and bids from the actual remaining accounts and stock.
     # All quantities are small canonical inventory quanta, not NPC count.
