@@ -1,5 +1,10 @@
 # Project Eden — ACTIVE_WORK
 
+## 2026-12-10 — UWE01–04 BOUNDED_IMPLEMENTATION_COMPLETE / READY_FOR_FULL_ACCEPTANCE
+- 唯一分支 `uwe/world-evolution-20261210`；冻结生产/测试候选 `b6c4525877875eb0957695f0854d97a5da5b1fe8`，[CI 48466013670](https://github.com/dghhjii/Project-Eden/actions/runs/48466013670)。API job 148878112774 精确 checkout，365 passed / 0 failed / 1 warning，43.30s；Web job 148878112440 typecheck success；browser job 148878112916 精确 checkout，实际 loopback 浏览器 1 passed / 0 failed。此前浏览器环境安装失败已通过固定 Ubuntu 24.04 修复。前序362不累加，之后仅交接/路线文档。
+- UWE01–04 已按实际交付有界范围收尾，真实 WSI/F3 多题材72/24/24回合、三市场人口和现金守恒、事件压缩、跨期积压、SQLite 备份/回溯重放；额外30/100/500聚合数学周期（非实际多世纪游戏时钟）。WCS 审核及游戏真实权限面板已通过直接消费者；仍限审核配置及既有权限，不代表任意规则、无限人口或完整 UI2。
+- 下一唯一动作：统一全量验收，依据实际结果修复必要缺陷，正式退出后进入 UI2，F10 最后。未全量、未合并 main；不重复扩张 UWE，不用真实 provider/玩家存档。详见 docs/UWE_ARCHITECTURE.md 最末收尾证据。
+
 ## 2026-12-10 — UWE04 FOURTH VERTICAL / VERIFYING
 - 唯一分支 `uwe/world-evolution-20261210`，最新候选 `ec412f88553db9d109ce72a6aa3cb8df8041177c`，[CI 48465632473](https://github.com/dghhjii/Project-Eden/actions/runs/48465632473)，API job 148876903876 / browser job 148876904201 / Web job 148876904230，API 362 passed / 0 failed / 1 warning，48.69s；Web typecheck success；浏览器安装阶段因 ubuntu-26.04 不支持 Playwright 1.56.1 失败，已固定 24.04，待重新运行。
 - 新增实际 WSI/F3 三市场多题材长跑、真实 SQLite 备份和 checkpoint 回放、真实 loopback 浏览器 UI 读取与重新加载验证。生产代码未变，无真实 provider/玩家存档。72/24/24回合是有界长期运行证据，不等于多世纪真实时钟。
