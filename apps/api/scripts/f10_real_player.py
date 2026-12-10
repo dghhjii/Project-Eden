@@ -33,6 +33,46 @@ def save():
     tmp.replace(REPORT)
 def log(message):
     print(message,flush=True)
+# Fixed category labels only; never copy raw warnings (which may contain
+# provider prose, actor IDs or other fictional save content) into CI artifacts.
+_WARNING_PREFIXES = (
+    ("世界事件中的非现场参与者", "event_presence"),
+    ("世界事件中的非参与者或非现场目击者", "event_knowledge"),
+    ("世界事件中的未知人物", "event_identity"),
+    ("世界事件中的未知知情人物", "event_identity"),
+    ("忽略了不存在的因果来源", "event_causality"),
+    ("忽略了未来事件", "event_causality"),
+    ("忽略了发生时间晚于", "event_causality"),
+    ("忽略了参与人物均不知情", "event_knowledge"),
+    ("忽略了重复的世界事件", "event_duplicate"),
+    ("忽略了不在同一地点", "npc_presence"),
+    ("忽略了引用未知或死亡人物", "npc_identity"),
+    ("因缺少有效的知情前因", "action_evidence"),
+    ("NPC 互动无法绑定可信上下文", "npc_context"),
+    ("组织行动缺少明确职位权限", "organization_authority"),
+    ("组织意愿必须通过独立本地利益判断", "organization_consent"),
+    ("势力行动", "faction_action_validation"),
+    ("客观检定需要玩家明确选择", "explicit_selection_required"),
+    ("通用行动未执行", "rule_action_rejected"),
+    ("通用行动引用", "rule_action_reference"),
+    ("资源转移未通过权威", "resource_conservation"),
+    ("持久剧情线程状态转移未通过", "thread_reconciliation"),
+    ("已审核的游戏时间计划暂未结算", "schedule_not_settled"),
+    ("JEV 决策路由不可用", "jev_route_unavailable"),
+    ("JEV 背景决策暂不可用", "jev_background_unavailable"),
+    ("预算保护", "budget_guard"),
+    ("本存档预算不足", "budget_guard"),
+)
+def warning_codes(warnings):
+    out={}
+    if not isinstance(warnings,list):
+        return {"invalid_warning_container":1}
+    for item in warnings:
+        code=next((code for prefix,code in _WARNING_PREFIXES
+                   if isinstance(item,str) and item.startswith(prefix)),"unclassified")
+        out[code]=out.get(code,0)+1
+    return out
+
 def counts(u):
     if not isinstance(u,dict):return {}
     keys=("prompt_tokens","completion_tokens","total_tokens","input_tokens","output_tokens","cached_input_tokens","prompt_cache_hit_tokens")
@@ -296,7 +336,7 @@ def play(client,sid,result,target):
             save();log("turn=%d kind=%s rejected http=%s unchanged=%s"%(n,kind,response.status_code,row["unchanged"]))
             continue
         payload=response.json();before=payload["world_state"];saved=get(client,path)
-        row.update(revision=before["turn_index"],model=str(payload.get("model",""))[:100],state_equal=saved["world_state"]==before,turn_equal=saved["current_turn"]==payload["turn"],warnings=len(payload.get("state_warnings",[])),
+        row.update(revision=before["turn_index"],model=str(payload.get("model",""))[:100],state_equal=saved["world_state"]==before,turn_equal=saved["current_turn"]==payload["turn"],warnings=len(payload.get("state_warnings",[])),warning_codes=warning_codes(payload.get("state_warnings",[])),
           clock_delta=(before["day_index"]-old["day_index"])*1440+before["minute_of_day"]-old["minute_of_day"],
           fresh_events=len({e["id"] for e in before["events"]}-{e["id"] for e in old["events"]}),
           usage_tasks=sorted({x["task_type"] for x in before["model_usage"] if x["turn_index"]==before["turn_index"]}),
