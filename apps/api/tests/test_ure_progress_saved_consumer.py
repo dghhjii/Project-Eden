@@ -57,6 +57,13 @@ def test_saved_progress_work_checkpoint_is_committed_reloaded_and_resumed(api, m
     assert second_checkpoints[0].progress_witness == 12
     assert second_checkpoints[0].last_end_minute == (second_state.day_index - 1) * 1440 + second_state.minute_of_day
     assert second_checkpoints[0].last_attempt_id != first_checkpoint.last_attempt_id
+    ui=ok(api.get(f"/api/sessions/{session_id}/ui-information?settlements=true"))
+    assert ui["revision"]==2
+    project,=ui["projects"]
+    assert {"label":"当前实际进度","value":"12 tick"} in project["rows"]
+    assert {"label":"最近结算的进度","value":"12"} in project["rows"]
+    assert [r["id"] for r in ui["settlements"]]==["turn-2-rule-project_work","turn-1-rule-project_work"]
+    assert all(any(row["label"]=="真实已接受事件" for row in r["rows"]) for r in ui["settlements"])
     assert get_session(session_id)["world_state"].model_dump(mode="json") == second_state.model_dump(mode="json")
 
     # A duplicate request ID cannot append a second progress settlement.

@@ -589,14 +589,14 @@ export async function loadOrInitializeFullAppearance(sessionId: string, characte
 }
 
 export interface UiInformationGroup { id:string; title:string; rows:{label:string;value:string}[]; }
-export interface UiInformationResponse { revision:number; all_information:boolean; organizations:UiInformationGroup[]; economy:UiInformationGroup[]; rights:UiInformationGroup[]; assets:UiInformationGroup[]; player:UiInformationGroup[]; evolution:UiInformationGroup[]; characters:UiInformationGroup[]; processes:UiInformationGroup[]; }
-export async function requestUiInformation(world:WorldDefinition,state:WorldState|null,sessionId:string|null,all:boolean,signal:AbortSignal,evolution=false,characters=false,processes=false):Promise<UiInformationResponse>{
+export interface UiInformationResponse { revision:number; all_information:boolean; organizations:UiInformationGroup[]; economy:UiInformationGroup[]; rights:UiInformationGroup[]; assets:UiInformationGroup[]; player:UiInformationGroup[]; evolution:UiInformationGroup[]; characters:UiInformationGroup[]; processes:UiInformationGroup[]; settlements:UiInformationGroup[]; projects:UiInformationGroup[]; }
+export async function requestUiInformation(world:WorldDefinition,state:WorldState|null,sessionId:string|null,all:boolean,signal:AbortSignal,evolution=false,characters=false,processes=false,settlements=false):Promise<UiInformationResponse>{
   if(!USE_LOCAL_API)throw new Error("本机服务未启用。");
-  const path=(sessionId?"/api/sessions/"+encodeURIComponent(sessionId)+"/ui-information":"/api/game/ui-information")+"?all_information="+String(all)+"&evolution="+String(evolution)+"&characters="+String(characters)+"&processes="+String(processes);
+  const path=(sessionId?"/api/sessions/"+encodeURIComponent(sessionId)+"/ui-information":"/api/game/ui-information")+"?all_information="+String(all)+"&evolution="+String(evolution)+"&characters="+String(characters)+"&processes="+String(processes)+"&settlements="+String(settlements);
   const response=await fetch(apiUrl(path),sessionId?{signal}:{signal,method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({world,world_state:state??undefined})});
   if(!response.ok)throw new Error("无法读取当前制度信息。");
   const data=await response.json() as UiInformationResponse;
-  if(data.all_information!==all||!Number.isSafeInteger(data.revision)||![data.organizations,data.economy,data.rights,data.assets,data.player,data.evolution,data.characters,data.processes].every(Array.isArray))throw new Error("信息投影格式无效。");
+  if(data.all_information!==all||!Number.isSafeInteger(data.revision)||![data.organizations,data.economy,data.rights,data.assets,data.player,data.evolution,data.characters,data.processes,data.settlements,data.projects].every(Array.isArray))throw new Error("信息投影格式无效。");
   return data;
 }
 

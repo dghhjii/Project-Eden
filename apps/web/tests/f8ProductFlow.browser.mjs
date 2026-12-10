@@ -101,6 +101,12 @@ test("F8 live browser: import, review, play, feedback, save and restore", { time
     assert.equal(await page.getByText("UI2_PRIVATE_FIXTURE",{exact:true}).count(),0);
     await page.getByRole("button",{name:"总览",exact:true}).click();
     assert.equal((await read(sessionPath)).world_state.turn_index, 0);
+    await page.getByRole("button",{name:"主动行动",exact:true}).click();
+    await page.getByRole("button",{name:"结算记录",exact:true}).click();
+    await page.getByRole("heading",{name:"URE 真实结算记录"}).waitFor();
+    await page.getByText("没有当前可见的记录。",{exact:true}).waitFor();
+    assert.equal((await read(sessionPath)).world_state.turn_index,0);
+    await page.getByRole("button",{name:"← 返回剧情",exact:true}).click();
     const trusted = () => page.locator('[aria-label="可信行动"]');
     const clickTurn = async (button, revision) => {
       const [response] = await Promise.all([

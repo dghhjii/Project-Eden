@@ -114,3 +114,36 @@ def test_accepted_npl_process_directory_is_director_only_and_read_only():
     assert {"label":"剩余等待（分钟）","value":"5"} in record["rows"]
     assert {"label":"已结算阶段数","value":"0"} in record["rows"]
     assert state.model_dump(mode="json")==before
+
+
+def test_settlement_projection_visibility_identity_and_scope():
+    from app.schemas import WorldEventRecord
+    from app.services.ui_settlements import project as settlements
+    from test_ure_progress_runtime import context
+    from app.services.ure_progress_runtime import FIXED_RATE
+    from app.services.ure_progress_saved_consumer import prepare_saved_progress_candidate
+    world,state,request,proposal,_=context(policy=FIXED_RATE)
+    scope=("saved","synthetic-session")
+    candidate=prepare_saved_progress_candidate(world,state,request,proposal,scope=scope)
+    assert candidate and candidate.status!="blocked"
+    accepted=candidate.state
+    accepted.turn_index=2
+    def event(index,audience,source):
+        eid=f"turn-{index}-rule-project_work"
+        return WorldEventRecord(id=eid,turn_index=index,event_type="rule_action",
+            summary="真实项目结算"+str(index),known_by_character_ids=audience,
+            participant_character_ids=["lyra"],actor_ref={"kind":"character","id":"lyra"},
+            source_action_id=source or eid,location_id=state.current_location_id,
+            day_index=state.day_index,minute_of_day=state.minute_of_day,world_time=state.world_time)
+    accepted.events=[event(1,["lyra"],None),event(2,["mira"],None),event(3,["lyra"],"unbound")]
+    before=accepted.model_dump(mode="json")
+    known,projects=settlements(world,accepted,"lyra",False,scope)
+    assert [r["id"] for r in known]==["turn-1-rule-project_work"]
+    assert len(projects)==1
+    full,_=settlements(world,accepted,"lyra",True,scope)
+    assert [r["id"] for r in full]==["turn-2-rule-project_work","turn-1-rule-project_work"]
+    assert settlements(world,accepted,"mira",False,scope)[1]==[]
+    import pytest
+    with pytest.raises(ValueError,match="scope mismatch"):
+        settlements(world,accepted,"lyra",False,("saved","different"))
+    assert accepted.model_dump(mode="json")==before

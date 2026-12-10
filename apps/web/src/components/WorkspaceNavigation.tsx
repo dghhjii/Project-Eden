@@ -4,7 +4,7 @@ const groups:{name:string;icon:string;ids:InformationTab[]}[]=[
  {name:"剧情",icon:"⌂",ids:["overview","interactions"]},
  {name:"人物",icon:"人",ids:["characters","player","relationships"]},
  {name:"地图",icon:"▦",ids:["map"]},
- {name:"行动",icon:"▶",ids:["actions"]},
+ {name:"行动",icon:"▶",ids:["actions","settlements"]},
  {name:"目标",icon:"✓",ids:["tasks"]},
  {name:"组织",icon:"旗",ids:["organizations"]},
  {name:"经济",icon:"币",ids:["economy","resources"]},

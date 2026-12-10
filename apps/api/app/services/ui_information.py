@@ -110,7 +110,7 @@ def _processes(world,state):
     return groups
 
 
-def project(world,state,*,all_information=False,include_evolution=False,include_characters=False,include_processes=False):
+def project(world,state,*,all_information=False,include_evolution=False,include_characters=False,include_processes=False,include_settlements=False,scope=("ephemeral","ephemeral")):
     from app.services.npl3_spawn import project_world
     from app.services.oae_organization import policies,organization_roster
     from app.services.oae_management import organization_view
@@ -118,7 +118,7 @@ def project(world,state,*,all_information=False,include_evolution=False,include_
     from app.services.npl3_mechanism import player
     world=project_world(world,state)
     owner=player(world)
-    result={"revision":state.turn_index,"all_information":all_information,"organizations":[],"economy":[],"rights":[],"assets":[],"player":[],"evolution":[],"characters":[],"processes":[]}
+    result={"revision":state.turn_index,"all_information":all_information,"organizations":[],"economy":[],"rights":[],"assets":[],"player":[],"evolution":[],"characters":[],"processes":[],"settlements":[],"projects":[]}
     if not owner and not all_information:
         return result
     names={c.id:c.name for c in world.world_bible.characters}
@@ -157,6 +157,9 @@ def project(world,state,*,all_information=False,include_evolution=False,include_
         result["characters"]=_characters(world,state,owner,all_information,known_events.values())
     if include_processes and all_information:
         result["processes"]=_processes(world,state)
+    if include_settlements:
+        from app.services.ui_settlements import project as settlements
+        result["settlements"],result["projects"]=settlements(world,state,owner,all_information,scope)
     from app.services import oae2_governance as gov,oae2_opportunity as opp
     motions,ballots,closed=gov.history(state)
     governance_by={}
