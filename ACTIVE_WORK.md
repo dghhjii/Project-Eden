@@ -1,5 +1,10 @@
 # Project Eden — ACTIVE_WORK
 
+## 2026-12-10 — F10 ROUND 9 COMPLETE / FINAL ACCEPTANCE READY
+
+- [第九轮 48519774166](https://github.com/dghhjii/Project-Eden/actions/runs/48519774166) 7/7 job success；193定向通过、浏览器1通过、前端构建通过。古代7/7构筑、候选问题0、规则4属性4、开局实际可执行4项、确认HTTP200、8/8保存、零状态警告；JEV及DeepSeek真实消费。两组权益各3回合，模型建议与本地确认成功、正向实际成交35/65、待签40/60，真实模型读回均成功。
+- 产品候选 `21dab18dafc9da261a90bb63d1aecedcf51a7746`；main基线 `690650036cec3ecdc5d74f85a4fec0855986b7aa`。详见 [F10 正式验收证据](docs/F10_FINAL_ACCEPTANCE.md)。按 G09 冻结并通过 PR 触发一次既有全量 CI（API、Web、Windows），不启动第十轮付费测试。账单未核验、任意高级玩法自动执行及所有随机世界成功不作保证。待正式CI结果与合并树核对；未宣称 F10 正式退出。
+
 ## 2026-12-10 — F10 ROUND 8 COMPLETE / FOCUSED ROUND 9
 
 - 第八轮 [48515433325](https://github.com/dghhjii/Project-Eden/actions/runs/48515433325)：8/11通过。两组古代7/7构筑、0候选问题、确认HTTP200，各16/16保存；历史一5规则5属性但没有实际F8规则动作（并非模型fallback），历史二4规则5属性且实际本地行动通过。四题材治理自然语言→可确认候选→真实本地议案，均通过，未自动提交。WCS浏览器1通过、前端构建通过；路由74、制度57通过；构筑59通过1失败，会员测试读到旧unreviewed候选，需隔离任务身份。权益专项第一回合真实模型、未转移，第二回合断言失败；旧断言错误假定玩家签署前NPC绝不独立签署。模型建议还可能被同名普通权益菜单吞掉；不能认定真实权益已通过。
