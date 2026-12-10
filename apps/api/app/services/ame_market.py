@@ -435,6 +435,7 @@ def configurations(world,state=None):
     locations={l.id:l for l in world.world_bible.locations}
     reviewed_rights={e.ref.id:e for e in world.world_bible.entities if e.ref.kind=="rights_pool"}
     pledged_pools=set()
+    knowledge_rights={}
     for key,(_,spec,_,_) in result.items():
         for flow in spec.cash_flows:
             if flow.entitlement_pool:
@@ -454,7 +455,7 @@ def configurations(world,state=None):
                     raise ValueError("unbound or multiply pledged property pool")
                 rights=RightsPool.model_validate(definition.components[RIGHTS_CONFIG].data)
                 term=rights.terms.get(pledge.enforcement_term)
-                if (not term or term.operation!="grant" or term.source.storage_key!="faction:"+spec.credit.faction
+                if (not term or term.operation!="grant" or term.source is None or term.recipient is None or term.source.storage_key!="faction:"+spec.credit.faction
                         or not {"ownership","revenue","use"}&set(rights.rights) or rights.mode=="eligibility"
                         or rights.transfer_rule=="none" or term.units>rights.issued_units):
                     raise ValueError("property security needs actual reviewed transferable rights and disposition term")
@@ -478,6 +479,15 @@ def configurations(world,state=None):
                                for g in spec.society.cohorts)):
                     raise ValueError("invalid fractional ration entitlement")
             for k in [*([spec.society.knowledge] if spec.society.knowledge else []),*spec.society.projects]:
+                if k.use_rights_pool:
+                    from app.services.urs_rights import CONFIG as RIGHTS_CONFIG,RightsPool
+                    definition=reviewed_rights.get(k.use_rights_pool)
+                    if k.key is None or definition is None or RIGHTS_CONFIG not in definition.components:
+                        raise ValueError("unbound reviewed knowledge usage rights")
+                    rights=RightsPool.model_validate(definition.components[RIGHTS_CONFIG].data)
+                    if ("use" not in rights.rights or k.use_rights_pool in knowledge_rights and knowledge_rights[k.use_rights_pool]!=k.key):
+                        raise ValueError("knowledge identity requires its own reviewed use rights")
+                    knowledge_rights[k.use_rights_pool]=k.key
                 if not k.source_market:
                     continue
                 source=result.get(k.source_market)
@@ -917,6 +927,14 @@ def metric(world,state,owner,market,key,*,before=False):
         mastered=uwe.mastery_turn(s.society,p.society,project)
         if mastered is None:
             return 0
+        knowledge=uwe.knowledge_definition(s.society,project)
+        if knowledge.use_rights_pool:
+            from app.services.urs_rights import current_entries
+            rights=current_entries(world,state)[knowledge.use_rights_pool][1]
+            eligible={"character:"+owner}|{"faction:"+fid for fid in fids if owner in organization_roster(world,state,fid)[0]
+                and permitted(world,state,fid,owner,"internal_reform")}
+            if not any(h.holder.storage_key in eligible for h in rights.holders):
+                return 0
         if before is True and mastered==state.turn_index:
             return 0
         if isinstance(before,tuple) and len(before)==2 and p.last and mastered==p.last.turn and mastered>before[0]:
