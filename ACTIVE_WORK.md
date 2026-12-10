@@ -1,5 +1,10 @@
 # Project Eden — ACTIVE_WORK
 
+## 2026-12-10 — UWE03 FIRST VERTICAL TARGETED_PASS / IN_PROGRESS
+- 接续既定 UWE03，唯一分支 `uwe/world-evolution-20261210`，main 基线 `c1fd0fc4356a28b9ce698b9618dc8c6da1925cb7` 未改。生产测试候选 `a194690eb62d0b65734ce5d1252bed0e2925b9fb`，[CI 48447628660](https://github.com/dghhjii/Project-Eden/actions/runs/48447628660)，job 148815466215 精确 checkout，312 passed, 1 warning in 34.49s，0 failed。非全量；之后仅文档 [skip ci]。
+- 第一纵切：真实口粮/收入压力与有限主观观察、置信度和目标门槛；现有 OAE 改革/动员/生产机会、真实治理提案与独立表决、自愿组织形成受影响；实际现金救济反馈、目标驱动真实出资研发。跨题材通用、无独立引擎。首轮三例失败源于测试群体已迁空，修正固定群体夹具，原公式未改。
+- 继续完成 UWE03 必要剩余：有界信息传播、组织真实资源危机/兴衰及制度可审核选择反馈；UWE04 才整合跨周期、WCS/UI、因果、全量与长跑。当前仅最新聚合认知，非任意谣言传播或自由制度代码。禁止真实 provider/玩家存档，不提前合并 main。
+
 ## 2026-12-10 — UWE01/02 REQUESTED FOUR CAPABILITIES TARGETED_PASS
 - 用户明确一次性完成跨区多知识、更多数学消费者、通用财产权担保、更广义务及权益分配；四项有界实现已交付，保持跨题材通用。唯一分支 `uwe/world-evolution-20261210`；main 基线 `c1fd0fc4356a28b9ce698b9618dc8c6da1925cb7` 未改、不合并。
 - 生产/测试候选 `7be0ae490d9cefd21ffc2bf5b412219608455783`，[CI 48446256186](https://github.com/dghhjii/Project-Eden/actions/runs/48446256186)，job 148810549679 精确 checkout，257 passed / 0 failed / 1 warning，45.31s。前序254不累加；之后仅交接文档 [skip ci]。非全量。
