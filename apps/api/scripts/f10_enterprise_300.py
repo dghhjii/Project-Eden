@@ -98,7 +98,7 @@ def reviewed_world():
     create_initial_world_state(world)
     return world
 
-def opening(client,result):
+def opening(client,result,*,world_factory=reviewed_world,wcs_prompt="现代科技企业，玩家是公司经理，拥有经营、研发、市场、公司治理与员工自主行动。原创可玩企业世界。",review_prompt="现代企业合成综合验收世界"):
     audit.phase="wcs"
     tid=uuid.uuid4().hex
     path="/api/worlds/construction/"+tid
@@ -108,7 +108,7 @@ def opening(client,result):
             result["wcs"]={"status":"not_exercised","reason":"prior_full_wcs_evidence"}
         else:
             audit.post(client,"/api/worlds/construction",{"task_id":tid,
-            "prompt":"现代科技企业，玩家是公司经理，拥有经营、研发、市场、公司治理与员工自主行动。原创可玩企业世界。",
+            "prompt":wcs_prompt,
             "source_text":"","source_name":""})
             task=audit.get(client,path)
             result["wcs"]={"status":task["status"],"stages":[x["status"] for x in task["stages"]]}
@@ -124,13 +124,13 @@ def opening(client,result):
     if draft is None:
         key=os.environ.pop("LLM_API_KEY")
         try:
-            draft=audit.post(client,"/api/worlds/review/compile",{"prompt":"现代企业合成综合验收世界"})
+            draft=audit.post(client,"/api/worlds/review/compile",{"prompt":review_prompt})
         finally:
             os.environ["LLM_API_KEY"]=key
         result["review_source"]="explicit reviewed diagnostic fixture" if DIAGNOSTIC else "offline draft after WCS failure"
     else:
         result["review_source"]="real WCS draft; explicit authored replacement before approval"
-    world=reviewed_world()
+    world=world_factory()
     world.id=draft["world"]["id"]
     review="/api/worlds/review/"+draft["draft_id"]
     edited=audit.post(client,review+"/edit",{"expected_revision_id":draft["revision"]["revision_id"],
@@ -139,7 +139,7 @@ def opening(client,result):
     result["reviewed"]=True
     return saved["session_id"]
 
-def play(client,sid,result,db):
+def play(client,sid,result,db,*,target=TARGET,max_attempts=MAX_ATTEMPTS,prompts=PROMPTS,snapshot=None,anchor_at=295,scripted_action=None,request_prefix="enterprise-long-"):
     from app.schemas import WorldDefinition, WorldState
     from app.repositories.sessions import get_session
     from app.database import create_database_backup,restore_database_backup,get_connection
@@ -158,9 +158,9 @@ def play(client,sid,result,db):
     milestones=[]; findings=[]; attempts=0; committed=0; rejected_previous=False
     consecutive_rejections=0
     blocked_revision=None
-    result.update(target=TARGET,committed=0,attempted=0,checkpoints=milestones,findings=findings,
+    result.update(target=target,committed=0,attempted=0,checkpoints=milestones,findings=findings,
                   coverage={},groups={},offered_groups={},event_types={})
-    while committed<TARGET and attempts<MAX_ATTEMPTS:
+    while committed<target and attempts<max_attempts:
         attempts+=1
         n=committed+1
         audit.phase="turn-"+str(n)
@@ -175,7 +175,7 @@ def play(client,sid,result,db):
         ordinary=opts["options"]
         acts=ui["actions"]
         for a in acts:offered[a.get("group","unknown")]+=1
-        body={"request_id":"enterprise-long-"+str(attempts)}
+        body={"request_id":request_prefix+str(attempts)}
         mode="story"; group=""; rule=""
         # Choose diverse legal options; if the preceding request was rejected,
         # use a safe wait in the same save, not a fabricated successful turn.
@@ -183,15 +183,17 @@ def play(client,sid,result,db):
             # Do not repeatedly pay for the same failed revision. Try at most
             # two different local probes, then stop with the original save.
             body["player_action"]="界面行动 %d 等待 %d"%(old["turn_index"],1 if consecutive_rejections==1 else 15);mode="wait"
+        elif scripted_action is not None and (selected_action:=scripted_action(n,old,acts)) is not None:
+            body["player_action"],mode,group=selected_action
         elif DIAGNOSTIC and n==1:
             body["player_action"]="权益 同意 company-equity purchase-five character:hero"
             mode="institution";group="权益"
             assert any(a.get("command")==body["player_action"] for a in acts)
         elif DIAGNOSTIC and n==2:
             body["player_action"]="界面行动 %d 等待 15"%old["turn_index"];mode="wait"
-        elif n==295:
+        elif n==anchor_at:
             body["player_action"]="机制 career-anchor 锚定";mode="anchor"
-        elif n%15==0 and n<295:
+        elif n%15==0 and n<anchor_at:
             body["player_action"]="机制 career-training 使用";mode="mechanism"
         elif n%10 in (1,6) and ordinary:
             chosen=min(ordinary,key=lambda a:(selected["rule:"+a["selection"]["action_id"]],a["selection"]["action_id"]))
@@ -212,7 +214,7 @@ def play(client,sid,result,db):
         elif n%10==4:
             body["player_action"]="界面行动 %d 等待 15"%old["turn_index"];mode="wait"
         if "player_action" not in body and "structured_action" not in body:
-            body["player_action"]=PROMPTS[(n//2)%len(PROMPTS)]
+            body["player_action"]=prompts[(n//2)%len(prompts)]
         selected[body.get("player_action","rule:"+rule)]+=1
         if rule and mode=="semantic":selected["rule:"+rule]+=1
         res=client.post(p+"/turns",json=body)
@@ -279,6 +281,8 @@ def play(client,sid,result,db):
             fallback=fallback,clock_delta=delta,state_bytes=len(current.model_dump_json().encode()),
             events=len(current.events),entities=len(current.entity_states),cash=money,market_period=market.last.period if market.last else 0,
             decisions=len(current.simulation_decisions),fresh_event_types=sorted({e.get("event_type","unknown") for e in fresh}))
+        if snapshot is not None:
+            row["scenario"]=snapshot(world,current,old)
         if fallback or row["warnings"] or money!=initial_cash:
             findings.append({"turn":committed,"fallback":fallback,"warnings":row["warnings"],"warning_codes":row["warning_codes"],"cash_delta":money-initial_cash})
         if mode=="anchor":result["anchor_created"]=True
@@ -305,12 +309,12 @@ def play(client,sid,result,db):
         result.update(committed=committed,coverage=dict(coverage),groups=dict(groups),offered_groups=dict(offered),
             event_types=dict(event_types),final_revision=before["turn_index"])
         audit.save()
-        audit.log("TURN %d/%d attempt=%d kind=%s model=%s bytes=%d warnings=%d"%(committed,TARGET,attempts,mode,row["model"],row["state_bytes"],row["warnings"]))
+        audit.log("TURN %d/%d attempt=%d kind=%s model=%s bytes=%d warnings=%d"%(committed,target,attempts,mode,row["model"],row["state_bytes"],row["warnings"]))
     assert before["turn_index"]==start_revision+committed
     result["not_exercised_ui_groups"]=sorted(set(offered)-set(groups))
     result["real_story_turns"]=sum(1 for x in result["turns"] if x.get("kind")=="story" and x.get("committed") and not x.get("fallback"))
     result["real_jev_calls"]=sum(x.get("status")==200 and x["requested_model"].startswith("typesafe") for x in audit.CALLS)
-    result["endurance_complete"]=committed==TARGET
+    result["endurance_complete"]=committed==target
     if DIAGNOSTIC:
         final=WorldState.model_validate(before)
         from app.services import urs_transactions as tx
@@ -328,19 +332,19 @@ def play(client,sid,result,db):
     # Keep the 300-turn snapshot evidence before trying intentional rewind.
     # Never substitute post-rewind progress for the 300 accepted turns.
     audit.save()
-    if committed==TARGET and result.get("anchor_created"):
-        audit.phase="post-300-rewind"
+    if committed==target and result.get("anchor_created"):
+        audit.phase="post-"+str(target)+"-rewind"
         original=before
-        response=client.post(p+"/turns",json={"player_action":"机制 career-anchor 回溯","request_id":"enterprise-post-300-rewind"})
+        response=client.post(p+"/turns",json={"player_action":"机制 career-anchor 回溯","request_id":request_prefix+"post-"+str(target)+"-rewind"})
         restored=audit.get(client,p)["world_state"]
         result["post_300_rewind"]={"http":response.status_code,"before":original["turn_index"],"after":restored["turn_index"]}
-        if response.status_code!=200 or restored["turn_index"]>=original["turn_index"]:findings.append({"kind":"post_300_rewind","http":response.status_code})
+        if response.status_code!=200 or restored["turn_index"]>=original["turn_index"]:findings.append({"kind":"post_target_rewind","http":response.status_code})
     else:
         result["post_300_rewind"]={"status":"not_exercised"}
-    result["status"]="completed" if committed==TARGET and not findings and (DIAGNOSTIC or result.get("wcs",{}).get("status")=="completed") and result["real_story_turns"]>0 and result["real_jev_calls"]>0 else "findings"
+    result["status"]="completed" if committed==target and not findings and (DIAGNOSTIC or result.get("wcs",{}).get("status")=="completed") and result["real_story_turns"]>0 and result["real_jev_calls"]>0 else "findings"
 
-def run():
-    result={"case":"single-enterprise-diagnostic-30" if DIAGNOSTIC else "single-enterprise-300","turns":[],"status":"running"}
+def run(*,case_name=None,opening_kwargs=None,play_kwargs=None,budget=None,call_limit=None):
+    result={"case":case_name or ("single-enterprise-diagnostic-30" if DIAGNOSTIC else "single-enterprise-300"),"turns":[],"status":"running"}
     audit.RESULT["cases"].append(result)
     key=os.environ.get("LLM_API_KEY","").strip()
     try:
@@ -348,8 +352,8 @@ def run():
         with tempfile.TemporaryDirectory(prefix="eden-f10-enterprise-") as tmp:
             db=Path(tmp)/"audit.sqlite3"
             audit.configure(db,key)
-            os.environ["EDEN_SESSION_BUDGET_USD"]="3" if DIAGNOSTIC else "30"
-            os.environ["EDEN_F10_CALL_LIMIT"]="60" if DIAGNOSTIC else "1500"
+            os.environ["EDEN_SESSION_BUDGET_USD"]=str(budget) if budget is not None else ("3" if DIAGNOSTIC else "30")
+            os.environ["EDEN_F10_CALL_LIMIT"]=str(call_limit) if call_limit is not None else ("60" if DIAGNOSTIC else "1500")
             from app.main import app
             from app.services import llm_client,jev_client
             adapter=SimpleNamespace(AsyncClient=audit.Guard,Timeout=audit.httpx.Timeout)
@@ -361,8 +365,8 @@ def run():
                 audit.RESULT.setdefault("traces",[]).append({"phase":audit.phase,"path":path,"events":rows,"truncated":truncated})
             routing_telemetry._publish=capture_trace
             with audit.TestClient(app,raise_server_exceptions=False) as client:
-                sid=opening(client,result)
-                play(client,sid,result,db)
+                sid=opening(client,result,**(opening_kwargs or {}))
+                play(client,sid,result,db,**(play_kwargs or {}))
     except Exception as e:
         result["status"]="findings"
         result["failure"]={"phase":audit.phase,"type":type(e).__name__}
