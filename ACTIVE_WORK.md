@@ -1,5 +1,11 @@
 # Project Eden — ACTIVE_WORK
 
+## 2026-12-10 — UWE01/02 FIRST SLICES TARGETED_PASS / IN_PROGRESS
+- 用户20轮选择 C，批准开始 UWE01/02。唯一分支 `uwe/world-evolution-20261210`，base main `c1fd0fc4356a28b9ce698b9618dc8c6da1925cb7`。本次 main 未写入，原正式状态仍 NPL3.1 完成。不要把本分支的部分交付当作整包完成。
+- 生产/测试候选 `cc460664209b0f53bc778ebf829c6529eef60577`，[CI 48437026811](https://github.com/dghhjii/Project-Eden/actions/runs/48437026811)，job 148778423080，精确 checkout，118 passed / 0 failed / 1 warning，21.41s。前序 38 passed 等结果不累加；之后仅交接文档 [skip ci]。
+- 实际交付：AME 内可选8地区/64群体，人口出生/死亡/缺粮迁移、真实地图边与双向配对记录，真实 URS 份额及转让驱动口粮分配；实际剩余物资研究、滞后增产与审核技术传播；单一审核市场借款、实款/利息/分期、违约余额、披露债务限制及真实权限校验。原市场账户、F3复算、SQLite、旧禁用状态均保留。实际 saved/ephemeral HTTP 测试通过。
+- 下一动作：续接 UWE01/02，完成剩余重要 NPC 与代际人口转换、有限群体动态生命周期、群体经济及承载反馈、通用知识/技术真实消费者、持续义务/担保等，优先复用，必要定向验证。具体边界见 [UWE](docs/UWE_ARCHITECTURE.md)。跨多个周期补算、WCS/UI、UWE03/04 不提前；当前仍只结算最近跨越周期。无真实 provider、真实玩家存档、全量验收或合并。不得宣称 UWE01/02 完整退出。
+
 ## 2026-12-09 — NPL3.1 COMPLETED / UI2 READY
 
 - NPL3.1 P01–P05 正式有界退出：[PR #327](https://github.com/dghhjii/Project-Eden/pull/327) 已合并，实际合并提交 `12623155d47da2e8ff8a00e7a9df4b5b3fd8cdd0`；冻结 head `8dafa7e47528033e640f78dbadf2512d86048c1d`，原 main `303fbacc984878ca9199ff30439c7bffcfacf866`，实际测试合并快照 `1d8c756aa614993c1872cc1350dfea6f57a7d6d8`；compare 核实冻结 head→测试快照与 head→实际合并均无文件差异。[CI 48337139070](https://github.com/dghhjii/Project-Eden/actions/runs/48337139070) 三项 success：API job 148421191195，5403 passed / 0 failed / 3 skipped / 81 warnings，832.94s；Web job 148421191343，43 passed / 0 failed，类型检查及生产构建通过；Windows job 148421190300，启动与存档恢复通过。初验 218 passed / 8 setup errors（CI 48336321827），仅补 offline fixture 导入；[定向复验 48337063811](https://github.com/dghhjii/Project-Eden/actions/runs/48337063811) 8 passed / 7 deselected，2.69s，精确冻结 head，非累加。边界：本人权益与可知组织状态、八类已接受事件、每机制每回合至多一次、玩家显式制度操作及有界主观效用，不是任意动态规则或强制 NPC 行动。无真实 provider、真实玩家存档；真实模型质量留 F10。合并与纯文档交接 [skip ci]，不冒充重复 main CI。下一唯一阶段 UI2，尚未开始。
