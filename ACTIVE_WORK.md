@@ -1,5 +1,11 @@
 # Project Eden — ACTIVE_WORK
 
+## 2026-12-10 — F10 ENTERPRISE 300/300 ENDURANCE PASS / STORY PRESENTATION REPAIR
+
+- [真实企业复验 48534073768](https://github.com/dghhjii/Project-Eden/actions/runs/48534073768) 运行SHA c320e0f3e114bc92887e72a6b391f27dd5aaf7c1，已下载并检查 artifact 16404542920：301次行动请求（含一次零回合锚定），300/300连续接受、非预期拒绝0、30次重复请求保护；六次50回合检查点备份恢复通过，300回合后回溯到294成功，291市场周期且资金守恒。第64回合通过，旧卡死没有重现。动态状态50/100/150/200/250/300回合为168932/254487/281306/310373/320312/315391字节，最终SQLite 1945600字节。140次真实调用均HTTP200（107 DeepSeek，33 JEV），100剧情回合99真实、1降级。28回合共58状态警告，报告未保存具体警告内容，不能推定全部为良性；严格 verdict findings。治理31、组织管理29、规则30、语义30、移动30、等待31、机制19；未实际形成子公司，权益交易等高级机制未覆盖，不宣称F0至今所有细粒度能力通过。WCS七阶段成功，审核时显式替换复合世界。
+- 278回合降级已查明：模型回复仅 turn.scene.mood literal_error。提交 bd5f570b71cbe19f0c25b3dd7522e584aa901ccb，在模型消费入口只丢弃非法可选mood，使用已有默认，不放松其他叙事与StateDelta校验；嵌套/扁平及非法delta负向回归 e0e0119b6e23359cd1081badccaf2351ab9266c4。[离线专项 48546112203](https://github.com/dghhjii/Project-Eden/actions/runs/48546112203) 运行SHA d6edaf171e82bf6595bfb7b42729242b4e83fd97，已核实 in_progress；无真实调用。
+- 下一动作：核实专项结果；对58警告分类缺口、未覆盖的NPC自主形成与权益、产品失败调用记账按必要性做低成本定向验证。已有300连续证据保留，不盲目再重复300真实回合。F10仍未正式全量验收、未合并main；实际账单未核实。
+
 ## 2026-12-10 — F10 FIRST REPAIR TARGETED PASS / REAL ENTERPRISE RETEST RUNNING
 
 - [定向 48531924436](https://github.com/dghhjii/Project-Eden/actions/runs/48531924436) 精确候选 127a2194986826d9c2919494a5460924c690ba7e，3/3 jobs success，JEV 32、治理与权益36、80回合跨午夜及100回合饱和2，合计70通过。不能仅凭离线通过认定真实第64回合根因已经消失。
