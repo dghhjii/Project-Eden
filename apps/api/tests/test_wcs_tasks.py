@@ -329,9 +329,14 @@ def test_uwe_construction_candidate_is_detached_and_requires_real_review(fake,in
     from test_oae_operations import primary
     client,calls,options=fake
     options.update(evolution=True,invalid_region=invalid_region)
-    t=start(client)
+    # The review workspace is process-global; use a distinct construction ID
+    # rather than the default ID retained by prior WCS test drafts.
+    t=start(client,req(id=("e" if invalid_region else "d")*32))
     assert t["status"]=="completed",t
-    draft=client.post("/api/worlds/construction/"+t["task_id"]+"/review",json={}).json()
+    assert t["stages"][3]["product"]["entities"][0]["ref"]["kind"]==ame.KIND
+    response=client.post("/api/worlds/construction/"+t["task_id"]+"/review",json={})
+    assert response.status_code==200,response.text
+    draft=response.json()
     proposals=draft["candidates"]["wcs_proposals"]
     review=proposals["world_evolution"]
     assert review["status"]==("needs_revision" if invalid_region else "pending_review")
@@ -339,7 +344,7 @@ def test_uwe_construction_candidate_is_detached_and_requires_real_review(fake,in
     assert review["markets"][0]["adaptive"] is True
     assert not any(e["ref"]["kind"]==ame.KIND for e in draft["world"]["world_bible"].get("entities",[]))
     world=draft["world"]
-    world["world_bible"]["entities"].extend(proposals["entities"])
+    world["world_bible"].setdefault("entities",[]).extend(proposals["entities"])
     did=draft["draft_id"]; revision=draft["revision"]["revision_id"]
     url=f"/api/worlds/review/{did}/edit"
     edit=client.post(url,json={"world":world,"expected_revision_id":revision})
