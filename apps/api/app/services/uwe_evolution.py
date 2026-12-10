@@ -414,13 +414,15 @@ class CreditPolicy(DomainModel):
     interest_bp: StrictInt = Field(default=0, ge=0, le=BP)
     delay_periods: StrictInt = Field(default=1, ge=1, le=120)
     installment: StrictInt = Field(ge=1, le=10**9)
+    cash_pledge: StrictInt = Field(default=0,ge=0,le=10**8)
+    enforce_after_misses: StrictInt = Field(default=1,ge=1,le=120)
     disclosed_sources: list[StrictStr] = Field(default_factory=list,max_length=4)
     max_disclosed_debt: StrictInt = Field(default=0,ge=0,le=8*10**8)
     max_disclosed_missed: StrictInt = Field(default=0,ge=0,le=10**12)
 
     @model_validator(mode="after")
     def disclosure(self):
-        if len(set(self.disclosed_sources))!=len(self.disclosed_sources):
+        if len(set(self.disclosed_sources))!=len(self.disclosed_sources) or self.cash_pledge>=self.principal:
             raise ValueError("duplicate credit disclosure")
         return self
 
@@ -434,6 +436,7 @@ class CreditState(DomainModel):
     balance: StrictInt = Field(default=0, ge=0, le=2*10**8)
     repaid: StrictInt = Field(default=0, ge=0, le=2*10**8)
     missed_periods: StrictInt = Field(default=0, ge=0, le=10**12)
+    escrow: StrictInt = Field(default=0,ge=0,le=10**8)
 
 
 class CreditReceipt(DomainModel):
@@ -441,6 +444,9 @@ class CreditReceipt(DomainModel):
     draw: StrictInt = Field(default=0, ge=0, le=10**8)
     due: StrictInt = Field(default=0, ge=0, le=2*10**8)
     paid: StrictInt = Field(default=0, ge=0, le=2*10**8)
+    pledged: StrictInt = Field(default=0,ge=0,le=10**8)
+    setoff: StrictInt = Field(default=0,ge=0,le=10**8)
+    released: StrictInt = Field(default=0,ge=0,le=10**8)
 
 
 def validate_credit(policy, cursor, period):
@@ -450,6 +456,7 @@ def validate_credit(policy, cursor, period):
         if cursor != CreditState():
             raise ValueError("unfunded credit")
     elif (cursor.draw_period > period or cursor.balance + cursor.repaid != policy.total
+          or cursor.escrow>policy.cash_pledge
           or cursor.missed_periods > max(0, period - cursor.draw_period - policy.delay_periods + 1)):
         raise ValueError("invalid credit balance")
 
@@ -460,20 +467,29 @@ def credit_due(policy, cursor, period):
     return min(cursor.balance, policy.installment)
 
 
-def credit_result(policy, cursor, period, *, draw=0, paid=0):
+def credit_result(policy, cursor, period, *, draw=0, paid=0,setoff=0,released=0):
     validate_credit(policy, cursor, period)
     due = credit_due(policy, cursor, period)
     if (draw not in (0, policy.principal) or draw and cursor.draw_period is not None
             or not 0 <= paid <= due or draw and paid):
         raise ValueError("invalid credit settlement")
+    missed=cursor.missed_periods+int(paid<due)
+    pledged=policy.cash_pledge if draw else 0
+    if (not 0<=setoff<=min(cursor.escrow,cursor.balance-paid)
+            or setoff and (not due or missed<policy.enforce_after_misses)
+            or not 0<=released<=cursor.escrow-setoff
+            or released and cursor.balance-paid-setoff!=0):
+        raise ValueError("invalid pledged cash disposition")
     result = cursor.model_copy(update={
         "draw_period": period if draw else cursor.draw_period,
-        "balance": policy.total if draw else cursor.balance - paid,
-        "repaid": cursor.repaid + paid,
-        "missed_periods": cursor.missed_periods + int(paid < due),
+        "balance": policy.total if draw else cursor.balance - paid-setoff,
+        "repaid": cursor.repaid + paid+setoff,
+        "missed_periods": missed,
+        "escrow":cursor.escrow+pledged-setoff-released,
     })
     validate_credit(policy, result, period)
-    return result, CreditReceipt(opening=cursor, draw=draw, due=due, paid=paid)
+    return result, CreditReceipt(opening=cursor, draw=draw, due=due, paid=paid,
+        pledged=pledged,setoff=setoff,released=released)
 
 
 class ObligationPolicy(DomainModel):
@@ -481,6 +497,7 @@ class ObligationPolicy(DomainModel):
     faction: StrictStr = Field(pattern=r"^[A-Za-z0-9_-]{1,54}$")
     actor: StrictStr = Field(min_length=1,max_length=64)
     direction: Literal["faction_to_market","market_to_faction"]
+    unit: Literal["cash","goods"]="cash"
     amount: StrictInt = Field(ge=1,le=10**7)
     start_period: StrictInt = Field(default=1,ge=1,le=10**12)
     periods: StrictInt = Field(ge=1,le=120)
