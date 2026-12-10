@@ -23,7 +23,7 @@ from app.services.compilation_source import (
     render_legacy_sample,
 )
 
-PROMPT_VERSION = "eden-director-v19"
+PROMPT_VERSION = "eden-director-v20"
 WORLD_COMPILER_PROMPT_VERSION = "eden-world-compiler-v13"
 MAX_RECENT_ACTIONS = 6
 MAX_NPC_MEMORIES = 12
@@ -413,7 +413,16 @@ def build_story_messages(request: GameTurnRequest) -> list[dict[str, str]]:
             "行动事件只让参与者和真实同地点目击者知情。没有合理计划或行动时返回空数组，不得为展示系统而强行安排 NPC。"
         ),
     }
-    from app.services.director_system_context import player_known_system_facts,player_known_institution_actions
+    from app.services.director_system_context import (player_known_system_facts,player_known_institution_actions,
+        significant_known_events,stalled_thread_hints)
+    significant=significant_known_events(request.world,state,semantic_by_id.values())
+    if significant:
+        dynamic_state["significant_player_known_events"]=significant
+        dynamic_state["significant_event_policy"]=(
+            "以下为近期仍保留且玩家确实知晓的重要已接受事件，补充普通八事件窗口。优先考虑与当前行动、活跃线程有关的变化，"
+            "例如组织形成、权力变化、有效交易或任务进展；把它们自然融入后续抉择，不要逐轮重复播报。"
+            "仅按每条事件的实际知情名单演绎人物，不补造传播、不重放旧结算，不因缺少记录推断事实。"
+        )
     native_actions=player_known_institution_actions(request.world,state)
     if native_actions:
         dynamic_state["local_institution_action_candidates"]=native_actions
@@ -433,6 +442,10 @@ def build_story_messages(request: GameTurnRequest) -> list[dict[str, str]]:
             "组织制度、经营、权益、资产、生命、技术及经济演化由本地系统结算。不要根据叙事自行修改账户、持股、人口、债务、技术或机制状态。"
             "仅可依据已有合法规则提出候选；未经本地接受，不得描述为成功。缺失、截断或不可用的信息不代表数值为零。"
             "NPC必须基于自己的已知事件，不得自动知道玩家的私人账目。"
+            "必须沿用实际账户单位与可核实金额；若没有具体金额、资源或合法执行规则，只能讨论条件、询问或提出待确认计划，"
+            "不得创造现实币种换算、百万级预算、已到账款项、已签字、已履约或已经完成的生产结果。"
+            "承诺、申请、批准、支付、交付和完成是不同阶段；以实际回执为准。"
+            "若玩家明确希望执行现有操作，优先给出当前真实合法候选，而不是反复安排讨论。"
         )
     if any(e.components[CONFIG].schema_version in {3, 4} for e in definitions(request.world)):
         dynamic_state["shared_opportunity_results"] = recent_shared_claim_context(
@@ -517,6 +530,15 @@ def build_story_messages(request: GameTurnRequest) -> list[dict[str, str]]:
             "关系不会授予任何人物新知识；不得向人物泄露其 actor_known_events 未授权的其他人物私有目标或事件。"
         )
     if persistent_threads:
+        stalled=stalled_thread_hints(state,persistent_threads)
+        if stalled:
+            dynamic_state["director_stalled_thread_hints"]=stalled
+            dynamic_state["director_stalled_thread_policy"]=(
+                "当前持久活动线程至少五轮没有记录到进展。这是导演规划提示，不证明玩家无聊、目标失败或NPC必须改变意愿。"
+                "仅当与当前玩家行动相关时，优先检查真实阻碍、已完成步骤、可执行任务、NPC计划、合法机会及下一实际日程。"
+                "若需要等待，可提出玩家可选择的合法等待或会面行动，不擅自跳时、不重复索取已完成材料、不保证成功。"
+                "不得强制转入其他主线或泄露私人线程；没有合法进展则说明真实阻碍。"
+            )
         dynamic_state["director_story_threads"] = persistent_threads
         dynamic_state["director_story_thread_policy"] = (
             "仅供导演的持久线程身份与谱系。goal_keys 是人物所有者限定的目标身份；parent_thread_ids/child_thread_ids 是 F3 已接受且不可改写的谱系边。"
