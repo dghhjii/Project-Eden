@@ -497,6 +497,16 @@ def configurations(world,state=None):
                         or other[1].credit.actor!=spec.credit.actor):
                     raise ValueError("unbound credit disclosure")
         if spec.society:
+            for mandate in spec.society.social_mandates:
+                if mandate.response!="institution":
+                    continue
+                from app.services.urs_rights import CONFIG as RIGHTS_CONFIG,RightsPool
+                definition=reviewed_rights.get(mandate.rights_pool)
+                if definition is None or RIGHTS_CONFIG not in definition.components:
+                    raise ValueError("unbound institution response")
+                rights=RightsPool.model_validate(definition.components[RIGHTS_CONFIG].data)
+                if mandate.rights_term not in rights.terms:
+                    raise ValueError("unreviewed institution alternative")
             ration=spec.society.ration
             if ration:
                 from app.services.urs_rights import CONFIG as RIGHTS_CONFIG, RightsPool
@@ -1468,13 +1478,27 @@ def social_observations(world,state,actor,faction,response=None):
             perceived=perceived*confidence//10000
             result.append({"market":e.ref.id,"cohort":mandate.cohort,"response":mandate.response,
                 "event_id":event.id,"confidence_bp":confidence,"perceived_bp":perceived,
-                "threshold_bp":mandate.threshold_bp,"benefit":mandate.influence*perceived//10000
+                "threshold_bp":mandate.threshold_bp,"rights_pool":mandate.rights_pool,"rights_term":mandate.rights_term,
+                "benefit":mandate.influence*perceived//10000
                     if perceived>=mandate.threshold_bp else 0})
     return result
 
 
 def social_benefit(world,state,actor,faction,response):
     return min(100,sum(o["benefit"] for o in social_observations(world,state,actor,faction,response)))
+
+
+def institution_interest(world,state,actor,pool,term):
+    """None for legacy terms; otherwise bounded subjective payoff from known demand."""
+    factions={m["faction"] for e in world.world_bible.entities if e.ref.kind==KIND and CONFIG in e.components
+        for m in (e.components[CONFIG].data.get("society") or {}).get("social_mandates",[])
+        if m.get("response")=="institution" and m.get("rights_pool")==pool and m.get("rights_term")==term
+        and actor in m.get("observers",{})}
+    if not factions:
+        return None
+    return min(100,sum(o["benefit"] for fid in sorted(factions)
+        for o in social_observations(world,state,actor,fid,"institution")
+        if o["rights_pool"]==pool and o["rights_term"]==term))
 
 
 def social_configured(world,actor,faction,response):
