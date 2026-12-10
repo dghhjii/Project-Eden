@@ -23,7 +23,7 @@ from app.services.compilation_source import (
     render_legacy_sample,
 )
 
-PROMPT_VERSION = "eden-director-v21"
+PROMPT_VERSION = "eden-director-v22"
 WORLD_COMPILER_PROMPT_VERSION = "eden-world-compiler-v13"
 MAX_RECENT_ACTIONS = 6
 MAX_NPC_MEMORIES = 12
@@ -612,6 +612,14 @@ def build_story_messages(request: GameTurnRequest) -> list[dict[str, str]]:
             "未列出的计划不代表禁止其他合法提议；本回合新事件仍须由后端实际接纳并通过 P07 校验。"
         )
     dynamic_turn = {
+        # This is accepted *presentation*, not an event ledger. It preserves
+        # promises and conversational continuity without inventing settlement.
+        "recent_accepted_scene_history": list(request._accepted_scene_history[-8:]),
+        "recent_accepted_scene_history_policy": (
+            "只读本时间线最近已提交的玩家可见场景与对白；用于延续话题、承诺和角色语气。"
+            "对白可能是意见、谎言或拟议事项；即使已提交场景也不能替代本地状态和已接受回执。"
+            "不得把历史场景当成本轮新发生的事件，不授予NPC额外知识，不重放已完成事项。"
+        ),
         "recent_player_actions": request.history[-MAX_RECENT_ACTIONS:],
         "player_action": request.player_action.strip(),
     }
