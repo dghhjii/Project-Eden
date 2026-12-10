@@ -21,6 +21,7 @@ class Cohort(DomainModel):
     mobility_target: StrictStr | None = None
     mobility_bp: StrictInt = Field(default=0, ge=0, le=BP)
     holder_faction: StrictStr | None = Field(default=None,min_length=1,max_length=64)
+    labor_bp: StrictInt = Field(default=0,ge=0,le=BP)
 
 
 class Knowledge(DomainModel):
@@ -83,6 +84,8 @@ class Society(DomainModel):
     ration: RationPolicy | None = None
     natural: NaturalResource | None = None
     development: Development | None = None
+    workforce_required: StrictInt | None = Field(default=None,ge=1,le=MAX_POPULATION)
+    discretionary_need_bp: StrictInt | None = Field(default=None,ge=1,le=BP)
 
     @model_validator(mode="after")
     def bounds(self):
@@ -93,6 +96,7 @@ class Society(DomainModel):
                 or len({(r.destination,r.cohort) for r in self.migrations})!=len(self.migrations)
                 or len(set(holders))!=len(holders)
                 or bool(holders)!=bool(self.ration)
+                or self.workforce_required is not None and not any(g.labor_bp for g in self.cohorts)
                 or any(r.cohort not in ids for r in self.migrations)
                 or any(g.mobility_target is not None and
                        (g.mobility_target not in ids or g.mobility_target == g.id)
@@ -148,14 +152,25 @@ def need(policy, cursor):
     return (sum(cursor.populations.values()) * policy.household_need_bp + BP - 1) // BP
 
 
-def productivity(policy, cursor):
+def workforce(policy,cursor,employment_bp=BP):
+    validate(policy,cursor)
+    return sum(cursor.populations[g.id]*g.labor_bp for g in policy.cohorts)*employment_bp//(BP*BP)
+
+
+def discretionary_demand(policy,cursor):
+    validate(policy,cursor)
+    return sum(cursor.populations.values())*policy.discretionary_need_bp//BP if policy.discretionary_need_bp is not None else 0
+
+
+def productivity(policy, cursor, employment_bp=BP):
     validate(policy, cursor)
     k = policy.knowledge
     bonus=(k.yield_bonus_bp if k and cursor.research_materials == k.materials_required else 0)
     d=policy.development
     if d:
         bonus+=d.yield_bonus_bp*cursor.development_stages//d.stages
-    return BP+bonus
+    efficiency=BP if policy.workforce_required is None else min(BP,workforce(policy,cursor,employment_bp)*BP//policy.workforce_required)
+    return (BP+bonus)*efficiency//BP
 
 
 def extraction(policy,cursor,potential):
