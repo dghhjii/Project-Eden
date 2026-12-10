@@ -402,8 +402,9 @@ def test_f10_truncated_completion_keeps_reported_usage_without_accepting_product
         configured=True
         model="synthetic-wcs"
         async def complete(self,messages,*,max_tokens):
-            assert max_tokens==8192
-            raise CompletionResponseError("truncated",model=self.model,usage={"prompt_tokens":80,"completion_tokens":8192})
+            calls.append((messages,max_tokens))
+            assert max_tokens in {8192,16384}
+            raise CompletionResponseError("truncated",model=self.model,usage={"prompt_tokens":80,"completion_tokens":max_tokens})
     monkeypatch.setattr(wcs,"OpenAICompatibleClient",Port)
     result=start(client)
     charge=result["budget"]["charges"][0]
@@ -411,6 +412,10 @@ def test_f10_truncated_completion_keeps_reported_usage_without_accepting_product
     assert result["stages"][0]["product"] is None
     assert charge["source"]=="reported_usage" and charge["output_tokens"]==8192
     assert charge["output_ceiling"]==8192
+    assert [limit for _,limit in calls]==[8192,16384]
+    assert len(result["budget"]["charges"])==2
+    assert result["budget"]["charges"][1]["source"]=="reported_usage"
+    assert result["budget"]["charges"][1]["output_tokens"]==16384
     assert result["budget"]["reserved_usd"]==0
     assert result["budget"]["charged_usd"]>0
 
@@ -497,3 +502,25 @@ def test_f10_opening_rule_probe_reuses_real_action_gate():
         "costs":[{"role":"actor","attribute":"energy","op":"add","value":-1}]}
     got=prospective_rule_preview(products)
     assert got=={"status":"available","count":1,"ids":["work"]}
+
+
+def test_wcr_pure_prompt_repair_reserves_and_settles_each_call(fake,monkeypatch):
+    client,calls,_=fake
+    original=wcs.OpenAICompatibleClient
+    attempts=[]
+    class Port(original):
+        async def complete(self,messages,*,max_tokens):
+            attempts.append(max_tokens)
+            if len(attempts)==1:
+                return SimpleNamespace(content="not valid JSON",usage={"prompt_tokens":120,"completion_tokens":40},model=self.model)
+            return await super().complete(messages,max_tokens=max_tokens)
+    monkeypatch.setattr(wcs,"OpenAICompatibleClient",Port)
+    t=start(client)
+    assert t["status"]=="completed",t["error"]
+    assert attempts==[8192,16384,*wcs.STAGE_OUTPUT_TOKENS[1:]]
+    assert len(t["budget"]["charges"])==8
+    assert all(c["source"]=="reported_usage" for c in t["budget"]["charges"])
+    assert t["budget"]["charged_usd"]==0.0016
+    assert t["budget"]["reserved_usd"]==0
+    assert any(e["kind"]=="repair_retry" for e in t["events"])
+    assert start(client)==t
