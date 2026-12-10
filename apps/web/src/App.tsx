@@ -1734,6 +1734,12 @@ function GameView(props: GameViewProps) {
   const [panelOpen,setPanelOpen]=useState(props.preferences.layout!=="immersive");
   const [panelWide,setPanelWide]=useState(false);
   const workspace=panelOpen&&workspaceTab(currentTab);
+  const panelRef=useRef<HTMLElement>(null);
+  const recordRef=useRef<HTMLDivElement>(null);
+  const actionRef=useRef<HTMLDivElement>(null);
+  const hasActionPanel=panelOpen&&["actions","map","organizations","economy","resources","tasks","relationships"].includes(currentTab);
+  const jumpTo=(section:HTMLDivElement|null)=>{if(section){section.scrollIntoView({block:"start",behavior:"auto"});section.focus({preventScroll:true});}};
+  useEffect(()=>{if(!panelOpen)return;const panel=panelRef.current;if(!panel)return;panel.scrollTop=0;if(workspace&&getComputedStyle(panel).overflowY==="visible"&&panel.getBoundingClientRect().top>window.innerHeight*.35)panel.scrollIntoView({block:"start",behavior:"auto"});},[currentTab,panelOpen,workspace]);
   const returnStory=()=>{setTab("overview");setPanelOpen(props.preferences.layout!=="immersive");setPanelWide(false);};
   const selectTab=(id:InformationTab)=>{setTab(id);setPanelOpen(true);setPanelWide(false);};
   useEffect(()=>{setPanelOpen(props.preferences.layout!=="immersive");setPanelWide(false);},[props.preferences.layout]);
@@ -1782,7 +1788,7 @@ function GameView(props: GameViewProps) {
           currentLocationId={props.worldState?.current_location_id ?? null}
           selectableIds={present.map(c=>c.id)} onSelectCharacter={id=>{setTarget(id);setTab("interactions");setPanelOpen(true);}}
         />
-        <div className="ui-scene-controls"><button type="button" onClick={()=>setPresenceOnly(v=>!v)} aria-pressed={presenceOnly}>{presenceOnly?"恢复剧情演出":"显示真实在场"}</button><button type="button" onClick={()=>setHideInterface(v=>!v)}>{hideInterface?"恢复界面":"隐藏界面"}</button></div>
+        <div className="ui-scene-controls"><button type="button" onClick={()=>setPresenceOnly(v=>!v)} aria-pressed={presenceOnly}>{presenceOnly?"恢复剧情演出":"显示真实在场"}</button><button type="button" disabled={!!props.waitSequence&&!hideInterface} onClick={()=>setHideInterface(v=>!v)}>{hideInterface?"恢复界面":"隐藏界面"}</button></div>
         <div className="game-vignette" />
         <div className="scene-caption"><span>场景演出</span><i /> <strong>{props.turn.chapter}</strong></div>
         </div>
@@ -1790,11 +1796,11 @@ function GameView(props: GameViewProps) {
           <button className="game-brand" disabled={props.busy} onClick={props.onExit}><span className="brand-symbol">E</span><span><strong>PROJECT EDEN</strong><small>世界与故事</small></span></button>
           <div className="game-world-label"><strong>{props.world.title}</strong><span>{props.world.protagonist_name} · {props.world.protagonist_role}</span></div>
           <div className="ui-top-metrics"><WorldClock worldState={props.worldState}/><span>{currentLocation?.name||"位置未记录"}</span>{topAttributes.map(a=><span key={a.key}>{a.label} <b>{a.value===true?"是":a.value===false?"否":a.value}{a.unit?" "+a.unit:""}</b></span>)}</div>
-          <button className="button-quiet" disabled={props.busy||props.preferenceLocked} onClick={()=>setSettingsOpen(true)}>游戏设置</button>
+          <div className="ui-top-actions"><span className="ui-mode-indicator">{all?"显示全部信息":"隐藏未知信息"}</span><button className="button-quiet" disabled={props.busy||props.preferenceLocked} onClick={()=>setSettingsOpen(true)}>游戏设置</button>
           {props.sessionSaved&&<button className="button-quiet" disabled={props.busy||props.preferenceLocked} onClick={()=>{setTab("saves");setPanelOpen(true)}}>存档管理</button>}
           {player && <button className="button-quiet" disabled={props.busy} onClick={()=>setEditingAppearance(true)}>玩家外貌</button>}
+          <div className="game-status"><span className="status-dot" /> {props.sessionSaved ? "本机自动存档已开启" : apiConfigured ? "本地 AI 服务 · 未保存" : "本地剧情预览 · 未保存"}</div></div>
           {props.waitSequence&&<div className="ui-sequence-status" role="status">{props.waitSequence.rule?props.waitSequence.rule.label+" · 连续行动":"连续等待"} {props.waitSequence.completed}/{props.waitSequence.total}<button type="button" onClick={props.onStopSequence}>{props.waitSequence.rule?"停止连续规则行动":"停止连续等待"}</button></div>}
-          <div className="game-status"><span className="status-dot" /> {props.sessionSaved ? "本机自动存档已开启" : apiConfigured ? "本地 AI 服务 · 未保存" : "本地剧情预览 · 未保存"}</div>
         </header>
         {editingAppearance && player && <AppearanceEditor key={appearanceScope} world={props.world}
           player={player} sessionId={props.sessionId} applied={currentAppearance?.profile}
@@ -1808,12 +1814,12 @@ function GameView(props: GameViewProps) {
           <h3>近期动态</h3><WorldEventTimeline projection={playerEvents} all={all}/>
           <button type="button" onClick={()=>selectTab("messages")}>查看消息</button>
         </aside>}
-        <aside className="world-side-note world-state-note" hidden={!panelOpen} aria-label="世界信息面板">
-          <div className="ui-panel-tools"><b>{tabs.find(x=>x.id===currentTab)?.label||"总览"}</b>{workspace&&<button type="button" onClick={returnStory}>返回剧情</button>}<button aria-label="全屏展开面板" onClick={()=>setPanelWide(!panelWide)}>{panelWide?"还原":"展开"}</button><button aria-label="关闭面板" onClick={()=>{if(workspace)returnStory();else setPanelOpen(false);setPanelWide(false)}}>×</button></div>
+        <aside ref={panelRef} className="world-side-note world-state-note" hidden={!panelOpen} aria-label="世界信息面板">
+          <div className="ui-panel-tools"><b>{tabs.find(x=>x.id===currentTab)?.label||"总览"}</b>{workspace&&<button type="button" onClick={returnStory}>返回剧情</button>}<button aria-label="全屏展开面板" onClick={()=>setPanelWide(!panelWide)}>{panelWide?"还原":"展开"}</button><button aria-label="关闭面板" onClick={()=>{if(workspace)returnStory();else setPanelOpen(false);setPanelWide(false)}}>×</button>{hasActionPanel&&workspace&&<div className="ui-panel-shortcuts"><button type="button" onClick={()=>jumpTo(actionRef.current)}>定位可执行玩法</button><button type="button" onClick={()=>jumpTo(recordRef.current)}>定位信息记录</button></div>}</div>
           <div className="world-state-location"><small>当前地点</small><b>{currentLocation?.name||"位置尚未明确"}</b></div>
           <div className="world-state-metrics"><div><small>世界时间</small><WorldClock worldState={props.worldState}/></div><div><small>已探索</small><b>{props.worldState?.explored_location_ids.length??0} 处</b></div><div><small>{all?"全部记录":"已知事件"}</small><b>{playerEvents.count}</b></div></div>
-          <InformationPanel world={props.world} displayWorld={displayWorld} state={props.worldState} sessionId={props.sessionId} online={props.mechanismOnline} apiState={props.mechanismApiState} tab={panelOpen?currentTab:"overview"} all={all}/>
-          {panelOpen&&(["actions","map","organizations","economy","resources","tasks","relationships"] as string[]).includes(currentTab)&&<PlayableActions key={currentTab+appearanceScope} world={props.world} displayWorld={displayWorld} state={props.worldState} apiState={props.mechanismApiState} sessionId={props.sessionId} online={props.mechanismOnline} all={all} busy={props.busy} locked={!!props.structuredRetry||props.preferenceLocked} options={[...props.options,...props.cohortPromotions]} onRefresh={props.onRefreshOptions} cataloguePage={props.cataloguePage} nextPage={props.nextCataloguePage} onCatalogue={props.onCatalogue} waitSequence={props.waitSequence} onStartSequence={props.onStartSequence} onStartRuleSequence={props.onStartRuleSequence} onContact={props.onMechanismContact} onAction={props.onAction} onStructured={props.onStructuredAction} tab={currentTab==="relationships"?"relations":currentTab as "actions"|"map"|"organizations"|"economy"|"resources"|"tasks"}/> }
+          <div ref={recordRef} tabIndex={-1} className="ui-panel-section" aria-label="当前信息记录"><InformationPanel world={props.world} displayWorld={displayWorld} state={props.worldState} sessionId={props.sessionId} online={props.mechanismOnline} apiState={props.mechanismApiState} tab={panelOpen?currentTab:"overview"} all={all}/></div>
+          {hasActionPanel&&<div ref={actionRef} tabIndex={-1} className="ui-panel-section" aria-label="当前操作入口"><PlayableActions key={currentTab+appearanceScope} world={props.world} displayWorld={displayWorld} state={props.worldState} apiState={props.mechanismApiState} sessionId={props.sessionId} online={props.mechanismOnline} all={all} busy={props.busy} locked={!!props.structuredRetry||props.preferenceLocked} options={[...props.options,...props.cohortPromotions]} onRefresh={props.onRefreshOptions} cataloguePage={props.cataloguePage} nextPage={props.nextCataloguePage} onCatalogue={props.onCatalogue} waitSequence={props.waitSequence} onStartSequence={props.onStartSequence} onStartRuleSequence={props.onStartRuleSequence} onContact={props.onMechanismContact} onAction={props.onAction} onStructured={props.onStructuredAction} tab={currentTab==="relationships"?"relations":currentTab as "actions"|"map"|"organizations"|"economy"|"resources"|"tasks"}/></div> }
           {panelOpen&&currentTab==="messages"&&<MessageCenter key={appearanceScope} world={props.world} state={props.worldState} all={all}/>}
           {panelOpen&&currentTab==="history"&&<DialogueHistory key={appearanceScope} sessionId={props.sessionId} revision={props.worldState?.turn_index??0} snapshot={props.worldState} local={props.dialogueHistory} busy={props.busy} current={props.turn}/>}
           {panelOpen&&currentTab==="interactions"&&<SceneInteraction world={displayWorld} state={props.worldState} selected={target} onSelect={setTarget} options={props.options} disabled={props.busy||props.preferenceLocked||!!props.structuredRetry} onDraft={props.setPlayerInput} onStructured={props.onStructuredAction} onMap={()=>{setTab("map");setPanelOpen(true)}}/>}
@@ -1849,7 +1855,14 @@ function GameView(props: GameViewProps) {
             <p className="character-dialogue"><RevealText text={props.turn.dialogue} speed={props.preferences.textSpeed}/></p>
           </div>
           <div className="player-actions">
-            <div className="choice-heading"><span>接下来，你要怎么做？</span><small>选择行动，或写下自己的决定</small></div>
+            <div className="ui-action-compose"><div className="choice-heading"><span>接下来，你要怎么做？</span><small>自由行动或可信规则</small></div>
+            <form className="free-action-form" onSubmit={props.onSubmit}>
+              <input value={props.playerInput} onChange={(event) => props.setPlayerInput(event.currentTarget.value)} placeholder="或者，写下你自己的行动……" aria-label="输入自己的行动" maxLength={180} />
+              <button type="submit" disabled={props.busy || !!props.structuredRetry || !props.playerInput.trim()} aria-label="提交行动">{props.busy ? "提交中…" : "提交"}</button>
+            </form>
+            {props.waitNotice&&<p role="status">{props.waitNotice}</p>}
+            {props.error && <p className="form-error save-error" role="alert">{props.error}</p>}
+            </div><div className="ui-action-options">
             <label className="director-style">
               <span>导演风格</span>
               <select value={props.directorStyle} disabled={props.busy || props.preferenceLocked || !props.directorStyleEnabled}
@@ -1903,13 +1916,8 @@ function GameView(props: GameViewProps) {
                 <button className="choice-button" key={choice.id} disabled={props.busy || !!props.structuredRetry} onClick={() => void props.onAction(choice.label)}><span className="choice-index">0{index + 1}</span><span>{choice.label}</span><b>↗</b></button>
               ))}
             </div>
-            <form className="free-action-form" onSubmit={props.onSubmit}>
-              <input value={props.playerInput} onChange={(event) => props.setPlayerInput(event.currentTarget.value)} placeholder="或者，写下你自己的行动……" aria-label="输入自己的行动" maxLength={180} />
-              <button type="submit" disabled={props.busy || !!props.structuredRetry || !props.playerInput.trim()} aria-label="提交行动">{props.busy ? "…" : "↑"}</button>
-            </form>
-            {props.waitNotice&&<p role="status">{props.waitNotice}</p>}
-            {props.error && <p className="form-error save-error" role="alert">{props.error}</p>}
             {props.pendingRawAction&&!props.busy&&<button type="button" className="choice-button" onClick={()=>void props.onAction(props.pendingRawAction!)}>重试未确认行动：{props.pendingRawAction}</button>}
+            </div>
           </div>
         </section>
         <div className="game-bottomline"><span>静态立绘 / AI 剧情演出</span><span>{props.busy ? "剧情导演正在思考" : "你的选择将决定接下来的故事"}</span><span>伊甸原型 0.1</span></div>

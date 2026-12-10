@@ -101,6 +101,21 @@ test("F8 live browser: import, review, play, feedback, save and restore", { time
     assert.equal(await page.getByText("UI2_PRIVATE_FIXTURE",{exact:true}).count(),0);
     await page.getByRole("button",{name:"总览",exact:true}).click();
     assert.equal((await read(sessionPath)).world_state.turn_index, 0);
+    // Responsive layout uses the same actual saved revision.
+    for(const viewport of [{width:1440,height:900},{width:768,height:1024},{width:390,height:844}]){
+      await page.setViewportSize(viewport);
+      await page.getByRole("button",{name:"总览",exact:true}).click();
+      await page.getByRole("textbox",{name:"输入自己的行动"}).waitFor();
+      const g=await page.locator(".game-shell").evaluate(el=>{const scene=el.querySelector(".ui-scene"),nav=el.querySelector(".ui-game-nav"),compose=el.querySelector(".ui-action-compose"),options=el.querySelector(".ui-action-options");return {width:el.getBoundingClientRect().width,screen:window.innerWidth,overflow:document.documentElement.scrollWidth-window.innerWidth,scene:scene.getBoundingClientRect().height,nav:nav.getBoundingClientRect().width,compose:compose.getBoundingClientRect().top,options:options.getBoundingClientRect().top};});
+      assert.ok(g.width<=g.screen+1&&g.overflow<=2&&g.scene>100&&g.nav>0&&g.compose<g.options,JSON.stringify(g));
+      await page.getByRole("button",{name:"主动行动",exact:true}).click();
+      await page.getByRole("button",{name:"定位可执行玩法",exact:true}).click();
+      await page.getByLabel("等待分钟数").waitFor();
+      await page.getByRole("button",{name:"定位信息记录",exact:true}).click();
+      await page.getByRole("button",{name:"总览",exact:true}).click();
+    }
+    await page.setViewportSize({width:1280,height:720});
+    assert.equal((await read(sessionPath)).world_state.turn_index,0);
     await page.getByRole("button",{name:"主动行动",exact:true}).click();
     await page.getByRole("button",{name:"结算记录",exact:true}).click();
     await page.getByRole("heading",{name:"URE 真实结算记录"}).waitFor();
