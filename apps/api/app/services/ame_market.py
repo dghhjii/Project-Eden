@@ -150,6 +150,7 @@ class Market(DomainModel):
     resource: StrictStr = Field(min_length=1, max_length=64)
     cash_attribute: StrictStr | None = Field(default=None, min_length=1, max_length=64)
     period_minutes: StrictInt = Field(default=1440, ge=15, le=5256000)
+    catchup_limit: StrictInt=Field(default=1,ge=1,le=4)
     initial_cash: StrictInt = Field(default=0, ge=0, le=MAX_AMOUNT)
     cash_capacity: StrictInt = Field(default=MAX_AMOUNT, ge=0, le=MAX_AMOUNT)
     initial_stock: StrictInt = Field(default=0, ge=0, le=MAX_AMOUNT)
@@ -274,6 +275,7 @@ class SocialReport(DomainModel):
 
 class Period(DomainModel):
     period: StrictInt = Field(ge=1)
+    catchup_from: StrictInt|None=Field(default=None,ge=1)
     turn: StrictInt = Field(ge=1)
     opening_cash: StrictInt = Field(ge=0, le=MAX_AMOUNT)
     opening_stock: StrictInt = Field(ge=0, le=MAX_AMOUNT)
@@ -549,6 +551,23 @@ def configurations(world,state=None):
             if (src is None or route.source==key or src[1].resource!=spec.resource
                     or src[1].cash_attribute!=spec.cash_attribute or route.source_reserve>src[1].stock_capacity):
                 raise ValueError("incompatible physical market import")
+    # Catch-up is safe only for isolated aggregate markets: no retroactive
+    # individual consent, rights transfer, named lives or inter-market effects.
+    catchup={key for key,(_,s,_,_) in result.items() if s.catchup_limit>1}
+    if len(catchup)>8:
+        raise ValueError("aggregate catch-up capacity")
+    for key,(_,s,_,_) in result.items():
+        society=s.society
+        knowledge=([*([society.knowledge] if society.knowledge else []),*society.projects] if society else [])
+        linked={x.source for x in s.imports}|(set(s.macro.dependencies) if s.macro else set())
+        if society:
+            linked|={x.destination for x in society.migrations}|{x.source_market for x in knowledge if x.source_market}
+        if linked&catchup or key in catchup and (linked or s.traders or s.formation_traders or s.cash_flows
+                or s.credit or s.obligation or s.obligations or s.background and s.background.tax
+                or society and (society.ration or society.development or society.named_members or society.social_mandates
+                    or any(g.income_faction for g in society.cohorts))
+                or any(k.faction or k.use_rights_pool for k in knowledge)):
+            raise ValueError("catch-up requires isolated aggregate-only settlement")
     # One finite dependency graph includes local and cross-region prerequisites.
     graph={}
     for key,(_,spec,_,_) in result.items():
@@ -589,7 +608,7 @@ def _store(state, entity, pool):
         for key in ("obligations","entitlements","social_reports"):
             if not data["last"][key]:
                 del data["last"][key]
-        for key in ("evolution","credit","obligation"):
+        for key in ("evolution","credit","obligation","catchup_from"):
             if data["last"][key] is None:
                 del data["last"][key]
     row = EntityState(ref=entity.ref, components={STATE:ComponentInstance(type_id=STATE,data=data)})
@@ -624,6 +643,9 @@ def _pool(state,e,spec,fp):
             raise ValueError("unsettled market must equal initial endowment")
         return p
     r=p.last
+    if (spec.catchup_limit==1 and r.catchup_from is not None or spec.catchup_limit>1 and
+            (r.catchup_from is None or not 0<=r.period-r.catchup_from<spec.catchup_limit)):
+        raise ValueError("invalid aggregate catch-up receipt")
     if ((p.society is None)!=(spec.society is None) or (r.evolution is None)!=(spec.society is None)
             or (p.credit is None)!=(spec.credit is None) or (r.credit is None)!=(spec.credit is None)
             or (p.obligation is None)!=(spec.obligation is None) or (r.obligation is None)!=(spec.obligation is None)):
@@ -1565,14 +1587,15 @@ def regional_population(world,state):
 
 def _settle(world,previous,state,e,spec,account,fp,*,emit,prior,imports,exports,committed,legacy=False,
             migration_in=None,migration_out=None,knowledge_ready=True,credit_drawn=None,
-            rights_units=None,rights_issued=0,named_stages=None,project_sources=None,property_entries=None):
+            rights_units=None,rights_issued=0,named_stages=None,project_sources=None,property_entries=None,
+            period_override=None,catchup_from=None):
     project_sources={} if project_sources is None else project_sources
     p=_pool(state,e,spec,fp)
-    period=_period(spec,state)
-    if period<=_period(spec,previous) or p.last is not None and period<=p.last.period:
+    period=_period(spec,state) if period_override is None else period_override
+    if (period_override is None and period<=_period(spec,previous) or p.last is not None and period<=p.last.period):
         return
-    r=Period(period=period,turn=state.turn_index,opening_cash=p.cash,opening_stock=p.stock,opening_reserve=p.reserve,
-             imports=imports,exports=exports,prior_metrics=_metrics(p))
+    r=Period(period=period,catchup_from=catchup_from,turn=state.turn_index,opening_cash=p.cash,opening_stock=p.stock,opening_reserve=p.reserve,
+             imports=imports,exports=exports,prior_metrics=_metrics(prior[e.ref.id]) if period_override is not None else _metrics(p))
     r.social_reports=_relay_reports(world,previous,e,spec,prior[e.ref.id])
     r.macro=_begin_macro(spec,p,period,prior)
     demand=r.macro.demand if r.macro else _base_demand(spec,p.society)
@@ -1879,24 +1902,36 @@ def _settle(world,previous,state,e,spec,account,fp,*,emit,prior,imports,exports,
         actors=_audience(spec,p)
         append_receipt(state,WorldEventRecord(id=eid,turn_index=state.turn_index,event_type="story_event",
             summary=(f"{e.name}：参考价{p.price}，市场购入{r.bought}、售出{r.sold}、消费缺口{r.unmet}，"
-                     f"自用缺口{r.household_shortfall}。" + (f"经济状态：{p.macro.phase}，就业指数{p.macro.employment_bp/100:.0f}%。" if p.macro else ""))[:500],
+                     f"自用缺口{r.household_shortfall}。" + (f"本次补算周期{r.catchup_from}–{r.period}，待结算{_period(spec,state)-r.period}期。" if r.catchup_from is not None else "") + (f"经济状态：{p.macro.phase}，就业指数{p.macro.employment_bp/100:.0f}%。" if p.macro else ""))[:500],
             actor_ref=e.ref,source_action_id=eid,known_by_character_ids=actors,
             day_index=state.day_index,minute_of_day=state.minute_of_day,world_time=state.world_time))
         for report in r.social_reports:
             append_receipt(state,_relay_event(world,state,e,period,report))
 
 
+def _due_periods(spec,previous,state,p):
+    latest=_period(spec,state)
+    if spec.catchup_limit>1:
+        if p.last and p.last.turn==state.turn_index:
+            return range(0)
+        first=(p.last.period if p.last else 0)+1
+        return range(first,min(latest,first+spec.catchup_limit-1)+1)
+    if latest>_period(spec,previous) and (p.last is None or p.last.period<latest):
+        return range(latest,latest+1)
+    return range(0)
+
+
 def candidate_state(world,previous,state,*,emit=True,legacy=False):
-    # Exactly the accepted game interval. No catch-up loop proportional to
-    # elapsed years: if multiple boundaries were crossed settle the latest once.
+    # Legacy markets settle the latest crossing once. Isolated aggregate
+    # markets may process at most four oldest pending periods per turn.
     if state.turn_index!=previous.turn_index+1 or clock(state)<=clock(previous):
         return state
     entries=configurations(world,state)
-    if not entries or not any(_period(s,state)>_period(s,previous) for _,s,_,_ in entries.values()):
+    if not entries:
         return state
     prior={key:_pool(state,e,s,fp) for key,(e,s,_,fp) in entries.items()}
-    due={key for key,(_,s,_,_) in entries.items() if _period(s,state)>_period(s,previous)
-         and (prior[key].last is None or prior[key].last.period<_period(s,state))}
+    schedules={key:_due_periods(s,previous,state,prior[key]) for key,(_,s,_,_) in entries.items()}
+    due={key for key,periods in schedules.items() if periods}
     if not due:
         return state
     inbound,outbound=_route_plan(entries,prior,due)
@@ -1922,6 +1957,14 @@ def candidate_state(world,previous,state,*,emit=True,legacy=False):
     # within a market. Non-autonomous standing agreements retain E01 behavior.
     for key in sorted(due):
         e,s,account,fp=entries[key]
+        if s.catchup_limit>1:
+            periods=schedules[key]
+            for period in periods:
+                final=period==periods[-1]
+                _settle(world,previous,result,e,s,account,fp,emit=emit and final,prior=prior,
+                        imports={},exports={},committed=committed,legacy=legacy,
+                        credit_drawn=credit_drawn,period_override=period,catchup_from=periods[0])
+            continue
         k=s.society.knowledge if s.society else None
         def source_ready(project):
             if not project or not project.source_market:
@@ -1961,8 +2004,9 @@ def _reverse_settlement(world,before,after):
     for k in reversed(changed):
         e,s,account,fp=entries[k]
         r=new[k].last
-        if (r is None or r.turn!=after.turn_index or r.period!=_period(s,after)
-                or r.period<=_period(s,before)):
+        periods=_due_periods(s,before,after,old[k])
+        if (r is None or r.turn!=after.turn_index or not periods or r.period!=periods[-1]
+                or s.catchup_limit>1 and r.catchup_from!=periods[0]):
             raise ValueError("market cursor cannot be rewritten")
         for fid,delta in r.changes.items():
             if delta.goods:
