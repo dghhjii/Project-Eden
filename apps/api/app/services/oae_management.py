@@ -242,12 +242,12 @@ def command_choices(world, state, *, faction_id=None):
             policy=policies(world)[fid]
             if policy.operating_shift is not None:
                 if policy.governance and policy.governance.operating_decisions:
-                    from app.services.oae2_governance import _motion,history
+                    from app.services.oae2_governance import admissible_motion,history
                     motions,_,closed=history(state)
                     op="resume" if view["paused"] else "pause"
                     if not any(k not in closed and o.faction==fid for k,o in motions.items()):
                         try:
-                            _motion(world,state,_player(world),op,(fid,))
+                            admissible_motion(world,state,_player(world),op,(fid,),history_view=(motions,_,closed))
                             label="恢复经营" if op=="resume" else "暂停经营"
                             choices.append(Choice(id="oae-command-"+digest([fid,op])[:32],
                                 label=f"组织治理 {label} {fid}",intent="organization"))
