@@ -260,6 +260,18 @@ class EntitlementBasis(DomainModel):
         return self
 
 
+class SocialReport(DomainModel):
+    cohort: StrictStr
+    faction: StrictStr
+    response: StrictStr
+    source: StrictStr
+    recipient: StrictStr
+    source_event: StrictStr=Field(min_length=1,max_length=96)
+    origin_minute: StrictInt=Field(ge=0)
+    pressure_bp: StrictInt=Field(ge=0,le=10000)
+    location: StrictStr=Field(min_length=1,max_length=64)
+
+
 class Period(DomainModel):
     period: StrictInt = Field(ge=1)
     turn: StrictInt = Field(ge=1)
@@ -296,6 +308,7 @@ class Period(DomainModel):
     obligation: uwe.ObligationReceipt | None = None
     obligations: dict[StrictStr,uwe.ObligationReceipt]=Field(default_factory=dict,max_length=4)
     entitlements: dict[StrictStr,EntitlementBasis]=Field(default_factory=dict,max_length=MAX_PARTIES)
+    social_reports: list[SocialReport]=Field(default_factory=list,max_length=8)
 
 
 class Pool(DomainModel):
@@ -563,7 +576,7 @@ def _store(state, entity, pool):
     if not data["obligations"]:
         del data["obligations"]
     if data["last"] is not None:
-        for key in ("obligations","entitlements"):
+        for key in ("obligations","entitlements","social_reports"):
             if not data["last"][key]:
                 del data["last"][key]
         for key in ("evolution","credit","obligation"):
@@ -605,6 +618,11 @@ def _pool(state,e,spec,fp):
             or (p.credit is None)!=(spec.credit is None) or (r.credit is None)!=(spec.credit is None)
             or (p.obligation is None)!=(spec.obligation is None) or (r.obligation is None)!=(spec.obligation is None)):
         raise ValueError("unbound evolution or credit cursor")
+    reviewed={(m.cohort,m.faction,m.response,route.source,route.recipient)
+              for m in spec.society.social_mandates for route in m.routes} if spec.society else set()
+    actual=[(x.cohort,x.faction,x.response,x.source,x.recipient) for x in r.social_reports]
+    if len(set(actual))!=len(actual) or not set(actual)<=reviewed:
+        raise ValueError("unreviewed social relay")
     research=investment=0
     productivity=10000
     if spec.society:
@@ -807,6 +825,21 @@ def validate_snapshot(world,state):
                 other=pools[dest].last
                 if other is None or other.turn<p.last.turn or other.turn==p.last.turn and other.imports.get(key)!=t:
                     raise ValueError("unpaired market export")
+            for report in p.last.social_reports:
+                rid=_relay_id(world,e,p.last.period,report)
+                hits_relay=[ev for ev in state.events if ev.id==rid]
+                if len(hits_relay)>1 or not hits_relay and p.last.turn==state.turn_index:
+                    raise ValueError("missing or repeated social report event")
+                if hits_relay:
+                    ev=hits_relay[0]
+                    expected=_relay_event(world,state,e,p.last.period,report)
+                    if (ev.turn_index!=p.last.turn or ev.source_action_id!=rid or ev.actor_ref!=expected.actor_ref
+                            or ev.target_refs!=expected.target_refs or ev.known_by_character_ids!=expected.known_by_character_ids
+                            or ev.summary!=expected.summary or ev.location_id!=report.location
+                            or report.origin_minute>(ev.day_index-1)*1440+ev.minute_of_day
+                            or ev.caused_by_event_ids not in ([report.source_event],[]) or
+                            not ev.caused_by_event_ids and any(x.id==report.source_event for x in state.events)):
+                        raise ValueError("social relay receipt mismatch")
             eid=_event_id(world,e,p.last.period)
             hits=[ev for ev in state.events if ev.id==eid]
             if (hits and (len(hits)!=1 or hits[0].actor_ref!=e.ref or hits[0].turn_index!=p.last.turn
@@ -1007,7 +1040,8 @@ def _audience(spec,p):
     if r.evolution:
         people.update(p.actor for p in spec.society.projects if p.key in r.evolution.project_spending and r.evolution.project_spending[p.key].cash)
     if r.evolution:
-        people.update(a for m in spec.society.social_mandates for a in m.observers)
+        people.update(a for m in spec.society.social_mandates for a in m.observers
+                      if a not in {route.recipient for route in m.routes})
     if r.evolution and r.evolution.research_cash:
         people.add(spec.society.knowledge.actor)
     if r.evolution and r.evolution.investment_cash:
@@ -1318,6 +1352,79 @@ def _named_stages(world,state,policy,life_entries):
     return result
 
 
+def _report_key(m,actor):
+    return (m.cohort,m.faction,m.response,actor)
+
+
+def _relay_id(world,e,period,r):
+    return "ame-relay-"+digest([world.id,e.ref.id,period,r.cohort,r.faction,r.response,r.recipient])[:48]
+
+
+def _observed_report(world,state,e,spec,p,mandate,actor,events):
+    r=p.last
+    if not r or not r.evolution:
+        return None
+    if actor in {route.recipient for route in mandate.routes}:
+        report=next((x for x in r.social_reports if
+            (x.cohort,x.faction,x.response,x.recipient)==_report_key(mandate,actor)),None)
+        if report is None:
+            return None
+        event=events.get(_relay_id(world,e,r.period,report))
+        if event is None or event.turn_index!=r.turn or event.source_action_id!=event.id:
+            return None
+        return event,report.origin_minute,report.pressure_bp
+    event=events.get(_event_id(world,e,r.period))
+    if event is None or event.turn_index!=r.turn or event.actor_ref!=e.ref:
+        return None
+    return event,(event.day_index-1)*1440+event.minute_of_day,r.evolution.social_pressure[mandate.cohort]
+
+
+def _relay_reports(world,previous,e,spec,opening):
+    """At most eight reviewed messages per market crossing; previous evidence only."""
+    if not spec.society or not any(m.routes for m in spec.society.social_mandates) or opening.last is None:
+        return []
+    from app.services.actor_evidence import actor_known_events
+    from app.services.oae2_membership import _trust
+    from app.services.oae2_lifecycle import _location,_player
+    from app.services.oae_organization import organization_roster
+    from app.services.npl3_life import dead
+    result=[]
+    for m in spec.society.social_mandates:
+        if not m.routes:
+            continue
+        members,_=organization_roster(world,previous,m.faction)
+        for route in sorted(m.routes,key=lambda r:r.recipient):
+            a,b=route.source,route.recipient
+            if a==_player(world) or not {a,b}<=members or dead(world,previous,a) or dead(world,previous,b):
+                continue
+            location=_location(world,previous,a)
+            if not location or location!=_location(world,previous,b) or _trust(previous,b,a)<route.trust_minimum:
+                continue
+            events={ev.id:ev for ev in actor_known_events(previous,a)}
+            known=_observed_report(world,previous,e,spec,opening,m,a,events)
+            if known is None:
+                continue
+            event,origin,pressure=known
+            if not 0<=clock(previous)-origin<m.memory_minutes:
+                continue
+            value=max(0,min(10000,pressure+m.observers[a]+route.distortion_bp))
+            result.append(SocialReport(cohort=m.cohort,faction=m.faction,response=m.response,
+                source=a,recipient=b,source_event=event.id,origin_minute=origin,pressure_bp=value,location=location))
+    return result
+
+
+def _relay_event(world,state,e,period,report):
+    eid=_relay_id(world,e,period,report)
+    audience=sorted([report.source,report.recipient])
+    return WorldEventRecord(id=eid,turn_index=state.turn_index,event_type="story_event",
+        summary=f"转述此前群体状况：主观压力估计 {report.pressure_bp/100:.0f}%，并非新核实事实。",
+        actor_ref=EntityRef(kind="character",id=report.source),
+        target_refs=[EntityRef(kind="character",id=report.recipient)],source_action_id=eid,
+        participant_character_ids=audience,known_by_character_ids=audience,
+        caused_by_event_ids=[report.source_event],location_id=report.location,
+        day_index=state.day_index,minute_of_day=state.minute_of_day,world_time=state.world_time)
+
+
 def social_observations(world,state,actor,faction,response=None):
     """Latest personally known accepted aggregate, never unseen world truth.
 
@@ -1344,17 +1451,20 @@ def social_observations(world,state,actor,faction,response=None):
         r=p.last
         if not r or not r.evolution:
             continue
-        event=events.get(_event_id(world,e,r.period))
-        if event is None or event.turn_index!=r.turn or event.actor_ref!=e.ref:
-            continue
-        elapsed=clock(state)-((event.day_index-1)*1440+event.minute_of_day)
         for mandate in spec.society.social_mandates:
             if (mandate.faction!=faction or actor not in mandate.observers
                     or response is not None and mandate.response!=response
-                    or mandate.goal_id and mandate.goal_id not in active or not 0<=elapsed<mandate.memory_minutes):
+                    or mandate.goal_id and mandate.goal_id not in active):
+                continue
+            known=_observed_report(world,state,e,spec,p,mandate,actor,events)
+            if known is None:
+                continue
+            event,origin,pressure=known
+            elapsed=clock(state)-origin
+            if not 0<=elapsed<mandate.memory_minutes:
                 continue
             confidence=10000*(mandate.memory_minutes-elapsed)//mandate.memory_minutes
-            perceived=max(0,min(10000,r.evolution.social_pressure[mandate.cohort]+mandate.observers[actor]))
+            perceived=max(0,min(10000,pressure+mandate.observers[actor]))
             perceived=perceived*confidence//10000
             result.append({"market":e.ref.id,"cohort":mandate.cohort,"response":mandate.response,
                 "event_id":event.id,"confidence_bp":confidence,"perceived_bp":perceived,
@@ -1439,6 +1549,7 @@ def _settle(world,previous,state,e,spec,account,fp,*,emit,prior,imports,exports,
         return
     r=Period(period=period,turn=state.turn_index,opening_cash=p.cash,opening_stock=p.stock,opening_reserve=p.reserve,
              imports=imports,exports=exports,prior_metrics=_metrics(p))
+    r.social_reports=_relay_reports(world,previous,e,spec,prior[e.ref.id])
     r.macro=_begin_macro(spec,p,period,prior)
     demand=r.macro.demand if r.macro else _base_demand(spec,p.society)
     p.stock+=sum(t.quantity for t in imports.values())-sum(t.quantity for t in exports.values())
@@ -1747,6 +1858,8 @@ def _settle(world,previous,state,e,spec,account,fp,*,emit,prior,imports,exports,
                      f"自用缺口{r.household_shortfall}。" + (f"经济状态：{p.macro.phase}，就业指数{p.macro.employment_bp/100:.0f}%。" if p.macro else ""))[:500],
             actor_ref=e.ref,source_action_id=eid,known_by_character_ids=actors,
             day_index=state.day_index,minute_of_day=state.minute_of_day,world_time=state.world_time))
+        for report in r.social_reports:
+            append_receipt(state,_relay_event(world,state,e,period,report))
 
 
 def candidate_state(world,previous,state,*,emit=True,legacy=False):
@@ -1874,6 +1987,7 @@ def before_market_for_rights(world,before,after):
         return after
     from app.services.state_transition import MAX_WORLD_EVENTS
     ids={_event_id(world,entries[k][0],new[k].last.period) for k in changed}
+    ids.update(_relay_id(world,entries[k][0],new[k].last.period,r) for k in changed for r in new[k].last.social_reports)
     present={e.id for e in reconstructed.events if e.turn_index==after.turn_index}
     if not ids<=present:
         raise ValueError("joint settlement lacks current market receipts")
