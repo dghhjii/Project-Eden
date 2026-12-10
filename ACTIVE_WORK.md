@@ -1,5 +1,11 @@
 # Project Eden — ACTIVE_WORK
 
+## 2026-12-10 — UI07 FULL ACCEPTANCE RUNNING
+
+- 用户要求全量验收。UI2 分支 `ui2/player-interface-20261209`，正式候选 `1c79699494e49c2080203998c5c3722364e26965`，main 基线 `2f707c67c178b3905ad522ee4671fdb167039cc1`。PR [#329](https://github.com/dghhjii/Project-Eden/pull/329)，正式 CI [48489798856](https://github.com/dghhjii/Project-Eden/actions/runs/48489798856) 已启动；未完成，不能宣称通过、合并或进入 F10。最后通过的专项 48488967200 仅用于参考。
+- 候选相对布局代码增加五题材 WCS/UI07 真实浏览器玩法（审核世界、资源规则/权限、档案知情模式、组织/权益/任务、结算、等待、地图移动、历史和保存重载）以及全量 UWE/URE2/NPL2 浏览器消费者；统一 CI 运行所有 API pytest、全 Web 单测/构建/审核/产品浏览器、Windows PowerShell 启停、SQLite 备份重启恢复。关闭旧分支 push 专项自动触发以免重复正式回归，保留手动专项。全部合成临时数据，不接真实 provider/存档。
+- 依 G06/G09 读取各 job 结果；失败只修真实问题并按影响复验；全量绿后核对精确合并树、更新 PROJECT_STATUS/专项退出证据。尚未执行完毕；不启动 F10。
+
 ## 2026-12-10 — UI2 FINAL VISUAL POLISH CANDIDATE / UI07 NEXT
 
 - 用户要求整体界面优化。沿用 `ui2/player-interface-20261209`，基线 C/D 交接 `cbc2c81442b5fcbec8a009ed6e1c6057544a7c81`（C/D CI 48487181908 success）。界面逻辑 `c9b41c111660292c45ac219760700cf5a70f78da`、CSS 候选 `b852bab5f492177a40614d9e48014055ecedc064`。仅修改前端、样式及产品流程测试，无后端、存档、模型、规则、权限改动。
