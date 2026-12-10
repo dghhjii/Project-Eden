@@ -172,7 +172,8 @@ class Market(DomainModel):
                 or self.initial_cash > self.cash_capacity or self.initial_stock > self.stock_capacity
                 or self.market_type == "internal" and (self.external_cash or self.external_stock)
                 or (self.traders or self.formation_traders or self.cash_flows or self.credit
-                    or self.obligation and self.obligation.unit=="cash" or self.society and self.society.development) and self.cash_attribute is None
+                    or self.obligation and self.obligation.unit=="cash" or self.society and (self.society.development
+                    or self.society.knowledge and self.society.knowledge.faction)) and self.cash_attribute is None
                 or self.society is not None and (self.background is None or self.background.self_use != 0
                     or self.society.discretionary_need_bp is not None and self.demand!=0)
                 or len({x.faction for x in self.traders}) != len(self.traders)
@@ -351,7 +352,8 @@ def configurations(world,state=None):
                 if len(named_ids)>32:
                     raise ValueError("named population capacity")
         development=spec.society.development if spec.society else None
-        bindings = [*spec.traders, *spec.formation_traders, *spec.cash_flows, *([tax] if tax else []), *([spec.credit] if spec.credit else []), *([development] if development else []),*([spec.obligation] if spec.obligation else [])]
+        sponsor=spec.society.knowledge if spec.society and spec.society.knowledge and spec.society.knowledge.faction else None
+        bindings = [*spec.traders, *spec.formation_traders, *spec.cash_flows, *([tax] if tax else []), *([spec.credit] if spec.credit else []), *([development] if development else []),*([spec.obligation] if spec.obligation else []),*([sponsor] if sponsor else [])]
         for b in bindings:
             if b.faction not in factions or b.faction not in orgs or b.actor not in people:
                 raise ValueError("unknown reviewed market participant")
@@ -366,7 +368,7 @@ def configurations(world,state=None):
                         or any(a not in people or b.faction not in people[a].faction_ids for a in b.report_to)
                         or b.location_id is not None and not any(l.id==b.location_id for l in world.world_bible.locations)):
                     raise ValueError("unbound autonomous market candidates or reports")
-            if (not isinstance(b, (CashFlow, uwe.CreditPolicy, uwe.Development, uwe.ObligationPolicy))
+            if (not isinstance(b, (CashFlow, uwe.CreditPolicy, uwe.Development, uwe.ObligationPolicy, uwe.Knowledge))
                     or isinstance(b,uwe.ObligationPolicy) and b.unit=="goods") and spec.resource not in factions[b.faction].resources:
                 raise ValueError("market resource not in canonical faction inventory")
         # The account schema participates in the binding, just as in NPL3 orders.
@@ -395,7 +397,7 @@ def configurations(world,state=None):
                 spec=spec.model_copy(update={"traders":[*spec.traders,*dynamic]})
                 if len(spec.traders)>MAX_PARTIES:
                     raise ValueError("runtime market formation participant capacity")
-        if (spec.credit or development or spec.obligation) and len({x.faction for x in [*spec.traders,*spec.cash_flows,*([tax] if tax else []),*([spec.credit] if spec.credit else []),*([development] if development else []),*([spec.obligation] if spec.obligation else [])]})>2*MAX_PARTIES+1:
+        if (spec.credit or development or spec.obligation or sponsor) and len({x.faction for x in [*spec.traders,*spec.cash_flows,*([tax] if tax else []),*([spec.credit] if spec.credit else []),*([development] if development else []),*([spec.obligation] if spec.obligation else []),*([sponsor] if sponsor else [])]})>2*MAX_PARTIES+1:
             raise ValueError("credit exceeds market receipt capacity")
         result[e.ref.id] = (e, spec, account, fp)
     locations={l.id:l for l in world.world_bible.locations}
@@ -518,6 +520,8 @@ def _pool(state,e,spec,fp):
         available=r.opening_reserve-r.seed_used+r.harvest-r.household_used-r.tax_paid
         excess=max(0,available-spec.background.reserve_target)
         research=uwe.research_budget(spec.society,v.opening,excess,source_ready=v.source_ready)
+        if spec.society.knowledge and spec.society.knowledge.faction and not v.research_cash:
+            research=0
         investment=v.investment_materials
         if investment>uwe.investment_budget(spec.society,v.opening,excess-research):
             raise ValueError("investment exceeds available surplus")
@@ -526,7 +530,7 @@ def _pool(state,e,spec,fp):
             inbound=v.inbound,outbound=v.outbound,source_ready=v.source_ready,
             rights_units=v.rights_units,rights_issued=v.rights_issued,
              harvest_potential=potential,investment_cash=v.investment_cash,investment_materials=investment,turn_index=r.turn,
-             named_stages=v.named_stages)
+             named_stages=v.named_stages,research_cash=v.research_cash)
         if expected!=p.society or receipt!=v:
             raise ValueError("invalid society settlement")
     if spec.credit:
@@ -562,7 +566,8 @@ def _pool(state,e,spec,fp):
     export_income=sum(t.quantity*t.price for t in r.exports.values())
     tax=spec.background.tax if spec.background else None
     development=spec.society.development if spec.society else None
-    parties={x.faction for x in [*spec.traders,*spec.cash_flows,*([tax] if tax else []),*([spec.credit] if spec.credit else []),*([development] if development else []),*([spec.obligation] if spec.obligation else [])]}
+    sponsor=spec.society.knowledge if spec.society and spec.society.knowledge and spec.society.knowledge.faction else None
+    parties={x.faction for x in [*spec.traders,*spec.cash_flows,*([tax] if tax else []),*([spec.credit] if spec.credit else []),*([development] if development else []),*([spec.obligation] if spec.obligation else []),*([sponsor] if sponsor else [])]}
     escrow_delta=(p.credit.escrow-r.credit.opening.escrow) if r.credit else 0
     contract_goods=(r.obligation.paid*(1 if spec.obligation.direction=="market_to_faction" else -1)
                     if r.obligation and spec.obligation.unit=="goods" else 0)
@@ -818,12 +823,16 @@ def _audience(spec,p):
                         and spec.society.development.faction==b.faction else 0)
         obligation_net=(r.obligation.paid*(1 if spec.obligation.direction=="market_to_faction" else -1)
                         if r.obligation and spec.obligation.unit=="cash" and spec.obligation.faction==b.faction else 0)
-        if change and change.cash!=traded+credit_net+investment_net+obligation_net:
+        research_net=(-r.evolution.research_cash if r.evolution and spec.society.knowledge
+                    and spec.society.knowledge.faction==b.faction else 0)
+        if change and change.cash!=traded+credit_net+investment_net+obligation_net+research_net:
             people.add(b.actor)
     if r.credit and (r.credit.draw or r.credit.paid or r.credit.setoff or r.credit.released):
         people.add(spec.credit.actor)
     if r.obligation and r.obligation.paid:
         people.add(spec.obligation.actor)
+    if r.evolution and r.evolution.research_cash:
+        people.add(spec.society.knowledge.actor)
     if r.evolution and r.evolution.investment_cash:
         people.add(spec.society.development.actor)
     if spec.background and spec.background.tax and r.tax_paid:
@@ -1164,6 +1173,17 @@ def _settle(world,previous,state,e,spec,account,fp,*,emit,prior,imports,exports,
         excess=available-p.reserve
         if spec.society:
             research=uwe.research_budget(spec.society,p.society,excess,source_ready=knowledge_ready)
+            k=spec.society.knowledge
+            research_cash=0
+            if research and k.faction:
+                balance=_cash(state,k.faction,spec,account)
+                if (balance-k.cash_reserve>=k.cash_per_period and spec.cash_capacity-p.cash>=k.cash_per_period
+                        and _permitted_quantity(world,previous,state,e,k,k.cash_per_period,spec.cash_attribute)==k.cash_per_period):
+                    research_cash=k.cash_per_period
+                    _change(state,spec,account,r,k.faction,cash=-research_cash)
+                    p.cash+=research_cash
+                else:
+                    research=0
             investment=uwe.investment_budget(spec.society,p.society,excess-research)
             d=spec.society.development
             paid=0
@@ -1180,7 +1200,7 @@ def _settle(world,previous,state,e,spec,account,fp,*,emit,prior,imports,exports,
                 inbound=migration_in,outbound=migration_out,source_ready=knowledge_ready,
                 rights_units=rights_units,rights_issued=rights_issued,harvest_potential=potential,
                 investment_cash=paid,investment_materials=investment,turn_index=state.turn_index,
-                named_stages=named_stages)
+                named_stages=named_stages,research_cash=research_cash)
             excess-=research+investment
         r.surplus=min(excess,spec.stock_capacity-p.stock)
         # Explicit recorded overflow; never silently create a second stock.
