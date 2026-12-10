@@ -286,3 +286,65 @@ def test_actual_urs_transfer_changes_next_ration_without_second_ownership_ledger
     out=advance(w,s)
     assert pool(w,out).last.evolution.rights_units=={"owners":50,"workers":50}
     assert pool(w,out).last.evolution.rations=={"owners":25,"workers":25}
+
+
+def test_renewable_stock_limits_actual_harvest_and_recovers():
+    policy=society(household_need_bp=1000,natural={
+        "capacity":30,"initial_stock":20,"regeneration":5})
+    w,s=case(base(demand=0,background={"production":15},society=policy))
+    s=advance(w,s)
+    p=pool(w,s)
+    assert (p.last.harvest,p.society.natural_stock,p.last.evolution.natural_regenerated)==(15,10,5)
+    s=advance(w,s)
+    assert pool(w,s).society.natural_stock==0
+    s=advance(w,s)
+    p=pool(w,s)
+    assert p.last.harvest==5 and p.last.household_shortfall==5
+    assert p.last.evolution.natural_extracted==5 and p.society.natural_stock==0
+    forged=s.model_copy(deep=True)
+    row=next(r for r in forged.entity_states if r.ref.kind==ame.KIND)
+    row.components[ame.STATE].data["society"]["natural_stock"]=1
+    with pytest.raises(ValueError):
+        ame.validate_snapshot(w,forged)
+
+
+def development(**kw):
+    d=dict(faction="guild",actor="worker",cash_per_stage=4,materials_per_stage=3,
+           stages=2,yield_bonus_bp=10000,cash_reserve=12)
+    d.update(kw)
+    return d
+
+
+def test_infrastructure_actual_cash_materials_and_lagged_productivity():
+    policy=society(household_need_bp=1000,development=development())
+    w,s=case(base(demand=0,background={"production":20},society=policy))
+    total=pool(w,s).cash+cash(s,"guild")
+    s=advance(w,s)
+    p=pool(w,s)
+    assert (p.last.harvest,p.last.surplus,p.society.development_stages)==(20,7,1)
+    assert p.last.evolution.investment_cash==4 and p.last.evolution.investment_materials==3
+    assert p.cash==104 and cash(s,"guild")==16
+    s=advance(w,s)
+    p=pool(w,s)
+    assert (p.last.harvest,p.last.surplus,p.society.development_stages)==(30,17,2)
+    assert p.cash+cash(s,"guild")==total
+    s=advance(w,s)
+    p=pool(w,s)
+    assert (p.last.harvest,p.last.surplus,p.society.development_stages)==(40,30,2)
+    assert p.last.evolution.investment_cash==0 and cash(s,"guild")==12
+
+
+def test_infrastructure_needs_both_cash_and_surplus_and_current_permission():
+    policy=society(household_need_bp=1000,development=development(cash_reserve=19))
+    w,s=case(base(demand=0,background={"production":20},society=policy))
+    p=pool(w,advance(w,s))
+    assert p.society.development_stages==0 and p.last.surplus==10
+    policy=society(development=development())
+    w,s=case(base(demand=0,background={"production":20},society=policy))
+    p=pool(w,advance(w,s))
+    assert p.society.development_stages==0 and p.last.household_shortfall==30
+    policy=society(household_need_bp=1000,development=development())
+    w,s=case(base(demand=0,background={"production":20},society=policy))
+    w.world_bible.mechanics[CONFIG]["organizations"]["guild"]["offices"]["manager"]["actions"]=["internal_reform"]
+    p=pool(w,advance(w,s))
+    assert p.society.development_stages==0 and p.cash==100
