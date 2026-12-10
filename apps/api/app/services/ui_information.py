@@ -5,7 +5,7 @@ def _group(key,title,rows):
     return {"id":key,"title":title,"rows":[{"label":label,"value":str(value)} for label,value in rows if value is not None]}
 
 
-def _characters(world,state,owner,all_information,known_events):
+def _characters(world,state,owner,all_information,known_events,assets_by_owner):
     """Use only activated native profiles, never uninstantiated templates."""
     from collections import defaultdict
     from app.services import npl3_life as life
@@ -66,6 +66,8 @@ def _characters(world,state,owner,all_information,known_events):
                 if health:
                     rows.extend([("生命",health["health"]),("生命状态","死亡" if health["dead"] else "存活"),("年龄（世界分钟）",health["age_minutes"])])
             rows.extend(family[cid])
+            for asset in assets_by_owner.get(cid,[]):
+                rows.append(("持有 · "+asset["title"],"；".join(r["label"]+"："+r["value"] for r in asset["rows"] if r["label"]!="所有者")))
             titles={g.id:g.title for g in character.goals}
             rows.extend(("目标 · "+titles.get(g.goal_id,g.goal_id),f"{g.status} · {g.progress}% · {g.current_step}") for g in goals[cid])
             for plan in plans[cid]:
@@ -130,6 +132,7 @@ def project(world,state,*,all_information=False,include_evolution=False,include_
         status=life.status(world,state,owner)
         if status:
             result["player"].append(_group(owner,"生命状态",[("生命",status["health"]),("年龄（世界分钟）",status["age_minutes"]),("寿命上限（世界分钟）",status["lifespan_minutes"]),("状态","死亡" if status["dead"] else "存活"),("保护截至（世界分钟）",status["protected_until"] or None)]))
+    assets_by_owner={}
     if any(assets.ASSET in row.components for row in state.entity_states):
         assets.runtime_assets(world,state)
         templates=assets.templates(world)
@@ -143,7 +146,10 @@ def project(world,state,*,all_information=False,include_evolution=False,include_
             labels={"item":"物品","ability":"能力","asset":"资产"}
             rows=[("分类",labels[spec.kind]),("所有者",names.get(record.owner,record.owner)),("说明",entity.description),("取得回合",record.turn),("到期（世界分钟）",record.expires_minute)]
             rows.extend((key,value) for key,value in row.attributes.items())
-            result["assets"].append(_group(row.ref.id,entity.name,rows))
+            asset=_group(row.ref.id,entity.name,rows)
+            result["assets"].append(asset)
+            if include_characters and all_information:
+                assets_by_owner.setdefault(record.owner,[]).append(asset)
     markets={}
     # Only accepted records whose audience includes the viewer are disclosed
     # in known-information mode. Secret ballots remain independent.
@@ -154,7 +160,7 @@ def project(world,state,*,all_information=False,include_evolution=False,include_
     for e in known_events.values():
         known_people.update(e.participant_character_ids)
     if include_characters:
-        result["characters"]=_characters(world,state,owner,all_information,known_events.values())
+        result["characters"]=_characters(world,state,owner,all_information,known_events.values(),assets_by_owner)
     if include_processes and all_information:
         result["processes"]=_processes(world,state)
     if include_settlements:

@@ -22,6 +22,9 @@ export function receiptRows({world,before,after}:Receipt,all:boolean){
  if(all){
    const keys=new Set<string>();
    for(const e of events.filter(e=>e.event_type==="rule_action"&&e.source_action_id===e.id)){
+     const raw=(world.world_bible.mechanics?.actions??{}) as Record<string,{reviewed_allocation?:{claimants?:{claimant_key:string}[]}}>;
+     const prefix="turn-"+e.turn_index+"-rule-";
+     if(e.id.startsWith(prefix))for(const c of raw[e.id.slice(prefix.length)]?.reviewed_allocation?.claimants??[]){if(/^(character|faction):/.test(c.claimant_key))keys.add(c.claimant_key);}
      for(const ref of [e.actor_ref,...(e.target_refs??[])]){
        if(ref&&(ref.kind==="character"||ref.kind==="faction"))keys.add(ref.kind+":"+ref.id);
      }

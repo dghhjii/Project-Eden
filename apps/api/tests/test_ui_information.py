@@ -176,3 +176,42 @@ def test_public_settlement_trace_uses_only_public_suffix():
         ("对抗实际结果","对抗仍在进行"),("实际耗时（分钟）","15")]
     fields=_public_fields("已接受【URE Check-graded-v1；grade=partial；minutes=5；s=PRIVATE；r=PRIVATE】")
     assert fields==[("实际等级","部分达成"),("实际耗时（分钟）","5")]
+
+
+def test_owned_assets_in_full_npc_dossier_do_not_leak():
+    from test_npl3_effects import world_case as effects_case,template,configure,use,bundle
+    from app.services.npl3_effects import owned_assets
+    world,_=effects_case()
+    world.world_bible.entities=[template("private-asset","asset")]
+    state=create_initial_world_state(world)
+    state=configure(world,state,"mint",bundle(effects=[{"kind":"create_asset","template_id":"private-asset"}]))
+    state,view=use(world,state,"mint")
+    assert view and owned_assets(world,state,"hero","private-asset")
+    # Existing record owner is the player; the full NPC directory must not
+    # attribute this real asset to somebody else.
+    for mode in (False,True):
+        panel=project(world,state,all_information=mode,include_characters=True)
+        assert any(a["title"]=="private-asset" for a in panel["assets"])
+        assert "private-asset" not in str(panel["characters"])
+
+
+def test_public_allocation_feedback_from_actual_accepted_turn(offline):
+    from test_structured_actions import world_fixture,saved_fixture,saved_options,choose,saved_turn
+    from test_f6_exit_matrix import ok
+    world=world_fixture()
+    # New independent integer resource; don't alter the original fixture's
+    # reviewed supply contract.
+    world.world_bible.mechanics["attributes"]["allocation_stock"]={"label":"份额","kind":"integer","default":10,"minimum":0,"maximum":100,"unit":"tick"}
+    world.world_bible.mechanics["actions"]["ui_allocate"]={"label":"分配份额","minutes":1,
+        "reviewed_allocation":{"version":1,"resource_attribute":"allocation_stock","resource_unit":"tick",
+        "stock_ticks":10,"capacity_ticks":4,"policy":"priority","claimants":[
+        {"claimant_key":"character:mira","demand_ticks":4,"capacity_ticks":4}]}}
+    sid,_=saved_fixture(world)
+    selection=choose(saved_options(offline,sid),"ui_allocate")
+    result=ok(saved_turn(offline,sid,selection,"ui-allocation-receipt"))
+    assert result["world_state"]["entity_attributes"]["character:hero"]["allocation_stock"]==6
+    assert result["world_state"]["entity_attributes"]["character:mira"]["allocation_stock"]==14
+    panel=ok(offline.get(f"/api/sessions/{sid}/ui-information?settlements=true"))
+    row=next(r for r in panel["settlements"] if r["id"]=="turn-1-rule-ui_allocate")
+    assert {"label":"实际分出","value":"4 tick"} in row["rows"]
+    assert "14" not in next(r["value"] for r in row["rows"] if r["label"]=="真实已接受事件")

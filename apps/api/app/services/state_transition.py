@@ -3866,6 +3866,13 @@ class StateTransitionService:
                     if graded_attempt or objective_report is not None:
                         trace = v2_trace if v2_check_attempt else objective_report.public_summary()
                         summary = summary[:500 - len(trace)] + trace
+                    from app.services.ure_public_receipts import accepted_trace
+                    public_trace=accepted_trace(objective_rule,rule_before_values,
+                        state.entity_attributes.get(request.actor_ref.storage_key,{}),
+                        result.consumed_minutes,result.outcome,
+                        production=expected_receipt if multi_production_attempt else None)
+                    if public_trace:
+                        summary=summary[:500-len(public_trace)]+public_trace
                     state.events.append(WorldEventRecord(
                         id=event_id, turn_index=turn_index, summary=summary[:500],
                         location_id=event_location_id, participant_character_ids=participants,
