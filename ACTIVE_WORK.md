@@ -1,5 +1,13 @@
 # Project Eden — ACTIVE_WORK
 
+## 2026-12-11 — WCR 700-ROUND FINDINGS / BOUNDED REPAIR / TARGETED PASS
+
+- User stopped original longrun 48571560272; segment 1–14 success, segment 15 cancelled. Last completed artifact 16465400903, 700 accepted, 1440 provider calls, estimate USD 15.03938917, 1999 warnings. Actual player capital 5000→5030, energy 60→1, no replenishing action, no configured native extension entities. Preserve original evidence.
+- Isolated branch f10/wcr-700-repair-20261211; tested SHA bafdc23b6ef2468ff4f694aef5357bc7173d9825. [Offline targeted run 48671078824](https://github.com/dghhjii/Project-Eden/actions/runs/48671078824), job 149596962995, verified success: 71 passed, 0 failed, 1 Starlette deprecation warning, 9.21s; syntax check passed. First run 48670504934 had 69 pass/2 fail: 120-minute recovery exceeded actual ordinary-action gate and old diagnostic expectation lacked new exhaustion finding. Corrected to 60-minute/10-point bounded reviewed recovery and updated test to assert exhaustion warning disappears after candidate repair.
+- WCS: typed optional capability intent, existing OAE/AME/URS/lifecycle/technology/finance contracts, missing capability candidate diagnostics, bounded stamina recovery in detached review, one separately reserved stage-one retry for pure-prompt malformed completion with reported usage, safe error categorization. No automatic retroactive changes to reviewed saves. Candidate presence is not executable proof.
+- F3/director: distinguish unique unaccepted source from true alias collision, explicit global alias/reference discipline, retain strict evidence/knowledge fences, real local action availability context, flag budget/reuse guidance, bounded explicit unsupported monetary completion guard, verified player-visible accepted summaries on rejection fallback. No arbitrary text-to-payment execution, no disabling guards, no new solver or provider call.
+- Remaining: real WCS generation and review success across requested capabilities, full economic natural-language binding, long-run pacing/repetition and NPC autonomy, true residual alias warning rate, provider outage/truncation and summary failures, initial actor/faction monetary defaults, old save migration, local UI construction failure, full F10 acceptance. These require further implementation and/or evidence. Do not infer all 700-round findings solved from targeted pass. No paid rerun or main merge.
+
 ## 2026-12-10 — 1992 WCS GENERATED WORLD / USER-AUTHORIZED 1000 TURN REAL AUDIT
 
 - User explicitly requested 1000 actual accepted gameplay rounds using the previous 1992 economics PhD premise, preserving all story and errors and concentrating subsequent repairs. Prior 150 run 48562940935 confirmed cancelled; do not restart it.
