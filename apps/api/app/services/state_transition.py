@@ -4281,7 +4281,7 @@ class StateTransitionService:
                     invalid_mixed_relationship_groups.add(i)
 
         from app.services.director_system_context import (
-            REPORT_PREFIX, lifecycle_report_candidates, accepted_report_proposal,
+            REPORT_PREFIX, lifecycle_report_candidates, accepted_report_proposal, unbound_completed_finance,
         )
         report_candidates = []
         report_consumed = False
@@ -4308,6 +4308,9 @@ class StateTransitionService:
                 # The reserved composition parent/child namespace is backend-only;
                 # model-authored story text can never mint or collide with it.
                 warnings.append("忽略了模型伪造的组合行动事件。")
+                continue
+            if unbound_completed_finance(world, proposal.summary):
+                warnings.append("未绑定审核货币单位的完成性支付声明未获接纳。")
                 continue
             if not safe_id:
                 warnings.append("忽略了缺少有效 ID 的世界事件。")
