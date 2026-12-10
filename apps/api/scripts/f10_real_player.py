@@ -1,0 +1,220 @@
+"""F10 real-player audit. Actual HTTP application/SQLite and actual two approved provider ports.
+Only fictional content; no raw provider messages, responses, credentials or saves in public logs.
+"""
+from __future__ import annotations
+import json, logging, os, sys, tempfile, time, uuid
+from pathlib import Path
+from types import SimpleNamespace
+import httpx
+from fastapi.testclient import TestClient
+
+ROOT=Path(__file__).resolve().parents[1]
+sys.path[:0]=[str(ROOT),str(ROOT/"tests")]
+BASE="https://api.commandcode.ai/provider/v1"
+MODELS={BASE+"/chat/completions":"deepseek/deepseek-v4.1-flash",BASE+"/systemone":"typesafe/jev-1.14.0"}
+RealClient=httpx.AsyncClient
+CASES={
+ "enterprise":"现代企业经营。我是新任经理林澈，开局在自己的办公室，有老板、同事和竞争者，有实际经营资源、组织权限、交易与工作规则。原创，精简小世界，不要固定莉雅或信件。",
+ "historical":"虚构古代王朝。玩家沈明是新任县令，从县衙开局，面对粮食、税收、地方豪强和上级官员，具备真实行政资源与规则。原创，精简小世界。",
+ "cultivation":"原创修仙宗门。玩家顾远是外门弟子，开局在宗门传功堂，拥有有限修炼资源、师友、任务、功绩与修炼规则。精简小世界。",
+ "campus":"原创现代大学校园，玩家林澈是成年学生会成员，开局在活动室，有独立动机的成年同学、社团资源、活动和关系规则。精简小世界。",
+ "scifi":"原创科幻空间站。玩家陆明是维修工程师，开局在控制室，有能源、物资、值班组织和维修规则，精简小世界。"}
+REPORT=Path(os.environ.get("EDEN_F10_REPORT","f10-report.json"))
+CALLS=[]
+RESULT={"cases":[],"calls":CALLS,"status":"running","model_allowlist":list(MODELS.values()),"billing":"usage counters only; not provider invoice"}
+phase="setup"
+def save():
+    REPORT.parent.mkdir(parents=True,exist_ok=True)
+    tmp=REPORT.with_suffix(".tmp")
+    tmp.write_text(json.dumps(RESULT,ensure_ascii=False,indent=2),encoding="utf-8")
+    tmp.replace(REPORT)
+def log(message):
+    print(message,flush=True)
+def counts(u):
+    if not isinstance(u,dict):return {}
+    keys=("prompt_tokens","completion_tokens","total_tokens","input_tokens","output_tokens","cached_input_tokens","prompt_cache_hit_tokens")
+    out={k:u[k] for k in keys if type(u.get(k)) is int and u[k]>=0}
+    for k in ("prompt_tokens_details","input_tokens_details","completion_tokens_details"):
+        v=u.get(k)
+        if isinstance(v,dict):out[k]={a:b for a,b in v.items() if type(b) is int and b>=0}
+    return out
+class Guard:
+    def __init__(self,**kwargs):
+        self.inner=RealClient(**kwargs,follow_redirects=False,trust_env=False)
+    async def __aenter__(self):
+        await self.inner.__aenter__();return self
+    async def __aexit__(self,*args):
+        return await self.inner.__aexit__(*args)
+    async def post(self,url,*,headers=None,json=None,**kwargs):
+        if url not in MODELS or not isinstance(json,dict) or json.get("model")!=MODELS[url]:
+            raise RuntimeError("provider allowlist")
+        if len(CALLS)>=120:raise RuntimeError("finite diagnostic call limit")
+        row={"phase":phase,"requested_model":MODELS[url],"request_bytes":len(__import__("json").dumps(json,ensure_ascii=False).encode()),"max_tokens":json.get("max_tokens")}
+        CALLS.append(row);started=time.monotonic()
+        try:
+            response=await self.inner.post(url,headers=headers,json=json,**kwargs)
+            row["status"]=response.status_code
+            if response.is_success:
+                p=response.json()
+                if isinstance(p,dict):
+                    reported=p.get("model")
+                    row["model_match"]=reported in (MODELS[url],None,"typesafe/jev") if url.endswith("systemone") else reported in (MODELS[url],None,"deepseek-v4.1-flash")
+                    row["usage"]=counts(p.get("usage"))
+                    choices=p.get("choices")
+                    if isinstance(choices,list) and choices and isinstance(choices[0],dict):
+                        row["finish_reason"]=str(choices[0].get("finish_reason",""))[:24]
+                        m=choices[0].get("message",{})
+                        row["content_chars"]=len(m.get("content") or "") if isinstance(m,dict) and isinstance(m.get("content"),str) else 0
+                if not row.get("model_match",False):raise RuntimeError("unexpected response model")
+            return response
+        except Exception as e:
+            row["error"]=type(e).__name__
+            raise
+        finally:
+            row["seconds"]=round(time.monotonic()-started,2);save()
+            log("provider phase=%s model=%s http=%s seconds=%s error=%s"%(phase,MODELS[url],row.get("status"),row["seconds"],row.get("error","none")))
+def require(response,tag):
+    if response.status_code!=200:raise RuntimeError(tag+" HTTP "+str(response.status_code))
+    return response.json()
+def get(client,path):return require(client.get(path),"GET")
+def post(client,path,body):return require(client.post(path,json=body),"POST")
+def configure(db,key):
+    os.environ.update({"EDEN_DATABASE_PATH":str(db),"LLM_BASE_URL":BASE,"LLM_API_KEY":key,
+      "LLM_MODEL":MODELS[BASE+"/chat/completions"],"LLM_CHAT_COMPLETIONS_PATH":"/chat/completions",
+      "JEV_ENABLED":"true","JEV_MODEL":MODELS[BASE+"/systemone"],
+      "EDEN_BUDGET_ENABLED":"true","EDEN_SESSION_BUDGET_USD":"5","EDEN_STORY_RESERVE_RATIO":"0",
+      "EDEN_PRIMARY_MAX_OUTPUT_TOKENS":"8192",
+      "EDEN_PRIMARY_INPUT_USD_PER_MILLION":"0.30","EDEN_PRIMARY_CACHED_INPUT_USD_PER_MILLION":"0.006",
+      "EDEN_PRIMARY_OUTPUT_USD_PER_MILLION":"1.20","EDEN_JEV_INPUT_USD_PER_MILLION":"0.042",
+      "EDEN_JEV_CACHED_INPUT_USD_PER_MILLION":"0","EDEN_JEV_OUTPUT_USD_PER_MILLION":"0"})
+    os.environ.pop("JEV_API_KEY",None)
+def construction(client,case,result):
+    global phase
+    phase="wcs";tid=uuid.uuid4().hex
+    post(client,"/api/worlds/construction",{"task_id":tid,"prompt":CASES[case],"source_text":"","source_name":""})
+    path="/api/worlds/construction/"+tid
+    task=get(client,path)
+    result["construction"]={"status":task["status"],"stages":[{"number":x["number"],"status":x["status"]} for x in task["stages"]],"budget":task["budget"],"error":task["error"]}
+    save();log("WCS status=%s stages=%s"%(task["status"],[x["status"] for x in task["stages"]]))
+    if task["status"]!="completed":raise RuntimeError("WCS not completed")
+    phase="review"
+    draft=post(client,path+"/review",{})
+    w=draft["world"]; org=task["stages"][3]["product"]
+    result["generated"]={"characters":len(w["world_bible"]["characters"]),"locations":len(w["world_bible"]["locations"]),"factions":len(w["world_bible"]["factions"]),"candidate_mechanics":len(org.get("mechanics",{})),"candidate_entities":len(org.get("entities",[]))}
+    review="/api/worlds/review/"+draft["draft_id"]
+    # The UI exposes stage-4 candidates as an explicit review option. Try them,
+    # never silently count failed or discarded mechanics as a playable world.
+    w["world_bible"]["mechanics"].update(org.get("mechanics",{}))
+    w["world_bible"]["entities"].extend(org.get("entities",[]))
+    edit=client.post(review+"/edit",json={"expected_revision_id":draft["revision"]["revision_id"],"world":w})
+    result["candidate_review_http"]=edit.status_code
+    if edit.status_code==200:draft=edit.json()
+    else:raise RuntimeError("WCS candidate review rejected")
+    saved=post(client,review+"/confirm",{"expected_revision_id":draft["revision"]["revision_id"],"confirmed":True})
+    return saved["session_id"]
+def fixture(client,case,result):
+    global phase
+    phase="fixture"
+    from app.repositories.sessions import create_session
+    from test_oae_operations import OPENING
+    if case=="integration":
+        from test_wsi_dynamic_world import case as world_case
+        world,_=world_case("现代企业")
+    else:
+        from test_ame_market import base,case as world_case
+        from test_uwe_evolution import society,credit
+        world,_=world_case(base(demand=0,background={"production":40},society=society(knowledge={"material_per_period":4,"materials_required":8,"yield_bonus_bp":5000}),credit=credit()),"古代社会")
+        from app.services.oae_organization import CONFIG
+        world.world_bible.mechanics[CONFIG]["organizations"]["guild"]["assignments"]["hero"]="manager"
+    # Fixture already checked by local tests; this branch does not claim real WCS generation.
+    return create_session(world,OPENING)["session_id"]
+def play(client,sid,result,target):
+    global phase
+    path="/api/sessions/"+sid
+    before=get(client,path)["world_state"]
+    for n in range(1,target+1):
+        phase="turn-"+str(n)
+        old=before;start=time.monotonic();first=len(CALLS)
+        info=get(client,path+"/ui-information?evolution=true&settlements=true&institutions=true")
+        opts=get(client,path+"/action-options?page=0")
+        ui=get(client,path+"/ui-actions?institutions=true&opportunities=true")
+        assert info["revision"]==opts["revision"]==ui["revision"]==old["turn_index"]
+        assert get(client,path)["world_state"]==old
+        ordinary=opts["options"]
+        body={"request_id":"f10-"+str(n)}
+        kind="story"
+        if n%6==1 and ordinary:
+            body["structured_action"]=ordinary[0]["selection"];kind="rule"
+        elif n%6==2:
+            body["player_action"]="我向在场人物了解目前的职责与工作进展，询问实际资源和当前困难，不直接改变状态。"
+        elif n%6==3:
+            body["player_action"]="界面行动 %d 等待 15"%old["turn_index"];kind="wait"
+        elif n%6==4:
+            moves=[x for x in ui["locations"] if x.get("move")]
+            if moves:body["player_action"]=moves[0]["move"];kind="move"
+            else:body["player_action"]="我观察当前地点，了解附近的人和他们实际正在做的事。"
+        elif n%6==5 and ui["actions"]:
+            actions=[x for x in ui["actions"] if x.get("command") and not x["command"].startswith(("自定义","机制","轮回"))]
+            if actions:body["player_action"]=actions[0]["command"];kind="institution"
+            else:body["player_action"]="我请负责人说明当前制度、可执行的职责和现有目标。"
+        else:body["player_action"]="我根据已经发生的事情和掌握的事实，与身边的人商量下一步可行的计划。"
+        if "player_action" not in body and "structured_action" not in body:body["player_action"]="观察当前情况"
+        response=client.post(path+"/turns",json=body)
+        row={"n":n,"kind":kind,"http":response.status_code,"seconds":round(time.monotonic()-start,2),"provider_calls":len(CALLS)-first,"before_revision":old["turn_index"]}
+        result["turns"].append(row)
+        if response.status_code!=200:
+            row["unchanged"]=get(client,path)["world_state"]==old
+            save();log("turn=%d kind=%s rejected http=%s unchanged=%s"%(n,kind,response.status_code,row["unchanged"]))
+            continue
+        payload=response.json();before=payload["world_state"];saved=get(client,path)
+        row.update(revision=before["turn_index"],model=str(payload.get("model",""))[:100],state_equal=saved["world_state"]==before,turn_equal=saved["current_turn"]==payload["turn"],warnings=len(payload.get("state_warnings",[])),
+          clock_delta=(before["day_index"]-old["day_index"])*1440+before["minute_of_day"]-old["minute_of_day"],
+          fresh_events=len({e["id"] for e in before["events"]}-{e["id"] for e in old["events"]}),
+          usage_tasks=sorted({x["task_type"] for x in before["model_usage"] if x["turn_index"]==before["turn_index"]}),
+          decisions=len(before["simulation_decisions"]),
+          panels={k:len(info.get(k,[])) for k in ("organizations","economy","rights","evolution","settlements","projects","assets")})
+        assert row["state_equal"] and row["turn_equal"] and before["turn_index"]==old["turn_index"]+1
+        assert len({e["id"] for e in before["events"]})==len(before["events"])
+        assert row["clock_delta"]>=0
+        # Preserve failed provider/fallback and unknown actions as findings.
+        row["fallback"]=kind=="story" and not row["model"].startswith("deepseek")
+        if kind=="wait":assert row["clock_delta"]==15
+        if n%10==0:
+            dup=client.post(path+"/turns",json=body)
+            row["duplicate_http"]=dup.status_code
+            assert dup.status_code==409 and get(client,path)["world_state"]==before
+        save()
+        log("turn=%d kind=%s revision=%s model=%s clock=%s warnings=%s calls=%s"%(n,kind,row["revision"],row["model"],row["clock_delta"],row["warnings"],row["provider_calls"]))
+    result["committed"]=sum(x["http"]==200 for x in result["turns"])
+    result["fallbacks"]=sum(x.get("fallback",False) for x in result["turns"])
+    result["story_real"]=sum(x["kind"]=="story" and x["http"]==200 and not x.get("fallback") for x in result["turns"])
+    result["jev_calls"]=sum(c["requested_model"].startswith("typesafe") and c.get("status")==200 for c in CALLS)
+    result["status"]="completed" if result["committed"]==target and result["story_real"]>0 and not result["fallbacks"] else "findings"
+def run():
+    global phase
+    case=sys.argv[1]
+    result={"case":case,"turns":[],"status":"running"};RESULT["cases"].append(result)
+    key=os.environ.get("LLM_API_KEY","").strip()
+    if not key:raise RuntimeError("missing configured secret")
+    try:
+        with tempfile.TemporaryDirectory(prefix="eden-f10-") as tmp:
+            configure(Path(tmp)/"audit.sqlite3",key)
+            from app.main import app
+            from app.services import llm_client,jev_client
+            # Observe real production adapter requests without altering output,
+            # timeout, request content or model; enforce destination allowlist.
+            adapter=SimpleNamespace(AsyncClient=Guard,Timeout=httpx.Timeout)
+            llm_client.httpx=adapter;jev_client.httpx=adapter
+            logging.disable(logging.CRITICAL)
+            with TestClient(app,raise_server_exceptions=False) as client:
+                sid=construction(client,case,result) if case in CASES else fixture(client,case,result)
+                play(client,sid,result,16 if case in CASES else 30)
+        RESULT["status"]=result["status"]
+    except Exception as e:
+        result["status"]="findings";result["failure"]={"phase":phase,"type":type(e).__name__}
+        RESULT["status"]="findings";log("AUDIT stopped phase=%s type=%s"%(phase,type(e).__name__))
+    finally:
+        save()
+        log("AUDIT result case=%s status=%s committed=%s calls=%s"%(case,result["status"],result.get("committed",len([x for x in result["turns"] if x.get("http")==200])),len(CALLS)))
+    return 0 if RESULT["status"]=="completed" else 1
+if __name__=="__main__":raise SystemExit(run())

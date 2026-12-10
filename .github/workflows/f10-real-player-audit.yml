@@ -1,0 +1,48 @@
+name: F10 actual player audit (real providers)
+on:
+  push:
+    branches: ["f10/real-provider-acceptance-20261210"]
+    paths: [".github/workflows/f10-real-player-audit.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: eden-f10-player-audit
+  cancel-in-progress: false
+jobs:
+  play:
+    if: github.ref == 'refs/heads/f10/real-provider-acceptance-20261210'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        case: [enterprise, historical, cultivation, campus, scifi, integration, evolution]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: apps/api/requirements.txt
+      - name: Offline syntax preflight
+        working-directory: apps/api
+        run: python -m py_compile scripts/f10_real_player.py
+      - name: Install API dependencies
+        working-directory: apps/api
+        run: pip install -r requirements.txt
+      - name: Real player session
+        working-directory: apps/api
+        env:
+          LLM_API_KEY: ${{ secrets.EDEN_TEST_API_KEY }}
+          EDEN_F10_REPORT: ${{ github.workspace }}/f10-report-${{ matrix.case }}.json
+        run: python scripts/f10_real_player.py "${{ matrix.case }}"
+      - name: Sanitized audit report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: f10-audit-${{ matrix.case }}
+          path: f10-report-${{ matrix.case }}.json
+          retention-days: 7
+          if-no-files-found: ignore
