@@ -821,3 +821,57 @@ def test_netting_rejects_missing_or_nonreciprocal_contract():
     with pytest.raises(ValueError):
         case(base(demand=0,credit=credit(),obligation=standing_obligation(
             net_credit=True,unit="goods",direction="market_to_faction")))
+
+
+def test_regional_census_tracks_actual_npc_presence_without_duplicate_headcount():
+    from app.schemas import NPCScheduleEntry
+    from app.services.state_engine import create_initial_world_state
+    w,_=regional_world()
+    add_life(w,"worker",25)
+    policy=w.world_bible.entities[0].components[ame.CONFIG].data["society"]
+    region=policy["region_id"]
+    policy["named_members"]=[{"actor":"worker","cohort":"people","origin":"native"}]
+    worker=next(c for c in w.world_bible.characters if c.id=="worker")
+    worker.daily_schedule=[
+        NPCScheduleEntry(id="before",start_minute=0,end_minute=495,location_id=region,activity="工作"),
+        NPCScheduleEntry(id="after",start_minute=495,end_minute=1440,location_id="uwe-remote",activity="出行")]
+    s=create_initial_world_state(w,OPENING)
+    a=ame.regional_population(w,s)
+    assert a["total"]==121 and a["regions"][region]["named"]==1
+    s=advance(w,s)
+    assert any(r.character_id=="worker" and r.location_id=="uwe-remote" for r in s.npc_presence)
+    b=ame.regional_population(w,s)
+    assert b["regions"][region]["named"]==0 and b["regions"]["uwe-remote"]["named"]==1
+    assert b["total"]==a["total"] and b["outside"]==0
+
+
+def test_named_death_and_existing_autonomous_urs_inheritance_are_linked():
+    from app.services.state_engine import create_initial_world_state
+    from test_urs_rights import pool as rights_pool
+    from test_urs_integration import term,W,M,G
+    from test_oae_operations import primary
+    from app.services import urs_rights as urs
+    w,_=case(base(demand=0,background={"production":100}))
+    add_life(w,"worker",79)
+    policy=society(household_need_bp=1000,named_members=[
+        {"actor":"worker","cohort":"owners","origin":"native"}])
+    w.world_bible.entities[0].components[ame.CONFIG].data["society"]=policy
+    w.world_bible.entities.append(rights_pool("estate",G,[(W,1)],["ownership"],
+        mode="exclusive",succession_rule="approved",
+        terms={"inherit":term("inherit",W,M,1,npc={"mira":100})}))
+    s=create_initial_world_state(w,OPENING)
+    early=primary(w,s,15)
+    denied,event=F3.apply_urs_rights(w,s,early)
+    assert event is None and urs.has_right(w,denied,W,G,"ownership")
+    s.day_index=366
+    s.minute_of_day=479
+    s.world_time="第 366 天 07:59"
+    before=s
+    candidate=primary(w,before,1)
+    candidate,event=F3.apply_urs_rights(w,before,candidate)
+    assert event is not None and urs.has_right(w,candidate,M,G,"ownership")
+    s=F3.apply_ame_market_periods(w,before,candidate)
+    assert pool(w,s).society.named_stages["worker"]=="dead"
+    assert ame.regional_population(w,s)["total"]==100
+    from app.services.state_transition import migrate_world_state
+    assert migrate_world_state(w,s.model_dump(mode="json"))[0]==s
