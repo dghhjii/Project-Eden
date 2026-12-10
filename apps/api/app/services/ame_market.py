@@ -173,7 +173,8 @@ class Market(DomainModel):
                 or self.market_type == "internal" and (self.external_cash or self.external_stock)
                 or (self.traders or self.formation_traders or self.cash_flows or self.credit
                     or self.obligation and self.obligation.unit=="cash" or self.society and (self.society.development
-                    or self.society.knowledge and self.society.knowledge.faction)) and self.cash_attribute is None
+                    or self.society.knowledge and self.society.knowledge.faction
+                    or any(p.faction for p in self.society.projects))) and self.cash_attribute is None
                 or self.society is not None and (self.background is None or self.background.self_use != 0
                     or self.society.discretionary_need_bp is not None and self.demand!=0)
                 or len({x.faction for x in self.traders}) != len(self.traders)
@@ -359,7 +360,8 @@ def configurations(world,state=None):
                     raise ValueError("named population capacity")
         development=spec.society.development if spec.society else None
         sponsor=spec.society.knowledge if spec.society and spec.society.knowledge and spec.society.knowledge.faction else None
-        bindings = [*spec.traders, *spec.formation_traders, *spec.cash_flows, *([tax] if tax else []), *([spec.credit] if spec.credit else []), *([development] if development else []),*([spec.obligation] if spec.obligation else []),*([sponsor] if sponsor else [])]
+        project_sponsors=[p for p in spec.society.projects if p.faction] if spec.society else []
+        bindings = [*spec.traders, *spec.formation_traders, *spec.cash_flows, *([tax] if tax else []), *([spec.credit] if spec.credit else []), *([development] if development else []),*([spec.obligation] if spec.obligation else []),*([sponsor] if sponsor else []),*project_sponsors]
         for b in bindings:
             if b.faction not in factions or b.faction not in orgs or b.actor not in people:
                 raise ValueError("unknown reviewed market participant")
@@ -403,7 +405,7 @@ def configurations(world,state=None):
                 spec=spec.model_copy(update={"traders":[*spec.traders,*dynamic]})
                 if len(spec.traders)>MAX_PARTIES:
                     raise ValueError("runtime market formation participant capacity")
-        if (spec.credit or development or spec.obligation or sponsor) and len({x.faction for x in [*spec.traders,*spec.cash_flows,*([tax] if tax else []),*([spec.credit] if spec.credit else []),*([development] if development else []),*([spec.obligation] if spec.obligation else []),*([sponsor] if sponsor else [])]})>2*MAX_PARTIES+1:
+        if (spec.credit or development or spec.obligation or sponsor or project_sponsors) and len({x.faction for x in [*spec.traders,*spec.cash_flows,*([tax] if tax else []),*([spec.credit] if spec.credit else []),*([development] if development else []),*([spec.obligation] if spec.obligation else []),*([sponsor] if sponsor else []),*project_sponsors]})>2*MAX_PARTIES+1:
             raise ValueError("credit exceeds market receipt capacity")
         result[e.ref.id] = (e, spec, account, fp)
     locations={l.id:l for l in world.world_bible.locations}
@@ -528,18 +530,27 @@ def _pool(state,e,spec,fp):
         research=uwe.research_budget(spec.society,v.opening,excess,source_ready=v.source_ready)
         if spec.society.knowledge and spec.society.knowledge.faction and not v.research_cash:
             research=0
+        extra=0
+        for project in sorted(spec.society.projects,key=lambda p:p.key):
+            budget=uwe.project_budget(spec.society,v.opening,project,excess-research-extra)
+            spend=v.project_spending.get(project.key)
+            if spend and spend.materials!=budget or not spend and budget and not project.faction:
+                raise ValueError("invalid shared research budget")
+            if spend:
+                extra+=spend.materials
         investment=v.investment_materials
-        if investment>uwe.investment_budget(spec.society,v.opening,excess-research):
+        if investment>uwe.investment_budget(spec.society,v.opening,excess-research-extra):
             raise ValueError("investment exceeds available surplus")
         potential=_harvest(spec.background,min(r.opening_reserve,spec.background.seed_need),r.macro,productivity)
         expected,receipt=uwe.evolve(spec.society,v.opening,consumed=r.household_used,research_used=research,
             inbound=v.inbound,outbound=v.outbound,source_ready=v.source_ready,
             rights_units=v.rights_units,rights_issued=v.rights_issued,
              harvest_potential=potential,investment_cash=v.investment_cash,investment_materials=investment,turn_index=r.turn,
-             named_stages=v.named_stages,research_cash=v.research_cash,income=v.income)
+             named_stages=v.named_stages,research_cash=v.research_cash,income=v.income,project_spending=v.project_spending)
         if (expected!=p.society or receipt!=v or set(v.income)!={g.id for g in spec.society.cohorts if g.income_faction}
                 or sum(v.income.values())>r.cash_paid):
             raise ValueError("invalid society settlement")
+        research+=extra
     if spec.credit:
         v=r.credit
         expected,receipt=uwe.credit_result(spec.credit,v.opening,r.period,draw=v.draw,paid=v.paid,
@@ -578,7 +589,8 @@ def _pool(state,e,spec,fp):
     tax=spec.background.tax if spec.background else None
     development=spec.society.development if spec.society else None
     sponsor=spec.society.knowledge if spec.society and spec.society.knowledge and spec.society.knowledge.faction else None
-    parties={x.faction for x in [*spec.traders,*spec.cash_flows,*([tax] if tax else []),*([spec.credit] if spec.credit else []),*([development] if development else []),*([spec.obligation] if spec.obligation else []),*([sponsor] if sponsor else [])]}
+    project_sponsors=[p for p in spec.society.projects if p.faction] if spec.society else []
+    parties={x.faction for x in [*spec.traders,*spec.cash_flows,*([tax] if tax else []),*([spec.credit] if spec.credit else []),*([development] if development else []),*([spec.obligation] if spec.obligation else []),*([sponsor] if sponsor else []),*project_sponsors]}
     escrow_delta=(p.credit.escrow-r.credit.opening.escrow) if r.credit else 0
     contract_goods=(r.obligation.paid*(1 if spec.obligation.direction=="market_to_faction" else -1)
                     if r.obligation and spec.obligation.unit=="goods" else 0)
@@ -836,12 +848,17 @@ def _audience(spec,p):
                         if r.obligation and spec.obligation.unit=="cash" and spec.obligation.faction==b.faction else 0)
         research_net=(-r.evolution.research_cash if r.evolution and spec.society.knowledge
                     and spec.society.knowledge.faction==b.faction else 0)
+        if r.evolution:
+            research_net-=sum(r.evolution.project_spending[p.key].cash for p in spec.society.projects
+                if p.faction==b.faction and p.key in r.evolution.project_spending)
         if change and change.cash!=traded+credit_net+investment_net+obligation_net+research_net:
             people.add(b.actor)
     if r.credit and (r.credit.draw or r.credit.paid or r.credit.setoff or r.credit.released or r.credit.mutual_offset):
         people.add(spec.credit.actor)
     if r.obligation and (r.obligation.paid or r.obligation.mutual_offset):
         people.add(spec.obligation.actor)
+    if r.evolution:
+        people.update(p.actor for p in spec.society.projects if p.key in r.evolution.project_spending and r.evolution.project_spending[p.key].cash)
     if r.evolution and r.evolution.research_cash:
         people.add(spec.society.knowledge.actor)
     if r.evolution and r.evolution.investment_cash:
@@ -1251,7 +1268,25 @@ def _settle(world,previous,state,e,spec,account,fp,*,emit,prior,imports,exports,
                     p.cash+=research_cash
                 else:
                     research=0
-            investment=uwe.investment_budget(spec.society,p.society,excess-research)
+            project_spending={}
+            extra=0
+            for project in sorted(spec.society.projects,key=lambda p:p.key):
+                amount=uwe.project_budget(spec.society,p.society,project,excess-research-extra)
+                if not amount:
+                    continue
+                paid_project=0
+                if project.faction:
+                    balance=_cash(state,project.faction,spec,account)
+                    if not (balance-project.cash_reserve>=project.cash_per_period
+                            and spec.cash_capacity-p.cash>=project.cash_per_period
+                            and _permitted_quantity(world,previous,state,e,project,project.cash_per_period,spec.cash_attribute)==project.cash_per_period):
+                        continue
+                    paid_project=project.cash_per_period
+                    _change(state,spec,account,r,project.faction,cash=-paid_project)
+                    p.cash+=paid_project
+                project_spending[project.key]=uwe.ResearchSpend(materials=amount,cash=paid_project)
+                extra+=amount
+            investment=uwe.investment_budget(spec.society,p.society,excess-research-extra)
             d=spec.society.development
             paid=0
             if investment and _eligible(world,previous,state,e,d,{}):
@@ -1267,8 +1302,8 @@ def _settle(world,previous,state,e,spec,account,fp,*,emit,prior,imports,exports,
                 inbound=migration_in,outbound=migration_out,source_ready=knowledge_ready,
                 rights_units=rights_units,rights_issued=rights_issued,harvest_potential=potential,
                 investment_cash=paid,investment_materials=investment,turn_index=state.turn_index,
-                named_stages=named_stages,research_cash=research_cash)
-            excess-=research+investment
+                named_stages=named_stages,research_cash=research_cash,project_spending=project_spending)
+            excess-=research+extra+investment
         r.surplus=min(excess,spec.stock_capacity-p.stock)
         # Explicit recorded overflow; never silently create a second stock.
         r.overflow=excess-r.surplus
