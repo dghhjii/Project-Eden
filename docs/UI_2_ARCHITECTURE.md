@@ -1,5 +1,5 @@
 # Project Eden — UI 2.0 玩家交互系统（用户30轮冻结方案）
-生效决策：2026-12-08。状态：UI01–UI06 有界实现候选（未正式退出），UI07 整体集成待执行；NPL3.1 已正式退出，未正式验收 UI2。
+生效决策：2026-12-08。状态：UI01–UI06 有界实现及 A–D 可玩性增量、整体界面优化完成；UI07 全量基线及定向复验通过（GITHUB_ACCEPTED），PR #329 合并与实际树核验后正式退出；F10 为下一阶段。
 正式顺序：F11 → OAE 1.0 → NPL 3.0 → OAE 2.0 → 世界构筑升级（WCS）→ UI 2.0 → F10。NPL3.1 正式退出后才启动 UI01；UI07 正式退出后启动 F10。UI2 复用已验收的 OAE1/OAE2、NPL3、WCS 真实能力及共享组件，不重复实现。
 
 ## 1. 用户目标与约束
@@ -74,3 +74,6 @@
 
 ## 2026-12-10 UWE 集成与可玩性补充 A–D 首批
 用户批准在完整 UI07 验收前进行四包补充。A–D 按 U05=100 初估15/23/26/22（非实测）。先安全合并已验收 UWE 与 UI2；中央工作台与10类导航复用已有面板。B 可信行动目录每页16条审核定义，保持原18项快捷池，复用独立 snapshot token；连续等待仅正式存档、逐回合真实结算、可停止并在已知重大事件/失败/剧情结果中断。C 扩展已授权制度选择与真实可知治理/经营/成交记录；D 独立世界页和权限过滤的演化明细，全部信息模式不授予行动权限。没有新引擎；实际已保留的回执为唯一依据，不补造历史。第一批尚未完成所有冻结缺口，具体未完成项及精确候选证据见 ACTIVE_WORK。UI07 统一验收，不提前合并 main。
+
+## UI07 正式验收证据（2026-12-10）
+UI07 GITHUB_ACCEPTED：原全量 CI [48489798856](https://github.com/dghhjii/Project-Eden/actions/runs/48489798856)，冻结 `1c79699494e49c2080203998c5c3722364e26965`，实际 PR 测试树 `66824b2c2401511bb6700b65eb73acb4fc3da50c`，compare 无文件差异；原 main `2f707c67c178b3905ad522ee4671fdb167039cc1`。API 5553 passed / 1 failed / 3 skipped / 81 warnings（853.26s，job 148957614807），Windows 启停/备份/重载 success（job 148957614342），Web 38 单测、4 审核浏览器、F8 1 passed；五题材 UI07 因 Playwright Response.clone 错误中断（job 148957614665）。增量候选 `2f167d81e191f7a6d19e5a56380ec14ca8f736fc` [CI 48492542847](https://github.com/dghhjii/Project-Eden/actions/runs/48492542847) API 232 passed / 0 failed / 1 warning（94.48s，job 148966742509），Web typecheck、7 定向单测、生产构建、WCS/UI07 五题材实际浏览器（每种3次真实接受操作、存档重载、权限信息及组织权益）、UWE、URE2、NPL2、F8 全部 success（job 148966742214）。实际 checkout 与修复候选一致。修复仅涉及 structured_actions.py 的既有快捷/目录 token 命名空间先行识别、容量负例和浏览器测试 response.text；旧 256 KiB 边界及所有原断言保留；另有增量 CI 和交接文档。原全量通过证据按 G06 复用，不重复全量、不把232累加到5553；既有3跳过（U05 opt-in 1、未声明 effect flag 2）保留。合成世界、临时库、fake/mock；无真实 provider、真实玩家存档。边界：只展示真实已有/已知记录与审核资格，不保证任意题材专属功能、任意参数、裁剪历史恢复、所有玩法排列组合；Windows 证据为 CI 运行器，不冒充用户本机实测；真实模型质量与账单留 F10。

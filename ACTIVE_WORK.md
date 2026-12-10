@@ -1,5 +1,11 @@
 # Project Eden — ACTIVE_WORK
 
+## 2026-12-10 — UI07 GITHUB_ACCEPTED / PR #329 EXIT
+
+UI07 GITHUB_ACCEPTED：原全量 CI [48489798856](https://github.com/dghhjii/Project-Eden/actions/runs/48489798856)，冻结 `1c79699494e49c2080203998c5c3722364e26965`，实际 PR 测试树 `66824b2c2401511bb6700b65eb73acb4fc3da50c`，compare 无文件差异；原 main `2f707c67c178b3905ad522ee4671fdb167039cc1`。API 5553 passed / 1 failed / 3 skipped / 81 warnings（853.26s，job 148957614807），Windows 启停/备份/重载 success（job 148957614342），Web 38 单测、4 审核浏览器、F8 1 passed；五题材 UI07 因 Playwright Response.clone 错误中断（job 148957614665）。增量候选 `2f167d81e191f7a6d19e5a56380ec14ca8f736fc` [CI 48492542847](https://github.com/dghhjii/Project-Eden/actions/runs/48492542847) API 232 passed / 0 failed / 1 warning（94.48s，job 148966742509），Web typecheck、7 定向单测、生产构建、WCS/UI07 五题材实际浏览器（每种3次真实接受操作、存档重载、权限信息及组织权益）、UWE、URE2、NPL2、F8 全部 success（job 148966742214）。实际 checkout 与修复候选一致。修复仅涉及 structured_actions.py 的既有快捷/目录 token 命名空间先行识别、容量负例和浏览器测试 response.text；旧 256 KiB 边界及所有原断言保留；另有增量 CI 和交接文档。原全量通过证据按 G06 复用，不重复全量、不把232累加到5553；既有3跳过（U05 opt-in 1、未声明 effect flag 2）保留。合成世界、临时库、fake/mock；无真实 provider、真实玩家存档。边界：只展示真实已有/已知记录与审核资格，不保证任意题材专属功能、任意参数、裁剪历史恢复、所有玩法排列组合；Windows 证据为 CI 运行器，不冒充用户本机实测；真实模型质量与账单留 F10。
+
+- PR [#329](https://github.com/dghhjii/Project-Eden/pull/329) 准备正式合并；仅在合并及实际树核验成功后标记 COMPLETED。下一唯一阶段 F10（真实模型验收），尚未执行；不得提前接入真实玩家存档。旧条目为历史证据，不再作为当前任务。
+
 ## 2026-12-10 — UI07 FULL ACCEPTANCE FAILED / INCREMENTAL RECHECK
 
 - CI 48489798856 结束：API 5553 passed / 1 failed / 3 skipped / 81 warnings，853.26s；Windows success；Web 38 单测 + 4 审核浏览器 + F8 1 通过，WCS/UI07 因 Playwright Response.clone 不存在而中断，后续消费者尚未执行。失败的容量测试发现 shortcut 被拒后目录重复探测；改为先匹配原有 snapshot-bound token 命名空间，再执行原权威资格探测。新增目录边界负例，不削弱原断言。修复 Playwright 响应读取。独立增量分支按 G06 复验，原 PR 未合并。
