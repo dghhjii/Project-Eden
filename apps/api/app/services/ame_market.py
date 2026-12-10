@@ -303,6 +303,7 @@ class Period(DomainModel):
     period: StrictInt = Field(ge=1)
     catchup_from: StrictInt|None=Field(default=None,ge=1)
     adaptive: AdaptiveReceipt|None=None
+    evolution_before: dict[StrictStr,StrictInt]=Field(default_factory=dict,max_length=16)
     turn: StrictInt = Field(ge=1)
     opening_cash: StrictInt = Field(ge=0, le=MAX_AMOUNT)
     opening_stock: StrictInt = Field(ge=0, le=MAX_AMOUNT)
@@ -632,7 +633,7 @@ def _store(state, entity, pool):
     if not data["obligations"]:
         del data["obligations"]
     if data["last"] is not None:
-        for key in ("obligations","entitlements","social_reports"):
+        for key in ("obligations","entitlements","social_reports","evolution_before"):
             if not data["last"][key]:
                 del data["last"][key]
         for key in ("evolution","credit","obligation","catchup_from","adaptive"):
@@ -682,6 +683,8 @@ def _pool(state,e,spec,fp):
     actual=[(x.cohort,x.faction,x.response,x.source,x.recipient) for x in r.social_reports]
     if len(set(actual))!=len(actual) or not set(actual)<=reviewed:
         raise ValueError("unreviewed social relay")
+    if r.evolution_before and (set(r.evolution_before)!=set(_evolution_metrics(spec,p)) or any(not 0<=v<=MAX_AMOUNT for v in r.evolution_before.values())):
+        raise ValueError("invalid prior evolution facts")
     if (r.adaptive is None)!=(spec.adaptive is None):
         raise ValueError("unbound adaptive policy receipt")
     if spec.adaptive:
@@ -1018,6 +1021,42 @@ def _metrics(p):
             "phase":PHASES[p.macro.phase] if p.macro else 0}
 
 
+def evolution_keys(spec):
+    keys=set()
+    if spec.society:
+        keys.update(("population","household_shortfall"))
+        keys.update("pressure:"+m.cohort for m in spec.society.social_mandates)
+    if spec.credit:
+        keys.add("credit_balance")
+    if spec.obligation:
+        keys.add("arrears")
+    if spec.adaptive:
+        keys.add("policy_active")
+    return keys
+
+
+def metric_keys(spec):
+    keys=METRICS|evolution_keys(spec)
+    if spec.society:
+        keys|={"knowledge:"+k.key for k in [*([spec.society.knowledge] if spec.society.knowledge else []),*spec.society.projects] if k.key}
+    return keys
+
+
+def _evolution_metrics(spec,p):
+    facts={}
+    if spec.society:
+        facts["population"]=sum(p.society.populations.values())
+        facts["household_shortfall"]=p.last.household_shortfall if p.last else 0
+        facts.update(("pressure:"+key,value) for key,value in p.society.social_pressure.items())
+    if spec.credit:
+        facts["credit_balance"]=p.credit.balance
+    if spec.obligation:
+        facts["arrears"]=p.obligation.arrears
+    if spec.adaptive:
+        facts["policy_active"]=int(bool(p.last and p.last.adaptive and p.last.adaptive.active))
+    return facts
+
+
 def metric(world,state,owner,market,key,*,before=False):
     """Reviewed NPL3 read of aggregates only, never a pool balance or rival's data."""
     from app.services.oae_organization import permitted,organization_roster
@@ -1026,16 +1065,25 @@ def metric(world,state,owner,market,key,*,before=False):
         raise ValueError("unknown market")
     e,s,_,fp=entry
     project=key.removeprefix("knowledge:") if key.startswith("knowledge:") else None
-    if key not in METRICS and (project is None or uwe.knowledge_definition(s.society,project) is None):
+    if key not in metric_keys(s):
         raise ValueError("unknown market metric")
     fids={x.faction for x in [*s.traders,*s.cash_flows,
                 *([s.background.tax] if s.background and s.background.tax else [])]}
+    if key in evolution_keys(s):
+        if s.credit:
+            fids.add(s.credit.faction)
+        if s.obligation:
+            fids.add(s.obligation.faction)
+        if s.society:
+            fids.update(m.faction for m in s.society.social_mandates if owner in m.observers and not m.routes)
     if project is not None and s.society:
         fids.update(k.faction for k in [*([s.society.knowledge] if s.society.knowledge else []),*s.society.projects] if k.faction)
     if not any(owner in organization_roster(world,state,fid)[0]
             and permitted(world,state,fid,owner,"internal_reform") for fid in fids):
         raise ValueError("market metric requires actual connected organization management authority")
     p=_pool(state,e,s,fp)
+    if key.startswith("pressure:") and p.last and not any(ev.id==_event_id(world,e,p.last.period) and owner in ev.known_by_character_ids for ev in state.events):
+        raise ValueError("social pressure requires personally known accepted evidence")
     if project is not None:
         # Knowledge is a binary accepted fact, not an attribute grant.
         # The prior edge is meaningful only at the actual mastery turn.
@@ -1057,9 +1105,12 @@ def metric(world,state,owner,market,key,*,before=False):
             if source and (source.day_index-1)*1440+source.minute_of_day==clock(state) and clock(state)>before[1]:
                 return 0
         return 1
-    if p.last and p.last.prior_metrics is not None:
+    extended=key in evolution_keys(s)
+    facts=_evolution_metrics(s,p) if extended else _metrics(p)
+    prior=(p.last.evolution_before if extended else p.last.prior_metrics) if p.last else None
+    if prior and key in prior:
         if before is True and p.last.turn==state.turn_index:
-            return p.last.prior_metrics[key]
+            return prior[key]
         if isinstance(before,tuple) and len(before)==2:
             # NPL3 supplies its own consumed-turn and creation boundary.
             # Preserve the latest edge over zero-time commands, not over
@@ -1072,8 +1123,8 @@ def metric(world,state,owner,market,key,*,before=False):
                     and p.last.turn>consumed_turn
                     and (source.day_index-1)*1440+source.minute_of_day==clock(state)
                     and clock(state)>created_minute):
-                return p.last.prior_metrics[key]
-    return _metrics(p)[key]
+                return prior[key]
+    return facts[key]
 
 
 def _audience(spec,p):
@@ -1636,6 +1687,7 @@ def _settle(world,previous,state,e,spec,account,fp,*,emit,prior,imports,exports,
         return
     r=Period(period=period,catchup_from=catchup_from,turn=state.turn_index,opening_cash=p.cash,opening_stock=p.stock,opening_reserve=p.reserve,
              imports=imports,exports=exports,prior_metrics=_metrics(prior[e.ref.id]) if period_override is not None else _metrics(p))
+    r.evolution_before=_evolution_metrics(spec,prior[e.ref.id] if period_override is not None else p)
     if spec.adaptive:
         r.adaptive=_adaptive(spec,_metrics(p)[spec.adaptive.metric])
     r.social_reports=_relay_reports(world,previous,e,spec,prior[e.ref.id])
