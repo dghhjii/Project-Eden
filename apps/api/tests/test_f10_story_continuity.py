@@ -37,3 +37,46 @@ def test_five_turn_stall_only_for_current_nonterminal_leaf():
     rows=stalled_thread_hints(NS(turn_index=10),threads)
     assert [r["thread_id"] for r in rows]==["stalled","due"]
     assert [r["turns_since_recorded_progress"] for r in rows]==[8,5]
+
+
+def test_native_report_real_f3_acceptance_and_rejection():
+    from app.schemas import StateDelta, WorldEventProposal
+    from app.services.state_transition import StateTransitionService
+    from app.services.event_semantics import retained_event_semantics
+    from app.services.director_system_context import lifecycle_report_candidates
+    from test_oae2_lifecycle import case, autonomous
+    w,initial=case()
+    state,source=autonomous(w,initial)
+    assert source is not None and "hero" not in source.known_by_character_ids
+    candidates=lifecycle_report_candidates(w,state,retained_event_semantics(w,state))
+    assert len(candidates)==1
+    candidate=candidates[0]
+    assert candidate["caused_by_event_ids"]==[source.id]
+    assert candidate["participant_character_ids"]==["mira","hero"]
+
+    def apply(proposal):
+        return StateTransitionService.apply_with_outcome(w,state,
+            StateDelta(time_advance_minutes=0,events=[WorldEventProposal.model_validate(proposal)]),
+            state.turn_index+1)
+
+    bad={**candidate,"summary":"伪造的资金和股权结算"}
+    rejected=apply(bad)
+    assert not any(e.id.endswith(candidate["id"]) for e in rejected.state.events)
+    assert any("组织情况报告" in warning for warning in rejected.warnings)
+    bad={**candidate,"participant_character_ids":["worker","hero"],
+         "known_by_character_ids":["worker","hero"]}
+    rejected=apply(bad)
+    assert not any(e.id.endswith(candidate["id"]) for e in rejected.state.events)
+
+    result=apply(candidate)
+    assert result.status=="accepted",result.warnings
+    report,=[e for e in result.state.events if e.id.endswith(candidate["id"])]
+    assert report.summary==candidate["summary"]
+    assert report.caused_by_event_ids==[source.id]
+    assert set(report.known_by_character_ids)=={"hero","mira"}
+    assert next(e for e in result.state.events if e.id==source.id)==source
+    assert not lifecycle_report_candidates(w,result.state,retained_event_semantics(w,result.state))
+    # Presence is a prerequisite, not a remote disclosure capability.
+    distant=state.model_copy(deep=True)
+    distant.npc_presence=[p for p in distant.npc_presence if p.character_id!="mira"]
+    assert not lifecycle_report_candidates(w,distant,retained_event_semantics(w,distant))
