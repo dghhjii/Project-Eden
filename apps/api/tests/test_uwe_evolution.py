@@ -149,3 +149,44 @@ def test_real_http_population_knowledge_credit(offline,monkeypatch,saved):
     assert cash(out,"guild")==cash(s,"guild")+10
     if saved:
         assert get_session(sid)["world_state"]==out
+
+
+def regional_world(*, connected=True):
+    from app.schemas import WorldLocation
+    from app.services.state_engine import create_initial_world_state
+    from test_ame_market import definition
+    source=society(household_need_bp=5000,cohorts=[{"id":"people","initial":100}])
+    w,_=case(base(demand=0,background={"production":0},society=source))
+    w.world_bible.locations.append(WorldLocation(id="uwe-remote",name="远方地区",description="Synthetic migration target"))
+    if connected:
+        next(l for l in w.world_bible.locations if l.id==source["region_id"]).connections=["uwe-remote"]
+    w.world_bible.entities[0].components[ame.CONFIG].data["society"]["migrations"]=[
+        {"destination":"remote","cohort":"people","rate_bp":5000}]
+    remote=society(region_id="uwe-remote",household_need_bp=5000,
+                   cohorts=[{"id":"people","initial":20}])
+    w.world_bible.entities.append(definition(base(demand=0,background={"production":50},society=remote),"remote"))
+    return w,create_initial_world_state(w,OPENING)
+
+
+def test_regional_migration_uses_previous_shortage_and_paired_receipts():
+    w,s=regional_world()
+    s=advance(w,s)
+    assert pool(w,s).society.populations["people"]==100
+    out=advance(w,s)
+    e,m,_,fp=ame.configurations(w)["remote"]
+    local,remote=pool(w,out),ame._pool(out,e,m,fp)
+    assert (local.society.populations["people"],remote.society.populations["people"])==(50,70)
+    assert local.last.evolution.outbound=={"remote":{"people":50}}
+    assert remote.last.evolution.inbound=={"local":{"people":50}}
+    assert remote.last.household_used==35
+    assert sum(local.society.populations.values())+sum(remote.society.populations.values())==120
+    forged=out.model_copy(deep=True)
+    row=next(r for r in forged.entity_states if r.ref.id=="remote")
+    row.components[ame.STATE].data["last"]["evolution"]["inbound"]["local"]["people"]=51
+    with pytest.raises(ValueError):
+        ame.validate_continuation(w,s,forged)
+
+
+def test_migration_requires_actual_map_connection():
+    with pytest.raises(ValueError):
+        regional_world(connected=False)
