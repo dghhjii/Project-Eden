@@ -1213,7 +1213,9 @@ def mandate(**kw):
 @pytest.mark.parametrize("genre",["古代朝堂","现代企业","修仙宗门"])
 def test_collective_pressure_is_actual_smoothed_and_subjective_evidence_is_bounded(genre):
     from test_oae_operations import primary
-    policy=society(social_mandates=[mandate(observers={"worker":-1000,"hero":1000})])
+    # Isolate sustained pressure from the separate mobility consumer.
+    policy=society(cohorts=[{"id":"owners","initial":80},{"id":"workers","initial":20}],
+        social_mandates=[mandate(observers={"worker":-1000,"hero":1000})])
     w,s=case(base(demand=0,background={"production":0},society=policy),genre)
     assert ame.social_observations(w,s,"worker","guild")==[]
     s=advance(w,s)
