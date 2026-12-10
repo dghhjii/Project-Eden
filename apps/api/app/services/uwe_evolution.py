@@ -48,6 +48,22 @@ class Knowledge(DomainModel):
         return self
 
 
+class ResearchProject(Knowledge):
+    key: StrictStr = Field(pattern=r"^[A-Za-z0-9_-]{1,32}$")
+    prerequisites: list[StrictStr] = Field(default_factory=list,max_length=4)
+    source_market: None = None
+
+
+class ResearchCursor(DomainModel):
+    materials: StrictInt = Field(default=0,ge=0,le=10**9)
+    mastered_turn: StrictInt|None = Field(default=None,ge=1)
+
+
+class ResearchSpend(DomainModel):
+    materials: StrictInt=Field(ge=1,le=10**9)
+    cash: StrictInt=Field(default=0,ge=0,le=10**8)
+
+
 class MigrationRoute(DomainModel):
     destination: StrictStr = Field(min_length=1, max_length=64)
     cohort: StrictStr = Field(pattern=r"^[A-Za-z0-9_-]{1,32}$")
@@ -108,6 +124,7 @@ class Society(DomainModel):
     # Integer quantity of household goods per population quantum, in bp.
     household_need_bp: StrictInt = Field(ge=1, le=BP)
     knowledge: Knowledge | None = None
+    projects: list[ResearchProject] = Field(default_factory=list,max_length=4)
     migrations: list[MigrationRoute] = Field(default_factory=list, max_length=4)
     ration: RationPolicy | None = None
     natural: NaturalResource | None = None
@@ -119,6 +136,18 @@ class Society(DomainModel):
     @model_validator(mode="after")
     def bounds(self):
         ids = {g.id for g in self.cohorts}
+        project_keys={p.key for p in self.projects}
+        if len(project_keys)!=len(self.projects) or self.knowledge and self.knowledge.key in project_keys:
+            raise ValueError("duplicate knowledge identity")
+        resolved={self.knowledge.key} if self.knowledge and self.knowledge.key else set()
+        remaining={p.key:p for p in self.projects}
+        while remaining:
+            ready=[key for key,p in remaining.items() if set(p.prerequisites)<=resolved]
+            if not ready:
+                raise ValueError("cyclic or unknown local research prerequisite")
+            for key in ready:
+                resolved.add(key)
+                del remaining[key]
         holders=[g.holder_faction for g in self.cohorts if g.holder_faction is not None]
         merging={g.id for g in self.cohorts if g.merge_target is not None}
         incomes=[g.income_faction for g in self.cohorts if g.income_faction]
@@ -148,6 +177,7 @@ class Society(DomainModel):
 class SocietyState(DomainModel):
     populations: dict[StrictStr, StrictInt] = Field(max_length=8)
     research_materials: StrictInt = Field(default=0, ge=0, le=10**9)
+    projects: dict[StrictStr,ResearchCursor]=Field(default_factory=dict,max_length=4)
     natural_stock: StrictInt | None = Field(default=None,ge=0,le=10**9)
     development_stages: StrictInt = Field(default=0,ge=0,le=16)
     mastered_turn: StrictInt | None = Field(default=None,ge=1)
@@ -159,6 +189,7 @@ class EvolutionReceipt(DomainModel):
     opening: SocietyState
     household_need: StrictInt = Field(ge=0, le=10**9)
     research_used: StrictInt = Field(default=0, ge=0, le=10**9)
+    project_spending: dict[StrictStr,ResearchSpend]=Field(default_factory=dict,max_length=4)
     source_ready: StrictBool = True
     natural_regenerated: StrictInt = Field(default=0,ge=0,le=10**9)
     natural_extracted: StrictInt = Field(default=0,ge=0,le=10**9)
@@ -189,6 +220,7 @@ def capacity(policy):
 def initial(policy):
     return SocietyState(populations={g.id:g.initial-sum(m.origin=="reserved" and m.cohort==g.id for m in policy.named_members) for g in policy.cohorts},
         natural_stock=policy.natural.initial_stock if policy.natural else None,
+        projects={p.key:ResearchCursor() for p in policy.projects},
         named_stages={m.actor:{"native":"unobserved","birth":"unborn","reserved":"reserved"}[m.origin] for m in policy.named_members})
 
 
@@ -201,6 +233,10 @@ def validate(policy, cursor):
             or any(not 0 <= n <= MAX_POPULATION for n in cursor.populations.values())
             or sum(cursor.populations.values()) > capacity(policy)
             or set(cursor.named_stages)!={m.actor for m in policy.named_members}
+            or set(cursor.projects)!={p.key for p in policy.projects}
+            or any(cursor.projects[p.key].materials>p.materials_required or
+                   (cursor.projects[p.key].mastered_turn is not None)!=(cursor.projects[p.key].materials==p.materials_required)
+                   for p in policy.projects)
             or cursor.income and set(cursor.income)!={g.id for g in policy.cohorts if g.income_faction}
             or any(not 0<=n<=10**9 for n in cursor.income.values())
             or any(cursor.named_stages[m.actor] in {"unobserved","unborn","reserved"} and cursor.named_stages[m.actor]!={"native":"unobserved","birth":"unborn","reserved":"reserved"}[m.origin] for m in policy.named_members)
@@ -231,6 +267,7 @@ def productivity(policy, cursor, employment_bp=BP):
     validate(policy, cursor)
     k = policy.knowledge
     bonus=(k.yield_bonus_bp if k and cursor.research_materials == k.materials_required else 0)
+    bonus+=min(BP,sum(p.yield_bonus_bp for p in policy.projects if cursor.projects[p.key].mastered_turn is not None))
     d=policy.development
     if d:
         bonus+=d.yield_bonus_bp*cursor.development_stages//d.stages
@@ -259,6 +296,40 @@ def research_budget(policy, cursor, available, *, source_ready=True):
     if not source_ready and (k is None or k.source_market is None):
         raise ValueError("unbound technology source")
     return min(available, k.material_per_period, k.materials_required - cursor.research_materials) if k and source_ready else 0
+
+
+def knowledge_definition(policy,key):
+    if policy is None:
+        return None
+    if policy.knowledge and policy.knowledge.key==key:
+        return policy.knowledge
+    return next((p for p in policy.projects if p.key==key),None)
+
+
+def project_budget(policy,cursor,project,available):
+    validate(policy,cursor)
+    mastered={key for key,p in cursor.projects.items() if p.mastered_turn is not None}
+    if policy.knowledge and cursor.mastered_turn is not None:
+        mastered.add(policy.knowledge.key)
+    if not set(project.prerequisites)<=mastered:
+        return 0
+    return min(available,project.material_per_period,project.materials_required-cursor.projects[project.key].materials)
+
+
+def apply_projects(policy,cursor,spending,turn):
+    if not set(spending)<={p.key for p in policy.projects}:
+        raise ValueError("unreviewed research project")
+    result=dict(cursor.projects)
+    for p in policy.projects:
+        if p.key not in spending:
+            continue
+        v=spending[p.key]
+        if (v.materials>project_budget(policy,cursor,p,10**9) or v.cash!=p.cash_per_period
+                or turn is None or turn<1):
+            raise ValueError("invalid research expenditure")
+        amount=result[p.key].materials+v.materials
+        result[p.key]=ResearchCursor(materials=amount,mastered_turn=turn if amount==p.materials_required else None)
+    return result
 
 
 def migrate(policy, cursor, inbound, outbound):
@@ -341,11 +412,13 @@ def ration_distribution(policy,cursor,consumed,units,issued):
 
 def evolve(policy, cursor, *, consumed, research_used, inbound=None, outbound=None, source_ready=True,
            rights_units=None,rights_issued=0,harvest_potential=0,investment_cash=0,investment_materials=0,
-           turn_index=None,named_stages=None,research_cash=0,income=None):
+           turn_index=None,named_stages=None,research_cash=0,income=None,project_spending=None):
     """Simultaneous bounded flows: population conserved except births/deaths."""
     inbound={} if inbound is None else inbound
     outbound={} if outbound is None else outbound
     opening=cursor
+    project_spending={} if project_spending is None else project_spending
+    projects=apply_projects(policy,cursor,project_spending,turn_index)
     _,regenerated,extracted=extraction(policy,cursor,harvest_potential)
     d=policy.development
     if (investment_cash or investment_materials) and (not d or cursor.development_stages>=d.stages
@@ -415,7 +488,7 @@ def evolve(policy, cursor, *, consumed, research_used, inbound=None, outbound=No
             raise ValueError("future knowledge mastery")
         if policy.knowledge and progress==policy.knowledge.materials_required and mastered is None:
             mastered=turn_index
-    result = SocietyState(populations=closing, research_materials=progress,
+    result = SocietyState(populations=closing, research_materials=progress,projects=projects,
         natural_stock=cursor.natural_stock+regenerated-extracted if policy.natural else None,
         development_stages=cursor.development_stages+int(bool(investment_cash)),mastered_turn=mastered,named_stages=named_stages,income=income)
     validate(policy, result)
@@ -425,7 +498,7 @@ def evolve(policy, cursor, *, consumed, research_used, inbound=None, outbound=No
         rights_units=rights_units,rights_issued=rights_issued,rations=rations,
         natural_regenerated=regenerated,natural_extracted=extracted,
         investment_cash=investment_cash,investment_materials=investment_materials,
-        activated=activated,retired=retired,merged=merged,named_stages=named_stages,research_cash=research_cash,income=income)
+        activated=activated,retired=retired,merged=merged,named_stages=named_stages,research_cash=research_cash,income=income,project_spending=project_spending)
     return result, receipt
 
 
