@@ -11,6 +11,14 @@ from app.services.completion_port import (
 )
 
 
+def primary_timeout_seconds() -> float:
+    try:
+        value=float(os.getenv("LLM_TIMEOUT_SECONDS", "240"))
+    except (TypeError, ValueError):
+        return 240.0
+    return value if 10 <= value <= 600 else 240.0
+
+
 class OpenAICompatibleClient:
     """Small server-side adapter for Chat Completions-compatible gateways."""
 
@@ -35,7 +43,7 @@ class OpenAICompatibleClient:
 
         request = prepare_completion(messages, max_tokens)
         path = self.chat_path if self.chat_path.startswith("/") else "/" + self.chat_path
-        async with httpx.AsyncClient(timeout=httpx.Timeout(60.0)) as client:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(primary_timeout_seconds())) as client:
             request_body: dict[str, Any] = {
                 "model": self.model,
                 "messages": request.messages,

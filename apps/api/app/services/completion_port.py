@@ -67,6 +67,8 @@ def parse_completion_response(payload: object, configured_model: str) -> ModelRe
     choices = payload.get("choices")
     if not isinstance(choices, list) or not choices or not isinstance(choices[0], dict):
         raise invalid("Model gateway returned no choices")
+    if choices[0].get("finish_reason") == "length":
+        raise invalid("Model gateway truncated output at token limit")
     message = choices[0].get("message")
     if not isinstance(message, dict):
         raise invalid("Model gateway returned invalid message")

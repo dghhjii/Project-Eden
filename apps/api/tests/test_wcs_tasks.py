@@ -380,3 +380,27 @@ def test_f10_intent_prompt_explicitly_distinguishes_no_source_from_player_intent
     assert body["example"]["extraction"]=={"schema_version":1,"reports":[]}
     assert "不是原文证据" in messages[0]["content"]
     assert "不得输出额外字段" in messages[0]["content"]
+
+
+def test_f10_truncated_completion_keeps_reported_usage_without_accepting_product(fake,monkeypatch):
+    from app.services.completion_port import CompletionResponseError,parse_completion_response
+    client,calls,_=fake
+    with pytest.raises(CompletionResponseError) as caught:
+        parse_completion_response({"choices":[{"finish_reason":"length","message":{"content":"partial"}}],
+            "usage":{"prompt_tokens":80,"completion_tokens":8192}},"synthetic-wcs")
+    assert caught.value.usage["completion_tokens"]==8192
+    class Port:
+        configured=True
+        model="synthetic-wcs"
+        async def complete(self,messages,*,max_tokens):
+            assert max_tokens==8192
+            raise CompletionResponseError("truncated",model=self.model,usage={"prompt_tokens":80,"completion_tokens":8192})
+    monkeypatch.setattr(wcs,"OpenAICompatibleClient",Port)
+    result=start(client)
+    charge=result["budget"]["charges"][0]
+    assert result["status"]=="failed"
+    assert result["stages"][0]["product"] is None
+    assert charge["source"]=="reported_usage" and charge["output_tokens"]==8192
+    assert charge["output_ceiling"]==8192
+    assert result["budget"]["reserved_usd"]==0
+    assert result["budget"]["charged_usd"]>0

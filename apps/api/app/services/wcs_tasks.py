@@ -21,6 +21,7 @@ from app.services.budget_manager import load_budget_config, ProviderPricing
 from app.services.compilation_source import build_compilation_source_input
 from app.services.entity_extraction import bind_extraction, ExtractionProposal
 from app.services.llm_client import OpenAICompatibleClient, parse_json_content
+from app.services.completion_port import CompletionResponseError
 
 LIMIT=50_000_000  # 10^-8 USD units; exact integer accounting
 AUDIT_RESERVE=8_000_000
@@ -28,7 +29,7 @@ STAGES=("意图与证据","世界基础","地理地点","组织经济","人物�
 INSTANCE=uuid.uuid4().hex
 MAX_TASKS=128
 MAX_ACTIVE=8
-MAX_OUTPUT_TOKENS=4096
+MAX_OUTPUT_TOKENS=8192
 
 
 class TaskConflict(ValueError):
@@ -321,6 +322,7 @@ async def run_stage(task_id,generation,stage):
         _log(t,"started",stage)
         _write(db,t)
     result=None
+    received_usage=None
     product=None
     error=None
     try:
@@ -341,6 +343,10 @@ async def run_stage(task_id,generation,stage):
                 probe=t.model_copy(deep=True)
                 probe.products["7"]=product
                 pipeline.candidate(probe)
+    except CompletionResponseError as failure:
+        received_usage=failure.usage
+        product=None
+        error=f"第 {stage} 阶段模型响应不完整或为空；已保留实际用量，未生成默认世界。"
     except (Exception, asyncio.CancelledError):
         # Raw provider exceptions may include private source content or secrets.
         product=None
@@ -353,7 +359,7 @@ async def run_stage(task_id,generation,stage):
         if t.status!="running" or len(t.charges)!=stage or t.charges[-1].stage!=stage:
             return False
         c=t.charges[-1]
-        counts=_counts(result.usage) if result is not None else None
+        counts=_counts(result.usage if result is not None else received_usage)
         if counts is None:
             c.source="conservative_reserve"
             c.charged=c.reserved
