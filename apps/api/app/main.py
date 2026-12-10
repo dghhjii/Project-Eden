@@ -965,8 +965,10 @@ def get_player_portrait_image(session_id: str, character_id: str, portrait_id: s
         "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"})
 
 
-def _load_session_or_conflict(session_id: str):
+def _load_session_or_conflict(session_id: str, *, recent_scene_history: bool = False):
     try:
+        if recent_scene_history:
+            return get_session(session_id, include_recent_scene_history=True)
         return get_session(session_id)
     except ValueError:
         raise HTTPException(
@@ -1018,7 +1020,7 @@ async def create_session_turn_endpoint(
 async def _create_session_turn(session_id, request):
     potential_preview = (request.structured_action is None and not request.player_action.strip().startswith("机制 ")
                          and _explicit_recipe_request(request.player_action))
-    session = (get_session(session_id, read_only=True) if potential_preview else _load_session_or_conflict(session_id))
+    session = (get_session(session_id, read_only=True) if potential_preview else _load_session_or_conflict(session_id, recent_scene_history=True))
     if session is None:
         raise HTTPException(status_code=404, detail="存档不存在或已被删除。")
     if potential_preview:
@@ -1047,7 +1049,7 @@ async def _create_session_turn(session_id, request):
                 recipe_proposal=issue_recipe_offer(session["world"], session["world_state"], route.recipe_proposal,
                                                    scope=_saved_option_scope(session_id, session)),
                 session_id=session_id, turn_index=session["turn_count"])
-        session = _load_session_or_conflict(session_id)
+        session = _load_session_or_conflict(session_id, recent_scene_history=True)
         if session is None:
             raise HTTPException(status_code=404, detail="存档不存在。")
     pending_runtime, pending_journal = load_pending(session_id, session)
@@ -1105,6 +1107,7 @@ async def _create_session_turn(session_id, request):
         director_preference=request.director_preference,
         director_style=request.director_style,
     )
+    game_request._accepted_scene_history = tuple(session.get("recent_scene_history", ()))
     try:
         candidate = await coordinate_turn(
             game_request,
