@@ -634,3 +634,15 @@ async function slotRequest(path:string,method:"POST"|"PATCH",body:object){
 }
 export function renameSavedSession(id:string,title:string){return slotRequest("/api/sessions/"+encodeURIComponent(id)+"/title","PATCH",{title});}
 export function snapshotSavedSession(id:string,title:string,revision:number){return slotRequest("/api/sessions/"+encodeURIComponent(id)+"/snapshot","POST",{title,expected_revision:revision});}
+
+
+export interface UiRoster {revision:number;all_information:boolean;characters:import("../types").CharacterProfile[];locations:import("../types").WorldLocation[]}
+export async function requestUiRoster(world:WorldDefinition,state:WorldState|null,sessionId:string|null,all:boolean,signal:AbortSignal):Promise<UiRoster>{
+ if(!USE_LOCAL_API)throw new Error("本机服务未启用。");
+ const path=(sessionId?"/api/sessions/"+encodeURIComponent(sessionId)+"/ui-roster":"/api/game/ui-roster")+"?all_information="+String(all);
+ const res=await fetch(apiUrl(path),sessionId?{signal}:{signal,method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({world,world_state:state??undefined})});
+ if(!res.ok)throw new Error("运行时人物目录不可用。");
+ const data=await res.json() as UiRoster;
+ if(data.all_information!==all||!Number.isSafeInteger(data.revision)||!Array.isArray(data.characters)||!Array.isArray(data.locations))throw new Error("运行时目录无效。");
+ return data;
+}

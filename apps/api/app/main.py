@@ -648,6 +648,27 @@ def saved_ui_actions(session_id: str, all_information: bool = False):
         raise HTTPException(status_code=409,detail="当前行动菜单不可用。") from None
 
 
+@app.post("/api/game/ui-roster")
+def ephemeral_ui_roster(request: ActionOptionsRequest, all_information: bool = False):
+    from app.services.ui_roster import project
+    try:
+        return project(request.world,_ephemeral_snapshot(request.world,request.world_state),all_information=all_information)
+    except (ValueError,TypeError,KeyError,StopIteration):
+        raise HTTPException(status_code=409,detail="运行时目录不可用。") from None
+
+
+@app.get("/api/sessions/{session_id}/ui-roster")
+def saved_ui_roster(session_id: str, all_information: bool = False):
+    from app.services.ui_roster import project
+    session=get_session(session_id,read_only=True)
+    if session is None:
+        raise HTTPException(status_code=404,detail="存档不存在。")
+    try:
+        return project(session["world"],session["world_state"],all_information=all_information)
+    except (ValueError,TypeError,KeyError,StopIteration):
+        raise HTTPException(status_code=409,detail="运行时目录不可用。") from None
+
+
 @app.post("/api/game/ui-information")
 def ephemeral_ui_information(request: ActionOptionsRequest, all_information: bool = False, evolution: bool = False, characters: bool = False, processes: bool = False, settlements: bool = False):
     from app.services.ui_information import project

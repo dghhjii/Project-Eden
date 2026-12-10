@@ -16,14 +16,15 @@ function Rows({items}:{items:{label:string;value:string|number|boolean}[]}){
 }
 function Groups({groups,expandFirst=true}:{groups:UiInformationGroup[];expandFirst?:boolean}){const [query,setQuery]=useState("");const [limit,setLimit]=useState(24);const filtered=groups.filter(g=>!query.trim()||g.title.includes(query.trim())||g.rows.some(r=>r.label.includes(query.trim())||r.value.includes(query.trim())));return groups.length?<><label className="ui-group-search">查找记录<input aria-label="查找当前记录" value={query} onChange={e=>{setQuery(e.target.value);setLimit(24)}}/></label><small>当前显示 {Math.min(filtered.length,limit)}/{filtered.length} 条</small>{filtered.slice(0,limit).map((g,i)=><details className="ui-info-card" key={g.id+":"+i} open={expandFirst&&i<4}><summary>{g.title}</summary><Rows items={g.rows}/></details>)}{filtered.length>limit&&<button type="button" onClick={()=>setLimit(n=>n+24)}>显示更多记录</button>}</>:<p className="ui-muted">没有当前可见的记录。</p>;}
 const taskStatuses:Record<string,string>={open:"待开始",in_progress:"进行中",blocked:"受阻",completed:"已完成",cancelled:"已取消",active:"进行中",suspended:"暂缓",failed:"未达成"};
-export function InformationPanel({world,state,sessionId,online,apiState,tab,all}:{world:WorldDefinition;state:WorldState|null;sessionId:string|null;online:boolean;apiState:WorldState|null;tab:InformationTab;all:boolean}){
+export function InformationPanel({world:apiWorld,displayWorld,state,sessionId,online,apiState,tab,all}:{world:WorldDefinition;displayWorld?:WorldDefinition;state:WorldState|null;sessionId:string|null;online:boolean;apiState:WorldState|null;tab:InformationTab;all:boolean}){
+  const world=displayWorld??apiWorld;
   const [remote,setRemote]=useState<{world:WorldDefinition;state:WorldState|null;sessionId:string|null;all:boolean;data:UiInformationResponse}|null>(null);
   const [notice,setNotice]=useState("");
   const needs=tab==="organizations"||tab==="economy"||tab==="resources"||tab==="player"||tab==="world"||tab==="characters"||tab==="tasks"||tab==="settlements";
   useEffect(()=>{if(!needs||!online)return;const ctl=new AbortController();setNotice("正在读取本机制度记录……");setRemote(null);
-    void requestUiInformation(world,apiState,sessionId,all,ctl.signal,tab==="world",tab==="characters",tab==="tasks",tab==="settlements"||tab==="tasks").then(data=>{if(ctl.signal.aborted)return;if(data.revision!==(state?.turn_index??0)){setNotice("状态版本已变化，请重新打开面板。");return;}setRemote({world,state,sessionId,all,data});setNotice("");}).catch(()=>{if(!ctl.signal.aborted)setNotice("本机制度记录不可用。");});
-    return()=>ctl.abort();},[needs,online,world,state,sessionId,apiState,all,tab]);
-  const data=remote&&remote.world===world&&remote.state===state&&remote.sessionId===sessionId&&remote.all===all?remote.data:null;
+    void requestUiInformation(apiWorld,apiState,sessionId,all,ctl.signal,tab==="world",tab==="characters",tab==="tasks",tab==="settlements"||tab==="tasks").then(data=>{if(ctl.signal.aborted)return;if(data.revision!==(state?.turn_index??0)){setNotice("状态版本已变化，请重新打开面板。");return;}setRemote({world:apiWorld,state,sessionId,all,data});setNotice("");}).catch(()=>{if(!ctl.signal.aborted)setNotice("本机制度记录不可用。");});
+    return()=>ctl.abort();},[needs,online,apiWorld,state,sessionId,apiState,all,tab]);
+  const data=remote&&remote.world===apiWorld&&remote.state===state&&remote.sessionId===sessionId&&remote.all===all?remote.data:null;
   const attrs=ownAttributes(world,state),people=visibleCharacters(world,state,all),tasks=visibleTasks(world,state,all),player=visiblePlayerId(world);
   const visibleIds=new Set(people.map(c=>c.id));if(player)visibleIds.add(player);
   const names=(id:string)=>visibleIds.has(id)?world.world_bible.characters.find(c=>c.id===id)?.name??id:"未获知人物";

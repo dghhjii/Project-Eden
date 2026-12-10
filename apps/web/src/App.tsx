@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import { DisplaySettings, RevealText, useUiPreferences, type UiPreferences } from "./components/UiPreferences";
 import { visualTheme } from "./lib/backgroundLibrary";
 import { SceneStage } from "./components/SceneStage";
@@ -12,8 +12,10 @@ import { requestMechanismDesign, type MechanismDesign, type MechanismPresentatio
 import { InformationPanel, informationTabs, type InformationTab } from "./components/InformationPanel";
 import { WorkspaceNavigation, workspaceTab } from "./components/WorkspaceNavigation";
 import { PlayableActions } from "./components/PlayableActions";
+import {repeatableRule,type SequencePlan} from "./lib/uiRuleDetails";
+import {requestUiRoster,type UiRoster} from "./lib/worldClient";
 import { TurnReceipt, type Receipt } from "./components/TurnReceipt";
-import { ownAttributes, eventProjection, visibleCharacters, visibleEvents } from "./lib/uiInformation";
+import { ownAttributes, eventProjection, visibleCharacters, visibleEvents, visiblePlayerId as visibleCharactersPlayerId } from "./lib/uiInformation";
 import { MessageCenter, DialogueHistory, SceneInteraction, playerContacts } from "./components/StoryTools";
 import { SaveSlotControls, HelpPanel, type SlotOperation } from "./components/SaveSlotControls";
 import { renameSavedSession, snapshotSavedSession, type DialogueHistoryEntry } from "./lib/worldClient";
@@ -41,10 +43,10 @@ export default function App() {
   const [error, setError] = useState("");
   const [compiling, setCompiling] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [waitSequence,setWaitSequence]=useState<{minutes:number;remaining:number;total:number;completed:number}|null>(null);
+  const [waitSequence,setWaitSequence]=useState<SequencePlan|null>(null);
   const waitSequenceRef=useRef<typeof waitSequence>(null);
   const [waitNotice,setWaitNotice]=useState("");
-  const stopSequence=(reason="已停止连续等待。当前已提交回合不会撤销。")=>{waitSequenceRef.current=null;setWaitSequence(null);setWaitNotice(reason);};
+  const stopSequence=(reason="已停止连续行动。当前已提交回合不会撤销。")=>{waitSequenceRef.current=null;setWaitSequence(null);setWaitNotice(reason);};
   const submittingRef = useRef(false);
   const pendingSavedTurnRef = useRef<PendingSavedTurn | null>(null);
   const [playerInput, setPlayerInput] = useState("");
@@ -102,6 +104,7 @@ export default function App() {
       if (controller.signal.aborted) return;
       if (result.revision !== worldState.turn_index) {
         setOptionNotice("存档状态已变化，请重新载入存档。");
+        if(waitSequenceRef.current?.rule)stopSequence("行动目录版本变化，连续规则行动已停止。");
         return;
       }
       setOptionPool({ world, state: worldState, sessionId, options: result.options,
@@ -109,7 +112,7 @@ export default function App() {
       setOptionNotice(result.options.length || result.cohort_promotions.length
         ? "" : "当前没有可信行动，可继续选择剧情或自由输入。");
     }).catch(() => {
-      if (!controller.signal.aborted) setOptionNotice("可信行动读取失败，可刷新重试。");
+      if (!controller.signal.aborted){setOptionNotice("可信行动读取失败，可刷新重试。");if(waitSequenceRef.current?.rule)stopSequence("无法刷新可信行动，连续规则行动已停止。");}
     });
     return () => controller.abort();
   }, [screen, world, worldState, sessionId, busy, optionRefresh, structuredRetry, ephemeralMode,cataloguePage]);
@@ -350,7 +353,7 @@ export default function App() {
   const submitAction = async (rawAction: string, option?: StructuredActionOption, fromSequence=false) => {
     const action = rawAction.trim();
     if (!world || !turn || !action || submittingRef.current) return;
-    if(waitSequenceRef.current&&!fromSequence){setError("连续等待正在运行，先停止后再执行其他行动。");return;}
+    if(waitSequenceRef.current&&!fromSequence){setError("连续行动正在运行，先停止后再执行其他行动。");return;}
     if (/^(机制|界面行动|组织|组织权限|组织治理|组织演化|组织关系|权益)(?: |$)/.test(action) && !sessionId && ephemeralMode==="offline") {
       setError("该行动必须由本机 API 验证，离线不会执行。");
       return;
@@ -433,6 +436,7 @@ export default function App() {
         });
       } else setRecipePanel(null);
       if (metadata.recipePreview) {
+        if(fromSequence)stopSequence("未形成接受回合，连续行动已停止。");
         // Preview is not a committed narrative turn. The returned authoritative
         // snapshot (including ephemeral usage projection) is already applied.
         setPlayerInput("");
@@ -456,10 +460,13 @@ export default function App() {
             const elapsed=((receivedState.day_index??1)-(worldState.day_index??1))*1440+(receivedState.minute_of_day??480)-(worldState.minute_of_day??480);
             const prior=new Set(worldState.events.map(e=>e.id));
             const important=visibleEvents(world,receivedState,false).find(e=>!prior.has(e.id)&&e.importance>=4);
-            if(elapsed!==plan.minutes||nextTurn.story_result||important){
-              stopSequence(important?"重要事件中断："+important.summary:nextTurn.story_result?"剧情结果已出现，连续等待已停止。":"实际时间与计划不一致，连续等待已停止。");
+            const ruleEvent=plan.rule?receivedState.events.find(e=>e.id==="turn-"+receivedState!.turn_index+"-rule-"+plan.rule!.id&&e.source_action_id===e.id&&!prior.has(e.id)&&e.actor_ref?.kind==="character"&&e.actor_ref.id===visibleCharactersPlayerId(world)):null;
+            const invalidRule=!!plan.rule&&(!ruleEvent||!ruleEvent.summary.includes("行动成功。")||receivedState.current_location_id!==worldState.current_location_id);
+            if(invalidRule){stopSequence("未确认规则成功或地点已改变，连续规则行动已停止。");}
+            else if(elapsed!==plan.minutes||nextTurn.story_result||important){
+              stopSequence(important?"重要事件中断："+important.summary:nextTurn.story_result?"剧情结果已出现，连续行动已停止。":"实际时间与计划不一致，连续行动已停止。");
             }else if(plan.remaining<=1){
-              stopSequence("连续等待完成，共 "+(plan.completed+1)+" 个实际接受回合。");
+              stopSequence((plan.rule?"连续规则行动":"连续等待")+"完成，共 "+(plan.completed+1)+" 个实际接受回合。");
             }else{
               const next={...plan,remaining:plan.remaining-1,completed:plan.completed+1};
               waitSequenceRef.current=next;setWaitSequence(next);
@@ -468,7 +475,7 @@ export default function App() {
         }
       }
     } catch (actionError) {
-      if(fromSequence)stopSequence("行动未确认，连续等待已停止。请核对提示；不会自动重试。");
+      if(fromSequence)stopSequence("行动未确认，连续行动已停止。请核对提示；不会自动重试。");
       if (sessionId && actionError instanceof SavedTurnRequestError && (actionError.reloadRequired || (option && actionError.status === 409))) {
         try {
           // A previous attempt committed, but its response was lost. Load the
@@ -518,14 +525,28 @@ export default function App() {
     const plan={minutes,remaining:count,total:count,completed:0};
     waitSequenceRef.current=plan;setWaitSequence(plan);setWaitNotice("");
   };
+  const startRuleSequence=(option:StructuredActionOption,count:number)=>{
+    if(!world||!worldState||!sessionId||busy||submittingRef.current||pendingSavedTurnRef.current||structuredRetry||waitSequenceRef.current||
+       !currentOptions?.includes(option)||option.selection.revision!==worldState.turn_index||!repeatableRule(world,option)||
+       !Number.isInteger(count)||count<2||count>24)return;
+    const plan:SequencePlan={minutes:option.minutes,remaining:count,total:count,completed:0,rule:{id:option.selection.action_id,label:option.label}};
+    waitSequenceRef.current=plan;setWaitSequence(plan);setWaitNotice("");
+  };
   useEffect(()=>{
-    if(!waitSequence||!waitSequenceRef.current||busy||screen!=="game"||!sessionId||!worldState)return;
+    if(!waitSequence||!waitSequenceRef.current||busy||screen!=="game"||!sessionId||!worldState||!world)return;
+    if(waitSequence.rule&&!currentOptions)return;
     const timer=window.setTimeout(()=>{
-      if(waitSequenceRef.current===waitSequence&&!submittingRef.current)
-        void submitAction("界面行动 "+worldState.turn_index+" 等待 "+waitSequence.minutes,undefined,true);
+      if(waitSequenceRef.current!==waitSequence||submittingRef.current)return;
+      if(waitSequence.rule){
+        const option=currentOptions?.find(o=>o.selection.action_id===waitSequence.rule!.id&&o.label===waitSequence.rule!.label&&o.selection.revision===worldState.turn_index);
+        if(!option||!repeatableRule(world,option)||option.minutes!==waitSequence.minutes){
+          stopSequence("当前规则不再具备执行资格或耗时已变化，连续规则行动已停止。");return;
+        }
+        void submitAction(option.label,option,true);
+      }else void submitAction("界面行动 "+worldState.turn_index+" 等待 "+waitSequence.minutes,undefined,true);
     },200);
     return()=>window.clearTimeout(timer);
-  },[waitSequence,busy,screen,sessionId,worldState]);
+  },[waitSequence,busy,screen,sessionId,worldState,currentOptions,world]);
   const designMechanism = async (action: "create"|"edit", key: string, text: string, presentation?: MechanismPresentation): Promise<MechanismDesign> => {
     if (!world || !worldState || submittingRef.current || waitSequenceRef.current || structuredRetry || ephemeralMode==="offline") {
       throw new Error("当前无法规划机制。");
@@ -608,7 +629,7 @@ export default function App() {
         sourceIndex={sourceIndex}
         turn={turn}
         dialogueHistory={dialogueHistory}
-        waitSequence={waitSequence} waitNotice={waitNotice} onStartSequence={startSequence} onStopSequence={()=>stopSequence()}
+        waitSequence={waitSequence} waitNotice={waitNotice} onStartSequence={startSequence} onStartRuleSequence={startRuleSequence} onStopSequence={()=>stopSequence()}
         saveTitle={savedSessions.find(s=>s.session_id===sessionId)?.title??world.title}
         manageSlot={manageSlot}
         busy={busy||!!waitSequence}
@@ -1644,7 +1665,7 @@ interface GameViewProps {
   sourceIndex: SourceIndexSummary | null;
   turn: StoryTurn;
   dialogueHistory:DialogueHistoryEntry[];
-  waitSequence:{minutes:number;remaining:number;total:number;completed:number}|null;waitNotice:string;onStartSequence:(minutes:number,count:number)=>void;onStopSequence:()=>void;
+  waitSequence:SequencePlan|null;waitNotice:string;onStartSequence:(minutes:number,count:number)=>void;onStartRuleSequence:(option:StructuredActionOption,count:number)=>void;onStopSequence:()=>void;
   saveTitle:string;
   manageSlot:SlotOperation;
   busy: boolean;
@@ -1686,7 +1707,20 @@ function GameView(props: GameViewProps) {
   const [target,setTarget]=useState("");
   const [hideInterface,setHideInterface]=useState(false);
   const [presenceOnly,setPresenceOnly]=useState(false);
-  const present=visibleCharacters(props.world,props.worldState,false).filter(c=>c.presence&&c.presence.location_id===props.worldState?.current_location_id);
+  const [runtimeRoster,setRuntimeRoster]=useState<{world:WorldDefinition;state:WorldState|null;sessionId:string|null;all:boolean;data:UiRoster}|null>(null);
+  const hasRuntime=!!props.worldState?.entity_states?.some(e=>"eden_npl3_spawn_state" in e.components)||
+    !!props.worldState?.npc_presence?.some(p=>!props.world.world_bible.characters.some(c=>c.id===p.character_id));
+  useEffect(()=>{
+    if(!hasRuntime||!props.mechanismOnline)return;
+    const ctl=new AbortController();
+    void requestUiRoster(props.world,props.mechanismApiState,props.sessionId,all,ctl.signal).then(data=>{
+      if(!ctl.signal.aborted&&data.revision===(props.worldState?.turn_index??0))setRuntimeRoster({world:props.world,state:props.worldState,sessionId:props.sessionId,all,data});
+    }).catch(()=>{if(!ctl.signal.aborted)setRuntimeRoster(null);});
+    return()=>ctl.abort();
+  },[hasRuntime,props.mechanismOnline,props.world,props.worldState,props.mechanismApiState,props.sessionId,all]);
+  const roster=runtimeRoster?.world===props.world&&runtimeRoster.state===props.worldState&&runtimeRoster.sessionId===props.sessionId&&runtimeRoster.all===all?runtimeRoster.data:null;
+  const displayWorld=useMemo(()=>roster?{...props.world,world_bible:{...props.world.world_bible,characters:[...props.world.world_bible.characters,...roster.characters],locations:[...props.world.world_bible.locations,...roster.locations]}}:props.world,[props.world,roster]);
+  const present=visibleCharacters(displayWorld,props.worldState,false).filter(c=>c.presence&&c.presence.location_id===props.worldState?.current_location_id);
   const orderedPresent=[...present].sort((a,b)=>Number(b.name===props.turn.speaker_name)-Number(a.name===props.turn.speaker_name)||Number(b.id===target)-Number(a.id===target)||a.id.localeCompare(b.id)).slice(0,5);
   const slots=["center","left","right","far_left","far_right"] as const;
   const actualScene=presenceOnly?{background_location_id:props.worldState?.current_location_id??null,mood:props.turn.scene?.mood??"serene" as const,transition:"cut" as const,characters:orderedPresent.map((p,i)=>({character_id:p.id,slot:slots[i],expression:"neutral" as const,emphasis:p.name===props.turn.speaker_name}))}:props.turn.scene;
@@ -1728,10 +1762,10 @@ function GameView(props: GameViewProps) {
   const ordinaryRetry = props.structuredRetry && !promotionRetry ? props.structuredRetry : null;
   const apiConfigured = import.meta.env.VITE_USE_LOCAL_API !== "false";
   const currentLocation = props.worldState?.current_location_id
-    ? props.world.world_bible.locations.find((location) => location.id === props.worldState?.current_location_id)
+    ? displayWorld.world_bible.locations.find((location) => location.id === props.worldState?.current_location_id)
     : undefined;
   const relationship = props.worldState?.relationships.find(
-    (item) => props.world.world_bible.characters.some((character) => character.id === item.character_id && character.name === props.turn.speaker_name)
+    (item) => displayWorld.world_bible.characters.some((character) => character.id === item.character_id && character.name === props.turn.speaker_name)
   );
   return (
     <main className={"game-page eden-game theme-"+visualTheme(props.world.world_bible.genre,props.world.world_bible.era)+(hideInterface?" ui-hide-interface":"")}>
@@ -1739,7 +1773,7 @@ function GameView(props: GameViewProps) {
         <div className="ui-scene">
         <SceneStage
           key={props.worldState?.turn_index ?? props.turn.chapter}
-          world={props.world}
+          world={displayWorld}
           scene={actualScene} presenceOnly={presenceOnly}
           speakerName={props.turn.speaker_name}
           previewPortraits={!props.sessionSaved}
@@ -1759,7 +1793,7 @@ function GameView(props: GameViewProps) {
           <button className="button-quiet" disabled={props.busy||props.preferenceLocked} onClick={()=>setSettingsOpen(true)}>游戏设置</button>
           {props.sessionSaved&&<button className="button-quiet" disabled={props.busy||props.preferenceLocked} onClick={()=>{setTab("saves");setPanelOpen(true)}}>存档管理</button>}
           {player && <button className="button-quiet" disabled={props.busy} onClick={()=>setEditingAppearance(true)}>玩家外貌</button>}
-          {props.waitSequence&&<div className="ui-sequence-status" role="status">连续等待 {props.waitSequence.completed}/{props.waitSequence.total}<button type="button" onClick={props.onStopSequence}>停止连续等待</button></div>}
+          {props.waitSequence&&<div className="ui-sequence-status" role="status">{props.waitSequence.rule?props.waitSequence.rule.label+" · 连续行动":"连续等待"} {props.waitSequence.completed}/{props.waitSequence.total}<button type="button" onClick={props.onStopSequence}>{props.waitSequence.rule?"停止连续规则行动":"停止连续等待"}</button></div>}
           <div className="game-status"><span className="status-dot" /> {props.sessionSaved ? "本机自动存档已开启" : apiConfigured ? "本地 AI 服务 · 未保存" : "本地剧情预览 · 未保存"}</div>
         </header>
         {editingAppearance && player && <AppearanceEditor key={appearanceScope} world={props.world}
@@ -1778,11 +1812,11 @@ function GameView(props: GameViewProps) {
           <div className="ui-panel-tools"><b>{tabs.find(x=>x.id===currentTab)?.label||"总览"}</b>{workspace&&<button type="button" onClick={returnStory}>返回剧情</button>}<button aria-label="全屏展开面板" onClick={()=>setPanelWide(!panelWide)}>{panelWide?"还原":"展开"}</button><button aria-label="关闭面板" onClick={()=>{if(workspace)returnStory();else setPanelOpen(false);setPanelWide(false)}}>×</button></div>
           <div className="world-state-location"><small>当前地点</small><b>{currentLocation?.name||"位置尚未明确"}</b></div>
           <div className="world-state-metrics"><div><small>世界时间</small><WorldClock worldState={props.worldState}/></div><div><small>已探索</small><b>{props.worldState?.explored_location_ids.length??0} 处</b></div><div><small>{all?"全部记录":"已知事件"}</small><b>{playerEvents.count}</b></div></div>
-          <InformationPanel world={props.world} state={props.worldState} sessionId={props.sessionId} online={props.mechanismOnline} apiState={props.mechanismApiState} tab={panelOpen?currentTab:"overview"} all={all}/>
-          {panelOpen&&(["actions","map","organizations","economy","resources","tasks","relationships"] as string[]).includes(currentTab)&&<PlayableActions key={currentTab+appearanceScope} world={props.world} state={props.worldState} apiState={props.mechanismApiState} sessionId={props.sessionId} online={props.mechanismOnline} all={all} busy={props.busy} locked={!!props.structuredRetry||props.preferenceLocked} options={[...props.options,...props.cohortPromotions]} onRefresh={props.onRefreshOptions} cataloguePage={props.cataloguePage} nextPage={props.nextCataloguePage} onCatalogue={props.onCatalogue} waitSequence={props.waitSequence} onStartSequence={props.onStartSequence} onContact={props.onMechanismContact} onAction={props.onAction} onStructured={props.onStructuredAction} tab={currentTab==="relationships"?"relations":currentTab as "actions"|"map"|"organizations"|"economy"|"resources"|"tasks"}/> }
+          <InformationPanel world={props.world} displayWorld={displayWorld} state={props.worldState} sessionId={props.sessionId} online={props.mechanismOnline} apiState={props.mechanismApiState} tab={panelOpen?currentTab:"overview"} all={all}/>
+          {panelOpen&&(["actions","map","organizations","economy","resources","tasks","relationships"] as string[]).includes(currentTab)&&<PlayableActions key={currentTab+appearanceScope} world={props.world} displayWorld={displayWorld} state={props.worldState} apiState={props.mechanismApiState} sessionId={props.sessionId} online={props.mechanismOnline} all={all} busy={props.busy} locked={!!props.structuredRetry||props.preferenceLocked} options={[...props.options,...props.cohortPromotions]} onRefresh={props.onRefreshOptions} cataloguePage={props.cataloguePage} nextPage={props.nextCataloguePage} onCatalogue={props.onCatalogue} waitSequence={props.waitSequence} onStartSequence={props.onStartSequence} onStartRuleSequence={props.onStartRuleSequence} onContact={props.onMechanismContact} onAction={props.onAction} onStructured={props.onStructuredAction} tab={currentTab==="relationships"?"relations":currentTab as "actions"|"map"|"organizations"|"economy"|"resources"|"tasks"}/> }
           {panelOpen&&currentTab==="messages"&&<MessageCenter key={appearanceScope} world={props.world} state={props.worldState} all={all}/>}
           {panelOpen&&currentTab==="history"&&<DialogueHistory key={appearanceScope} sessionId={props.sessionId} revision={props.worldState?.turn_index??0} snapshot={props.worldState} local={props.dialogueHistory} busy={props.busy} current={props.turn}/>}
-          {panelOpen&&currentTab==="interactions"&&<SceneInteraction world={props.world} state={props.worldState} selected={target} onSelect={setTarget} options={props.options} disabled={props.busy||props.preferenceLocked||!!props.structuredRetry} onDraft={props.setPlayerInput} onStructured={props.onStructuredAction} onMap={()=>{setTab("map");setPanelOpen(true)}}/>}
+          {panelOpen&&currentTab==="interactions"&&<SceneInteraction world={displayWorld} state={props.worldState} selected={target} onSelect={setTarget} options={props.options} disabled={props.busy||props.preferenceLocked||!!props.structuredRetry} onDraft={props.setPlayerInput} onStructured={props.onStructuredAction} onMap={()=>{setTab("map");setPanelOpen(true)}}/>}
           {panelOpen&&currentTab==="saves"&&(props.sessionId&&props.worldState?<SaveSlotControls key={appearanceScope} id={props.sessionId} title={props.saveTitle} revision={props.worldState.turn_index} disabled={props.busy||props.preferenceLocked||!!props.structuredRetry} manage={props.manageSlot}/>:<p>临时故事不提供独立存档，请从已审核世界创建正式存档。</p>)}
           {panelOpen&&currentTab==="help"&&<HelpPanel/>}
           {currentTab==="overview"&&relationship&&<div className="world-state-relationship"><small>{props.turn.speaker_name} · 人物关系</small><b>{relationship.label||"关系变化中"} · {relationship.score>0?"+":""}{relationship.score}</b></div>}
@@ -1806,7 +1840,7 @@ function GameView(props: GameViewProps) {
                 <b>{props.turn.story_result.title}</b>
               </div>
             )}
-            {props.lastReceipt&&<TurnReceipt receipt={props.lastReceipt} all={all}/>}
+            {props.lastReceipt&&<TurnReceipt receipt={displayWorld===props.world?props.lastReceipt:{...props.lastReceipt,world:displayWorld}} all={all}/>}
             {(contacts.length>0||major.length>0)&&<button type="button" className="ui-contact-notice" onClick={()=>{setTab(contacts.length?"interactions":"messages");setPanelOpen(true)}}>{contacts.length?"人物动态："+contacts[0].summary:"重要事件："+major[0].event.summary}</button>}
             <div className="ui-story-buttons"><button type="button" onClick={()=>selectTab("map")}>移动</button><button type="button" onClick={()=>selectTab("actions")}>行动与等待</button><button type="button" onClick={()=>{setTab("history");setPanelOpen(true)}}>查看对白历史</button><button type="button" onClick={()=>{setTab("interactions");setPanelOpen(true)}}>在场人物（{present.length}）</button></div>
             <div className="narration-label"><span /> 旁白</div>

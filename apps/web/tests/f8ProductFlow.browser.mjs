@@ -243,6 +243,20 @@ test("F8 live browser: import, review, play, feedback, save and restore", { time
     assert.ok(count===1||count===2);
     assert.equal((afterSequence.world_state.day_index-seventh.world_state.day_index)*1440+afterSequence.world_state.minute_of_day-seventh.world_state.minute_of_day,count*5);
     assert.equal((await read("/api/sessions/"+copy.session_id)).turn_count,6);
+    await page.locator(".ui-playable").getByRole("button",{name:/检查库存/}).click();
+    await page.getByLabel("连续规则行动次数").fill("2");
+    const selections=[];
+    const observe=request=>{if(request.url().endsWith(sessionPath+"/turns")&&request.method()==="POST")selections.push(request.postDataJSON().structured_action);};
+    page.on("request",observe);
+    await page.getByRole("button",{name:"开始连续规则行动",exact:true}).click();
+    await page.getByText(/连续规则行动完成，共 2 个实际接受回合|重要事件中断：|剧情结果已出现，连续行动已停止/).waitFor({timeout:30000});
+    page.off("request",observe);
+    const afterRules=await read(sessionPath);
+    assert.ok(selections.length===1||selections.length===2);
+    assert.equal(afterRules.turn_count-afterSequence.turn_count,selections.length);
+    assert.equal(selections[0].revision,afterSequence.turn_count);
+    if(selections.length===2){assert.equal(selections[1].revision,selections[0].revision+1);assert.notEqual(selections[1].option_id,selections[0].option_id);}
+    assert.equal((await read("/api/sessions/"+copy.session_id)).turn_count,6);
   } catch (error) {
     throw new Error("Live F8 browser flow failed: " + error.stack + "\nBackend output:\n" + output);
   } finally {

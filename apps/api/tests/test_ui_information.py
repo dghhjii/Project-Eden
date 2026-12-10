@@ -147,3 +147,23 @@ def test_settlement_projection_visibility_identity_and_scope():
     with pytest.raises(ValueError,match="scope mismatch"):
         settlements(world,accepted,"lyra",False,("saved","different"))
     assert accepted.model_dump(mode="json")==before
+
+
+def test_runtime_roster_only_returns_activated_visible_profiles():
+    from app.services.ui_roster import project as roster
+    from test_npl3_spawn import case,config,ID,LOC
+    from test_npl3_effects import configure,use
+    world,state=case()
+    assert roster(world,state,all_information=True)["characters"]==[]
+    created,receipt=use(world,configure(world,state,"spawn",config()),"spawn")
+    assert receipt
+    original=world.model_dump(mode="json")
+    before=created.model_dump(mode="json")
+    full=roster(world,created,all_information=True)
+    char,=full["characters"]
+    assert char["id"]==ID and char["name"]=="新工匠"
+    assert char["secret"]=="" and char["motivation"]==""
+    assert any(l["id"]==LOC for l in full["locations"])
+    assert roster(world,created)["revision"]==created.turn_index
+    assert created.model_dump(mode="json")==before
+    assert world.model_dump(mode="json")==original

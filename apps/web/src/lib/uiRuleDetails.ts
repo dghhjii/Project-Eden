@@ -22,3 +22,19 @@ export function ruleDetails(world:WorldDefinition,state:WorldState|null,option:S
  if(production.version===2){conditions.push("审核批次数："+scalar(production.requested_batches)+"；每批 "+scalar(production.minutes_per_batch)+" 分钟");for(const outcome of rows(production.outcomes)){const grade=({standard:"标准",high:"高品质",executed_failure:"执行失败"} as Record<string,string>)[String(outcome.grade)]??"审核结果";costs.push(grade+"投入："+rows(outcome.inputs).map(i=>label(i.attribute)+" "+scalar(i.amount)+unit(i.attribute)).join("、"));possible.push(grade+"产出："+(rows(outcome.outputs).map(i=>label(i.attribute)+" "+scalar(i.amount)+unit(i.attribute)).join("、")||"无"));}}
  return {group,conditions,costs,possible,failure};
 }
+
+
+/** Bounded actor-only repeat admission; the server still admits every step. */
+export function repeatableRule(world:WorldDefinition,option:StructuredActionOption):boolean {
+ const key=option.selection.action_id;
+ const rule=obj(obj(obj(world.world_bible.mechanics).actions)[key]);
+ if(!/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(key)||/^(opportunity_|decline_opportunity_|u11-)/.test(key)||
+    option.target||!Number.isInteger(option.minutes)||option.minutes<1||option.minutes>720||
+    rule.label!==option.label||rule.requires_target||rule.same_location)return false;
+ if(["graded_check","objective_check","objective_contest","directed_contest","reviewed_composition","reviewed_evolution","reviewed_allocation","objective_work_gate","objective_allocation_gate"].some(k=>!!rule[k]))return false;
+ if(rule.reviewed_production)return obj(rule.reviewed_production).version===1;
+ if(rule.objective_work)return ["progress","production"].includes(String(obj(rule.objective_work).kind));
+ return (rule.success_percent===undefined||rule.success_percent===100)&&!option.minutes_are_limit;
+}
+
+export type SequencePlan={minutes:number;remaining:number;total:number;completed:number;rule?:{id:string;label:string}};

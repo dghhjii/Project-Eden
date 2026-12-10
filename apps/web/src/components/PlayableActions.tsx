@@ -3,9 +3,9 @@ import type {WorldDefinition,WorldState} from "../types";
 import type {StructuredActionOption} from "../lib/sessionTurnRequest";
 import {requestUiActions,type UiActionCatalogue,type UiMapLocation,type UiOrganizationForm} from "../lib/worldClient";
 import {visiblePlayerId,visibleCharacters} from "../lib/uiInformation";
-import {ruleDetails} from "../lib/uiRuleDetails";
+import {ruleDetails,repeatableRule,type SequencePlan} from "../lib/uiRuleDetails";
 
-type Props={world:WorldDefinition;state:WorldState|null;apiState:WorldState|null;sessionId:string|null;online:boolean;all:boolean;busy:boolean;locked:boolean;options:StructuredActionOption[];onRefresh:()=>void;cataloguePage:{page:number;query:string}|null;nextPage:number|null;onCatalogue:(value:{page:number;query:string}|null)=>void;waitSequence:{minutes:number;remaining:number;total:number;completed:number}|null;onStartSequence:(minutes:number,count:number)=>void;onContact:()=>void;onAction:(command:string)=>Promise<void>;onStructured:(option:StructuredActionOption)=>Promise<void>;tab:"actions"|"map"|"organizations"|"economy"|"tasks"|"resources"|"relations"};
+type Props={world:WorldDefinition;displayWorld?:WorldDefinition;state:WorldState|null;apiState:WorldState|null;sessionId:string|null;online:boolean;all:boolean;busy:boolean;locked:boolean;options:StructuredActionOption[];onRefresh:()=>void;cataloguePage:{page:number;query:string}|null;nextPage:number|null;onCatalogue:(value:{page:number;query:string}|null)=>void;waitSequence:SequencePlan|null;onStartSequence:(minutes:number,count:number)=>void;onStartRuleSequence:(option:StructuredActionOption,count:number)=>void;onContact:()=>void;onAction:(command:string)=>Promise<void>;onStructured:(option:StructuredActionOption)=>Promise<void>;tab:"actions"|"map"|"organizations"|"economy"|"tasks"|"resources"|"relations"};
 const kindLabels:Record<string,string>={organization:"组织",department:"部门",faction:"派系",alliance:"联盟"};
 function Formation({form,disabled,onAction}:{form:UiOrganizationForm;disabled:boolean;onAction:(command:string)=>Promise<void>}){
  const [operation,setOperation]=useState<"创建"|"分裂">("创建");
@@ -46,6 +46,7 @@ export function PlayableActions(props:Props){
  const [minutes,setMinutes]=useState(60);
  const [repeat,setRepeat]=useState(4);
  const [confirm,setConfirm]=useState<StructuredActionOption|null>(null);
+ const [ruleRepeat,setRuleRepeat]=useState(2);
  const {world,state,apiState,sessionId,online,all,busy,tab}=props;
  const disabled=busy||props.locked||!online||!state;
  const detailed=props.options.map(option=>({option,...ruleDetails(world,state,option)}));
@@ -59,10 +60,10 @@ export function PlayableActions(props:Props){
  const commandGroups=tab==="organizations"?["组织管理","治理与表决","授权审批","组织关系","组织演化"]:tab==="economy"?["权益交易","治理与表决"]:tab==="resources"?["权益交易"]:tab==="actions"?null:[];
  const commands=(current?.actions??[]).filter(a=>commandGroups===null||commandGroups.includes(a.group));
  const groups=[...new Set(commands.map(a=>a.group))];
- if(tab==="relations")return <RelationNetwork world={world} state={state} all={all}/>;
+ if(tab==="relations")return <RelationNetwork world={props.displayWorld??world} state={state} all={all}/>;
  return <section className="ui-playable" aria-label="可执行玩法">
  {!online?<p>离线预览无法执行权威操作。</p>:message&&<p role="status">{message}</p>}
- {tab==="map"&&current&&<MapView locations={current.locations} world={world} state={state} all={all} disabled={disabled} onAction={props.onAction}/>}
+ {tab==="map"&&current&&<MapView locations={current.locations} world={props.displayWorld??world} state={state} all={all} disabled={disabled} onAction={props.onAction}/>}
  {tab==="actions"&&<><h3>时间推进</h3><div className="ui-action-line"><input aria-label="等待分钟数" type="number" min={1} max={720} value={minutes} onChange={e=>setMinutes(Number(e.target.value))}/><span>分钟</span><button type="button" disabled={disabled||!Number.isInteger(minutes)||minutes<1||minutes>720} onClick={()=>void props.onAction("界面行动 "+state!.turn_index+" 等待 "+minutes)}>等待</button></div><small>真实推进时间与世界结算，单次最多 720 分钟。</small><h4>连续等待（正式存档）</h4><div className="ui-action-line"><input aria-label="连续等待次数" type="number" min={2} max={24} value={repeat} onChange={e=>setRepeat(Number(e.target.value))}/><span>次 × {minutes} 分钟</span><button type="button" disabled={disabled||!sessionId||!Number.isInteger(repeat)||repeat<2||repeat>24||!Number.isInteger(minutes)||minutes<1||minutes>720} onClick={()=>props.onStartSequence(minutes,repeat)}>开始连续等待</button></div><small>逐回合接受并保存，最多24次；玩家已知重大事件、剧情结果或提交错误会自动停止。不是一次跳过全部世界结算。</small>{props.waitSequence&&<p role="status">已确认 {props.waitSequence.completed}/{props.waitSequence.total} 次；可在顶部停止。</p>}
  </>}
  {(tab==="actions"||rules.length>0||props.cataloguePage!==null)&&<><h3>可执行规则</h3><div className="ui-story-buttons"><input aria-label="搜索审核行动" value={ruleSearch} maxLength={80} onChange={e=>setRuleSearch(e.target.value)} placeholder="搜索规则名称"/><button type="button" disabled={disabled} onClick={()=>props.onCatalogue({page:0,query:ruleSearch.trim()})}>搜索行动目录</button><button type="button" disabled={disabled} onClick={()=>{setRuleSearch("");props.onCatalogue({page:0,query:""})}}>全部审核行动</button>{props.cataloguePage&&<><button type="button" disabled={disabled||props.cataloguePage.page===0} onClick={()=>props.onCatalogue({...props.cataloguePage!,page:props.cataloguePage!.page-1})}>上一页</button><small>第 {props.cataloguePage.page+1} 页</small><button type="button" disabled={disabled||props.nextPage===null} onClick={()=>props.onCatalogue({...props.cataloguePage!,page:props.nextPage!})}>下一页</button><button type="button" disabled={disabled} onClick={()=>props.onCatalogue(null)}>恢复快捷行动</button></>}</div><button type="button" disabled={disabled} onClick={props.onRefresh}>刷新可信行动</button>{!rules.length&&<p>当前无可执行的已审核规则；仍可使用剧情选择。</p>}
@@ -72,7 +73,7 @@ export function PlayableActions(props:Props){
  {selectedRule.costs.length>0&&<><h4>审核投入（非最终结算）</h4>{selectedRule.costs.map((x,i)=><p key={i}>{x}</p>)}</>}
  {selectedRule.possible.length>0&&<><h4>规则可能产出</h4>{selectedRule.possible.map((x,i)=><p key={i}>{x}</p>)}</>}
  {selectedRule.failure.length>0&&<><h4>失败分支效果</h4>{selectedRule.failure.map((x,i)=><p key={i}>{x}</p>)}</>}
- <small>不预测实际成败、对手私有属性或最终数量，全部由服务端重新验证。</small><button type="button" disabled={disabled} onClick={()=>{const option=selectedRule.option;setConfirm(null);void props.onStructured(option)}}>执行规则行动</button><button type="button" onClick={()=>setConfirm(null)}>取消</button></article>}</>}
+ <small>不预测实际成败、对手私有属性或最终数量，全部由服务端重新验证。</small><button type="button" disabled={disabled} onClick={()=>{const option=selectedRule.option;setConfirm(null);void props.onStructured(option)}}>执行规则行动</button>{sessionId&&repeatableRule(world,selectedRule.option)&&<div className="ui-action-line"><label>连续次数<input type="number" aria-label="连续规则行动次数" min={2} max={24} value={ruleRepeat} onChange={e=>setRuleRepeat(Number(e.target.value))}/></label><button type="button" disabled={disabled||!Number.isInteger(ruleRepeat)||ruleRepeat<2||ruleRepeat>24} onClick={()=>{const o=selectedRule.option;setConfirm(null);props.onStartRuleSequence(o,ruleRepeat)}}>开始连续规则行动</button><small>每次重新获取可信资格；失败、时间变化、地点变化、重大事件或错误时停止。</small></div>}<button type="button" onClick={()=>setConfirm(null)}>取消</button></article>}</>}
 
  {groups.map(group=><details key={group} className="ui-info-card" open><summary>{group}</summary>{commands.filter(a=>a.group===group).map(a=><button type="button" className="ui-action-entry" key={a.command} disabled={disabled} title={a.command} onClick={()=>void props.onAction(a.command)}>{a.label} · {a.minutes} 分钟</button>)}</details>)}
  {(tab==="actions"||tab==="organizations")&&current?.forms.map(f=><Formation key={f.organization+":"+state?.turn_index} form={f} disabled={disabled} onAction={props.onAction}/>)}
