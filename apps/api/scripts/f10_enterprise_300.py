@@ -58,11 +58,20 @@ def reviewed_world():
             actor.simulation_tier="supporting"
         elif actor.id=="advisor":
             actor.role="董事"
-    wb.mechanics[CONFIG]["organizations"]["guild"]["assignments"]["hero"]="manager"
-    # Deliberate, reviewed finite cash and independent ownership.
+    # The founding mandate requires exactly one manager representative.
+    # Give the player a distinct reviewed office instead of accidentally
+    # disabling NPC formation by assigning both actors the same office.
+    org=wb.mechanics[CONFIG]["organizations"]["guild"]
+    org["offices"]["executive"]={"title":"经营经理","rank":40,"actions":["other","trade"]}
+    org["assignments"]["hero"]="executive"
+    # A holding alone does not create an executable trade. Review one
+    # finite bilateral term with independent positive NPC interest.
+    hero,mira=ref("character","hero"),ref("character","mira")
     wb.entities.append(pool("company-equity",ref("faction","guild"),
-        [(ref("character","hero"),40),(ref("character","mira"),60)],
-        ["ownership","revenue","vote"],transfer_rule="consent"))
+        [(hero,40),(mira,60)],["ownership","revenue","vote"],transfer_rule="consent",
+        cash_attribute="money",terms={"purchase-five":{"operation":"transfer",
+            "source":hero.model_dump(mode="json"),"recipient":mira.model_dump(mode="json"),
+            "units":5,"cash":3,"npc_values":{"mira":100}}}))
     spec=wb.entities[0].components[ame.CONFIG].data
     spec.update(background={"production":40},society=society(region_id="port",household_need_bp=1000,
         knowledge={"material_per_period":4,"materials_required":8,"yield_bonus_bp":5000}),
