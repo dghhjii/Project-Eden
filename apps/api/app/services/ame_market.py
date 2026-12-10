@@ -172,7 +172,7 @@ class Market(DomainModel):
                 or self.initial_cash > self.cash_capacity or self.initial_stock > self.stock_capacity
                 or self.market_type == "internal" and (self.external_cash or self.external_stock)
                 or (self.traders or self.formation_traders or self.cash_flows or self.credit
-                    or self.obligation or self.society and self.society.development) and self.cash_attribute is None
+                    or self.obligation and self.obligation.unit=="cash" or self.society and self.society.development) and self.cash_attribute is None
                 or self.society is not None and (self.background is None or self.background.self_use != 0
                     or self.society.discretionary_need_bp is not None and self.demand!=0)
                 or len({x.faction for x in self.traders}) != len(self.traders)
@@ -366,7 +366,8 @@ def configurations(world,state=None):
                         or any(a not in people or b.faction not in people[a].faction_ids for a in b.report_to)
                         or b.location_id is not None and not any(l.id==b.location_id for l in world.world_bible.locations)):
                     raise ValueError("unbound autonomous market candidates or reports")
-            if not isinstance(b, (CashFlow, uwe.CreditPolicy, uwe.Development, uwe.ObligationPolicy)) and spec.resource not in factions[b.faction].resources:
+            if (not isinstance(b, (CashFlow, uwe.CreditPolicy, uwe.Development, uwe.ObligationPolicy))
+                    or isinstance(b,uwe.ObligationPolicy) and b.unit=="goods") and spec.resource not in factions[b.faction].resources:
                 raise ValueError("market resource not in canonical faction inventory")
         # The account schema participates in the binding, just as in NPL3 orders.
         fp = digest([e.model_dump(mode="json"), account.model_dump(mode="json") if account else None])
@@ -530,7 +531,8 @@ def _pool(state,e,spec,fp):
             raise ValueError("invalid society settlement")
     if spec.credit:
         v=r.credit
-        expected,receipt=uwe.credit_result(spec.credit,v.opening,r.period,draw=v.draw,paid=v.paid)
+        expected,receipt=uwe.credit_result(spec.credit,v.opening,r.period,draw=v.draw,paid=v.paid,
+            setoff=v.setoff,released=v.released)
         if expected!=p.credit or receipt!=v:
             raise ValueError("invalid credit settlement")
     if spec.obligation:
@@ -561,6 +563,9 @@ def _pool(state,e,spec,fp):
     tax=spec.background.tax if spec.background else None
     development=spec.society.development if spec.society else None
     parties={x.faction for x in [*spec.traders,*spec.cash_flows,*([tax] if tax else []),*([spec.credit] if spec.credit else []),*([development] if development else []),*([spec.obligation] if spec.obligation else [])]}
+    escrow_delta=(p.credit.escrow-r.credit.opening.escrow) if r.credit else 0
+    contract_goods=(r.obligation.paid*(1 if spec.obligation.direction=="market_to_faction" else -1)
+                    if r.obligation and spec.obligation.unit=="goods" else 0)
     if (r.period>_period(spec,state) or r.turn>state.turn_index
             or not set(r.changes)<=parties or r.external_cash>spec.external_cash or r.external_stock>spec.external_stock
             or p.external_cash_total<r.external_cash or p.external_stock_total<r.external_stock
@@ -568,9 +573,9 @@ def _pool(state,e,spec,fp):
             or r.cash_paid>r.cash_due or r.tax_paid>r.tax_due
             or r.bought>r.offered or r.consumed+r.unmet!=(r.macro.demand if r.macro else _base_demand(spec,r.evolution.opening if r.evolution else None))
             or p.price!=_quote(spec,r.quote_demand,r.quote_supply)
-            or p.cash!=r.opening_cash+r.external_cash+export_income-import_cost-sum(c.cash for c in r.changes.values())
-            or p.stock!=r.opening_stock+r.external_stock+imported-exported+r.surplus+r.bought-r.sold-r.consumed
-            or sum(c.goods for c in r.changes.values())!=r.tax_paid+r.sold-r.bought
+            or p.cash!=r.opening_cash+r.external_cash+export_income-import_cost-sum(c.cash for c in r.changes.values())-escrow_delta
+            or p.stock!=r.opening_stock+r.external_stock+imported-exported+r.surplus+r.bought-r.sold-r.consumed-contract_goods
+            or sum(c.goods for c in r.changes.values())!=r.tax_paid+r.sold-r.bought+contract_goods
             or p.reserve!=r.opening_reserve-r.seed_used+r.harvest-r.household_used-r.tax_paid-r.surplus-r.overflow-research-investment):
         raise ValueError("market accounting invariant")
     if spec.background:
@@ -808,14 +813,14 @@ def _audience(spec,p):
         change=r.changes.get(b.faction)
         t=r.trades.get(b.faction)
         traded=(t.quantity*p.price*(1 if t.side=="sell" else -1)) if t else 0
-        credit_net=(r.credit.draw-r.credit.paid if r.credit and spec.credit.faction==b.faction else 0)
+        credit_net=(r.credit.draw-r.credit.paid-r.credit.pledged+r.credit.released if r.credit and spec.credit.faction==b.faction else 0)
         investment_net=(-r.evolution.investment_cash if r.evolution and spec.society.development
                         and spec.society.development.faction==b.faction else 0)
         obligation_net=(r.obligation.paid*(1 if spec.obligation.direction=="market_to_faction" else -1)
-                        if r.obligation and spec.obligation.faction==b.faction else 0)
+                        if r.obligation and spec.obligation.unit=="cash" and spec.obligation.faction==b.faction else 0)
         if change and change.cash!=traded+credit_net+investment_net+obligation_net:
             people.add(b.actor)
-    if r.credit and (r.credit.draw or r.credit.paid):
+    if r.credit and (r.credit.draw or r.credit.paid or r.credit.setoff or r.credit.released):
         people.add(spec.credit.actor)
     if r.obligation and r.obligation.paid:
         people.add(spec.obligation.actor)
@@ -1192,20 +1197,32 @@ def _settle(world,previous,state,e,spec,account,fp,*,emit,prior,imports,exports,
                   and sum(c.missed_periods for c in disclosed)<=loan.max_disclosed_missed
                   and loan.faction not in credit_drawn)
         due=uwe.credit_due(loan,p.credit,period)
-        draw=paid=0
+        draw=paid=setoff=released=0
         if _eligible(world,previous,state,e,loan,{}):
             balance=_cash(state,loan.faction,spec,account)
             if due:
                 paid=min(due,balance,spec.cash_capacity-p.cash)
                 paid=_permitted_quantity(world,previous,state,e,loan,paid,spec.cash_attribute) if paid else 0
             elif (approved and p.credit.draw_period is None and balance<loan.draw_below_cash
-                    and p.cash>=loan.principal and account.maximum-balance>=loan.principal):
+                    and p.cash>=loan.principal and balance>=loan.cash_pledge
+                    and account.maximum-balance>=loan.principal-loan.cash_pledge
+                    and (not loan.cash_pledge or _permitted_quantity(world,previous,state,e,loan,loan.cash_pledge,spec.cash_attribute)==loan.cash_pledge)):
                 draw=loan.principal
                 credit_drawn.add(loan.faction)
+        pledged=loan.cash_pledge if draw else 0
         if draw or paid:
-            _change(state,spec,account,r,loan.faction,cash=draw-paid)
+            _change(state,spec,account,r,loan.faction,cash=draw-paid-pledged)
             p.cash+=paid-draw
-        p.credit,r.credit=uwe.credit_result(loan,p.credit,period,draw=draw,paid=paid)
+        # Only pre-deposited cash is available under the reviewed disposition mandate.
+        # No debit of a borrower's other assets after a missed payment.
+        if due and p.credit.missed_periods+int(paid<due)>=loan.enforce_after_misses:
+            setoff=min(p.credit.escrow,p.credit.balance-paid,spec.cash_capacity-p.cash)
+            p.cash+=setoff
+        if not draw and p.credit.balance-paid-setoff==0 and p.credit.escrow>setoff:
+            released=min(p.credit.escrow-setoff,account.maximum-_cash(state,loan.faction,spec,account))
+            if released:
+                _change(state,spec,account,r,loan.faction,cash=released)
+        p.credit,r.credit=uwe.credit_result(loan,p.credit,period,draw=draw,paid=paid,setoff=setoff,released=released)
 
     # Reviewed fixed-term obligations accrue even across skipped boundaries.
     # Only a real, authorized transfer reduces the outstanding balance.
@@ -1214,17 +1231,25 @@ def _settle(world,previous,state,e,spec,account,fp,*,emit,prior,imports,exports,
         _,due=uwe.obligation_due(o,p.obligation,period)
         paid=0
         if due and _eligible(world,previous,state,e,o,{}):
-            balance=_cash(state,o.faction,spec,account)
             outward=o.direction=="faction_to_market"
-            source=balance if outward else p.cash
-            capacity=spec.cash_capacity-p.cash if outward else account.maximum-balance
+            cash_unit=o.unit=="cash"
+            balance=_cash(state,o.faction,spec,account) if cash_unit else _goods(state,o.faction,spec)
+            pool_amount=p.cash if cash_unit else p.stock
+            pool_capacity=spec.cash_capacity if cash_unit else spec.stock_capacity
+            party_capacity=account.maximum if cash_unit else 100
+            source=balance if outward else pool_amount
+            capacity=pool_capacity-pool_amount if outward else party_capacity-balance
             paid=min(due,o.payment_limit,max(0,source-o.cash_reserve),capacity)
             if paid and outward:
-                paid=_permitted_quantity(world,previous,state,e,o,paid,spec.cash_attribute)
+                paid=_permitted_quantity(world,previous,state,e,o,paid,spec.cash_attribute if cash_unit else spec.resource)
             if paid:
                 delta=-paid if outward else paid
-                _change(state,spec,account,r,o.faction,cash=delta)
-                p.cash-=delta
+                if cash_unit:
+                    _change(state,spec,account,r,o.faction,cash=delta)
+                    p.cash-=delta
+                else:
+                    _change(state,spec,account,r,o.faction,goods=delta)
+                    p.stock-=delta
         p.obligation,r.obligation=uwe.obligation_result(o,p.obligation,period,paid=paid)
 
     # Fixed/aggregate or balance-proportional standing transfers (payroll,
