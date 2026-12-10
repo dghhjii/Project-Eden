@@ -57,10 +57,12 @@ class CashFlow(DomainModel):
     units: StrictInt = Field(default=1, ge=1, le=MAX_AMOUNT)
     rate_bp: StrictInt = Field(default=0, ge=0, le=10000)
     employment_scaled: StrictBool = False
+    entitlement_pool: StrictStr|None=Field(default=None,min_length=1,max_length=64)
+    entitlement_right: Literal["ownership","revenue","use"]="revenue"
 
     @model_validator(mode="after")
     def fixed_or_rate(self):
-        if (self.amount > 0) == (self.rate_bp > 0) or self.amount*self.units > MAX_AMOUNT or (self.rate_bp and self.units != 1):
+        if (self.amount > 0) == (self.rate_bp > 0) or self.amount*self.units > MAX_AMOUNT or (self.rate_bp and self.units != 1) or self.entitlement_pool and (self.direction!="market_to_faction" or not self.amount):
             raise ValueError("cash flow requires bounded fixed or balance-proportion rule")
         return self
 
@@ -246,6 +248,17 @@ class MacroPeriod(DomainModel):
     payroll_paid: StrictInt = Field(default=0,ge=0,le=MAX_PARTIES*MAX_AMOUNT)
 
 
+class EntitlementBasis(DomainModel):
+    units: StrictInt=Field(ge=0,le=MAX_AMOUNT)
+    issued: StrictInt=Field(ge=1,le=MAX_AMOUNT)
+
+    @model_validator(mode="after")
+    def bounds(self):
+        if self.units>self.issued:
+            raise ValueError("invalid entitlement fraction")
+        return self
+
+
 class Period(DomainModel):
     period: StrictInt = Field(ge=1)
     turn: StrictInt = Field(ge=1)
@@ -281,6 +294,7 @@ class Period(DomainModel):
     credit: uwe.CreditReceipt | None = None
     obligation: uwe.ObligationReceipt | None = None
     obligations: dict[StrictStr,uwe.ObligationReceipt]=Field(default_factory=dict,max_length=4)
+    entitlements: dict[StrictStr,EntitlementBasis]=Field(default_factory=dict,max_length=MAX_PARTIES)
 
 
 class Pool(DomainModel):
@@ -422,6 +436,15 @@ def configurations(world,state=None):
     reviewed_rights={e.ref.id:e for e in world.world_bible.entities if e.ref.kind=="rights_pool"}
     pledged_pools=set()
     for key,(_,spec,_,_) in result.items():
+        for flow in spec.cash_flows:
+            if flow.entitlement_pool:
+                from app.services.urs_rights import CONFIG as RIGHTS_CONFIG,RightsPool
+                definition=reviewed_rights.get(flow.entitlement_pool)
+                if definition is None or RIGHTS_CONFIG not in definition.components:
+                    raise ValueError("unbound payment entitlement")
+                rights=RightsPool.model_validate(definition.components[RIGHTS_CONFIG].data)
+                if rights.mode=="eligibility" or flow.entitlement_right not in rights.rights:
+                    raise ValueError("payment requires actual fractional entitlement")
         if spec.credit:
             pledge=spec.credit.property_pledge
             if pledge:
@@ -513,8 +536,9 @@ def _store(state, entity, pool):
     if not data["obligations"]:
         del data["obligations"]
     if data["last"] is not None:
-        if not data["last"]["obligations"]:
-            del data["last"]["obligations"]
+        for key in ("obligations","entitlements"):
+            if not data["last"][key]:
+                del data["last"][key]
         for key in ("evolution","credit","obligation"):
             if data["last"][key] is None:
                 del data["last"][key]
@@ -596,6 +620,8 @@ def _pool(state,e,spec,fp):
         expected,receipt=uwe.obligation_result(spec.obligation,v.opening,r.period,paid=v.paid,mutual_offset=v.mutual_offset)
         if expected!=p.obligation or receipt!=v:
             raise ValueError("invalid standing obligation settlement")
+    if set(r.entitlements)!={f.faction for f in spec.cash_flows if f.entitlement_pool}:
+        raise ValueError("unbound entitlement payment receipt")
     if set(p.obligations)!=set(spec.obligations) or set(r.obligations)!=set(spec.obligations):
         raise ValueError("unbound standing contract")
     for key,o in spec.obligations.items():
@@ -681,6 +707,15 @@ def validate_snapshot(world,state):
     for key,(e,spec,_,fp) in entries.items():
         p=pools[key]
         if p.last is not None:
+            if p.last.entitlements:
+                from app.services.urs_rights import current_entries
+                rights=current_entries(world,state,through_turn=p.last.turn)
+                for flow in spec.cash_flows:
+                    if flow.entitlement_pool:
+                        policy=rights[flow.entitlement_pool][1]
+                        units=sum(h.units for h in policy.holders if h.holder.storage_key=="faction:"+flow.faction)
+                        if p.last.entitlements[flow.faction]!=EntitlementBasis(units=units,issued=policy.issued_units):
+                            raise ValueError("distribution fraction differs from accepted rights")
             if spec.credit and spec.credit.property_pledge:
                 from app.services.urs_transactions import _read
                 pledge=spec.credit.property_pledge
@@ -1494,12 +1529,19 @@ def _settle(world,previous,state,e,spec,account,fp,*,emit,prior,imports,exports,
     income_ids={g.income_faction:g.id for g in spec.society.cohorts if g.income_faction} if spec.society else {}
     income={key:0 for key in income_ids.values()}
     for f in sorted(spec.cash_flows,key=lambda x:x.faction):
+        if f.entitlement_pool:
+            policy=property_entries[f.entitlement_pool][1]
+            units=sum(h.units for h in policy.holders if h.holder.storage_key=="faction:"+f.faction)
+            r.entitlements[f.faction]=EntitlementBasis(units=units,issued=policy.issued_units)
         if not _eligible(world,previous,state,e,f,{}):
             continue
         balance=_cash(state,f.faction,spec,account)
         outward=f.direction=="faction_to_market"
         source=balance if outward else p.cash
         due=f.amount*f.units if f.amount else min(MAX_AMOUNT,source*f.rate_bp//10000)
+        if f.entitlement_pool:
+            fraction=r.entitlements[f.faction]
+            due=due*fraction.units//fraction.issued
         if f.employment_scaled:
             due=due*r.macro.employment_bp//10000
             r.macro.payroll_due+=due
@@ -1637,7 +1679,8 @@ def candidate_state(world,previous,state,*,emit=True,legacy=False):
         life_entries=life_policies(world)
     rights_entries={}
     if any((entries[key][1].society and entries[key][1].society.ration) or
-           (entries[key][1].credit and entries[key][1].credit.property_pledge) for key in due):
+           (entries[key][1].credit and entries[key][1].credit.property_pledge) or
+           any(f.entitlement_pool for f in entries[key][1].cash_flows) for key in due):
         from app.services.urs_rights import current_entries
         rights_entries=current_entries(world,state)
     # Also avoid double attribution to the same autonomous representative
