@@ -1,5 +1,12 @@
 # Project Eden — ACTIVE_WORK
 
+## 2026-12-10 — UI2 B FOLLOW-UP / RUNTIME DOSSIERS AND NPL PROCESS PROJECTION
+
+- 按用户「剧情原语扩展建议」原聊天接续 A–D，不重开 UWE 或 UI2。唯一分支 `ui2/player-interface-20261209`，原交接 HEAD `341a0a7e8d9cc90613ef344ed4f065755fdac79c`。新增代码/测试候选 `f0c915e78d9a7af610a1f725946929713c0fe734`（父提交 `bd878467eb57e320ac23b1186d7c474b4b0b7c56`）；核对变更仅 API/UI 投影、客户端及对应测试。
+- B 增量：人物档案在线时使用后端已接受 runtime native world projection，覆盖已激活 NPL3 人物，真实身份、位置、活动、属性、目标/计划、记忆、生命与生效亲属边；未激活模板不冒充人物。隐藏模式仅已知人物、已知关系及在场信息，私密属性/亲属等仅全信息模式；档案检索和默认折叠交互保留。离线预览保留原静态兼容。未统一地图/关系图/互动等全部目录消费者，也未补任意 NPC 资产细目。
+- 任务页全信息模式新增 N09/N10 已接受流程状态、等待到期、剩余有界次数、阶段/执行回执计数及保留事件；隐藏模式不展示 director-only 内部流程。只读，无新状态/模型/时钟/越权操作。新增真实 F3 激活及 N09 生命周期专项、HTTP 模式、状态不变断言；浏览器原人物可见性用例等待真实档案加载。候选专项 CI [48482728748](https://github.com/dghhjii/Project-Eden/actions/runs/48482728748) 尚未完成，禁止声称通过；旧候选 48482521308 不代替新 SHA。
+- 下一动作：核实上述精确候选专项，修复真实缺陷，继续 B 的 URE 检定/对抗/分配/长期项目回执与历史、运行时目录其余消费者、真实连续规则行动；再补 C/D 权限、条款、政治网络、技术依赖、历史趋势与布局，最后 UI07 五题材及一次全量验收。未合并 main、未开启 F10、未接真实 provider 或真实存档。
+
 ## 2026-12-10 — UI2 COMPLETION A–D FIRST INCREMENTS / NOT EXITED
 
 - 用户批准全面 UI 审计后的四包补充开发。唯一分支 `ui2/player-interface-20261209`。双亲安全合并 `436c24c275f06ad100a79c4231e4d0e726a04f64` 保留 UI 旧 head `6c616af61c26b2fd911af9b62402633e5b6e810f` 及已正式验收 UWE main `2f707c67c178b3905ad522ee4671fdb167039cc1`；保留 UWE 的 WCS 审核、MechanismPanel、客户端验证与所有后端实现。合并候选 CI 48477374068 success。不是重新开发 UWE。
