@@ -85,14 +85,14 @@ def local_turn(world,state,action):
     return turn,delta
 
 
-def catalogue(world,state,*,all_information=False,include_opportunities=False):
+def catalogue(world,state,*,all_information=False,include_opportunities=False,institutions=False,focus="",person=""):
     from app.services.npl3_spawn import project_world
     from app.services.npl3_life import dead
     from app.services.oae_organization import policies,organization_roster,permitted
     from app.services import oae_management as mg,oae2_governance as gov,oae2_membership as social,oae2_authority as authority,urs_transactions as rights,oae2_lifecycle as lifecycle
     world=project_world(world,state)
     actor=_player(world)
-    out={"revision":state.turn_index,"all_information":all_information,"actions":[],"locations":[],"forms":[],"opportunities":[]}
+    out={"revision":state.turn_index,"all_information":all_information,"actions":[],"locations":[],"forms":[],"opportunities":[],"institution_targets":{"organizations":[],"pools":[],"people":[]},"terms":[]}
     if actor is None:
         return out
     known=_known_locations(world,state,actor)
@@ -114,6 +114,20 @@ def catalogue(world,state,*,all_information=False,include_opportunities=False):
         out["opportunities"]=opportunities(world,state,actor,all_information)
     if dead(world,state,actor):
         return out
+    org_focus=None
+    pool_focus=None
+    if institutions:
+        from app.services.ui_institutions import selector,term_details
+        out["institution_targets"]=selector(world,state,actor)
+        targets=out["institution_targets"]
+        if focus.startswith("organization:") and focus[13:] in {x["id"] for x in targets["organizations"]}:
+            org_focus=focus[13:]
+        elif focus.startswith("rights:") and focus[7:] in {x["id"] for x in targets["pools"]}:
+            pool_focus=focus[7:]
+        elif focus:
+            return out
+        if person and person not in {x["id"] for x in targets["people"]}:
+            return out
     seen=set()
     def add(group,label,command,minutes=0):
         if len(out["actions"])>=96 or command in seen or len(command)>180:
@@ -124,10 +138,25 @@ def catalogue(world,state,*,all_information=False,include_opportunities=False):
     factions={f.id:f.name for f in world.world_bible.factions}
     def friendly(command):
         return " ".join(names.get(token,factions.get(token,token)) for token in command.split())
+    if pool_focus:
+        for choice in rights.player_choices(world,state,limit=64,pool_id=pool_focus):
+            if choice.label!="权益 查看":
+                add("权益交易",friendly(choice.label),choice.label)
+        out["terms"]=term_details(world,state,actor,[a["command"] for a in out["actions"]])
+        return out
     for service,group in ((gov,"治理与表决"),(social,"组织关系"),(authority,"授权审批"),(rights,"权益交易")):
-        for choice in service.player_choices(world,state,limit=24 if service is rights or service is authority else 18):
+        if org_focus and service in (rights,social):
+            continue
+        kwargs={"limit":64 if org_focus else 24 if service is rights or service is authority else 18}
+        if org_focus and service in (gov,authority):
+            kwargs["faction_id"]=org_focus
+        if org_focus and person and service is authority:
+            kwargs["recipient_id"]=person
+        for choice in service.player_choices(world,state,**kwargs):
             if choice.label!="权益 查看":
                 add(group,friendly(choice.label),choice.label)
+    if institutions:
+        out["terms"]=term_details(world,state,actor,[a["command"] for a in out["actions"] if a["group"]=="权益交易"])
     # Reuse the exact existing management and governance gates. Do not call
     # settle on unknown NPC willingness or reveal predicted ballot outcomes.
     configs=policies(world)
@@ -156,6 +185,8 @@ def catalogue(world,state,*,all_information=False,include_opportunities=False):
             return
         add("治理与表决",label,command)
     for fid,policy in sorted(configs.items()):
+        if org_focus and fid!=org_focus:
+            continue
         view=mg.organization_view(world,state,fid)
         if policy.governance and remaining>0:
             members,offices=organization_roster(world,state,fid)
@@ -169,16 +200,20 @@ def catalogue(world,state,*,all_information=False,include_opportunities=False):
                 # admit a representative's known candidate outside this roster.
                 candidates=known_people if bound is not None else members&known_people
                 title=factions.get(fid,fid)
-                for incumbent in sorted(set(offices)&known_people)[:16]:
+                incumbents=sorted(set(offices)&known_people)
+                if person and person in incumbents:
+                    incumbents=[person,*[x for x in incumbents if x!=person]]
+                for incumbent in incumbents[:16]:
                     if offices[incumbent] not in eligible:
                         continue
-                    motion(fid,"revoke",(fid,incumbent),f"{title} · 提议罢免 {names.get(incumbent,incumbent)}",
+                    if not person or person==incumbent:
+                        motion(fid,"revoke",(fid,incumbent),f"{title} · 提议罢免 {names.get(incumbent,incumbent)}",
                            f"组织治理 罢免 {fid} {incumbent}")
-                    for cid in sorted(candidates-{incumbent})[:8]:
+                    for cid in sorted((candidates-{incumbent})&{person} if person else candidates-{incumbent})[:8]:
                         motion(fid,"transfer",(fid,incumbent,cid),f"{title} · {names.get(incumbent,incumbent)} 交接职位给 {names.get(cid,cid)}",
                                f"组织治理 交接 {fid} {incumbent} {cid}")
                 for office in sorted(eligible):
-                    for cid in sorted(candidates)[:16]:
+                    for cid in sorted(candidates&{person} if person else candidates)[:16]:
                         motion(fid,"appoint",(fid,office,cid),f"{title} · 提名 {names.get(cid,cid)} 为 {policy.offices[office].title}",
                                f"组织治理 任命 {fid} {office} {cid}")
         if view is None:
@@ -227,7 +262,7 @@ def catalogue(world,state,*,all_information=False,include_opportunities=False):
         social_policy=social.policy_for(world,state,fid)
         if social_policy:
             if social._permitted(world,state,fid,actor):
-                for cid in sorted(known_people-members)[:12]:
+                for cid in sorted((known_people-members)&{person} if person else known_people-members)[:12]:
                     if social._present(world,state,actor,cid) and social._can_join(world,state,fid,cid):
                         add("组织关系",f"{factions.get(fid,fid)} · 邀请 {names.get(cid,cid)}",f"组织关系 邀请 {fid} {cid}")
                 if social_policy.allow_alliance:
@@ -241,6 +276,8 @@ def catalogue(world,state,*,all_information=False,include_opportunities=False):
                 add("组织关系",f"{factions.get(fid,fid)} · 申请退出",f"组织关系 退出 {fid}")
     _,_,supports,alliances=social.history(state)
     for fid in sorted(configs):
+        if org_focus and fid!=org_focus:
+            continue
         p=social.policy_for(world,state,fid)
         if not p or not social._known_faction(world,state,actor,fid):
             continue
@@ -252,6 +289,8 @@ def catalogue(world,state,*,all_information=False,include_opportunities=False):
         if prior.expires<=clock(state):
             continue
         for fid,other in (pair,tuple(reversed(pair))):
+            if org_focus and fid!=org_focus:
+                continue
             if social._permitted(world,state,fid,actor) and social._known_faction(world,state,actor,other):
                 add("组织关系",f"{factions.get(fid,fid)} · 提议与 {factions.get(other,other)} 解盟",f"组织关系 解盟 {fid} {other}")
     return out

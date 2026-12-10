@@ -112,7 +112,7 @@ def _processes(world,state):
     return groups
 
 
-def project(world,state,*,all_information=False,include_evolution=False,include_characters=False,include_processes=False,include_settlements=False,scope=("ephemeral","ephemeral")):
+def project(world,state,*,all_information=False,include_evolution=False,include_characters=False,include_processes=False,include_settlements=False,include_institutions=False,scope=("ephemeral","ephemeral")):
     from app.services.npl3_spawn import project_world
     from app.services.oae_organization import policies,organization_roster
     from app.services.oae_management import organization_view
@@ -120,7 +120,7 @@ def project(world,state,*,all_information=False,include_evolution=False,include_
     from app.services.npl3_mechanism import player
     world=project_world(world,state)
     owner=player(world)
-    result={"revision":state.turn_index,"all_information":all_information,"organizations":[],"economy":[],"rights":[],"assets":[],"player":[],"evolution":[],"characters":[],"processes":[],"settlements":[],"projects":[]}
+    result={"revision":state.turn_index,"all_information":all_information,"organizations":[],"economy":[],"rights":[],"assets":[],"player":[],"evolution":[],"characters":[],"processes":[],"settlements":[],"projects":[],"political_network":{"nodes":[],"edges":[]}}
     if not owner and not all_information:
         return result
     names={c.id:c.name for c in world.world_bible.characters}
@@ -183,6 +183,7 @@ def project(world,state,*,all_information=False,include_evolution=False,include_
         lines=[("议案",operations.get(m.operation,m.operation)+" · "+m.office),("状态",status),
             ("提案人",names.get(o.actor,o.actor)),("候选人",names.get(m.candidate,m.candidate)),("现任",names.get(m.incumbent,m.incumbent)),
             ("截止（世界分钟）",m.deadline),("表决方式","秘密" if m.secret else "公开"),
+            ("通过门槛（基点）",m.approval_bp if m.mode=="vote" else None),("法定参与门槛（基点）",m.quorum_bp if m.mode=="vote" else None),
             ("本人表决权重",m.electorate.get(owner) if owner in m.electorate else None)]
         if owner in ballots[key]:
             lines.append(("本人表决",votes.get(ballots[key][owner],ballots[key][owner])))
@@ -216,7 +217,14 @@ def project(world,state,*,all_information=False,include_evolution=False,include_
             for mandate in view.get("delegated_offices",[]):
                 details.append(("委派职责",factions.get(mandate["organization"],mandate["organization"])+" · "+names.get(mandate["actor"],mandate["actor"])+" · "+mandate["office"]+" · 已知功绩 "+str(mandate["known_merit"])))
             for action,profile in view.get("own_authority",{}).items():
-                details.append((action,"名义："+str(profile["nominal_authority"])+"；实际："+str(profile["effective_authority"])))
+                from app.services.ui_institutions import ACTION_LABELS
+                title=ACTION_LABELS.get(action,action)
+                details.append((title,"名义："+("有" if profile["nominal_authority"] else "无")+"；实际："+("有" if profile["effective_authority"] else "无")))
+                scope=profile["target_scope"]
+                caps=profile["debit_limits"]
+                details.extend([(title+" · 对象范围","未附加对象限制" if scope is None else "、".join(scope) or "限本地"),
+                    (title+" · 支出上限","未附加额度限制" if caps is None else "、".join(f"{k} {v}" for k,v in caps.items()) or "无支出额度"),
+                    (title+" · 上级审批","需要" if profile["approval_required"] else "不需要")])
             details.extend(("已知功绩 · "+names.get(key,key),value) for key,value in view.get("known_merit",{}).items() if value)
             for market in view.get("markets",[]):
                 markets[market["id"]]=market
@@ -268,6 +276,9 @@ def project(world,state,*,all_information=False,include_evolution=False,include_
     elif owner:
         for index,line in enumerate(ug.player_view(world,state)):
             result["rights"].append(_group(str(index),"本人权益",[("权益",line)]))
+    if include_institutions:
+        from app.services.ui_institutions import network
+        result["political_network"]=network(world,state,owner,all_information)
     if include_evolution:
         from app.services.ui_evolution import details
         result["evolution"]=details(world,state,owner,all_information)

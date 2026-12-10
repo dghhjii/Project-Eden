@@ -589,14 +589,14 @@ export async function loadOrInitializeFullAppearance(sessionId: string, characte
 }
 
 export interface UiInformationGroup { id:string; title:string; rows:{label:string;value:string}[]; }
-export interface UiInformationResponse { revision:number; all_information:boolean; organizations:UiInformationGroup[]; economy:UiInformationGroup[]; rights:UiInformationGroup[]; assets:UiInformationGroup[]; player:UiInformationGroup[]; evolution:UiInformationGroup[]; characters:UiInformationGroup[]; processes:UiInformationGroup[]; settlements:UiInformationGroup[]; projects:UiInformationGroup[]; }
-export async function requestUiInformation(world:WorldDefinition,state:WorldState|null,sessionId:string|null,all:boolean,signal:AbortSignal,evolution=false,characters=false,processes=false,settlements=false):Promise<UiInformationResponse>{
+export interface UiInformationResponse { revision:number; all_information:boolean; organizations:UiInformationGroup[]; economy:UiInformationGroup[]; rights:UiInformationGroup[]; assets:UiInformationGroup[]; player:UiInformationGroup[]; evolution:UiInformationGroup[]; characters:UiInformationGroup[]; processes:UiInformationGroup[]; settlements:UiInformationGroup[]; projects:UiInformationGroup[]; political_network:UiPoliticalNetwork; }
+export async function requestUiInformation(world:WorldDefinition,state:WorldState|null,sessionId:string|null,all:boolean,signal:AbortSignal,evolution=false,characters=false,processes=false,settlements=false,institutions=false):Promise<UiInformationResponse>{
   if(!USE_LOCAL_API)throw new Error("本机服务未启用。");
-  const path=(sessionId?"/api/sessions/"+encodeURIComponent(sessionId)+"/ui-information":"/api/game/ui-information")+"?all_information="+String(all)+"&evolution="+String(evolution)+"&characters="+String(characters)+"&processes="+String(processes)+"&settlements="+String(settlements);
+  const path=(sessionId?"/api/sessions/"+encodeURIComponent(sessionId)+"/ui-information":"/api/game/ui-information")+"?all_information="+String(all)+"&evolution="+String(evolution)+"&characters="+String(characters)+"&processes="+String(processes)+"&settlements="+String(settlements)+"&institutions="+String(institutions);
   const response=await fetch(apiUrl(path),sessionId?{signal}:{signal,method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({world,world_state:state??undefined})});
   if(!response.ok)throw new Error("无法读取当前制度信息。");
   const data=await response.json() as UiInformationResponse;
-  if(data.all_information!==all||!Number.isSafeInteger(data.revision)||![data.organizations,data.economy,data.rights,data.assets,data.player,data.evolution,data.characters,data.processes,data.settlements,data.projects].every(Array.isArray))throw new Error("信息投影格式无效。");
+  if(data.all_information!==all||!Number.isSafeInteger(data.revision)||![data.organizations,data.economy,data.rights,data.assets,data.player,data.evolution,data.characters,data.processes,data.settlements,data.projects,data.political_network?.nodes,data.political_network?.edges].every(Array.isArray))throw new Error("信息投影格式无效。");
   return data;
 }
 
@@ -605,14 +605,17 @@ export interface UiActionCommand {group:string;label:string;command:string;minut
 export interface UiMapLocation {id:string;name:string;level:string|null;parent:string|null;connections:string[];current:boolean;explored:boolean;description:string;move:string|null;minutes:number|null;reason:string|null}
 export interface UiOrganizationForm {organization:string;name:string;kinds:string[];members:{id:string;name:string}[];can_split:boolean}
 export interface UiOpportunity {id:string;title:string;name:string;location:string;status:string;deadline_minute:number;remaining_minutes:number;reward:string;condition:string;claim:{id:string;label:string}|null;decline:{id:string;label:string}|null;claimant:string|null}
-export interface UiActionCatalogue {revision:number;all_information:boolean;actions:UiActionCommand[];locations:UiMapLocation[];forms:UiOrganizationForm[];opportunities:UiOpportunity[]}
-export async function requestUiActions(world:WorldDefinition,state:WorldState|null,sessionId:string|null,all:boolean,signal:AbortSignal,opportunities=false):Promise<UiActionCatalogue>{
+export interface UiInstitutionTarget {id:string;name:string}
+export interface UiRightsTerm {id:string;pool:string;name:string;term:string;operation:string;source:string|null;recipient:string|null;target:string|null;principal:string|null;units:number;cash:number;own_changes:{attribute:string;delta:number}[];known_signatures:string[];required_count:number;deadline_minute:number|null;approval:string;quote_period:number|null;withdraw:boolean;command:string}
+export interface UiPoliticalNetwork {nodes:{id:string;name:string;kind:string}[];edges:{source:string;target:string;kind:string;label:string}[]}
+export interface UiActionCatalogue {revision:number;all_information:boolean;actions:UiActionCommand[];locations:UiMapLocation[];forms:UiOrganizationForm[];opportunities:UiOpportunity[];institution_targets:{organizations:UiInstitutionTarget[];pools:UiInstitutionTarget[];people:UiInstitutionTarget[]};terms:UiRightsTerm[]}
+export async function requestUiActions(world:WorldDefinition,state:WorldState|null,sessionId:string|null,all:boolean,signal:AbortSignal,opportunities=false,institutions=false,focus="",person=""):Promise<UiActionCatalogue>{
   if(!USE_LOCAL_API)throw new Error("本机服务未启用。");
-  const path=(sessionId?"/api/sessions/"+encodeURIComponent(sessionId)+"/ui-actions":"/api/game/ui-actions")+"?all_information="+String(all)+"&opportunities="+String(opportunities);
+  const path=(sessionId?"/api/sessions/"+encodeURIComponent(sessionId)+"/ui-actions":"/api/game/ui-actions")+"?all_information="+String(all)+"&opportunities="+String(opportunities)+"&institutions="+String(institutions)+"&focus="+encodeURIComponent(focus)+"&person="+encodeURIComponent(person);
   const response=await fetch(apiUrl(path),sessionId?{signal}:{signal,method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({world,world_state:state??undefined})});
   if(!response.ok)throw new Error("无法读取当前行动菜单。");
   const data=await response.json() as UiActionCatalogue;
-  if(data.all_information!==all||!Number.isSafeInteger(data.revision)||![data.actions,data.locations,data.forms,data.opportunities].every(Array.isArray))throw new Error("行动菜单格式无效。");
+  if(data.all_information!==all||!Number.isSafeInteger(data.revision)||![data.actions,data.locations,data.forms,data.opportunities,data.terms,data.institution_targets?.organizations,data.institution_targets?.pools,data.institution_targets?.people].every(Array.isArray))throw new Error("行动菜单格式无效。");
   return data;
 }
 

@@ -520,7 +520,7 @@ def autonomous_candidate(world,previous,state):
     return None
 
 
-def player_choices(world,state,*,limit=8):
+def player_choices(world,state,*,limit=8,faction_id=None,recipient_id=None):
     from app.services.npl3_spawn import project_world
     from app.services.oae2_lifecycle import _player
     from app.services.oae_organization import policies,organization_roster
@@ -531,13 +531,14 @@ def player_choices(world,state,*,limit=8):
         return []
     options=[]
     for key,r in active_grants(world,state,configs).items():
-        if r.issuer==actor:
+        if r.issuer==actor and (faction_id is None or r.faction==faction_id) and (recipient_id is None or r.recipient==recipient_id):
             options.append(("revoke",(key,),f"组织权限 撤销 {key}"))
     for fid,p in sorted(configs.items()):
-        if p.institution is None:
+        if p.institution is None or faction_id is not None and fid!=faction_id:
             continue
         _,offices=organization_roster(world,state,fid)
-        for recipient,oid in sorted(offices.items())[:16]:
+        candidates=[(recipient,oid) for recipient,oid in sorted(offices.items()) if recipient_id is None or recipient==recipient_id]
+        for recipient,oid in candidates[:16]:
             for action in p.offices[oid].actions:
                 for kind,label in (("delegate","委托"),("approve","审批")):
                     args=(fid,recipient,action)
