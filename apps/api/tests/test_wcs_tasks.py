@@ -36,6 +36,13 @@ def fake(tmp_path,monkeypatch):
                 7:{"player_id":"hero","location_id":"hall","speaker_id":"mentor","present_ids":["hero","mentor"],"narration":"林远抵达山门议事厅。","dialogue":"周长老请你选择修行方向。","choices":[{"id":"train","label":"练功"},{"id":"work","label":"领取任务"},{"id":"ask","label":"询问规章"}]}}
             if stage in products:
                 body=products[stage]
+            if stage==4 and options.get("organization"):
+                from app.services.oae_organization import CONFIG
+                body["mechanics"]={CONFIG:{"organizations":{"sect":{
+                    "offices":{"manager":{"title":"管理者","rank":60,"actions":["internal_reform"]}},
+                    "assignments":{"hero":"manager","mentor":"manager"}}}}}
+            if stage==5 and options.get("organization"):
+                body["characters"][1]["faction_ids"]=["sect"]
             if stage==4 and options.get("evolution"):
                 from app.services import ame_market as ame
                 from test_ame_market import definition
@@ -442,3 +449,33 @@ def test_f10_candidate_diagnostics_identify_invalid_rule_keys():
     assert any("unknown_extra" in issue and "extra_forbidden" in issue for issue in institution_candidate_issues(products))
     products["4"]["mechanics"]={"version":1,"attributes":{"energy":{"label":"精力","kind":"integer","default":50,"minimum":0,"maximum":100}},"actions":{"practice":{"label":"练习","minutes":15,"costs":[{"role":"actor","attribute":"energy","op":"add","value":-1}]}}}
     assert not institution_candidate_issues(products)
+
+def test_f10_wcs_membership_candidates_complete_explicit_review_without_automatic_grant(fake):
+    from app.services.oae_organization import CONFIG
+    client,calls,options=fake
+    options["organization"]=True
+    task=start(client)
+    assert task["status"]=="completed"
+    draft=client.post("/api/worlds/construction/"+task["task_id"]+"/review",json={}).json()
+    proposals=draft["candidates"]["wcs_proposals"]
+    assert not proposals["local_candidate_issues"]
+    assert all(not c["faction_ids"] for c in draft["world"]["world_bible"]["characters"])
+    world=draft["world"]
+    world["world_bible"]["mechanics"].update(proposals["mechanics"])
+    path="/api/worlds/review/"+draft["draft_id"]
+    revision=draft["revision"]["revision_id"]
+    payload={"world":world,"expected_revision_id":revision}
+    assert client.post(path+"/edit",json=payload).status_code==409
+    accepted={(e["source_id"],e["target_id"]) for e in proposals["relationships"]
+        if e["source_kind"]=="character" and e["target_kind"]=="faction"
+        and e["status"]=="pending_review" and e["relation_type"]=="成员"}
+    assert accepted=={("hero","sect"),("mentor","sect")}
+    for c in world["world_bible"]["characters"]:
+        c["faction_ids"]=[fid for cid,fid in sorted(accepted) if cid==c["id"]]
+    edited=client.post(path+"/edit",json=payload)
+    assert edited.status_code==200,edited.text
+    assert CONFIG in edited.json()["world"]["world_bible"]["mechanics"]
+    result=client.post(path+"/confirm",json={"expected_revision_id":edited.json()["revision"]["revision_id"],"confirmed":True})
+    assert result.status_code==200,result.text
+    assert set(result.json()["world_state"]["faction_states"][0]["member_character_ids"])=={"hero","mentor"}
+    assert len(calls)==7

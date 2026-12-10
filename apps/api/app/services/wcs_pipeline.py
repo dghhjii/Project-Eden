@@ -160,6 +160,26 @@ def _validate(products):
         if len([c for c in people.characters if c.name==next(p.name for p in people.characters if p.id==o.player_id)])!=1:
             raise ValueError("ambiguous player identity")
 
+def membership_proposals(people, factions):
+    """Keep every proposed affiliation explicitly reviewable, never canonical."""
+    people_ids={c.id for c in people.characters}
+    faction_ids={f.id for f in factions}
+    pairs={(c.id,fid) for c in people.characters for fid in c.faction_ids if fid in faction_ids}
+    pairs.update((e.source_id,e.target_id) for e in people.relationships
+        if e.source_kind=="character" and e.target_kind=="faction"
+        and e.relation_type.strip().casefold() in {"成员","member","membership"}
+        and e.source_id in people_ids and e.target_id in faction_ids)
+    return sorted(pairs)
+
+
+def _adopt_memberships(bible,pairs):
+    # Only a detached validation trial; never changes the review preview.
+    by={c.id:c for c in bible.characters}
+    for cid,fid in pairs:
+        if cid in by and fid not in by[cid].faction_ids:
+            by[cid].faction_ids.append(fid)
+
+
 def institution_candidate_issues(products):
     """Validate a detached proposal, without accepting it or mutating a save."""
     p=_effective(products)
@@ -178,8 +198,11 @@ def institution_candidate_issues(products):
             issues.append("duplicate entity reference: "+ref.storage_key)
         seen.add(ref.storage_key)
     try:
-        bible=WorldBible(locations=geo.locations,factions=org.factions,characters=people.characters,
+        bible=WorldBible(locations=geo.locations,factions=org.factions,
+                         characters=[c.model_copy(deep=True) for c in people.characters],
                          entities=org.entities,mechanics=org.mechanics)
+        _adopt_memberships(bible,membership_proposals(people,org.factions))
+        bible=WorldBible.model_validate(bible.model_dump(mode="json"))
     except ValueError:
         issues.append("WorldBible rejects proposed entity ownership or references.")
         return issues[:32]
@@ -259,7 +282,7 @@ def accept(task,stage,payload):
     _validate({**task.products,str(stage):p})
     return p
 
-def evolution_review(world,org):
+def evolution_review(world,org,memberships=()):
     """Inspect proposed native market definitions on a detached world only.
 
     A failed check is an actionable draft issue, never an accepted effect.
@@ -288,6 +311,7 @@ def evolution_review(world,org):
     trial=world.model_copy(deep=True)
     trial.world_bible.mechanics.update(org.mechanics)
     trial.world_bible.entities.extend(org.entities)
+    _adopt_memberships(trial.world_bible,memberships)
     issue=None
     try:
         policies(trial)
@@ -324,6 +348,7 @@ def candidate(task):
     source=build_compilation_source_input(task.request.source_text)
     bindings=classify_world_provenance(world,source)
     extraction=bind_extraction(source,task.products["1"]["extraction"])
+    memberships=membership_proposals(people,org.factions)
     links=compiler._detach_model_links(world)
     preview=compiler._normalize_world(world)
     validate_opening(preview)
@@ -333,7 +358,14 @@ def candidate(task):
     people_ids={c.id for c in people.characters};faction_ids={f.id for f in org.factions}
     refs={"character":people_ids,"faction":faction_ids}
     edges=[{**e.model_dump(mode="json"),"status":"pending_review" if e.source_id in refs[e.source_kind] and e.target_id in refs[e.target_kind] and (e.source_kind,e.source_id)!=(e.target_kind,e.target_id) else "invalid_endpoint"} for e in people.relationships]
-    evolution=evolution_review(preview,org)
+    existing={(e["source_id"],e["target_id"]) for e in edges
+        if e["status"]=="pending_review" and e["source_kind"]=="character"
+        and e["target_kind"]=="faction" and e["relation_type"].strip().casefold() in {"成员","member","membership"}}
+    for cid,fid in memberships:
+        if (cid,fid) not in existing:
+            edges.append({"source_kind":"character","source_id":cid,"target_kind":"faction","target_id":fid,
+                          "relation_type":"成员","evidence":"人物档案提出的组织隶属，尚待玩家审核。","status":"pending_review"})
+    evolution=evolution_review(preview,org,memberships)
     return result,{"relationships":edges,"mechanics":org.mechanics,
                    "entities":[e.model_dump(mode="json") for e in org.entities],"issues":p["6"]["issues"],
                    "local_candidate_issues":institution_candidate_issues(p),

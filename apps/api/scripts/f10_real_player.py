@@ -153,6 +153,14 @@ def construction(client,case,result):
     # never silently count failed or discarded mechanics as a playable world.
     w["world_bible"]["mechanics"].update(org.get("mechanics",{}))
     w["world_bible"]["entities"].extend(org.get("entities",[]))
+    # As a test player explicitly select all valid organization membership
+    # candidates, matching the UI workflow. No inferred approval of other edges.
+    memberships={(e["source_id"],e["target_id"]) for e in org.get("relationships",[])
+        if e["status"]=="pending_review" and e["source_kind"]=="character"
+        and e["target_kind"]=="faction" and e["relation_type"].strip().casefold() in {"成员","member","membership"}}
+    for c in w["world_bible"]["characters"]:
+        c["faction_ids"]=sorted(set(c.get("faction_ids",[]))|{fid for cid,fid in memberships if cid==c["id"]})
+    result["explicit_membership_count"]=len(memberships)
     edit=client.post(review+"/edit",json={"expected_revision_id":draft["revision"]["revision_id"],"world":w})
     result["candidate_review_http"]=edit.status_code
     if edit.status_code==200:
@@ -171,7 +179,16 @@ def construction(client,case,result):
         if isinstance(detail,list):
             allowed={"body","world","world_bible","entities","ref","kind","id","components","data","mechanics","characters","factions","locations"}
             result["candidate_review_errors"]=[{"field":".".join(str(v) if isinstance(v,int) or v in allowed else "other" for v in err.get("loc",[])),"type":err.get("type")} for err in detail[:12]]
-        log("REVIEW edit http=%s errors=%s"%(edit.status_code,json.dumps(result.get("candidate_review_errors",[]))))
+        known_review_errors={
+            "组织层级、初始职位或权限引用无效。":"organization_authority",
+            "规范化后的世界关联、数值来源或定义无效，请修订。":"normalized_definition",
+            "机制、权益和市场配置须绑定合法的审核对象、触发与效果。":"native_binding",
+            "构筑候选行动规则无效，请修订后重新审核；未停用或替换规则。":"invalid_mechanics",
+            "初始数值审核记录无效，请提交校准方案而非已确认数值。":"manual_review_required",
+            "地点层级或开局引用无效。":"opening_reference",
+        }
+        result["review_reject_code"]=known_review_errors.get(detail,"other") if isinstance(detail,str) else "schema"
+        log("REVIEW edit http=%s code=%s errors=%s"%(edit.status_code,result["review_reject_code"],json.dumps(result.get("candidate_review_errors",[]))))
         raise RuntimeError("WCS candidate review rejected")
     phase="confirm"
     response=client.post(review+"/confirm",json={"expected_revision_id":draft["revision"]["revision_id"],"confirmed":True})
