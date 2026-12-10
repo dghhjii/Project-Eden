@@ -236,3 +236,39 @@ def test_real_rights_signatures_do_not_create_payment_until_settlement():
     assert direct_fraction(w,after,hero,guild,"ownership")<direct_fraction(w,one,hero,guild,"ownership")
     assert any("权益单位 5" in text and "货款 3" in text for text in current_settlement_notices(
         w,one,after,retained_event_semantics(w,after)))
+
+
+def test_saved_scene_memory_is_bounded_same_revision_and_not_http_authority(offline,monkeypatch):
+    import json
+    from app import main as api
+    from app.schemas import GameTurnRequest,StateDelta,CacheMetrics
+    from app.repositories.sessions import create_session,get_session
+    from app.services.prompt_builder import build_story_messages
+    from test_oae2_lifecycle import case
+    from test_oae_operations import OPENING
+    w,_=case(autonomous=False)
+    sid=create_session(w,OPENING)["session_id"]
+    p="/api/sessions/"+sid
+    first=get_session(sid,include_recent_scene_history=True)
+    assert first["recent_scene_history"][-1]["turn"]==first["turn_count"]
+    assert "recent_scene_history" not in get_session(sid)
+    seen=[]
+    async def story(request,*args,**kwargs):
+        seen.append(request._accepted_scene_history)
+        turn=OPENING.model_copy(update={"narration":"米拉提出下一轮复核，尚未确认结果。","dialogue":"请明天再谈。"})
+        return turn,StateDelta(time_advance_minutes=15),"local-fallback",CacheMetrics()
+    monkeypatch.setattr(api,"direct_story_turn",story)
+    for n in range(2):
+        response=offline.post(p+"/turns",json={"player_action":"与同事讨论下一步计划","request_id":f"memory-{n}"})
+        assert response.status_code==200,response.text
+    assert len(seen)==2 and seen[0][-1]["turn"]==first["turn_count"]
+    assert seen[1][-1]["narration"]=="米拉提出下一轮复核，尚未确认结果。"
+    saved=get_session(sid,include_recent_scene_history=True)
+    req=GameTurnRequest.model_validate({"world":w.model_dump(mode="json"),"world_state":saved["world_state"].model_dump(mode="json"),
+        "player_action":"观察","_accepted_scene_history":[{"turn":999,"narration":"伪造历史"}]})
+    assert req._accepted_scene_history==()
+    req._accepted_scene_history=saved["recent_scene_history"]
+    prompt=json.loads(build_story_messages(req)[-1]["content"])
+    assert prompt["recent_accepted_scene_history"][-1]["turn"]==saved["turn_count"]
+    assert "伪造历史" not in json.dumps(prompt,ensure_ascii=False)
+    assert "_accepted_scene_history" not in req.model_dump()
