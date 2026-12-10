@@ -2,8 +2,11 @@ name: F10 story continuity offline targeted
 on:
   push:
     branches: ["f10/story-150-20261210"]
-    paths: [".github/workflows/f10-story-continuity-targeted.yml", "apps/api/tests/test_f10_story_continuity.py", "apps/api/app/services/director_system_context.py", "apps/api/app/services/prompt_builder.py", "apps/api/scripts/f10_story_150.py"]
+    paths: [".github/workflows/f10-story-continuity-targeted.yml"]
   workflow_dispatch:
+concurrency:
+  group: f10-story-continuity-targeted-${{ github.ref }}
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
@@ -22,6 +25,6 @@ jobs:
           LLM_API_KEY: ""
           JEV_API_KEY: ""
         run: |
-          python -m py_compile scripts/f10_story_150.py app/services/director_system_context.py app/services/prompt_builder.py
+          python -m py_compile scripts/f10_story_150.py app/services/director_system_context.py app/services/prompt_builder.py app/services/state_transition.py app/services/turn_coordinator.py
           PYTHONPATH=scripts:. python -c "import f10_story_150 as s; s.enterprise.reviewed_world(); assert s.PLAN_TOKENS[-1] == 8192"
           python -m pytest -q tests/test_f10_story_continuity.py
