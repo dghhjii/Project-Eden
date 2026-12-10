@@ -80,3 +80,16 @@ def test_native_report_real_f3_acceptance_and_rejection():
     distant=state.model_copy(deep=True)
     distant.npc_presence=[p for p in distant.npc_presence if p.character_id!="mira"]
     assert not lifecycle_report_candidates(w,distant,retained_event_semantics(w,distant))
+
+
+def test_retained_thread_evidence_requires_active_identity_and_player_knowledge():
+    from app.services.director_system_context import retained_thread_evidence
+    state=NS(turn_index=100,events=[event("old",2),event("recent",99),event("private",99)])
+    def thread(key,state="developing",children=None):
+        return {"thread_id":key,"state":state,"last_progress_turn":99,
+            "last_progress_event_id":"recent","evidence_event_ids":["old","missing","private"],
+            "child_thread_ids":children or []}
+    rows=retained_thread_evidence(world(),state,[sem("old","hero"),sem("recent","hero"),
+        sem("private","npc")],[thread("active"),thread("terminal","resolved"),thread("parent",children=["child"])])
+    assert len(rows)==1 and rows[0]["thread_id"]=="active"
+    assert [r["event_id"] for r in rows[0]["retained_evidence"]]==["recent","old"]
