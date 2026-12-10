@@ -789,3 +789,35 @@ def test_income_cannot_be_claimed_without_a_reviewed_real_payment():
     row.components[ame.STATE].data["society"]["income"]["owners"]=100
     with pytest.raises(ValueError):
         ame.validate_snapshot(w,forged)
+
+
+def test_matured_reciprocal_obligations_are_offset_without_fake_cash():
+    w,s=case(base(demand=0,credit=credit(),obligation=standing_obligation(
+        direction="market_to_faction",net_credit=True,start_period=2,periods=2,
+        amount=7,payment_limit=7,cash_reserve=0)))
+    total=pool(w,s).cash+cash(s,"guild")
+    s=advance(w,s)
+    assert pool(w,s).credit.balance==12 and cash(s,"guild")==30
+    s=advance(w,s)
+    p=pool(w,s)
+    assert p.credit.balance==5 and p.obligation.arrears==0
+    assert p.last.credit.mutual_offset==p.last.obligation.mutual_offset==7
+    assert p.last.credit.paid==p.last.obligation.paid==0
+    assert p.cash==90 and cash(s,"guild")==30
+    s=advance(w,s)
+    p=pool(w,s)
+    assert p.credit.balance==p.obligation.arrears==0
+    assert p.last.credit.mutual_offset==p.last.obligation.mutual_offset==5
+    assert p.last.obligation.paid==2 and p.credit.repaid==12
+    assert p.cash+cash(s,"guild")==total
+    assert p.cash==88 and cash(s,"guild")==32
+
+
+def test_netting_rejects_missing_or_nonreciprocal_contract():
+    with pytest.raises(ValueError):
+        case(base(demand=0,obligation=standing_obligation(net_credit=True)))
+    with pytest.raises(ValueError):
+        case(base(demand=0,credit=credit(),obligation=standing_obligation(net_credit=True)))
+    with pytest.raises(ValueError):
+        case(base(demand=0,credit=credit(),obligation=standing_obligation(
+            net_credit=True,unit="goods",direction="market_to_faction")))
