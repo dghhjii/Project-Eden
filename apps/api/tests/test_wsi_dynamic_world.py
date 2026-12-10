@@ -237,3 +237,50 @@ def test_invalid_dynamic_market_rejected_during_world_review(offline):
         "world":world.model_dump(mode="json")})
     assert result.status_code==409,result.text
     assert offline.get("/api/sessions").json()["sessions"]==[]
+
+
+def test_enterprise_saved_cross_midnight_full_jev_probabilities(offline,monkeypatch):
+    """A single reviewed enterprise save crosses midnight with real-shaped JEV results."""
+    from app.schemas import WorldEventProposal
+    from app.services import jev_simulation
+    from app.services.jev_client import JevResult
+    from app.database import create_database_backup,restore_database_backup
+    world,_=case("现代企业")
+    for actor in world.world_bible.characters:
+        if actor.id=="worker":
+            actor.simulation_tier="supporting"
+    sid,start,call=runner(offline,monkeypatch,world,True)
+    full_batches=[]
+    class FullJev:
+        configured=True
+        model="typesafe/jev"
+        async def evaluate(self,payload,questions):
+            answers={}
+            for key,q in questions.items():
+                criteria=q.get("criteria",{})
+                if q.get("type")!="choice" or not isinstance(criteria,dict) or not criteria:
+                    continue
+                choice="unchanged" if "unchanged" in criteria else next(iter(criteria))
+                answers[key]={"type":"choice","choice":choice,"confidence":0.9,
+                    "probabilities":{option:0.9 if option==choice else 0.01 for option in criteria}}
+                if len(criteria)>8:
+                    full_batches.append(key)
+            return JevResult(answers=answers,model=self.model,usage={"input_tokens":100,"output_tokens":50})
+    monkeypatch.setattr(jev_simulation,"JevClient",FullJev)
+    async def story(*args,**kwargs):
+        return OPENING,StateDelta(time_advance_minutes=15,events=[
+            WorldEventProposal(id=f"daily-{i}",summary="例行经营记录",
+                participant_character_ids=["hero"],known_by_character_ids=["hero"])
+            for i in range(3)]),"local-fallback",CacheMetrics()
+    monkeypatch.setattr(api,"direct_story_turn",story)
+    initial=total_money(world,start)
+    for period in range(1,81):
+        state=call(request_id=f"enterprise-midnight-{period}")
+        assert state.turn_index==period
+        assert total_money(world,state)==initial
+        assert len(state.events)<=MAX_WORLD_EVENTS
+        assert all(len(d.probabilities)<=8 for d in state.simulation_decisions)
+    assert state.day_index>=2
+    assert len(state.events)==MAX_WORLD_EVENTS
+    assert restore_database_backup(create_database_backup())==1
+    assert get_session(sid)["world_state"]==state
