@@ -1,0 +1,26 @@
+name: F10 700-round repair targeted
+on:
+  push:
+    branches: ["f10/wcr-700-repair-20261211"]
+    paths: [".github/workflows/f10-wcr-700-targeted.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  repair:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r apps/api/requirements.txt
+      - name: Offline syntax and affected consumers
+        working-directory: apps/api
+        env:
+          LLM_API_KEY: ""
+          JEV_API_KEY: ""
+        run: |
+          python -m py_compile app/services/wcr_construction.py app/services/wcs_tasks.py app/services/wcs_pipeline.py app/services/director_system_context.py app/services/prompt_builder.py app/services/state_transition.py app/services/narrative_consistency.py app/services/turn_coordinator.py
+          python -m pytest -q tests/test_wcr_700_repair.py tests/test_wcs_tasks.py tests/test_f10_story_continuity.py tests/test_oae2_lifecycle.py tests/test_oae2_governance.py
