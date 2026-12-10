@@ -110,6 +110,7 @@ class SocietyState(DomainModel):
     research_materials: StrictInt = Field(default=0, ge=0, le=10**9)
     natural_stock: StrictInt | None = Field(default=None,ge=0,le=10**9)
     development_stages: StrictInt = Field(default=0,ge=0,le=16)
+    mastered_turn: StrictInt | None = Field(default=None,ge=1)
 
 
 class EvolutionReceipt(DomainModel):
@@ -143,7 +144,8 @@ def validate(policy, cursor):
             or cursor.research_materials > (policy.knowledge.materials_required if policy.knowledge else 0)
             or (cursor.natural_stock is None)!=(policy.natural is None)
             or policy.natural and cursor.natural_stock>policy.natural.capacity
-            or cursor.development_stages>(policy.development.stages if policy.development else 0)):
+            or cursor.development_stages>(policy.development.stages if policy.development else 0)
+            or cursor.mastered_turn is not None and (policy.knowledge is None or cursor.research_materials!=policy.knowledge.materials_required)):
         raise ValueError("invalid society cursor")
 
 
@@ -275,7 +277,8 @@ def ration_distribution(policy,cursor,consumed,units,issued):
 
 
 def evolve(policy, cursor, *, consumed, research_used, inbound=None, outbound=None, source_ready=True,
-           rights_units=None,rights_issued=0,harvest_potential=0,investment_cash=0,investment_materials=0):
+           rights_units=None,rights_issued=0,harvest_potential=0,investment_cash=0,investment_materials=0,
+           turn_index=None):
     """Simultaneous bounded flows: population conserved except births/deaths."""
     inbound={} if inbound is None else inbound
     outbound={} if outbound is None else outbound
@@ -318,9 +321,16 @@ def evolve(policy, cursor, *, consumed, research_used, inbound=None, outbound=No
             closing[g.id] -= count
             closing[g.mobility_target] += count
             moved += count
-    result = SocietyState(populations=closing, research_materials=cursor.research_materials + research_used,
+    progress=cursor.research_materials+research_used
+    mastered=cursor.mastered_turn
+    if turn_index is not None:
+        if mastered is not None and mastered>turn_index:
+            raise ValueError("future knowledge mastery")
+        if policy.knowledge and progress==policy.knowledge.materials_required and mastered is None:
+            mastered=turn_index
+    result = SocietyState(populations=closing, research_materials=progress,
         natural_stock=cursor.natural_stock+regenerated-extracted if policy.natural else None,
-        development_stages=cursor.development_stages+int(bool(investment_cash)))
+        development_stages=cursor.development_stages+int(bool(investment_cash)),mastered_turn=mastered)
     validate(policy, result)
     receipt = EvolutionReceipt(opening=opening, household_need=demand,
         research_used=research_used, births=born, deaths=deaths, moved=moved,
