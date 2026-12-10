@@ -1743,3 +1743,42 @@ def test_actual_evolution_reaches_existing_npl_effect_once_with_exact_source(tri
         e,_,_,fp=npl.configs(w,s)["response"]
         cursor=npl.cursor_for(s,e,fp)
         assert accepted_source(w,s,candidate,"mira","market_evolution",cursor,scope="local") is None
+
+
+@pytest.mark.parametrize("saved",[False,True])
+def test_world_evolution_player_panel_real_http_uses_current_authorized_facts(offline,saved):
+    from app.services.state_engine import create_initial_world_state
+    from app.services.npl3_configuration import panel
+    from app.services import ame_market as ame
+    from test_npl3_orders import cash
+    w,_=case(base(demand=0,background={"production":0},credit=credit(),
+        society=society(cohorts=[{"id":"owners","initial":100}],social_mandates=[
+            mandate(observers={"worker":0,"hero":0})])))
+    org=w.world_bible.mechanics[CONFIG]["organizations"]["guild"]
+    org["assignments"]["hero"]="manager"
+    s=create_initial_world_state(w,OPENING)
+    s=advance(w,s)
+    data=panel(w,s)["world_evolution"]
+    row,=data
+    assert row["id"]=="local" and row["period"]==1
+    assert row["facts"]["population"]==100
+    assert row["facts"]["household_shortfall"]==50
+    assert row["facts"]["credit_balance"]==12
+    assert row["facts"]["pressure:owners"]==5000
+    assert "cash" not in row["facts"] and "stock" not in row["facts"]
+    assert ame.evolution_panel(w,s,"mira")==[]
+    if saved:
+        sid=create_session(w,OPENING)["session_id"]
+        initial=get_session(sid)["world_state"]
+        r=offline.get(f"/api/sessions/{sid}/mechanisms")
+        expected=panel(w,initial)["world_evolution"]
+        assert r.status_code==200,r.text
+        assert r.json()["world_evolution"]==expected
+        assert r.json()["revision"]==initial.turn_index
+    else:
+        r=offline.post("/api/game/mechanisms",json={"world":w.model_dump(mode="json"),"world_state":s.model_dump(mode="json")})
+        assert r.status_code==200,r.text
+        assert r.json()["world_evolution"]==data
+        assert r.json()["revision"]==s.turn_index
+    org["offices"]["manager"]["actions"]=["trade"]
+    assert ame.evolution_panel(w,s,"hero")==[]
