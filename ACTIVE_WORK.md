@@ -1,5 +1,11 @@
 # Project Eden — ACTIVE_WORK
 
+## 2026-12-10 — UWE01/02 SECOND SLICES TARGETED_PASS / IN_PROGRESS
+- 用户要求继续 UWE01/02。分支 `uwe/world-evolution-20261210`，main 基线 `c1fd0fc4356a28b9ce698b9618dc8c6da1925cb7`，不提前 UWE03/04、UI2/F10，不改 main、不合并。
+- 生产/测试候选 `fc2144e26b82a8e7b8876b93dd8b6444818dcf6b`，[CI 48439969041](https://github.com/dghhjii/Project-Eden/actions/runs/48439969041)，job 148788740522，实际 checkout 精确匹配，170 passed / 0 failed / 1 warning，34.94s。不同候选通过数不累加，后续纯文档 [skip ci]。专项覆盖 UWE/AME/URS/NPL3/OAE2 直接消费者，非全量。
+- 新实现：有限自然资源再生与消耗；真实资金和材料出资建设，后续增产；人口/劳动力/就业影响产量及额外市场需求；群体审核空槽激活/合并/退出；实际 NPL3 出生、具名年龄/死亡、预留人口转换守恒；固定期限双向现金义务、欠款累计和期满清偿；实际技术掌握解锁 OAE/URE 组织生产。全部复用原账户、F3/CAS、时钟和实体系统。
+- 下一动作：继续 UWE01/02 真实剩余缺口（重点担保锁定、授权处分及债务抵销；群体收入/资源反馈、组织自身知识研发和权限、重要NPC迁居/代际衔接），不重新开发已通过子功能。详细边界见 [UWE](docs/UWE_ARCHITECTURE.md) 第二批。普通群体身份限审核槽、具名成员区域限审核绑定、借贷和现金义务限审核常设条款；跨多个市场周期一般仍只结算最近一次，固定义务可按条款累计。无真实 provider、真实玩家存档、全量验收或正式退出。
+
 ## 2026-12-10 — UWE01/02 FIRST SLICES TARGETED_PASS / IN_PROGRESS
 - 用户20轮选择 C，批准开始 UWE01/02。唯一分支 `uwe/world-evolution-20261210`，base main `c1fd0fc4356a28b9ce698b9618dc8c6da1925cb7`。本次 main 未写入，原正式状态仍 NPL3.1 完成。不要把本分支的部分交付当作整包完成。
 - 生产/测试候选 `cc460664209b0f53bc778ebf829c6529eef60577`，[CI 48437026811](https://github.com/dghhjii/Project-Eden/actions/runs/48437026811)，job 148778423080，精确 checkout，118 passed / 0 failed / 1 warning，21.41s。前序 38 passed 等结果不累加；之后仅交接文档 [skip ci]。
