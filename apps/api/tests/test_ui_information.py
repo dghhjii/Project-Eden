@@ -42,3 +42,20 @@ def test_saved_information_does_not_advance_or_mutate(offline):
         assert response.status_code==200,response.text
         assert response.json()["revision"]==before.turn_index
         assert get_session(sid,read_only=True)["world_state"]==before
+
+
+def test_evolution_workbench_uses_real_facts_and_manager_gate():
+    from test_uwe_evolution import case,base,credit,society,mandate,advance,OPENING,CONFIG
+    w,_=case(base(demand=0,background={"production":0},credit=credit(),
+        society=society(cohorts=[{"id":"owners","initial":100}],social_mandates=[mandate(observers={"worker":0,"hero":0})])))
+    org=w.world_bible.mechanics[CONFIG]["organizations"]["guild"]
+    org["assignments"]["hero"]="manager"
+    s=advance(w,create_initial_world_state(w,OPENING))
+    before=s.model_dump(mode="json")
+    rows=project(w,s,include_evolution=True)["evolution"]
+    assert any(g["id"]=="local:population" and {"label":"匿名聚合人口","value":"100"} in g["rows"] for g in rows)
+    assert any(g["id"]=="local:credit" and {"label":"实际余额","value":"12"} in g["rows"] for g in rows)
+    assert s.model_dump(mode="json")==before
+    org["offices"]["manager"]["actions"]=["trade"]
+    assert project(w,s,include_evolution=True)["evolution"]==[]
+    assert project(w,s,all_information=True,include_evolution=True)["evolution"]

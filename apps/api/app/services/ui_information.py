@@ -5,7 +5,7 @@ def _group(key,title,rows):
     return {"id":key,"title":title,"rows":[{"label":label,"value":str(value)} for label,value in rows if value is not None]}
 
 
-def project(world,state,*,all_information=False):
+def project(world,state,*,all_information=False,include_evolution=False):
     from app.services.npl3_spawn import project_world
     from app.services.oae_organization import policies,organization_roster
     from app.services.oae_management import organization_view
@@ -13,7 +13,7 @@ def project(world,state,*,all_information=False):
     from app.services.npl3_mechanism import player
     world=project_world(world,state)
     owner=player(world)
-    result={"revision":state.turn_index,"all_information":all_information,"organizations":[],"economy":[],"rights":[],"assets":[],"player":[]}
+    result={"revision":state.turn_index,"all_information":all_information,"organizations":[],"economy":[],"rights":[],"assets":[],"player":[],"evolution":[]}
     if not owner and not all_information:
         return result
     names={c.id:c.name for c in world.world_bible.characters}
@@ -152,4 +152,7 @@ def project(world,state,*,all_information=False):
     elif owner:
         for index,line in enumerate(ug.player_view(world,state)):
             result["rights"].append(_group(str(index),"本人权益",[("权益",line)]))
+    if include_evolution:
+        from app.services.ui_evolution import details
+        result["evolution"]=details(world,state,owner,all_information)
     return result
