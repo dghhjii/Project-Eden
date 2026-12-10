@@ -1,5 +1,9 @@
 # Project Eden — ACTIVE_WORK
 
+## 2026-12-10 — UWE01–04 FULL_ACCEPTANCE_REQUESTED / CI_TRIGGER_REPAIR
+- 用户已授权统一全量验收，唯一 [PR #328](https://github.com/dghhjii/Project-Eden/pull/328)，main 基线 `c1fd0fc4356a28b9ce698b9618dc8c6da1925cb7`，冻结生产/测试候选 `b6c4525877875eb0957695f0854d97a5da5b1fe8`；旧 PR head `42b183a72a0e1f77240b2b11bcc8aa94a8e4b2a4`，预合并树 `bb2676698f42edbca6261e0730e09c636bef0c75` 与旧 head 无文件差异。旧 head 提交带 CI 跳过标记，查不到 PR run。此次纯文档提交不带跳过标记，触发现有 PR 全量 CI；不修改产品源码或测试，不另开 PR。
+- 已有专项 CI 48466013670：365 passed / 0 failed / 1 warning、Web typecheck、UWE browser 1 passed；保留独立证据，不累加。分支 push 专项可能按现有配置自动触发，不主动重跑。核对新 PR head、实际 checkout 和 API/Web/Windows 三项全量结果后才正式退出；未验证前不合并、不开始 UI2、不使用真实 provider 或玩家存档。
+
 ## 2026-12-10 — UWE01–04 BOUNDED_IMPLEMENTATION_COMPLETE / READY_FOR_FULL_ACCEPTANCE
 - 唯一分支 `uwe/world-evolution-20261210`；冻结生产/测试候选 `b6c4525877875eb0957695f0854d97a5da5b1fe8`，[CI 48466013670](https://github.com/dghhjii/Project-Eden/actions/runs/48466013670)。API job 148878112774 精确 checkout，365 passed / 0 failed / 1 warning，43.30s；Web job 148878112440 typecheck success；browser job 148878112916 精确 checkout，实际 loopback 浏览器 1 passed / 0 failed。此前浏览器环境安装失败已通过固定 Ubuntu 24.04 修复。前序362不累加，之后仅交接/路线文档。
 - UWE01–04 已按实际交付有界范围收尾，真实 WSI/F3 多题材72/24/24回合、三市场人口和现金守恒、事件压缩、跨期积压、SQLite 备份/回溯重放；额外30/100/500聚合数学周期（非实际多世纪游戏时钟）。WCS 审核及游戏真实权限面板已通过直接消费者；仍限审核配置及既有权限，不代表任意规则、无限人口或完整 UI2。
