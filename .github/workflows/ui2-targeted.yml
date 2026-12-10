@@ -1,8 +1,6 @@
 name: UI2 targeted
 on:
-  push:
-    branches: ["ui2/player-interface-20261209"]
-    paths: ["apps/web/**","apps/api/**",".github/workflows/ui2-targeted.yml"]
+  workflow_dispatch:
 permissions:
   contents: read
 concurrency:

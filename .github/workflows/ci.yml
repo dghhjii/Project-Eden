@@ -49,6 +49,12 @@ jobs:
         run: npm run test:product-flow
       - name: WCS five-genre live browser construction (synthetic model port)
         run: node --test tests/wcsFlow.browser.mjs
+      - name: UWE live browser evolution flow
+        run: node --test tests/uweEvolutionFlow.browser.mjs
+      - name: URE2 live recipe flow
+        run: npm run test:ure2-flow
+      - name: NPL2 actual browser bridge
+        run: npm run test:n14-browser
       - name: Build
         run: npm run build
 
