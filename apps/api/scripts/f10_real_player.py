@@ -241,6 +241,7 @@ def play(client,sid,result,target):
     path="/api/sessions/"+sid
     before=get(client,path)["world_state"]
     initial=before
+    broad=os.environ.get("EDEN_F10_BROAD_AUDIT")=="1"
     for n in range(1,target+1):
         phase="turn-"+str(n)
         old=before;start=time.monotonic();first=len(CALLS)
@@ -250,6 +251,9 @@ def play(client,sid,result,target):
         assert info["revision"]==opts["revision"]==ui["revision"]==old["turn_index"]
         assert get(client,path)["world_state"]==old
         ordinary=opts["options"]
+        if broad and ordinary:
+            offset=((n-1)//6)%len(ordinary)
+            ordinary=ordinary[offset:]+ordinary[:offset]
         body={"request_id":"f10-"+str(n)}
         kind="story"
         if n%6==1 and ordinary:
@@ -264,17 +268,21 @@ def play(client,sid,result,target):
             body["player_action"]="界面行动 %d 等待 15"%old["turn_index"];kind="wait"
         elif n%6==4:
             moves=[x for x in ui["locations"] if x.get("move")]
-            if moves:body["player_action"]=moves[0]["move"];kind="move"
+            if moves:body["player_action"]=moves[((n-1)//6)%len(moves) if broad else 0]["move"];kind="move"
             else:body["player_action"]="我观察当前地点，了解附近的人和他们实际正在做的事。"
         elif n%6==5 and ui["actions"]:
             actions=[x for x in ui["actions"] if x.get("command") and not x["command"].startswith(("自定义","机制","轮回"))]
-            if actions:body["player_action"]=actions[0]["command"];kind="institution"
+            if actions:body["player_action"]=actions[((n-1)//6)%len(actions) if broad else 0]["command"];kind="institution"
             else:body["player_action"]="我请负责人说明当前制度、可执行的职责和现有目标。"
         else:body["player_action"]="我根据已经发生的事情和掌握的事实，与身边的人商量下一步可行的计划。"
         if "player_action" not in body and "structured_action" not in body:body["player_action"]="观察当前情况"
         response=client.post(path+"/turns",json=body)
         command=body.get("player_action","")
         row={"n":n,"kind":kind,"http":response.status_code,"seconds":round(time.monotonic()-start,2),"provider_calls":len(CALLS)-first,"before_revision":old["turn_index"]}
+        if broad:
+            row["offered_rules"]=len(ordinary)
+            row["offered_institutions"]=len(ui["actions"])
+            if kind=="institution":row["command_family"]=" ".join(command.split()[:3])[:64]
         result["turns"].append(row)
         if response.status_code!=200:
             row["unchanged"]=get(client,path)["world_state"]==old
@@ -308,7 +316,13 @@ def play(client,sid,result,target):
             assert dup.status_code==409 and get(client,path)["world_state"]==before
         save()
         log("turn=%d kind=%s revision=%s model=%s clock=%s warnings=%s calls=%s"%(n,kind,row["revision"],row["model"],row["clock_delta"],row["warnings"],row["provider_calls"]))
+    result["target"]=target
+    result["attempted"]=len(result["turns"])
     result["committed"]=sum(x["http"]==200 for x in result["turns"])
+    if broad:
+        result["coverage"]={k:sum(x["kind"]==k and x["http"]==200 for x in result["turns"]) for k in sorted({x["kind"] for x in result["turns"]})}
+        result["institution_families"]=sorted({x["command_family"] for x in result["turns"] if x.get("command_family") and x["http"]==200})
+        result["warning_turns"]=sum(bool(x.get("warnings")) for x in result["turns"])
     result["fallbacks"]=sum(x.get("fallback",False) for x in result["turns"])
     result["story_real"]=sum(x["kind"]=="story" and x["http"]==200 and not x.get("fallback") for x in result["turns"])
     result["jev_calls"]=sum(c["requested_model"].startswith("typesafe") and c.get("status")==200 for c in CALLS)
@@ -662,6 +676,8 @@ def run():
                     target=16 if case in CASES else 30
                     if case in CASES:
                         target=max(8,min(16,int(os.environ.get("EDEN_F10_CONSTRUCTION_PLAY_TURNS","16"))))
+                    if os.environ.get("EDEN_F10_BROAD_AUDIT")=="1":
+                        target=max(1,min(50,int(os.environ["EDEN_F10_TARGET_TURNS"])))
                     play(client,sid,result,target)
         RESULT["status"]=result["status"]
     except Exception as e:
