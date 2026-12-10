@@ -46,12 +46,18 @@ class OpportunityPolicy(DomainModel):
     ability_attribute: StrictStr|None=Field(default=None,min_length=1,max_length=64)
     minimum_ability: StrictInt=Field(default=0,ge=0,le=100)
     technology: TechnologyRequirement|None=None
+    strategic_goal: StrictStr|None=Field(default=None,min_length=1,max_length=64)
+    prepares: list[StrictStr]=Field(default_factory=list,max_length=2)
 
     @model_serializer(mode="wrap")
     def _serialize(self,handler):
         data=handler(self)
         if self.technology is None:
             data.pop("technology",None)
+        if self.strategic_goal is None:
+            data.pop("strategic_goal",None)
+        if not self.prepares:
+            data.pop("prepares",None)
         return data
 
 
@@ -224,6 +230,60 @@ def _technology_authorized(world,state,rule,faction,actor,through_turn,cache):
         for h in entry[1].holders)
 
 
+def validate_strategy(world,faction,opportunities):
+    """Finite acyclic composition of existing reviewed recipes, not new actions."""
+    goals={g.id for c in world.world_bible.characters if faction in c.faction_ids for g in c.goals}
+    for key,rule in opportunities.items():
+        if rule.strategic_goal and rule.strategic_goal not in goals:
+            raise ValueError("unbound opportunity goal")
+        if len(set(rule.prepares))!=len(rule.prepares) or any(
+                target not in opportunities or target==key for target in rule.prepares):
+            raise ValueError("unbound opportunity composition")
+        for target in rule.prepares:
+            downstream=opportunities[target]
+            if (not rule.strategic_goal or downstream.strategic_goal!=rule.strategic_goal
+                    or not set(rule.outputs)&set(downstream.inputs)):
+                raise ValueError("strategy composition needs common goal and actual material dependency")
+    graph={key:set(rule.prepares) for key,rule in opportunities.items()}
+    while graph:
+        leaves={k for k,v in graph.items() if not v}
+        if not leaves:
+            raise ValueError("cyclic opportunity composition")
+        graph={k:v-leaves for k,v in graph.items() if k not in leaves}
+
+
+def _strategy_goal(state,actor,rule):
+    if rule.strategic_goal is None:
+        return True
+    return any(g.character_id==actor and g.goal_id==rule.strategic_goal and g.status=="active"
+               for g in state.npc_goals)
+
+
+def _strategy_need(state,fid,rule,opportunities):
+    """A precursor is useful only for a currently needed downstream conversion.
+
+    Bounded by the existing eight recipes. No speculative inventory or credit.
+    """
+    if not rule.prepares:
+        return True
+    levels=next(r.resource_levels for r in state.faction_states if r.faction_id==fid)
+    memo={}
+    def needed(key):
+        if key in memo:
+            return memo[key]
+        downstream=opportunities[key]
+        useful=_demand(downstream,levels)
+        if useful and downstream.prepares:
+            useful=any(needed(child) and any(levels[resource]<quantity
+                for resource,quantity in opportunities[child].inputs.items() if resource in downstream.outputs)
+                for child in downstream.prepares)
+        memo[key]=useful
+        return useful
+    return any(needed(key) and any(levels[resource]<quantity
+        for resource,quantity in opportunities[key].inputs.items() if resource in rule.outputs)
+        for key in rule.prepares)
+
+
 def _configuration(rule,merit_rule):
     from app.services.oae_operations import digest
     return digest([rule.model_dump(mode="json"),merit_rule.model_dump(mode="json") if merit_rule else None])
@@ -385,6 +445,7 @@ def candidate_state(world,previous,state,*,scope):
         ability=_ability(state,s.actor,rule) if rule else None
         if (rule is None or s.configuration!=_configuration(rule,p.merit) or retired(state,s.faction)
                 or dead(world,state,s.actor) or office!=s.office
+                or not _strategy_goal(state,s.actor,rule) or not _strategy_need(state,s.faction,rule,p.opportunities)
                 or not _technology_ready(state,rule,s.turn,technology_cache)
                 or not _technology_authorized(world,state,rule,s.faction,s.actor,state.turn_index,rights_cache)
                 or not operation_allowed(world,state,s.faction,s.actor,rule.action,debits=rule.inputs)
@@ -435,7 +496,7 @@ def candidate_state(world,previous,state,*,scope):
             continue
         members,offices=organization_roster(world,state,fid)
         for key,rule in sorted(p.opportunities.items()):
-            if not _technology_ready(state,rule,state.turn_index,technology_cache):
+            if not _strategy_need(state,fid,rule,p.opportunities) or not _technology_ready(state,rule,state.turn_index,technology_cache):
                 continue
             if any(s.faction==fid and s.opportunity==key and now-ends[k].minute<rule.cooldown
                    for k,s in starts.items() if k in ends):
@@ -449,7 +510,7 @@ def candidate_state(world,previous,state,*,scope):
                         or dead(world,state,actor) or _location(world,state,actor)!=rule.location_id
                         or not operation_allowed(world,state,fid,actor,rule.action,debits=rule.inputs)):
                     continue
-                if not _technology_authorized(world,state,rule,fid,actor,state.turn_index-1,rights_cache) or not _technology_authorized(world,state,rule,fid,actor,state.turn_index,rights_cache):
+                if not _strategy_goal(state,actor,rule) or not _technology_authorized(world,state,rule,fid,actor,state.turn_index-1,rights_cache) or not _technology_authorized(world,state,rule,fid,actor,state.turn_index,rights_cache):
                     continue
                 ability=_ability(state,actor,rule)
                 if ability is None or ability<rule.minimum_ability:
@@ -496,6 +557,7 @@ def validate_snapshot(world,state):
                 or s.actor not in people or s.location!=rule.location_id
                 or s.office not in p.offices or rule.action not in p.offices[s.office].actions
                 or s.ability<rule.minimum_ability
+                or rule.strategic_goal and not any(g.id==rule.strategic_goal for g in people[s.actor].goals)
                 or not _technology_ready(state,rule,s.turn,technology_cache)
                 or not _technology_authorized(world,state,rule,s.faction,s.actor,s.turn-1,rights_cache)):
             raise ValueError("invalid opportunity policy binding")
