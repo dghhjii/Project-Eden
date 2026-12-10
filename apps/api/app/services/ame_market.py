@@ -70,10 +70,13 @@ class Tax(DomainModel):
     actor: StrictStr = Field(min_length=1, max_length=64)
     amount: StrictInt = Field(default=0, ge=0, le=MAX_AMOUNT)
     rate_bp: StrictInt = Field(default=0, ge=0, le=10000)
+    relief_cohorts: list[StrictStr]=Field(default_factory=list,max_length=8)
+    relief_bp: StrictInt=Field(default=0,ge=0,le=10000)
 
     @model_validator(mode="after")
     def fixed_or_rate(self):
-        if (self.amount > 0) == (self.rate_bp > 0):
+        if ((self.amount > 0) == (self.rate_bp > 0) or bool(self.relief_cohorts)!=bool(self.relief_bp)
+                or len(set(self.relief_cohorts))!=len(self.relief_cohorts)):
             raise ValueError("in-kind allocation requires fixed or harvest-proportion rule")
         return self
 
@@ -331,6 +334,9 @@ def configurations(world,state=None):
         spec = Market.model_validate(e.components[CONFIG].data)
         account = _account(world, spec)
         tax = spec.background.tax if spec.background else None
+        if tax and tax.relief_cohorts and (not spec.society or not spec.society.ration
+                or not set(tax.relief_cohorts)<={g.id for g in spec.society.cohorts if g.holder_faction}):
+            raise ValueError("fiscal relief requires reviewed fractional resource holders")
         if spec.society:
             income_factions={f.faction for f in spec.cash_flows if f.direction=="market_to_faction"}
             if any(g.income_faction and g.income_faction not in income_factions for g in spec.society.cohorts):
@@ -612,7 +618,8 @@ def _pool(state,e,spec,fp):
         expected_harvest=_harvest(b,expected_seed,r.macro,productivity)
         if spec.society:
             expected_harvest,_,_=uwe.extraction(spec.society,r.evolution.opening,expected_harvest)
-        expected_tax=0 if tax is None else tax.amount or expected_harvest*tax.rate_bp//10000
+        expected_tax=_tax_due(tax,expected_harvest,r.evolution.rights_units if r.evolution else {},
+            r.evolution.rights_issued if r.evolution else 0)
         if (r.seed_used!=expected_seed or r.harvest!=expected_harvest
                 or r.household_used+r.household_shortfall!=(r.evolution.household_need if r.evolution else b.self_use) or r.tax_due!=expected_tax):
             raise ValueError("invalid background production or distribution")
@@ -881,6 +888,20 @@ def _macro_demand(spec,employment,society_state=None):
 
 def _shock(spec,period):
     return next((s.production_bp for s in spec.macro.shocks if s.start<=period<=s.end),10000)
+
+
+def _tax_due(tax,harvest,units,issued):
+    if tax is None:
+        return 0
+    gross=tax.amount or harvest*tax.rate_bp//10000
+    if not tax.relief_cohorts:
+        return gross
+    if issued<=0 or not set(tax.relief_cohorts)<=set(units):
+        raise ValueError("missing actual resource entitlement for fiscal relief")
+    exempt=sum(units[key] for key in tax.relief_cohorts)
+    if not 0<=exempt<=issued:
+        raise ValueError("invalid fiscal relief shares")
+    return gross-gross*exempt*tax.relief_bp//(issued*10000)
 
 
 def _harvest(b,seed,macro,productivity=10000):
@@ -1247,7 +1268,7 @@ def _settle(world,previous,state,e,spec,account,fp,*,emit,prior,imports,exports,
         available-=r.household_used
         if b.tax:
             t=b.tax
-            r.tax_due=t.amount or r.harvest*t.rate_bp//10000
+            r.tax_due=_tax_due(t,r.harvest,rights_units or {},rights_issued)
             if _eligible(world,previous,state,e,t,{}):
                 r.tax_paid=min(r.tax_due,available-seed_hold,100-_goods(state,t.faction,spec))
                 if r.tax_paid:
