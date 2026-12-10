@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field, SecretStr, StrictBool, StrictInt, StrictStr, model_validator, model_serializer, ConfigDict
+from pydantic import BaseModel, Field, PrivateAttr, SecretStr, StrictBool, StrictInt, StrictStr, model_validator, model_serializer, ConfigDict
 
 from app.domain.entities import EntityDefinition, EntityRef, EntityState, LEGACY_ENTITY_KINDS
 
@@ -1369,6 +1369,9 @@ class PlayerIntentInput(BaseModel):
 
 
 class GameTurnRequest(PlayerIntentInput):
+    # Server-attached read-only presentation history. Not an HTTP input,
+    # serialized state, model-controlled evidence, or source of new knowledge.
+    _accepted_scene_history: tuple[dict[str, Any], ...] = PrivateAttr(default_factory=tuple)
     world: WorldDefinition
     world_state: WorldState = Field(default_factory=WorldState)
     source_context: list[SourceExcerpt] = Field(default_factory=list, max_length=3)
