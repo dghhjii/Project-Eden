@@ -413,7 +413,17 @@ def build_story_messages(request: GameTurnRequest) -> list[dict[str, str]]:
             "行动事件只让参与者和真实同地点目击者知情。没有合理计划或行动时返回空数组，不得为展示系统而强行安排 NPC。"
         ),
     }
-    from app.services.director_system_context import player_known_system_facts
+    from app.services.director_system_context import player_known_system_facts,player_known_institution_actions
+    native_actions=player_known_institution_actions(request.world,state)
+    if native_actions:
+        dynamic_state["local_institution_action_candidates"]=native_actions
+        dynamic_state["local_institution_action_policy"]=(
+            "这些是本地服务器依据当前玩家权限列出的待确认操作，不是已执行结果。"
+            "若玩家用自然语言询问或希望开展组织、治理、权益操作，可在 turn.choices 中建议最符合意图的候选。"
+            "格式为 id:native-proposal-1，label 必须逐字复制候选 command，intent:organization。"
+            "不得自行拼装命令、选择未知对象或假称已罢免、已转账、已表决。只有玩家下回合明确选择并通过本地审核才可能结算。"
+            "最多建议三项，不得以 StateDelta 或自由叙事代替玩家确认。"
+        )
     system_facts=player_known_system_facts(request.world,state)
     if system_facts is not None:
         dynamic_state["player_known_local_system_facts"]=system_facts

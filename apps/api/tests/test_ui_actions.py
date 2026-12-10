@@ -180,3 +180,27 @@ def test_signable_rights_terms_use_current_reviewed_terms_and_real_signatures(of
     probe=signed.model_copy(update={"turn_index":signed.turn_index+1},deep=True)
     after,_=settle(world,probe,"hero",parse_command(withdrawal["command"]))
     assert current_entries(world,after)["equity"][1].holders==current_entries(world,state)["equity"][1].holders
+
+
+def test_f10_model_institution_suggestion_is_player_known_and_revalidated():
+    import json
+    from app.schemas import Choice,GameTurnRequest
+    from app.services.director_system_context import player_known_institution_actions,confirmed_suggestions
+    from app.services.prompt_builder import build_story_messages
+    from test_urs_integration import governance_world
+    world,state=governance_world()
+    before=state.model_dump(mode="json")
+    allowed="组织治理 罢免 guild worker"
+    forbidden="组织治理 罢免 guild mira"
+    rows=player_known_institution_actions(world,state)
+    assert allowed in {r["command"] for r in rows}
+    assert forbidden not in {r["command"] for r in rows}
+    messages=build_story_messages(GameTurnRequest(world=world,world_state=state,player_action="我希望更换董事，先给我方案"))
+    dynamic=json.loads(messages[2]["content"].split("\n",1)[1])
+    assert dynamic["local_institution_action_candidates"]==rows
+    assert "明确选择" in dynamic["local_institution_action_policy"]
+    requested=[Choice(id="native-proposal-1",label=allowed),Choice(id="native-proposal-2",label=forbidden),
+               Choice(id="native-proposal-3",label=allowed)]
+    assert [c.label for c in confirmed_suggestions(world,state,state,requested)]==[allowed]
+    assert confirmed_suggestions(world,state,state,[Choice(id="native-proposal-4",label="权益 同意 invented forged character:hero")])==[]
+    assert state.model_dump(mode="json")==before

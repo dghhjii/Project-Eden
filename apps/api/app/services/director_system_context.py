@@ -33,3 +33,54 @@ def player_known_system_facts(world,state):
         if source:
             sections[key]={"groups":groups,"truncated":len(groups)<len(source) or any(len(g["rows"])>12 for g in source[:len(groups)])}
     return {"revision":state.turn_index,"status":"available","sections":sections} if sections else None
+
+
+# A suggestion may select only a server-discoverable operation. It is never a
+# settlement or a capability token. The next explicit player action remains
+# subject to all the existing current-state and consent checks.
+INSTITUTION_PREFIXES=("组织 ","组织治理 ","组织关系 ","组织权限 ","组织演化 ","权益 ")
+PROPOSAL_PREFIX="native-proposal-"
+
+def player_known_institution_actions(world,state):
+    from app.services.oae_organization import CONFIG
+    from app.services.urs_rights import CONFIG as RIGHTS
+    if CONFIG not in world.world_bible.mechanics and not any(
+            RIGHTS in e.components for e in world.world_bible.entities):
+        return []
+    from app.services.ui_actions import catalogue
+    try:
+        panel=catalogue(world,state,all_information=False,institutions=True)
+    except (ValueError,TypeError,KeyError,StopIteration,AttributeError):
+        return []
+    rows=[]
+    counts={}
+    for item in panel["actions"]:
+        command=item["command"]
+        group=item["group"]
+        if not command.startswith(INSTITUTION_PREFIXES) or counts.get(group,0)>=6:
+            continue
+        rows.append({"command":command,"label":item["label"][:140],"group":group})
+        counts[group]=counts.get(group,0)+1
+        if len(rows)>=24:
+            break
+    return rows
+
+def confirmed_suggestions(world,before,after,choices):
+    """Recompute the exact player-known catalogue on both snapshots."""
+    proposed=[c for c in choices if c.id.startswith(PROPOSAL_PREFIX)]
+    if not proposed:
+        return []
+    first={a["command"] for a in player_known_institution_actions(world,before)}
+    final={a["command"] for a in player_known_institution_actions(world,after)}
+    from hashlib import sha256
+    from app.schemas import Choice
+    accepted=[]
+    seen=set()
+    for c in proposed:
+        if c.label in first and c.label in final and c.label not in seen:
+            accepted.append(Choice(id=PROPOSAL_PREFIX+sha256(c.label.encode()).hexdigest()[:16],
+                label=c.label,intent="organization"))
+            seen.add(c.label)
+            if len(accepted)>=3:
+                break
+    return accepted

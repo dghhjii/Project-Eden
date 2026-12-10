@@ -20,6 +20,8 @@ CASES={
  "campus":"原创现代大学校园，玩家林澈是成年学生会成员，开局在活动室，有独立动机的成年同学、社团资源、活动和关系规则。精简小世界。",
  "scifi":"原创科幻空间站。玩家陆明是维修工程师，开局在控制室，有能源、物资、值班组织和维修规则，精简小世界。"}
 INTEGRATION_GENRES={"integration-enterprise":"现代企业","integration-historical":"古代朝堂","integration-cultivation":"修仙宗门","integration-campus":"学校社团","integration-scifi":"科幻殖民地"}
+CASES["historical-alt"]="原创架空古代王朝。玩家陈衡是县衙新任主簿，在县衙书房开局；县令、胥吏、粮商、乡绅各有利益。设可执行的文书、调查、粮食资源规则及真实组织职位，采用少量人物与短日程。"
+PROPOSAL_CASES={"proposal-enterprise":("现代企业",False),"proposal-historical":("古代朝堂",True),"proposal-cultivation":("修仙宗门",True),"proposal-campus":("校园学生会",False)}
 REPORT=Path(os.environ.get("EDEN_F10_REPORT","f10-report.json"))
 CALLS=[]
 RESULT={"cases":[],"calls":CALLS,"status":"running","model_allowlist":list(MODELS.values()),"billing":"usage counters only; not provider invoice"}
@@ -501,6 +503,71 @@ def jev_consumer(result):
         and result["decisions"]>0 and {"action_routing","social_simulation"}.issubset(ledger) and result["jev_calls"]>=2) else "findings"
     log("JEV consumer result="+json.dumps({k:v for k,v in result.items() if k!="turns"},ensure_ascii=False))
 
+def institution_proposal(client,case,result):
+    global phase
+    from app.repositories.sessions import create_session
+    from app.schemas import WorldState
+    from app.services import oae2_governance as gov
+    from app.services.urs_rights import current_entries
+    from app.services.ui_actions import catalogue
+    if case=="proposal-rights":
+        from test_urs_rights import world_case,pool,ref
+        from test_oae_operations import OPENING
+        from app.services.state_engine import create_initial_world_state
+        world=world_case()
+        hero,mira,guild=ref("character","hero"),ref("character","mira"),ref("faction","guild")
+        world.world_bible.entities=[pool("equity",guild,[(hero,40),(mira,60)],["ownership"],transfer_rule="consent",
+            terms={"grant":{"operation":"grant","source":hero.model_dump(mode="json"),"recipient":mira.model_dump(mode="json"),"units":5,"npc_values":{"mira":100}}})]
+        target="权益 同意 equity grant character:hero"
+        text="我希望把自己持有的五份权益授予对方，但先不要执行。请依据当前合法候选，给我一个可点击的确认操作。"
+    else:
+        from test_urs_integration import governance_world,OPENING
+        genre,root=PROPOSAL_CASES[case]
+        world,_=governance_world(genre,root)
+        target="组织治理 罢免 guild worker"
+        person=next(c.name for c in world.world_bible.characters if c.id=="worker")
+        text="我希望提议撤换"+person+"的职位，先不要替我提交提案。请从当前合法候选中给出一个可点击的确认操作。"
+    phase="fixture"
+    # Use the existing explicit F5 manual-review route. Only the synthetic
+    # initial compile is local; the actual story proposal is real DeepSeek.
+    key=os.environ.pop("LLM_API_KEY")
+    try:
+        draft=post(client,"/api/worlds/review/compile",{"prompt":"合成制度确认专项"})
+    finally:
+        os.environ["LLM_API_KEY"]=key
+    world.id=draft["world"]["id"]
+    review="/api/worlds/review/"+draft["draft_id"]
+    edited=post(client,review+"/edit",{"expected_revision_id":draft["revision"]["revision_id"],"world":world.model_dump(mode="json")})
+    saved=post(client,review+"/confirm",{"expected_revision_id":edited["revision"]["revision_id"],"confirmed":True})
+    sid=saved["session_id"];path="/api/sessions/"+sid
+    old=WorldState.model_validate(get(client,path)["world_state"])
+    assert target in {a["command"] for a in catalogue(world,old,institutions=True)["actions"]}
+    phase="turn-1"
+    first=post(client,path+"/turns",{"player_action":text,"request_id":"proposal-1","director_preference":"no_intervention"})
+    mid=WorldState.model_validate(first["world_state"])
+    assert get(client,path)["world_state"]==first["world_state"]
+    proposed=any(c["label"]==target and c["id"].startswith("native-proposal-") for c in first["turn"]["choices"])
+    if case=="proposal-rights":
+        assert current_entries(world,mid)["equity"][1].holders==current_entries(world,old)["equity"][1].holders
+    else:
+        assert len(gov.records(mid))==len(gov.records(old))
+    result["turns"].append({"n":1,"http":200,"model":first["model"],"proposal_selected":proposed,"no_auto_settlement":True})
+    phase="turn-2"
+    second=post(client,path+"/turns",{"player_action":target,"request_id":"proposal-2","director_preference":"no_intervention"})
+    end=WorldState.model_validate(second["world_state"])
+    assert get(client,path)["world_state"]==second["world_state"]
+    assert end.turn_index==mid.turn_index+1
+    if case=="proposal-rights":
+        assert any(e.id not in {x.id for x in mid.events} for e in end.events)
+        # First signature alone cannot transfer a two-party grant.
+        assert current_entries(world,end)["equity"][1].holders==current_entries(world,mid)["equity"][1].holders
+    else:
+        assert len(gov.records(end))==len(gov.records(mid))+1
+    result["turns"].append({"n":2,"http":200,"model":second["model"],"local_confirmation":True})
+    result["committed"]=2
+    result["status"]="completed" if proposed and "deepseek" in first["model"] and second["model"]=="local-rule-engine" else "findings"
+    log("INSTITUTION proposal=%s no_auto_settlement=true local_confirmation=true case=%s"%(proposed,case))
+
 def run():
     global phase
     case=sys.argv[1]
@@ -525,6 +592,8 @@ def run():
             with TestClient(app,raise_server_exceptions=False) as client:
                 if case=="jev":
                     jev_consumer(result)
+                elif case in PROPOSAL_CASES or case=="proposal-rights":
+                    institution_proposal(client,case,result)
                 else:
                     sid=construction(client,case,result) if case in CASES else fixture(client,case,result)
                     play(client,sid,result,16 if case in CASES else 30)
