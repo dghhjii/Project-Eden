@@ -151,3 +151,32 @@ def test_focused_governance_commands_keep_external_authority_and_readonly(offlin
     assert not any(a["command"]=="组织 guild 会议" for a in known["actions"])
     assert catalogue(world,state,institutions=True,focus="organization:missing")["actions"]==[]
     assert state.model_dump(mode="json")==before
+
+
+def test_signable_rights_terms_use_current_reviewed_terms_and_real_signatures(offline):
+    from test_urs_rights import world_case,pool,ref
+    from app.services.ui_actions import catalogue
+    from app.services.state_engine import create_initial_world_state
+    from app.services.urs_transactions import settle,parse_command
+    from app.services.urs_rights import current_entries
+    world=world_case()
+    hero,mira,guild=ref("character","hero"),ref("character","mira"),ref("faction","guild")
+    world.world_bible.entities=[pool("equity",guild,[(hero,40),(mira,60)],["ownership"],transfer_rule="consent",
+        terms={"grant":{"operation":"grant","source":hero.model_dump(mode="json"),"recipient":mira.model_dump(mode="json"),"units":5,"npc_values":{"mira":100}}})]
+    state=create_initial_world_state(world)
+    before=state.model_dump(mode="json")
+    panel=catalogue(world,state,institutions=True,focus="rights:equity")
+    term,=panel["terms"]
+    assert term["units"]==5 and term["cash"]==0 and term["required_count"]==2 and term["operation"]=="授予"
+    assert term["command"]=="权益 同意 equity grant character:hero"
+    assert "npc_values" not in str(term)
+    assert state.model_dump(mode="json")==before
+    probe=state.model_copy(update={"turn_index":state.turn_index+1},deep=True)
+    signed,event=settle(world,probe,"hero",parse_command(term["command"]))
+    assert event and current_entries(world,signed)["equity"][1].holders==current_entries(world,state)["equity"][1].holders
+    pending=catalogue(world,signed,institutions=True,focus="rights:equity")
+    withdrawal,=pending["terms"]
+    assert withdrawal["withdraw"] and withdrawal["known_signatures"] and withdrawal["deadline_minute"] is not None
+    probe=signed.model_copy(update={"turn_index":signed.turn_index+1},deep=True)
+    after,_=settle(world,probe,"hero",parse_command(withdrawal["command"]))
+    assert current_entries(world,after)["equity"][1].holders==current_entries(world,state)["equity"][1].holders
