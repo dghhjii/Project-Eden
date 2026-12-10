@@ -34,7 +34,7 @@ def reviewed_dynasty():
     w.opening_line="请诸卿按实账奏报，不得虚增粮赋。"
     w.opening_location_id="port"
     w.opening_speaker_id="mira"
-    w.opening_present_ids=["mira","worker","advisor"]
+    w.opening_present_ids=["hero","mira","worker","advisor"]
     wb=w.world_bible
     wb.genre="古代王朝";wb.era="虚构古代";wb.tone="朝堂政治与民生"
     wb.central_premise=w.premise
