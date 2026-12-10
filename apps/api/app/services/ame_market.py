@@ -436,12 +436,13 @@ def configurations(world,state=None):
                         or any(g.holder_faction is not None and g.holder_faction not in factions
                                for g in spec.society.cohorts)):
                     raise ValueError("invalid fractional ration entitlement")
-            k=spec.society.knowledge
-            if k and k.source_market:
+            for k in [*([spec.society.knowledge] if spec.society.knowledge else []),*spec.society.projects]:
+                if not k.source_market:
+                    continue
                 source=result.get(k.source_market)
                 source_society=source[1].society if source else None
-                source_knowledge=source_society.knowledge if source_society else None
-                if (not source_knowledge or k.source_market==key or source_knowledge.key!=k.key
+                source_knowledge=uwe.knowledge_definition(source_society,k.key)
+                if (not source_knowledge or k.source_market==key
                         or spec.society.region_id not in locations[source_society.region_id].connections):
                     raise ValueError("unbound knowledge transfer route")
             for route in spec.society.migrations:
@@ -457,16 +458,20 @@ def configurations(world,state=None):
             if (src is None or route.source==key or src[1].resource!=spec.resource
                     or src[1].cash_attribute!=spec.cash_attribute or route.source_reserve>src[1].stock_capacity):
                 raise ValueError("incompatible physical market import")
-    # Knowledge prerequisite chains cannot form cycles.
+    # One finite dependency graph includes local and cross-region prerequisites.
+    graph={}
     for key,(_,spec,_,_) in result.items():
-        seen={key}
-        current=spec
-        while current.society and current.society.knowledge and current.society.knowledge.source_market:
-            source=current.society.knowledge.source_market
-            if source in seen:
-                raise ValueError("cyclic knowledge prerequisites")
-            seen.add(source)
-            current=result[source][1]
+        if not spec.society:
+            continue
+        for k in [*([spec.society.knowledge] if spec.society.knowledge else []),*spec.society.projects]:
+            graph[(key,k.key)]={(key,p) for p in getattr(k,"prerequisites",[])}
+            if k.source_market:
+                graph[(key,k.key)].add((k.source_market,k.key))
+    while graph:
+        ready={key for key,deps in graph.items() if not deps}
+        if not ready:
+            raise ValueError("cyclic knowledge prerequisites")
+        graph={key:deps-ready for key,deps in graph.items() if key not in ready}
     return result
 
 
@@ -538,7 +543,7 @@ def _pool(state,e,spec,fp):
             research=0
         extra=0
         for project in sorted(spec.society.projects,key=lambda p:p.key):
-            budget=uwe.project_budget(spec.society,v.opening,project,excess-research-extra)
+            budget=uwe.project_budget(spec.society,v.opening,project,excess-research-extra,source_ready=v.project_sources.get(project.key,True))
             spend=v.project_spending.get(project.key)
             if spend and spend.materials!=budget or not spend and budget and not project.faction:
                 raise ValueError("invalid shared research budget")
@@ -552,7 +557,7 @@ def _pool(state,e,spec,fp):
             inbound=v.inbound,outbound=v.outbound,source_ready=v.source_ready,
             rights_units=v.rights_units,rights_issued=v.rights_issued,
              harvest_potential=potential,investment_cash=v.investment_cash,investment_materials=investment,turn_index=r.turn,
-             named_stages=v.named_stages,research_cash=v.research_cash,income=v.income,project_spending=v.project_spending)
+             named_stages=v.named_stages,research_cash=v.research_cash,income=v.income,project_spending=v.project_spending,project_sources=v.project_sources)
         if (expected!=p.society or receipt!=v or set(v.income)!={g.id for g in spec.society.cohorts if g.income_faction}
                 or sum(v.income.values())>r.cash_paid):
             raise ValueError("invalid society settlement")
@@ -661,9 +666,16 @@ def validate_snapshot(world,state):
                     raise ValueError("named population does not match authoritative life state")
                 k=spec.society.knowledge
                 if k and k.source_market and v.source_ready:
-                    source=entries[k.source_market][1].society.knowledge
-                    if pools[k.source_market].society.research_materials!=source.materials_required:
+                    source=entries[k.source_market][1].society
+                    mastered=uwe.mastery_turn(source,pools[k.source_market].society,k.key)
+                    if mastered is None or mastered>=p.last.turn:
                         raise ValueError("knowledge source not mastered")
+                for project in spec.society.projects:
+                    if project.source_market and v.project_sources.get(project.key):
+                        source=entries[project.source_market][1].society
+                        mastered=uwe.mastery_turn(source,pools[project.source_market].society,project.key)
+                        if mastered is None or mastered>=p.last.turn:
+                            raise ValueError("project source not mastered")
                 for source,groups in v.inbound.items():
                     source_spec=entries.get(source)
                     if (source_spec is None or source_spec[1].society is None
@@ -1234,7 +1246,8 @@ def regional_population(world,state):
 
 def _settle(world,previous,state,e,spec,account,fp,*,emit,prior,imports,exports,committed,legacy=False,
             migration_in=None,migration_out=None,knowledge_ready=True,credit_drawn=None,
-            rights_units=None,rights_issued=0,named_stages=None):
+            rights_units=None,rights_issued=0,named_stages=None,project_sources=None,property_entries=None):
+    project_sources={} if project_sources is None else project_sources
     p=_pool(state,e,spec,fp)
     period=_period(spec,state)
     if period<=_period(spec,previous) or p.last is not None and period<=p.last.period:
@@ -1292,7 +1305,7 @@ def _settle(world,previous,state,e,spec,account,fp,*,emit,prior,imports,exports,
             project_spending={}
             extra=0
             for project in sorted(spec.society.projects,key=lambda p:p.key):
-                amount=uwe.project_budget(spec.society,p.society,project,excess-research-extra)
+                amount=uwe.project_budget(spec.society,p.society,project,excess-research-extra,source_ready=project_sources.get(project.key,True))
                 if not amount:
                     continue
                 paid_project=0
@@ -1323,7 +1336,7 @@ def _settle(world,previous,state,e,spec,account,fp,*,emit,prior,imports,exports,
                 inbound=migration_in,outbound=migration_out,source_ready=knowledge_ready,
                 rights_units=rights_units,rights_issued=rights_issued,harvest_potential=potential,
                 investment_cash=paid,investment_materials=investment,turn_index=state.turn_index,
-                named_stages=named_stages,research_cash=research_cash,project_spending=project_spending)
+                named_stages=named_stages,research_cash=research_cash,project_spending=project_spending,project_sources=project_sources)
             excess-=research+extra+investment
         r.surplus=min(excess,spec.stock_capacity-p.stock)
         # Explicit recorded overflow; never silently create a second stock.
@@ -1557,8 +1570,13 @@ def candidate_state(world,previous,state,*,emit=True,legacy=False):
     for key in sorted(due):
         e,s,account,fp=entries[key]
         k=s.society.knowledge if s.society else None
-        knowledge_ready=(not k or not k.source_market or
-            prior[k.source_market].society.research_materials==entries[k.source_market][1].society.knowledge.materials_required)
+        def source_ready(project):
+            if not project or not project.source_market:
+                return True
+            return uwe.mastery_turn(entries[project.source_market][1].society,
+                                    prior[project.source_market].society,project.key) is not None
+        knowledge_ready=source_ready(k)
+        project_sources={project.key:source_ready(project) for project in s.society.projects if project.source_market} if s.society else {}
         units={}
         issued=0
         if s.society and s.society.ration:
@@ -1570,7 +1588,8 @@ def candidate_state(world,previous,state,*,emit=True,legacy=False):
                 imports=inbound[key],exports=outbound[key],committed=committed,legacy=legacy,
                 migration_in=migration_in[key],migration_out=migration_out[key],knowledge_ready=knowledge_ready,
                 credit_drawn=credit_drawn,rights_units=units,rights_issued=issued,
-                named_stages=_named_stages(world,state,s.society,life_entries) if s.society and s.society.named_members else None)
+                named_stages=_named_stages(world,state,s.society,life_entries) if s.society and s.society.named_members else None,
+                project_sources=project_sources)
     return result
 
 
