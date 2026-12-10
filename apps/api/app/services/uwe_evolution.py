@@ -194,7 +194,8 @@ def ration_distribution(policy,cursor,consumed,units,issued):
     shared=consumed*(BP-policy.ration.entitlement_bp)//BP
     basic=_weighted(shared,demand,demand)
     remaining={key:demand[key]-basic[key] for key in demand}
-    ent=_weighted(consumed-sum(basic.values()),remaining,units)
+    entitlement=(consumed-sum(basic.values()))*sum(units.values())//issued
+    ent=_weighted(entitlement,remaining,units)
     remaining={key:remaining[key]-ent[key] for key in demand}
     # Unused entitlements go back into the common pool, never vanish.
     rest=_weighted(consumed-sum(basic.values())-sum(ent.values()),remaining,remaining)
