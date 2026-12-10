@@ -414,7 +414,7 @@ def build_story_messages(request: GameTurnRequest) -> list[dict[str, str]]:
         ),
     }
     from app.services.director_system_context import (player_known_system_facts,player_known_institution_actions,
-        significant_known_events,stalled_thread_hints,lifecycle_report_candidates)
+        significant_known_events,stalled_thread_hints,lifecycle_report_candidates,retained_thread_evidence)
     significant=significant_known_events(request.world,state,semantic_by_id.values())
     reports=lifecycle_report_candidates(request.world,state,semantic_by_id.values())
     if reports:
@@ -540,6 +540,14 @@ def build_story_messages(request: GameTurnRequest) -> list[dict[str, str]]:
             "关系不会授予任何人物新知识；不得向人物泄露其 actor_known_events 未授权的其他人物私有目标或事件。"
         )
     if persistent_threads:
+        linked_evidence=retained_thread_evidence(request.world,state,semantic_by_id.values(),persistent_threads)
+        if linked_evidence:
+            dynamic_state["director_retained_thread_evidence"]=linked_evidence
+            dynamic_state["director_retained_thread_policy"]=(
+                "活动持久线程明确引用的、仍在权威事件账本内且玩家知晓的证据。"
+                "优先读取这些已完成行动及实际结果，避免重新要求已完成步骤；不从文本记忆推断履约、支付或完成。"
+                "事件的角色知情范围仍有效，已裁剪事件不得重建；线程引用不等于新的事件结算。"
+            )
         stalled=stalled_thread_hints(state,persistent_threads)
         if stalled:
             dynamic_state["director_stalled_thread_hints"]=stalled
