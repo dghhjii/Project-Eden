@@ -334,10 +334,11 @@ def play(client,sid,result):
         if n%25==0:
             summarize(result,n-24,n)
         if n%50==0:
-            result["snapshots"].append({"turn":n,"world_state":new,"player_visible_ui":info})
+            result["snapshots"].append({"turn":n,"world_state":new,"player_visible_ui":audit.get(client,p+"/ui-information?evolution=true&settlements=true&institutions=true")})
         audit.log("STORY1000 accepted=%d focus=%s model=%s warnings=%d cost_est=%.5f"%(n,row["focus"],payload.get("model"),len(warnings),total_cost()))
     result["status"]="completed" if len(result["turns"])==TARGET else "segment_complete"
     if result["status"]=="completed":
+        report(result)
         audit.phase="final-review"
         try:
             result["final_review"]=story.ask("根据实际已保存的章节证据和最终指标，输出中文JSON：剧情梗概、重大转折、人物发展、实际商业结果、机制覆盖不足、重复/矛盾、长期稳定性、错误与修复优先级。列明回合号，区分观察事实与待验证判断。1000轮不代表所有机制均通过。",{"chapters":result["chapters"],"opening":result["opening"],"accepted_config":result["accepted_config"],"initial_attributes":result["initial_state"].get("entity_attributes"),"final_attributes":old.get("entity_attributes"),"warning_totals":result.get("warning_totals"),"focus_attempts":dict(Counter(a["focus"] for a in result["attempts"]))},16384)
