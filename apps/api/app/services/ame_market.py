@@ -822,18 +822,34 @@ def _metrics(p):
 def metric(world,state,owner,market,key,*,before=False):
     """Reviewed NPL3 read of aggregates only, never a pool balance or rival's data."""
     from app.services.oae_organization import permitted,organization_roster
-    if key not in METRICS:
-        raise ValueError("unknown market metric")
     entry=configurations(world,state).get(market)
     if entry is None:
         raise ValueError("unknown market")
     e,s,_,fp=entry
+    project=key.removeprefix("knowledge:") if key.startswith("knowledge:") else None
+    if key not in METRICS and (project is None or uwe.knowledge_definition(s.society,project) is None):
+        raise ValueError("unknown market metric")
     fids={x.faction for x in [*s.traders,*s.cash_flows,
                 *([s.background.tax] if s.background and s.background.tax else [])]}
+    if project is not None and s.society:
+        fids.update(k.faction for k in [*([s.society.knowledge] if s.society.knowledge else []),*s.society.projects] if k.faction)
     if not any(owner in organization_roster(world,state,fid)[0]
             and permitted(world,state,fid,owner,"internal_reform") for fid in fids):
         raise ValueError("market metric requires actual connected organization management authority")
     p=_pool(state,e,s,fp)
+    if project is not None:
+        # Knowledge is a binary accepted fact, not an attribute grant.
+        # The prior edge is meaningful only at the actual mastery turn.
+        mastered=uwe.mastery_turn(s.society,p.society,project)
+        if mastered is None:
+            return 0
+        if before is True and mastered==state.turn_index:
+            return 0
+        if isinstance(before,tuple) and len(before)==2 and p.last and mastered==p.last.turn and mastered>before[0]:
+            source=next((ev for ev in state.events if ev.id==_event_id(world,e,p.last.period)),None)
+            if source and (source.day_index-1)*1440+source.minute_of_day==clock(state) and clock(state)>before[1]:
+                return 0
+        return 1
     if p.last and p.last.prior_metrics is not None:
         if before is True and p.last.turn==state.turn_index:
             return p.last.prior_metrics[key]
