@@ -4,6 +4,7 @@ No extra clock, account, provider or database. The caller settles real
 household consumption and research materials before this pure calculation.
 Rates are per reviewed market period, not annual rates.
 """
+from typing import Literal
 from pydantic import Field, StrictInt, StrictStr, StrictBool, model_validator
 from app.domain.entities import DomainModel
 
@@ -19,6 +20,7 @@ class Cohort(DomainModel):
     shortage_deaths_bp: StrictInt = Field(default=0, ge=0, le=BP)
     mobility_target: StrictStr | None = None
     mobility_bp: StrictInt = Field(default=0, ge=0, le=BP)
+    holder_faction: StrictStr | None = Field(default=None,min_length=1,max_length=64)
 
 
 class Knowledge(DomainModel):
@@ -41,6 +43,12 @@ class MigrationRoute(DomainModel):
     rate_bp: StrictInt = Field(ge=1, le=BP)
 
 
+class RationPolicy(DomainModel):
+    rights_pool: StrictStr = Field(min_length=1,max_length=64)
+    right: Literal["ownership","revenue","use"] = "ownership"
+    entitlement_bp: StrictInt = Field(ge=1,le=BP)
+
+
 class Society(DomainModel):
     region_id: StrictStr = Field(min_length=1, max_length=64)
     cohorts: list[Cohort] = Field(min_length=1, max_length=8)
@@ -49,13 +57,17 @@ class Society(DomainModel):
     household_need_bp: StrictInt = Field(ge=1, le=BP)
     knowledge: Knowledge | None = None
     migrations: list[MigrationRoute] = Field(default_factory=list, max_length=4)
+    ration: RationPolicy | None = None
 
     @model_validator(mode="after")
     def bounds(self):
         ids = {g.id for g in self.cohorts}
+        holders=[g.holder_faction for g in self.cohorts if g.holder_faction is not None]
         if (len(ids) != len(self.cohorts)
                 or not 0 < sum(g.initial for g in self.cohorts) <= self.carrying_capacity
                 or len({(r.destination,r.cohort) for r in self.migrations})!=len(self.migrations)
+                or len(set(holders))!=len(holders)
+                or bool(holders)!=bool(self.ration)
                 or any(r.cohort not in ids for r in self.migrations)
                 or any(g.mobility_target is not None and
                        (g.mobility_target not in ids or g.mobility_target == g.id)
@@ -74,6 +86,9 @@ class EvolutionReceipt(DomainModel):
     household_need: StrictInt = Field(ge=0, le=10**9)
     research_used: StrictInt = Field(default=0, ge=0, le=10**9)
     source_ready: StrictBool = True
+    rights_units: dict[StrictStr, StrictInt] = Field(default_factory=dict,max_length=8)
+    rights_issued: StrictInt = Field(default=0,ge=0,le=10**9)
+    rations: dict[StrictStr, StrictInt] = Field(default_factory=dict,max_length=8)
     births: StrictInt = Field(ge=0, le=MAX_POPULATION)
     deaths: StrictInt = Field(ge=0, le=MAX_POPULATION)
     moved: StrictInt = Field(ge=0, le=MAX_POPULATION)
@@ -135,7 +150,62 @@ def migrate(policy, cursor, inbound, outbound):
     return out
 
 
-def evolve(policy, cursor, *, consumed, research_used, inbound=None, outbound=None, source_ready=True):
+def _weighted(total, caps, weights):
+    """Integer weighted shares, bounded by caps, with deterministic remainders."""
+    out={key:0 for key in caps}
+    left=min(total,sum(caps.values()))
+    while left:
+        keys=[key for key in sorted(caps) if out[key]<caps[key] and weights.get(key,0)>0]
+        if not keys:
+            break
+        denom=sum(weights[key] for key in keys)
+        start=left
+        rem={}
+        for key in keys:
+            q,r=divmod(start*weights[key],denom)
+            grant=min(q,caps[key]-out[key])
+            out[key]+=grant
+            left-=grant
+            rem[key]=r
+        for key in sorted(keys,key=lambda k:(-rem[k],k)):
+            if left and out[key]<caps[key]:
+                out[key]+=1
+                left-=1
+        if left==start:
+            break
+    return out
+
+
+def ration_distribution(policy,cursor,consumed,units,issued):
+    """Split actual consumed stock, not a second inventory or ownership ledger."""
+    if not policy.ration:
+        if units or issued:
+            raise ValueError("unreviewed ration rights")
+        return {},{}
+    ids=set(cursor.populations)
+    if (set(units)!=ids or type(issued) is not int or not 0<issued<=10**9
+            or any(type(n) is not int or n<0 for n in units.values())
+            or sum(units.values())>issued
+            or any(units[g.id] and g.holder_faction is None for g in policy.cohorts)):
+        raise ValueError("invalid ration entitlement receipt")
+    # Allocate ceil(total need) by exact population remainders.
+    caps={key:n for key,n in cursor.populations.items()}
+    demand=_weighted(need(policy,cursor),caps,caps)
+    shared=consumed*(BP-policy.ration.entitlement_bp)//BP
+    basic=_weighted(shared,demand,demand)
+    remaining={key:demand[key]-basic[key] for key in demand}
+    ent=_weighted(consumed-sum(basic.values()),remaining,units)
+    remaining={key:remaining[key]-ent[key] for key in demand}
+    # Unused entitlements go back into the common pool, never vanish.
+    rest=_weighted(consumed-sum(basic.values())-sum(ent.values()),remaining,remaining)
+    rations={key:basic[key]+ent[key]+rest[key] for key in demand}
+    if sum(rations.values())!=consumed:
+        raise ValueError("ration conservation")
+    return demand,rations
+
+
+def evolve(policy, cursor, *, consumed, research_used, inbound=None, outbound=None, source_ready=True,
+           rights_units=None,rights_issued=0):
     """Simultaneous bounded flows: population conserved except births/deaths."""
     inbound={} if inbound is None else inbound
     outbound={} if outbound is None else outbound
@@ -145,15 +215,19 @@ def evolve(policy, cursor, *, consumed, research_used, inbound=None, outbound=No
     if not 0 <= consumed <= demand or not 0 <= research_used <= research_budget(policy, cursor, 10**9,source_ready=source_ready):
         raise ValueError("unfunded evolution")
     shortage = BP * (demand - consumed) // demand if demand else 0
+    rights_units={} if rights_units is None else rights_units
+    group_need,rations=ration_distribution(policy,cursor,consumed,rights_units,rights_issued)
+    pressure={key:(BP*(group_need[key]-rations[key])//group_need[key] if group_need[key] else 0)
+              for key in group_need} if policy.ration else {key:shortage for key in cursor.populations}
     survivors = {}
     births = {}
     deaths = 0
     for g in sorted(policy.cohorts, key=lambda x: x.id):
         n = cursor.populations[g.id]
-        d = min(n, n * min(BP, g.deaths_bp + g.shortage_deaths_bp * shortage // BP) // BP)
+        d = min(n, n * min(BP, g.deaths_bp + g.shortage_deaths_bp * pressure[g.id] // BP) // BP)
         deaths += d
         survivors[g.id] = n - d
-        births[g.id] = (n - d) * g.births_bp * (BP - shortage) // (BP * BP)
+        births[g.id] = (n - d) * g.births_bp * (BP - pressure[g.id]) // (BP * BP)
     room = policy.carrying_capacity - sum(survivors.values())
     born = 0
     for key in sorted(births):
@@ -165,7 +239,7 @@ def evolve(policy, cursor, *, consumed, research_used, inbound=None, outbound=No
     moved = 0
     for g in sorted(policy.cohorts, key=lambda x: x.id):
         if g.mobility_target:
-            count = survivors[g.id] * g.mobility_bp * shortage // (BP * BP)
+            count = survivors[g.id] * g.mobility_bp * pressure[g.id] // (BP * BP)
             closing[g.id] -= count
             closing[g.mobility_target] += count
             moved += count
@@ -173,7 +247,8 @@ def evolve(policy, cursor, *, consumed, research_used, inbound=None, outbound=No
     validate(policy, result)
     receipt = EvolutionReceipt(opening=opening, household_need=demand,
         research_used=research_used, births=born, deaths=deaths, moved=moved,
-        inbound=inbound,outbound=outbound,source_ready=source_ready)
+        inbound=inbound,outbound=outbound,source_ready=source_ready,
+        rights_units=rights_units,rights_issued=rights_issued,rations=rations)
     return result, receipt
 
 
