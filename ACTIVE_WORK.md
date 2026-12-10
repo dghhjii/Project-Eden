@@ -1,5 +1,10 @@
 # Project Eden — ACTIVE_WORK
 
+## 2026-12-10 — UWE03 THIRD VERTICAL / VERIFYING
+- 唯一分支 `uwe/world-evolution-20261210`，main 基线 `c1fd0fc4356a28b9ce698b9618dc8c6da1925cb7` 未改。最新候选 `9ad2b721460d9cda44fb4a6b8188925c96642738`，[CI 48450115766](https://github.com/dghhjii/Project-Eden/actions/runs/48450115766)，job 148823875537，结果待核实。首次323通过/4失败；诊断定位角色集合索引错误，生产修复历史战略目标验证。未做全量。
+- 交付：已存在 F6 目标驱动有限 OAE 配方依赖链，按真实库存和下游需求滚动选择、实际 URE 结算、目标暂停/需求消失时撤销待执行任务。无新引擎或持久规划表，旧配置指纹保持。范围为同组织最多8个既有配方、每个最多2个下游，非任意代码、任意治理/贸易组合或自动改写目标进度。
+- 下一动作：核实该候选专项；通过后以有界范围收尾 UWE03，进入 UWE04 跨周期调度、规则、因果、世界构筑及实际 UI 联动；不重复扩张现有切片，不提前全量或合并 main。不使用真实 provider/玩家存档。
+
 ## 2026-12-10 — UWE03 SECOND VERTICAL TARGETED_PASS / IN_PROGRESS
 - 唯一分支 `uwe/world-evolution-20261210`，main 基线 `c1fd0fc4356a28b9ce698b9618dc8c6da1925cb7` 未改。最新生产/测试候选 `864984f39410fbb04f1fd606bd88bfa4aeff01a8`，[CI 48448738283](https://github.com/dghhjii/Project-Eden/actions/runs/48448738283)，job 148819163552；322 passed, 1 warning in 46.83s，0 failed，精确 checkout；之后仅文档。初次候选 a57b087610b352d37a9e4fb3d157bc7c376b73cd，319 passed / 3 failed（35.60s）；同一跨题材测试按数组位置修改了错误的关系记录，已按角色对定位并加阈值断言，未改生产代码。
 - 交付：有限跨期有向传播，真实共处/信任/成员/存活与知情，主观偏差及原始时间衰减；真实最低现金/物资驱动 OAE 建组及动态组织重组退出，保留原未结义务/权力边界；社会需求驱动 URS 审核制度条款独立同意。全部跨题材复用，无独立引擎。
