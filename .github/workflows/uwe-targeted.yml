@@ -21,4 +21,4 @@ jobs:
           cache: pip
           cache-dependency-path: apps/api/requirements.txt
       - run: python -m pip install -r requirements.txt
-      - run: python -m pytest tests/test_uwe_evolution.py tests/test_ame_market.py tests/test_ame_dynamics.py tests/test_npl3_orders.py -q -ra --durations=10
+      - run: python -m pytest tests/test_uwe_evolution.py tests/test_ame_market.py tests/test_ame_dynamics.py tests/test_npl3_orders.py tests/test_urs_rights.py tests/test_urs_integration.py tests/test_urs_capital.py -q -ra --durations=10
