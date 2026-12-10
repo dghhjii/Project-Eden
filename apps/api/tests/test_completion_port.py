@@ -385,3 +385,22 @@ def test_f10_fallback_is_grounded_in_current_world_without_inventing_plot():
         assert "档案馆苏醒" not in turn.chapter
         assert "莉雅" not in turn.narration+turn.dialogue
         assert len(turn.choices)==3
+
+
+@pytest.mark.parametrize("flat", [False, True])
+def test_f10_unknown_cosmetic_mood_preserves_story_and_rule_proposal(flat):
+    world, state = fixture()
+    request = GameTurnRequest(world=world, world_state=state, player_action="练习")
+    payload = json.loads(story_payload(flat=flat))
+    turn_payload = payload if flat else payload["turn"]
+    turn_payload["scene"]["mood"] = "unsupported-cosmetic-mood"
+    bad_delta = json.loads(json.dumps(payload))
+    bad_delta["state_delta"]["time_advance_minutes"] = -1
+    mock = MockDeepSeekClient([envelope(json.dumps(payload)), envelope(json.dumps(bad_delta))])
+    turn, delta, model, metrics = run(direct_story_turn(request, completion_client=mock))
+    assert model == "mock-deepseek"
+    assert turn.narration == "练习已经完成。"
+    assert turn.scene.mood == "mystery"
+    assert delta.rule_actions[0].action_id == "practice"
+    assert metrics.attempt.usage == USAGE
+    assert run(direct_story_turn(request, completion_client=mock))[2] == "local-fallback"
