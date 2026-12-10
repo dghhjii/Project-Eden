@@ -1137,8 +1137,9 @@ async def coordinate_turn(
         turn = finalize_local_action_turn(turn, route, context)
     turn = reconcile_story_turn(turn, context)
     if model not in {"local-rule-engine", "local-fallback", "budget-fallback"} and not (route is not None and route.mode == "local"):
-        from app.services.director_system_context import annotate_unbound_finance
+        from app.services.director_system_context import annotate_unbound_finance, annotate_unsettled_finance
         turn = annotate_unbound_finance(request.world,turn)
+        turn = annotate_unsettled_finance(request.world,turn)
     if shared_enabled:
         turn = reconcile_shared_opportunity_result(turn, context, post_primary, tuple(accepted_npc_claim_events))
         turn = reconcile_shared_opportunity_expiry(turn, context, post_primary, outcome.accepted_expiry_events)
