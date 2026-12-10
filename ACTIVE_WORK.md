@@ -1,5 +1,10 @@
 # Project Eden — ACTIVE_WORK
 
+## 2026-12-10 — UWE03 SECOND VERTICAL / VERIFYING
+- 唯一分支 `uwe/world-evolution-20261210`，main 基线 `c1fd0fc4356a28b9ce698b9618dc8c6da1925cb7` 未改。最新生产/测试候选 `864984f39410fbb04f1fd606bd88bfa4aeff01a8`，[CI 48448738283](https://github.com/dghhjii/Project-Eden/actions/runs/48448738283)，job 148819163552；实际结果尚待核实。初次候选 a57b087610b352d37a9e4fb3d157bc7c376b73cd，319 passed / 3 failed（35.60s）；同一跨题材测试按数组位置修改了错误的关系记录，已按角色对定位并加阈值断言，未改生产代码。
+- 交付：有限跨期有向传播，真实共处/信任/成员/存活与知情，主观偏差及原始时间衰减；真实最低现金/物资驱动 OAE 建组及动态组织重组退出，保留原未结义务/权力边界；社会需求驱动 URS 审核制度条款独立同意。全部跨题材复用，无独立引擎。
+- 下一动作：核对上述精确 CI，若通过则确认本纵切，再按冻结范围接续 UWE03/04，不重复扩张。传播仍限最新一期有限审核网络，制度选择限已有权益条款，组织解散限原生命周期有权处置的动态组织；不是无限谣言、任意制度代码或强制解散。跨周期、WCS/UI、全量长跑尚未完成。不合并 main、禁真实 provider/玩家存档。
+
 ## 2026-12-10 — UWE03 FIRST VERTICAL TARGETED_PASS / IN_PROGRESS
 - 接续既定 UWE03，唯一分支 `uwe/world-evolution-20261210`，main 基线 `c1fd0fc4356a28b9ce698b9618dc8c6da1925cb7` 未改。生产测试候选 `a194690eb62d0b65734ce5d1252bed0e2925b9fb`，[CI 48447628660](https://github.com/dghhjii/Project-Eden/actions/runs/48447628660)，job 148815466215 精确 checkout，312 passed, 1 warning in 34.49s，0 failed。非全量；之后仅文档 [skip ci]。
 - 第一纵切：真实口粮/收入压力与有限主观观察、置信度和目标门槛；现有 OAE 改革/动员/生产机会、真实治理提案与独立表决、自愿组织形成受影响；实际现金救济反馈、目标驱动真实出资研发。跨题材通用、无独立引擎。首轮三例失败源于测试群体已迁空，修正固定群体夹具，原公式未改。
