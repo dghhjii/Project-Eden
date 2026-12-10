@@ -137,12 +137,14 @@ class SocialMandate(DomainModel):
     cohort: StrictStr=Field(min_length=1,max_length=32)
     faction: StrictStr=Field(min_length=1,max_length=64)
     observers: dict[StrictStr,StrictInt]=Field(min_length=1,max_length=8)
-    response: Literal["internal_reform","mobilization","trade","other","pause","resume","formation","research","relief"]
+    response: Literal["internal_reform","mobilization","trade","other","pause","resume","formation","research","relief","institution"]
     threshold_bp: StrictInt=Field(default=3000,ge=1,le=BP)
     memory_minutes: StrictInt=Field(default=1440,ge=15,le=5256000)
     goal_id: StrictStr|None=Field(default=None,min_length=1,max_length=64)
     influence: StrictInt=Field(default=30,ge=1,le=100)
     routes: list[SocialRoute]=Field(default_factory=list,max_length=8)
+    rights_pool: StrictStr|None=Field(default=None,min_length=1,max_length=64)
+    rights_term: StrictStr|None=Field(default=None,min_length=1,max_length=48)
 
     @model_validator(mode="after")
     def bias(self):
@@ -150,6 +152,8 @@ class SocialMandate(DomainModel):
                 or len({r.recipient for r in self.routes})!=len(self.routes)
                 or any(r.source==r.recipient or r.source not in self.observers or r.recipient not in self.observers for r in self.routes)):
             raise ValueError("invalid subjective observation or communication route")
+        if (self.response=="institution")!=bool(self.rights_pool and self.rights_term) or bool(self.rights_pool)!=bool(self.rights_term):
+            raise ValueError("institution response requires exact reviewed rights term")
         edges={r.recipient:r.source for r in self.routes}
         for key in edges:
             seen=set()
