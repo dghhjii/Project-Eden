@@ -308,6 +308,7 @@ def configurations(world,state=None):
     people = {c.id:c for c in world.world_bible.characters}
     result = {}
     regions = set()
+    cohort_count=0
     for e in entities:
         if (e.ref.kind != KIND or set(e.components) != {CONFIG} or e.attribute_schema
                 or e.components[CONFIG].schema_version != 1 or e.ref.id in result
@@ -322,6 +323,9 @@ def configurations(world,state=None):
             if region in regions or not any(l.id==region for l in world.world_bible.locations):
                 raise ValueError("society requires one reviewed population market per region")
             regions.add(region)
+            cohort_count+=len(spec.society.cohorts)
+            if len(regions)>8 or cohort_count>64:
+                raise ValueError("reviewed society capacity")
         bindings = [*spec.traders, *spec.formation_traders, *spec.cash_flows, *([tax] if tax else []), *([spec.credit] if spec.credit else [])]
         for b in bindings:
             if b.faction not in factions or b.faction not in orgs or b.actor not in people:
@@ -688,7 +692,7 @@ def _audience(spec,p):
         credit_net=(r.credit.draw-r.credit.paid if r.credit and spec.credit.faction==b.faction else 0)
         if change and change.cash!=traded+credit_net:
             people.add(b.actor)
-    if r.credit and (r.credit.draw or r.credit.due):
+    if r.credit and (r.credit.draw or r.credit.paid):
         people.add(spec.credit.actor)
     if spec.background and spec.background.tax and r.tax_paid:
         people.add(spec.background.tax.actor)
