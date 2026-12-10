@@ -314,6 +314,9 @@ def configurations(world,state=None):
     result = {}
     regions = set()
     cohort_count=0
+    named_ids=set()
+    life_entries=None
+    future_actors={}
     for e in entities:
         if (e.ref.kind != KIND or set(e.components) != {CONFIG} or e.attribute_schema
                 or e.components[CONFIG].schema_version != 1 or e.ref.id in result
@@ -331,6 +334,22 @@ def configurations(world,state=None):
             cohort_count+=len(spec.society.cohorts)
             if len(regions)>8 or cohort_count>64:
                 raise ValueError("reviewed society capacity")
+            if spec.society.named_members:
+                if life_entries is None:
+                    from app.services.npl3_life import policies as life_policies
+                    from app.services.npl3_spawn import templates as spawn_templates
+                    life_entries=life_policies(world)
+                    future_actors={c.id:t for _,t,_ in spawn_templates(world).values() for c in t.characters}
+                for member in spec.society.named_members:
+                    template=future_actors.get(member.actor)
+                    if (member.actor in named_ids or member.actor not in life_entries
+                            or member.origin=="native" and member.actor not in people
+                            or member.origin=="birth" and (template is None or not template.gestation_minutes or not template.parents)
+                            or member.origin=="reserved" and (template is None or template.gestation_minutes or template.parents)):
+                        raise ValueError("invalid reviewed named population origin")
+                    named_ids.add(member.actor)
+                if len(named_ids)>32:
+                    raise ValueError("named population capacity")
         development=spec.society.development if spec.society else None
         bindings = [*spec.traders, *spec.formation_traders, *spec.cash_flows, *([tax] if tax else []), *([spec.credit] if spec.credit else []), *([development] if development else []),*([spec.obligation] if spec.obligation else [])]
         for b in bindings:
@@ -505,7 +524,8 @@ def _pool(state,e,spec,fp):
         expected,receipt=uwe.evolve(spec.society,v.opening,consumed=r.household_used,research_used=research,
             inbound=v.inbound,outbound=v.outbound,source_ready=v.source_ready,
             rights_units=v.rights_units,rights_issued=v.rights_issued,
-             harvest_potential=potential,investment_cash=v.investment_cash,investment_materials=investment,turn_index=r.turn)
+             harvest_potential=potential,investment_cash=v.investment_cash,investment_materials=investment,turn_index=r.turn,
+             named_stages=v.named_stages)
         if expected!=p.society or receipt!=v:
             raise ValueError("invalid society settlement")
     if spec.credit:
@@ -1034,7 +1054,7 @@ def _migration_plan(entries,prior,due):
     inbound={key:{} for key in due}
     outbound={key:{} for key in due}
     active={key for key in due if entries[key][1].society is not None}
-    room={key:entries[key][1].society.carrying_capacity-sum(prior[key].society.populations.values()) for key in active}
+    room={key:uwe.capacity(entries[key][1].society)-sum(prior[key].society.populations.values()) for key in active}
     available={key:dict(prior[key].society.populations) for key in active}
     def shortage(key):
         last=prior[key].last
@@ -1065,9 +1085,30 @@ def _migration_plan(entries,prior,due):
     return inbound,outbound
 
 
+def _named_stages(world,state,policy,life_entries):
+    """Project the existing authoritative life/spawn state without creating NPCs."""
+    from app.services.npl3_life import _status,YEAR
+    result={}
+    for member in policy.named_members:
+        life=_status(world,state,life_entries[member.actor])
+        if life is None:
+            if member.origin=="native":
+                raise ValueError("missing reviewed native actor life")
+            result[member.actor]="unborn" if member.origin=="birth" else "reserved"
+        elif life["dead"]:
+            result[member.actor]="dead"
+        elif life["age_minutes"]<member.adult_years*YEAR:
+            result[member.actor]="child"
+        elif life["age_minutes"]<member.elder_years*YEAR:
+            result[member.actor]="adult"
+        else:
+            result[member.actor]="elder"
+    return result
+
+
 def _settle(world,previous,state,e,spec,account,fp,*,emit,prior,imports,exports,committed,legacy=False,
             migration_in=None,migration_out=None,knowledge_ready=True,credit_drawn=None,
-            rights_units=None,rights_issued=0):
+            rights_units=None,rights_issued=0,named_stages=None):
     p=_pool(state,e,spec,fp)
     period=_period(spec,state)
     if period<=_period(spec,previous) or p.last is not None and period<=p.last.period:
@@ -1126,7 +1167,8 @@ def _settle(world,previous,state,e,spec,account,fp,*,emit,prior,imports,exports,
             p.society,r.evolution=uwe.evolve(spec.society,p.society,consumed=r.household_used,research_used=research,
                 inbound=migration_in,outbound=migration_out,source_ready=knowledge_ready,
                 rights_units=rights_units,rights_issued=rights_issued,harvest_potential=potential,
-                investment_cash=paid,investment_materials=investment,turn_index=state.turn_index)
+                investment_cash=paid,investment_materials=investment,turn_index=state.turn_index,
+                named_stages=named_stages)
             excess-=research+investment
         r.surplus=min(excess,spec.stock_capacity-p.stock)
         # Explicit recorded overflow; never silently create a second stock.
@@ -1311,6 +1353,10 @@ def candidate_state(world,previous,state,*,emit=True,legacy=False):
         and ev.event_type in {"npc_action","npc_interaction","rule_action","faction_action"}
         for a in ev.participant_character_ids)
     credit_drawn=set()
+    life_entries={}
+    if any(entries[key][1].society and entries[key][1].society.named_members for key in due):
+        from app.services.npl3_life import policies as life_policies
+        life_entries=life_policies(world)
     rights_entries={}
     if any(entries[key][1].society and entries[key][1].society.ration for key in due):
         from app.services.urs_rights import current_entries
@@ -1332,7 +1378,8 @@ def candidate_state(world,previous,state,*,emit=True,legacy=False):
         _settle(world,previous,result,e,s,account,fp,emit=emit,prior=prior,
                 imports=inbound[key],exports=outbound[key],committed=committed,legacy=legacy,
                 migration_in=migration_in[key],migration_out=migration_out[key],knowledge_ready=knowledge_ready,
-                credit_drawn=credit_drawn,rights_units=units,rights_issued=issued)
+                credit_drawn=credit_drawn,rights_units=units,rights_issued=issued,
+                named_stages=_named_stages(world,state,s.society,life_entries) if s.society and s.society.named_members else None)
     return result
 
 
