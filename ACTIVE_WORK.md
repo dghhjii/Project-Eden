@@ -1,5 +1,11 @@
 # Project Eden — ACTIVE_WORK
 
+## 2026-12-10 — F10 SHORT REAL INSTITUTION COVERAGE PASS / DYNASTY OPENING RETRY
+
+- 企业短真实诊断 [48549802467](https://github.com/dghhjii/Project-Eden/actions/runs/48549802467)，已核实 artifact 16407343234：30/30 accepted、30 attempts、10真实剧情、3真实JEV、无降级/非预期拒绝；1次NPC自主成立、母公司持权true、双边股权交易settled=true、玩家持股7/20（35%）、测试资金守恒。唯一警告第6回合 explicit_selection_required（客观检定要求明确选择），严格 verdict findings；不放松显式确认安全规则。旧58警告仍不可追溯，不宣称已全部解释。
+- 王朝 [48550967377](https://github.com/dghhjii/Project-Eden/actions/runs/48550967377) 预检失败：wcs_pipeline.py:112 opening must include unique player；审核开场名单遗漏hero。真实付费步骤 skipped，0实际回合、无报告产物。修复仅在场景名单添加hero（26ccaf82771b72227e14375cefac3e6686d8b573），不改生产校验。重启 [48555052850](https://github.com/dghhjii/Project-Eden/actions/runs/48555052850)，候选2921601cfe046ed7ca247ecfb5dab66716b89f56，已核实 in_progress，预检及150回合尚待核实。
+- 下一动作：核实王朝重启预检/真实报告；如失败定向修复；保存实证，不重复企业300。F10未正式退出/合并main，失败回合费用账本仍未修复。
+
 ## 2026-12-10 — F10 SINGLE DYNASTY 150-TURN SIMULATION / RUNNING
 
 - 用户追加单一古代王朝150回合实测；独立于企业300和短诊断，真实连续接受回合，不把多存档拼接当长测。[王朝150回合 48550967377](https://github.com/dghhjii/Project-Eden/actions/runs/48550967377)，运行SHA 9575bee7110b7a9825dd3aedfb89d1e49a6ad2e0，已核实 in_progress，预检和真实结果尚未核实。
