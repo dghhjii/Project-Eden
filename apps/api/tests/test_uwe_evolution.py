@@ -997,3 +997,145 @@ def test_small_cohort_fractional_rates_accumulate_without_per_person_simulation(
     assert p.society.populations["people"]==closing
     assert p.society.birth_remainders=={"people":0}
     assert p.society.death_remainders=={"people":0}
+
+
+@pytest.mark.parametrize("genre",["古代王朝","现代企业","修仙宗门"])
+def test_multi_knowledge_diffusion_requires_prior_mastery_and_local_inputs(genre):
+    from app.schemas import WorldLocation
+    from app.services.state_engine import create_initial_world_state
+    from test_ame_market import definition
+    source=society(household_need_bp=1000,projects=[
+        project("a",materials_required=4),project("b",materials_required=8)])
+    w,_=case(base(demand=0,background={"production":30},society=source),genre)
+    w.world_bible.locations.append(WorldLocation(id="remote-region",name="远方",description="Synthetic connected region"))
+    next(l for l in w.world_bible.locations if l.id==source["region_id"]).connections=["remote-region"]
+    remote=society(region_id="remote-region",household_need_bp=1000,projects=[
+        project("a",materials_required=4,source_market="local",yield_bonus_bp=5000),
+        project("b",materials_required=4,source_market="local",prerequisites=["a"])])
+    w.world_bible.entities.append(definition(base(demand=0,background={"production":30},society=remote),"remote"))
+    s=create_initial_world_state(w,OPENING)
+    e,m,_,fp=ame.configurations(w)["remote"]
+    s=advance(w,s)
+    p=ame._pool(s,e,m,fp)
+    assert p.last.evolution.project_sources=={"a":False,"b":False}
+    assert all(x.materials==0 for x in p.society.projects.values())
+    s=advance(w,s)
+    p=ame._pool(s,e,m,fp)
+    assert p.last.evolution.project_sources=={"a":True,"b":False}
+    assert p.society.projects["a"].mastered_turn==s.turn_index
+    assert p.society.projects["b"].materials==0
+    s=advance(w,s)
+    p=ame._pool(s,e,m,fp)
+    assert p.last.harvest==45 and p.society.projects["b"].mastered_turn==s.turn_index
+    assert p.last.evolution.project_spending["b"].materials==4
+
+
+def test_knowledge_fact_is_authorized_npl_expression_for_existing_solver_slots():
+    from app.services import npl3_mechanism as npl
+    policy=society(household_need_bp=1000,projects=[project("a",materials_required=4,
+        faction="guild",actor="worker",cash_per_period=1)])
+    w,s=case(base(demand=0,background={"production":20},society=policy))
+    expr=npl.Expression(op="market_metric",scope="local",key="knowledge:a")
+    assert npl.evaluate(expr,w,s,"worker")==0
+    s=advance(w,s)
+    assert npl.evaluate(expr,w,s,"worker")==1
+    assert ame.metric(w,s,"worker","local","knowledge:a",before=True)==0
+    with pytest.raises(ValueError):
+        npl.evaluate(expr,w,s,"mira")
+
+
+def secured_world(genre="现代企业"):
+    from app.services.state_engine import create_initial_world_state
+    from test_urs_rights import ref,pool as rights_pool
+    from test_urs_integration import term,G,B
+    w,_=case(base(demand=0),genre)
+    w.world_bible.entities[0].components[ame.CONFIG].data["credit"]=credit(
+        property_pledge={"pool":"asset","enforcement_term":"realize","value":5})
+    w.world_bible.entities.append(rights_pool("asset",ref("location",w.world_bible.locations[0].id),
+        [(G,90),(B,10)],["ownership"],transfer_rule="consent",
+        representatives={"guild":"manager","buyer":"manager"},terms={
+            "realize":term("grant",G,B,40,npc={"worker":100,"mira":100}),
+            "other":term("grant",G,B,60,npc={"worker":100,"mira":100})}))
+    return w,create_initial_world_state(w,OPENING)
+
+
+@pytest.mark.parametrize("genre",["古代王朝","现代企业","修仙宗门"])
+def test_actual_property_rights_reserved_then_disposed_after_default(genre):
+    from app.services import urs_transactions as tx,urs_rights as urs
+    from test_urs_integration import consent,G,B
+    from test_oae_operations import primary
+    w,s=secured_world(genre)
+    with pytest.raises(ValueError):
+        tx.settle(w,primary(w,s,0),"worker",("asset","realize",G),autonomous=True)
+    s=advance(w,s)
+    assert pool(w,s).credit.balance==12
+    with pytest.raises(ValueError):
+        tx.settle(w,primary(w,s,0),"worker",("asset","other",G),autonomous=True)
+    # Actual reserve/authorization shortage prevents ordinary cash repayment.
+    s.entity_attributes["faction:guild"]["money"]=0
+    s=advance(w,s)
+    assert pool(w,s).credit.missed_periods==1
+    s=consent(w,s,"asset","realize",G,"worker")
+    s=consent(w,s,"asset","realize",B,"mira")
+    assert sum(h.units for h in urs.current_entries(w,s)["asset"][1].holders if h.holder==G)==50
+    s=advance(w,s)
+    p=pool(w,s)
+    assert p.last.credit.property_offset==5 and p.credit.property_realized and p.credit.balance==7
+    assert p.cash==90 and cash(s,"guild")==0
+    s=advance(w,s)
+    assert pool(w,s).last.credit.property_offset==0 and pool(w,s).credit.balance==7
+
+
+def test_property_reservation_released_on_full_cash_repayment():
+    from test_urs_integration import consent,G,B
+    from app.services import urs_rights as urs
+    w,s=secured_world()
+    for _ in range(3):
+        s=advance(w,s)
+    assert pool(w,s).credit.balance==0
+    s=consent(w,s,"asset","other",G,"worker")
+    s=consent(w,s,"asset","other",B,"mira")
+    assert sum(h.units for h in urs.current_entries(w,s)["asset"][1].holders if h.holder==G)==30
+
+
+def test_multiple_obligations_use_shared_accounts_and_independent_arrears():
+    from test_npl3_orders import stock
+    w,s=case(base(demand=0,obligations={
+        "a":standing_obligation(amount=7,periods=2,payment_limit=7,cash_reserve=0),
+        "b":standing_obligation(amount=15,periods=2,payment_limit=15,cash_reserve=0),
+        "c":standing_obligation(unit="goods",amount=8,periods=2,payment_limit=8,cash_reserve=0)}))
+    cash_total=pool(w,s).cash+cash(s,"guild")
+    goods_total=pool(w,s).stock+stock(s,"guild")
+    s=advance(w,s)
+    p=pool(w,s)
+    assert p.obligations["a"].paid==7 and p.obligations["b"].arrears==2
+    assert p.obligations["b"].paid==13 and p.obligations["c"].paid==8
+    assert p.cash+cash(s,"guild")==cash_total and p.stock+stock(s,"guild")==goods_total
+    s=advance(w,s)
+    p=pool(w,s)
+    assert p.obligations["a"].arrears==7 and p.obligations["b"].arrears==17
+    assert p.obligations["c"].paid==16
+
+
+def test_real_entitlement_distribution_changes_after_accepted_rights_transfer():
+    from app.services.state_engine import create_initial_world_state
+    from test_urs_integration import consent,G,B
+    w,_=ration_world()
+    cfg=w.world_bible.entities[0].components[ame.CONFIG].data
+    cfg["cash_flows"]=[
+        {"faction":"guild","actor":"worker","direction":"market_to_faction","amount":20,
+         "entitlement_pool":"land","entitlement_right":"ownership"},
+        {"faction":"buyer","actor":"mira","direction":"market_to_faction","amount":20,
+         "entitlement_pool":"land","entitlement_right":"ownership"}]
+    s=create_initial_world_state(w,OPENING)
+    g,b=cash(s,"guild"),cash(s,"buyer")
+    s=advance(w,s)
+    p=pool(w,s)
+    assert (cash(s,"guild")-g,cash(s,"buyer")-b)==(18,2)
+    assert p.cash==80 and p.last.entitlements["guild"].units==90
+    s=consent(w,s,"land","reform",G,"worker")
+    s=consent(w,s,"land","reform",B,"mira")
+    s=advance(w,s)
+    p=pool(w,s)
+    assert (cash(s,"guild")-g,cash(s,"buyer")-b)==(28,12)
+    assert p.cash==60 and p.last.entitlements["guild"].units==50
