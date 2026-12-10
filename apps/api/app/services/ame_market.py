@@ -373,6 +373,7 @@ def configurations(world,state=None):
             raise ValueError("credit exceeds market receipt capacity")
         result[e.ref.id] = (e, spec, account, fp)
     locations={l.id:l for l in world.world_bible.locations}
+    reviewed_rights={e.ref.id:e for e in world.world_bible.entities if e.ref.kind=="rights_pool"}
     for key,(_,spec,_,_) in result.items():
         if spec.credit:
             for disclosed in spec.credit.disclosed_sources:
@@ -382,6 +383,17 @@ def configurations(world,state=None):
                         or other[1].credit.actor!=spec.credit.actor):
                     raise ValueError("unbound credit disclosure")
         if spec.society:
+            ration=spec.society.ration
+            if ration:
+                from app.services.urs_rights import CONFIG as RIGHTS_CONFIG, RightsPool
+                definition=reviewed_rights.get(ration.rights_pool)
+                if definition is None or RIGHTS_CONFIG not in definition.components:
+                    raise ValueError("unbound society ration entitlement")
+                rights=RightsPool.model_validate(definition.components[RIGHTS_CONFIG].data)
+                if (ration.right not in rights.rights or rights.mode=="eligibility"
+                        or any(g.holder_faction is not None and g.holder_faction not in factions
+                               for g in spec.society.cohorts)):
+                    raise ValueError("invalid fractional ration entitlement")
             k=spec.society.knowledge
             if k and k.source_market:
                 source=result.get(k.source_market)
@@ -478,7 +490,8 @@ def _pool(state,e,spec,fp):
         available=r.opening_reserve-r.seed_used+r.harvest-r.household_used-r.tax_paid
         research=uwe.research_budget(spec.society,v.opening,max(0,available-spec.background.reserve_target),source_ready=v.source_ready)
         expected,receipt=uwe.evolve(spec.society,v.opening,consumed=r.household_used,research_used=research,
-            inbound=v.inbound,outbound=v.outbound,source_ready=v.source_ready)
+            inbound=v.inbound,outbound=v.outbound,source_ready=v.source_ready,
+            rights_units=v.rights_units,rights_issued=v.rights_issued)
         if expected!=p.society or receipt!=v:
             raise ValueError("invalid society settlement")
     if spec.credit:
@@ -1017,7 +1030,8 @@ def _migration_plan(entries,prior,due):
 
 
 def _settle(world,previous,state,e,spec,account,fp,*,emit,prior,imports,exports,committed,legacy=False,
-            migration_in=None,migration_out=None,knowledge_ready=True,credit_drawn=None):
+            migration_in=None,migration_out=None,knowledge_ready=True,credit_drawn=None,
+            rights_units=None,rights_issued=0):
     p=_pool(state,e,spec,fp)
     period=_period(spec,state)
     if period<=_period(spec,previous) or p.last is not None and period<=p.last.period:
@@ -1061,7 +1075,8 @@ def _settle(world,previous,state,e,spec,account,fp,*,emit,prior,imports,exports,
         if spec.society:
             research=uwe.research_budget(spec.society,p.society,excess,source_ready=knowledge_ready)
             p.society,r.evolution=uwe.evolve(spec.society,p.society,consumed=r.household_used,research_used=research,
-                inbound=migration_in,outbound=migration_out,source_ready=knowledge_ready)
+                inbound=migration_in,outbound=migration_out,source_ready=knowledge_ready,
+                rights_units=rights_units,rights_issued=rights_issued)
             excess-=research
         r.surplus=min(excess,spec.stock_capacity-p.stock)
         # Explicit recorded overflow; never silently create a second stock.
@@ -1226,6 +1241,10 @@ def candidate_state(world,previous,state,*,emit=True,legacy=False):
         and ev.event_type in {"npc_action","npc_interaction","rule_action","faction_action"}
         for a in ev.participant_character_ids)
     credit_drawn=set()
+    rights_entries={}
+    if any(entries[key][1].society and entries[key][1].society.ration for key in due):
+        from app.services.urs_rights import current_entries
+        rights_entries=current_entries(world,state)
     # Also avoid double attribution to the same autonomous representative
     # within a market. Non-autonomous standing agreements retain E01 behavior.
     for key in sorted(due):
@@ -1233,10 +1252,17 @@ def candidate_state(world,previous,state,*,emit=True,legacy=False):
         k=s.society.knowledge if s.society else None
         knowledge_ready=(not k or not k.source_market or
             prior[k.source_market].society.research_materials==entries[k.source_market][1].society.knowledge.materials_required)
+        units={}
+        issued=0
+        if s.society and s.society.ration:
+            rights=rights_entries[s.society.ration.rights_pool][1]
+            issued=rights.issued_units
+            holders={h.holder.id:h.units for h in rights.holders if h.holder.kind=="faction"}
+            units={g.id:holders.get(g.holder_faction,0) for g in s.society.cohorts}
         _settle(world,previous,result,e,s,account,fp,emit=emit,prior=prior,
                 imports=inbound[key],exports=outbound[key],committed=committed,legacy=legacy,
                 migration_in=migration_in[key],migration_out=migration_out[key],knowledge_ready=knowledge_ready,
-                credit_drawn=credit_drawn)
+                credit_drawn=credit_drawn,rights_units=units,rights_issued=issued)
     return result
 
 
