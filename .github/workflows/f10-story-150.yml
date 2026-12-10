@@ -1,8 +1,5 @@
 name: F10 narrative-driven enterprise 150
 on:
-  push:
-    branches: ["f10/story-150-20261210"]
-    paths: [".github/workflows/f10-story-150.yml"]
   workflow_dispatch:
 permissions:
   contents: read
@@ -38,6 +35,8 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: f10-story-150-report
-          path: f10-story-150.json
+          path: |
+            f10-story-150.json
+            f10-story-150.checkpoint.zip
           retention-days: 7
           if-no-files-found: warn
