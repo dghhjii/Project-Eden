@@ -200,3 +200,46 @@ def accepted_report_proposal(proposal,candidates,participants,causes):
     return (proposal.model_dump(mode="json")==candidate
             and set(participants)==set(candidate["participant_character_ids"])
             and list(causes)==candidate["caused_by_event_ids"])
+
+
+def retained_thread_evidence(world,state,semantics,threads):
+    """Older evidence only when current thread explicitly retains its identity."""
+    from app.services.opportunity_rules import protagonist
+    player=protagonist(world)
+    if player is None:
+        return []
+    evidence={s.event_id:s for s in semantics}
+    by_id={e.id:e for e in state.events if e.id in evidence}
+    result=[]
+    for thread in sorted(threads,key=lambda t:(-t.get("last_progress_turn",0),t["thread_id"])):
+        if thread.get("state") not in {"developing","stalled","resolving"} or thread.get("child_thread_ids"):
+            continue
+        ids=list(dict.fromkeys([thread.get("last_progress_event_id",""),*reversed(thread.get("evidence_event_ids",[]))]))
+        rows=[]
+        for key in ids:
+            event=by_id.get(key)
+            if event is None or player.id not in evidence[key].known_by_character_ids:
+                continue
+            rows.append({"event_id":event.id,"turn":event.turn_index,"summary":event.summary[:240],
+                         "known_by_character_ids":list(evidence[key].known_by_character_ids)})
+            if len(rows)>=3:
+                break
+        if rows:
+            result.append({"thread_id":thread["thread_id"],"retained_evidence":rows})
+        if len(result)>=6:
+            break
+    return result
+
+def accepted_visible_receipt_notices(world,before,after,semantics):
+    """New, actual accepted report notices only; no old source republishing."""
+    from app.services.opportunity_rules import protagonist
+    player=protagonist(world)
+    if player is None:
+        return []
+    old_ids={e.id for e in before.events}
+    rows={e.event_id:e for e in semantics}
+    return [e.summary for e in after.events if e.id not in old_ids
+            and e.turn_index==after.turn_index
+            and e.id.startswith(f"turn-{e.turn_index}-{REPORT_PREFIX}")
+            and e.event_type=="story_event" and e.id in rows
+            and player.id in rows[e.id].known_by_character_ids][:1]
