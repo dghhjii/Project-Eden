@@ -22,6 +22,14 @@ OrganizationKind=Literal["organization","department","faction","alliance"]
 Operation=Literal["create","split","merge","dissolve","inherit"]
 
 
+class ViabilityPolicy(DomainModel):
+    """Reviewed minimum real operating resources; never an insolvency decree."""
+    account: StrictStr|None=Field(default=None,min_length=1,max_length=64)
+    minimum_cash: StrictInt=Field(default=0,ge=0,le=10**9)
+    resource: StrictStr|None=Field(default=None,min_length=1,max_length=64)
+    minimum_stock: StrictInt=Field(default=0,ge=0,le=100)
+
+
 class RootPolicy(DomainModel):
     kinds: list[OrganizationKind]=Field(default_factory=lambda:["faction"],min_length=1,max_length=4)
     autonomous: StrictBool=True
@@ -32,6 +40,7 @@ class RootPolicy(DomainModel):
     transferable_attributes: list[StrictStr]=Field(default_factory=list,max_length=8)
     membership: MembershipPolicy|None=None
     formation_rights: FormationPolicy|None=None
+    viability: ViabilityPolicy|None=None
 
 
 class LifecyclePolicy(DomainModel):
@@ -95,6 +104,11 @@ def configured(world):
             if (a is None or a.kind!="integer" or a.minimum!=0 or a.maximum is None
                     or attr in _protected(package)):
                 raise ValueError("organization transfer requires reviewed nonnegative integer account")
+        v=spec.viability
+        if v and (bool(v.account)!=bool(v.minimum_cash) or bool(v.resource)!=bool(v.minimum_stock)
+                or not (v.account or v.resource) or v.account and v.account not in spec.transferable_attributes
+                or v.resource and v.resource not in resources):
+            raise ValueError("viability requires reviewed canonical transferable resources")
         from app.services.urs_foundation import validate_policy
         validate_policy(world,key,spec,orgs[key])
     return roots
@@ -736,6 +750,15 @@ def settle(world,state,actor,command,*,autonomous=False):
     return result,event
 
 
+def _distressed(state,fid,policy):
+    v=policy.viability
+    if v is None:
+        return False
+    row=_row(state,fid)
+    return (v.account is not None and state.entity_attributes["faction:"+fid][v.account]<v.minimum_cash
+            or v.resource is not None and row.resource_levels[v.resource]<v.minimum_stock)
+
+
 def autonomous_candidate(world,previous,state):
     """At most one candidate, on accepted clock crossing; no player impersonation."""
     if CONFIG not in world.world_bible.mechanics or state.turn_index!=previous.turn_index+1:
@@ -754,7 +777,7 @@ def autonomous_candidate(world,previous,state):
     candidates=[]
     for root,spec in sorted(configured(world).items()):
         kind=spec.formation_rights.kind if spec.formation_rights else "faction"
-        if not spec.autonomous or kind not in spec.kinds or len(groups)>=MAX_ORGS or now//spec.interval_minutes==before//spec.interval_minutes:
+        if not spec.autonomous or kind not in spec.kinds or len(groups)>=MAX_ORGS or now//spec.interval_minutes==before//spec.interval_minutes or _distressed(state,root,spec):
             continue
         if sum(g["root"]==root and k not in closed for k,g in groups.items())>=spec.max_children:
             continue
@@ -793,12 +816,14 @@ def autonomous_candidate(world,previous,state):
             continue
         if not leader or leader==_player(world) or leader not in living:
             continue
-        if row.cohesion<=15 and not _referenced(world,state,fid):
+        distress=_distressed(state,fid,spec)
+        if (row.cohesion<=15 or distress) and not _referenced(world,state,fid):
             structural.append((-80,fid,leader,("dissolve",fid,"","",())))
-        if row.cohesion<=35:
+        if row.cohesion<=35 or distress:
             for other,recipient in sorted(groups.items()):
                 if (other==fid or other in closed or recipient["root"]!=g["root"]
-                        or recipient["leader"]==_player(world) or _row(state,other).cohesion<=row.cohesion):
+                        or recipient["leader"]==_player(world) or _distressed(state,other,spec)
+                        or not distress and _row(state,other).cohesion<=row.cohesion):
                     continue
                 structural.append((-60,fid,leader,("merge",fid,other,"",())))
             for member in living:
