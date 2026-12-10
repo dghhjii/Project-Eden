@@ -36,6 +36,16 @@ def fake(tmp_path,monkeypatch):
                 7:{"player_id":"hero","location_id":"hall","speaker_id":"mentor","present_ids":["hero","mentor"],"narration":"林远抵达山门议事厅。","dialogue":"周长老请你选择修行方向。","choices":[{"id":"train","label":"练功"},{"id":"work","label":"领取任务"},{"id":"ask","label":"询问规章"}]}}
             if stage in products:
                 body=products[stage]
+            if stage==4 and options.get("evolution"):
+                from app.services import ame_market as ame
+                from test_ame_market import definition
+                body["entities"]=[definition({"resource":"粮食","base_price":2,"period_minutes":15,
+                    "background":{"production":30},"society":{
+                        "region_id":"missing" if options.get("invalid_region") else "mount",
+                        "cohorts":[{"id":"residents","initial":100}],
+                        "carrying_capacity":200,"household_need_bp":1000},
+                    "adaptive":{"metric":"unmet","threshold":1,"production_bp":15000}}).model_dump(mode="json")]
+                body["mechanics"]={}
             if options.get("invalid_stage")==stage:
                 body={}
             if options["bad"] and stage==1:
@@ -308,3 +318,49 @@ def test_wcs_canonical_serialization_preserves_neutral_legacy_fields_but_binds_m
     world.initial_relations=[ReviewedInitialRelation(kind="player",source_id="hero",target_id="mentor",label="同伴")]
     assert world_digest(world)!=changed
     assert WorldDefinition.model_validate_json(world.model_dump_json())==world
+
+
+@pytest.mark.parametrize("invalid_region",[False,True])
+def test_uwe_construction_candidate_is_detached_and_requires_real_review(fake,invalid_region):
+    from app.services import ame_market as ame
+    from app.schemas import WorldDefinition,WorldState
+    from app.services.state_transition import StateTransitionService as F3
+    from app.repositories.sessions import get_session
+    from test_oae_operations import primary
+    client,calls,options=fake
+    options.update(evolution=True,invalid_region=invalid_region)
+    t=start(client)
+    assert t["status"]=="completed",t
+    draft=client.post("/api/worlds/construction/"+t["task_id"]+"/review",json={}).json()
+    proposals=draft["candidates"]["wcs_proposals"]
+    review=proposals["world_evolution"]
+    assert review["status"]==("needs_revision" if invalid_region else "pending_review")
+    assert review["markets"][0]["cohorts"]==1
+    assert review["markets"][0]["adaptive"] is True
+    assert not any(e["ref"]["kind"]==ame.KIND for e in draft["world"]["world_bible"].get("entities",[]))
+    world=draft["world"]
+    world["world_bible"]["entities"].extend(proposals["entities"])
+    did=draft["draft_id"]; revision=draft["revision"]["revision_id"]
+    url=f"/api/worlds/review/{did}/edit"
+    edit=client.post(url,json={"world":world,"expected_revision_id":revision})
+    if invalid_region:
+        assert edit.status_code==409,edit.text
+        world["world_bible"]["entities"][-1]["components"][ame.CONFIG]["data"]["society"]["region_id"]="mount"
+        edit=client.post(url,json={"world":world,"expected_revision_id":revision})
+    assert edit.status_code==200,edit.text
+    revised=edit.json()
+    assert client.post(f"/api/worlds/review/{did}/confirm",json={"expected_revision_id":revision,"confirmed":True}).status_code==409
+    with get_connection() as db:
+        assert db.execute("SELECT COUNT(*) FROM game_sessions").fetchone()[0]==0
+    confirm=client.post(f"/api/worlds/review/{did}/confirm",json={"expected_revision_id":revised["revision"]["revision_id"],"confirmed":True})
+    assert confirm.status_code==200,confirm.text
+    result=confirm.json()
+    w=WorldDefinition.model_validate(result["world"])
+    s=WorldState.model_validate(result["world_state"])
+    from test_ame_market import pool
+    assert pool(w,s).society.populations=={"residents":100}
+    assert pool(w,s).last is None
+    out=F3.apply_ame_market_periods(w,s,primary(w,s,15))
+    assert pool(w,out).last.household_used==10
+    assert pool(w,out).last.harvest==30
+    assert len(calls)==7
