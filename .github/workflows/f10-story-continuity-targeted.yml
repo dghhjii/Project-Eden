@@ -1,0 +1,27 @@
+name: F10 story continuity offline targeted
+on:
+  push:
+    branches: ["f10/story-150-20261210"]
+    paths: [".github/workflows/f10-story-continuity-targeted.yml", "apps/api/tests/test_f10_story_continuity.py", "apps/api/app/services/director_system_context.py", "apps/api/app/services/prompt_builder.py", "apps/api/scripts/f10_story_150.py"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  continuity:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r apps/api/requirements.txt
+      - name: Offline story-specific validation
+        working-directory: apps/api
+        env:
+          LLM_API_KEY: ""
+          JEV_API_KEY: ""
+        run: |
+          python -m py_compile scripts/f10_story_150.py app/services/director_system_context.py app/services/prompt_builder.py
+          PYTHONPATH=scripts:. python -c "import f10_story_150 as s; s.enterprise.reviewed_world(); assert s.PLAN_TOKENS[-1] == 8192"
+          python -m pytest -q tests/test_f10_story_continuity.py
