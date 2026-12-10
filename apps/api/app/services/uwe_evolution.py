@@ -22,6 +22,8 @@ class Cohort(DomainModel):
     mobility_bp: StrictInt = Field(default=0, ge=0, le=BP)
     holder_faction: StrictStr | None = Field(default=None,min_length=1,max_length=64)
     labor_bp: StrictInt = Field(default=0,ge=0,le=BP)
+    income_faction: StrictStr|None=Field(default=None,min_length=1,max_length=64)
+    income_need_bp: StrictInt=Field(default=0,ge=0,le=BP)
     merge_target: StrictStr | None = None
     merge_below: StrictInt = Field(default=0,ge=0,le=MAX_POPULATION)
 
@@ -119,11 +121,14 @@ class Society(DomainModel):
         ids = {g.id for g in self.cohorts}
         holders=[g.holder_faction for g in self.cohorts if g.holder_faction is not None]
         merging={g.id for g in self.cohorts if g.merge_target is not None}
+        incomes=[g.income_faction for g in self.cohorts if g.income_faction]
         reserved={key:sum(m.origin=="reserved" and m.cohort==key for m in self.named_members) for key in ids}
         if (len(ids) != len(self.cohorts)
                 or not 0 < sum(g.initial for g in self.cohorts) <= self.carrying_capacity
                 or len({(r.destination,r.cohort) for r in self.migrations})!=len(self.migrations)
                 or len(set(holders))!=len(holders)
+                or len(set(incomes))!=len(incomes)
+                or any(bool(g.income_faction)!=bool(g.income_need_bp) for g in self.cohorts)
                 or len({m.actor for m in self.named_members})!=len(self.named_members)
                 or any(m.cohort not in ids for m in self.named_members)
                 or any(reserved[g.id]>g.initial for g in self.cohorts)
@@ -147,6 +152,7 @@ class SocietyState(DomainModel):
     development_stages: StrictInt = Field(default=0,ge=0,le=16)
     mastered_turn: StrictInt | None = Field(default=None,ge=1)
     named_stages: dict[StrictStr,NamedStage] = Field(default_factory=dict,max_length=16)
+    income: dict[StrictStr,StrictInt]=Field(default_factory=dict,max_length=8)
 
 
 class EvolutionReceipt(DomainModel):
@@ -169,6 +175,7 @@ class EvolutionReceipt(DomainModel):
     retired: list[StrictStr] = Field(default_factory=list,max_length=8)
     merged: dict[StrictStr, StrictInt] = Field(default_factory=dict,max_length=8)
     named_stages: dict[StrictStr,NamedStage] = Field(default_factory=dict,max_length=16)
+    income: dict[StrictStr,StrictInt]=Field(default_factory=dict,max_length=8)
     inbound: dict[StrictStr, dict[StrictStr, StrictInt]] = Field(default_factory=dict, max_length=8)
     outbound: dict[StrictStr, dict[StrictStr, StrictInt]] = Field(default_factory=dict, max_length=4)
 
@@ -194,6 +201,8 @@ def validate(policy, cursor):
             or any(not 0 <= n <= MAX_POPULATION for n in cursor.populations.values())
             or sum(cursor.populations.values()) > capacity(policy)
             or set(cursor.named_stages)!={m.actor for m in policy.named_members}
+            or cursor.income and set(cursor.income)!={g.id for g in policy.cohorts if g.income_faction}
+            or any(not 0<=n<=10**9 for n in cursor.income.values())
             or any(cursor.named_stages[m.actor] in {"unobserved","unborn","reserved"} and cursor.named_stages[m.actor]!={"native":"unobserved","birth":"unborn","reserved":"reserved"}[m.origin] for m in policy.named_members)
             or cursor.research_materials > (policy.knowledge.materials_required if policy.knowledge else 0)
             or (cursor.natural_stock is None)!=(policy.natural is None)
@@ -332,7 +341,7 @@ def ration_distribution(policy,cursor,consumed,units,issued):
 
 def evolve(policy, cursor, *, consumed, research_used, inbound=None, outbound=None, source_ready=True,
            rights_units=None,rights_issued=0,harvest_potential=0,investment_cash=0,investment_materials=0,
-           turn_index=None,named_stages=None,research_cash=0):
+           turn_index=None,named_stages=None,research_cash=0,income=None):
     """Simultaneous bounded flows: population conserved except births/deaths."""
     inbound={} if inbound is None else inbound
     outbound={} if outbound is None else outbound
@@ -371,7 +380,11 @@ def evolve(policy, cursor, *, consumed, research_used, inbound=None, outbound=No
     moved = 0
     for g in sorted(policy.cohorts, key=lambda x: x.id):
         if g.mobility_target:
-            count = survivors[g.id] * g.mobility_bp * pressure[g.id] // (BP * BP)
+            financial=0
+            if g.income_faction and g.id in opening.income:
+                target=(opening.populations[g.id]*g.income_need_bp+BP-1)//BP
+                financial=BP*max(0,target-opening.income[g.id])//target if target else 0
+            count = survivors[g.id] * g.mobility_bp * max(pressure[g.id],financial) // (BP * BP)
             closing[g.id] -= count
             closing[g.mobility_target] += count
             moved += count
@@ -394,6 +407,7 @@ def evolve(policy, cursor, *, consumed, research_used, inbound=None, outbound=No
     k=policy.knowledge
     if research_cash!=(k.cash_per_period if k and research_used else 0):
         raise ValueError("research must use actual reviewed cash budget")
+    income=cursor.income if income is None else income
     progress=cursor.research_materials+research_used
     mastered=cursor.mastered_turn
     if turn_index is not None:
@@ -403,7 +417,7 @@ def evolve(policy, cursor, *, consumed, research_used, inbound=None, outbound=No
             mastered=turn_index
     result = SocietyState(populations=closing, research_materials=progress,
         natural_stock=cursor.natural_stock+regenerated-extracted if policy.natural else None,
-        development_stages=cursor.development_stages+int(bool(investment_cash)),mastered_turn=mastered,named_stages=named_stages)
+        development_stages=cursor.development_stages+int(bool(investment_cash)),mastered_turn=mastered,named_stages=named_stages,income=income)
     validate(policy, result)
     receipt = EvolutionReceipt(opening=opening, household_need=demand,
         research_used=research_used, births=born, deaths=deaths, moved=moved,
@@ -411,7 +425,7 @@ def evolve(policy, cursor, *, consumed, research_used, inbound=None, outbound=No
         rights_units=rights_units,rights_issued=rights_issued,rations=rations,
         natural_regenerated=regenerated,natural_extracted=extracted,
         investment_cash=investment_cash,investment_materials=investment_materials,
-        activated=activated,retired=retired,merged=merged,named_stages=named_stages,research_cash=research_cash)
+        activated=activated,retired=retired,merged=merged,named_stages=named_stages,research_cash=research_cash,income=income)
     return result, receipt
 
 
