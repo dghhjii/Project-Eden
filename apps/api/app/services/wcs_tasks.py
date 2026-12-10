@@ -290,6 +290,8 @@ async def run_stage(task_id,generation,stage):
         if t.status!=expected or t.stages[stage-1]!="pending" or any(s!="completed" for s in t.stages[:stage-1]):
             return False
         client=OpenAICompatibleClient()
+        if stage in (4,5,6) and hasattr(client,"timeout_seconds"):
+            client.timeout_seconds=max(client.timeout_seconds,480.0)
         pricing=load_budget_config().primary
         from app.services import wcs_pipeline as pipeline
         if stage==1:

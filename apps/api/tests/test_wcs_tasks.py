@@ -406,3 +406,14 @@ def test_f10_truncated_completion_keeps_reported_usage_without_accepting_product
     assert charge["output_ceiling"]==8192
     assert result["budget"]["reserved_usd"]==0
     assert result["budget"]["charged_usd"]>0
+
+
+def test_f10_audit_sees_legacy_entity_collision_and_corrected_candidate():
+    from app.services.wcs_pipeline import institution_candidate_issues
+    products={"3":{"locations":[{"id":"port","name":"港口","description":"测试"}]},
+              "4":{"factions":[{"id":"guild","name":"商会","goal":"经营"}],
+                   "entities":[{"ref":{"kind":"faction","id":"guild"},"name":"重复商会"}]},
+              "5":{"characters":[{"id":"hero","name":"玩家","role":"成员"}]}}
+    assert any("legacy kind" in issue for issue in institution_candidate_issues(products))
+    products["4"]["entities"]=[]
+    assert not institution_candidate_issues(products)

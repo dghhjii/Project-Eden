@@ -23,6 +23,7 @@ class OpenAICompatibleClient:
     """Small server-side adapter for Chat Completions-compatible gateways."""
 
     def __init__(self) -> None:
+        self.timeout_seconds = primary_timeout_seconds()
         self.base_url = os.getenv("LLM_BASE_URL", "").strip().rstrip("/")
         self.api_key = os.getenv("LLM_API_KEY", "").strip()
         self.model = os.getenv("LLM_MODEL", "").strip()
@@ -43,7 +44,7 @@ class OpenAICompatibleClient:
 
         request = prepare_completion(messages, max_tokens)
         path = self.chat_path if self.chat_path.startswith("/") else "/" + self.chat_path
-        async with httpx.AsyncClient(timeout=httpx.Timeout(primary_timeout_seconds())) as client:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(self.timeout_seconds)) as client:
             request_body: dict[str, Any] = {
                 "model": self.model,
                 "messages": request.messages,
