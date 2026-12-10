@@ -374,7 +374,22 @@ def configurations(world,state=None):
         result[e.ref.id] = (e, spec, account, fp)
     locations={l.id:l for l in world.world_bible.locations}
     for key,(_,spec,_,_) in result.items():
+        if spec.credit:
+            for disclosed in spec.credit.disclosed_sources:
+                other=result.get(disclosed)
+                if (other is None or disclosed==key or other[1].credit is None
+                        or other[1].credit.faction!=spec.credit.faction
+                        or other[1].credit.actor!=spec.credit.actor):
+                    raise ValueError("unbound credit disclosure")
         if spec.society:
+            k=spec.society.knowledge
+            if k and k.source_market:
+                source=result.get(k.source_market)
+                source_society=source[1].society if source else None
+                source_knowledge=source_society.knowledge if source_society else None
+                if (not source_knowledge or k.source_market==key or source_knowledge.key!=k.key
+                        or spec.society.region_id not in locations[source_society.region_id].connections):
+                    raise ValueError("unbound knowledge transfer route")
             for route in spec.society.migrations:
                 dest=result.get(route.destination)
                 if (dest is None or route.destination==key or dest[1].society is None
@@ -388,6 +403,16 @@ def configurations(world,state=None):
             if (src is None or route.source==key or src[1].resource!=spec.resource
                     or src[1].cash_attribute!=spec.cash_attribute or route.source_reserve>src[1].stock_capacity):
                 raise ValueError("incompatible physical market import")
+    # Knowledge prerequisite chains cannot form cycles.
+    for key,(_,spec,_,_) in result.items():
+        seen={key}
+        current=spec
+        while current.society and current.society.knowledge and current.society.knowledge.source_market:
+            source=current.society.knowledge.source_market
+            if source in seen:
+                raise ValueError("cyclic knowledge prerequisites")
+            seen.add(source)
+            current=result[source][1]
     return result
 
 
@@ -451,9 +476,9 @@ def _pool(state,e,spec,fp):
         v=r.evolution
         productivity=uwe.productivity(spec.society,v.opening)
         available=r.opening_reserve-r.seed_used+r.harvest-r.household_used-r.tax_paid
-        research=uwe.research_budget(spec.society,v.opening,max(0,available-spec.background.reserve_target))
+        research=uwe.research_budget(spec.society,v.opening,max(0,available-spec.background.reserve_target),source_ready=v.source_ready)
         expected,receipt=uwe.evolve(spec.society,v.opening,consumed=r.household_used,research_used=research,
-            inbound=v.inbound,outbound=v.outbound)
+            inbound=v.inbound,outbound=v.outbound,source_ready=v.source_ready)
         if expected!=p.society or receipt!=v:
             raise ValueError("invalid society settlement")
     if spec.credit:
@@ -532,6 +557,11 @@ def validate_snapshot(world,state):
                         raise ValueError("market credit missing from cumulative total")
             if p.last.evolution:
                 v=p.last.evolution
+                k=spec.society.knowledge
+                if k and k.source_market and v.source_ready:
+                    source=entries[k.source_market][1].society.knowledge
+                    if pools[k.source_market].society.research_materials!=source.materials_required:
+                        raise ValueError("knowledge source not mastered")
                 for source,groups in v.inbound.items():
                     source_spec=entries.get(source)
                     if (source_spec is None or source_spec[1].society is None
@@ -987,7 +1017,7 @@ def _migration_plan(entries,prior,due):
 
 
 def _settle(world,previous,state,e,spec,account,fp,*,emit,prior,imports,exports,committed,legacy=False,
-            migration_in=None,migration_out=None):
+            migration_in=None,migration_out=None,knowledge_ready=True,credit_drawn=None):
     p=_pool(state,e,spec,fp)
     period=_period(spec,state)
     if period<=_period(spec,previous) or p.last is not None and period<=p.last.period:
@@ -1029,9 +1059,9 @@ def _settle(world,previous,state,e,spec,account,fp,*,emit,prior,imports,exports,
         p.reserve=min(b.reserve_target,available)
         excess=available-p.reserve
         if spec.society:
-            research=uwe.research_budget(spec.society,p.society,excess)
+            research=uwe.research_budget(spec.society,p.society,excess,source_ready=knowledge_ready)
             p.society,r.evolution=uwe.evolve(spec.society,p.society,consumed=r.household_used,research_used=research,
-                inbound=migration_in,outbound=migration_out)
+                inbound=migration_in,outbound=migration_out,source_ready=knowledge_ready)
             excess-=research
         r.surplus=min(excess,spec.stock_capacity-p.stock)
         # Explicit recorded overflow; never silently create a second stock.
@@ -1042,6 +1072,11 @@ def _settle(world,previous,state,e,spec,account,fp,*,emit,prior,imports,exports,
     # accounts, permission gates and exact reversible change receipt as trade.
     if spec.credit:
         loan=spec.credit
+        credit_drawn=set() if credit_drawn is None else credit_drawn
+        disclosed=[prior[key].credit for key in loan.disclosed_sources]
+        approved=(sum(c.balance for c in disclosed)<=loan.max_disclosed_debt
+                  and sum(c.missed_periods for c in disclosed)<=loan.max_disclosed_missed
+                  and loan.faction not in credit_drawn)
         due=uwe.credit_due(loan,p.credit,period)
         draw=paid=0
         if _eligible(world,previous,state,e,loan,{}):
@@ -1049,9 +1084,10 @@ def _settle(world,previous,state,e,spec,account,fp,*,emit,prior,imports,exports,
             if due:
                 paid=min(due,balance,spec.cash_capacity-p.cash)
                 paid=_permitted_quantity(world,previous,state,e,loan,paid,spec.cash_attribute) if paid else 0
-            elif (p.credit.draw_period is None and balance<loan.draw_below_cash
+            elif (approved and p.credit.draw_period is None and balance<loan.draw_below_cash
                     and p.cash>=loan.principal and account.maximum-balance>=loan.principal):
                 draw=loan.principal
+                credit_drawn.add(loan.faction)
         if draw or paid:
             _change(state,spec,account,r,loan.faction,cash=draw-paid)
             p.cash+=paid-draw
@@ -1189,13 +1225,18 @@ def candidate_state(world,previous,state,*,emit=True,legacy=False):
     committed.update(a for ev in state.events if ev.turn_index==state.turn_index
         and ev.event_type in {"npc_action","npc_interaction","rule_action","faction_action"}
         for a in ev.participant_character_ids)
+    credit_drawn=set()
     # Also avoid double attribution to the same autonomous representative
     # within a market. Non-autonomous standing agreements retain E01 behavior.
     for key in sorted(due):
         e,s,account,fp=entries[key]
+        k=s.society.knowledge if s.society else None
+        knowledge_ready=(not k or not k.source_market or
+            prior[k.source_market].society.research_materials==entries[k.source_market][1].society.knowledge.materials_required)
         _settle(world,previous,result,e,s,account,fp,emit=emit,prior=prior,
                 imports=inbound[key],exports=outbound[key],committed=committed,legacy=legacy,
-                migration_in=migration_in[key],migration_out=migration_out[key])
+                migration_in=migration_in[key],migration_out=migration_out[key],knowledge_ready=knowledge_ready,
+                credit_drawn=credit_drawn)
     return result
 
 
