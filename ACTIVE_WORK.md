@@ -1,5 +1,11 @@
 # Project Eden — ACTIVE_WORK
 
+## 2026-12-10 — UI2 FINAL VISUAL POLISH CANDIDATE / UI07 NEXT
+
+- 用户要求整体界面优化。沿用 `ui2/player-interface-20261209`，基线 C/D 交接 `cbc2c81442b5fcbec8a009ed6e1c6057544a7c81`（C/D CI 48487181908 success）。界面逻辑 `c9b41c111660292c45ac219760700cf5a70f78da`、CSS 候选 `b852bab5f492177a40614d9e48014055ecedc064`。仅修改前端、样式及产品流程测试，无后端、存档、模型、规则、权限改动。
+- 优化：浅色默认和深色题材对比度、主页主次入口和存档卡、顶栏真实时间/位置/属性/信息模式、桌面独立舞台/剧情/行动/管理区滚动，窄屏全宽纵向与横向可滚动文字导航；当前子页高亮，信息记录与真实操作入口一键定位。自由行动输入、提交和错误/连续反馈前置，行动按钮按内容布局不再挤压标签，控制仍沿用原真实请求，连续执行中不隐藏停止入口；保留沉浸/均衡/管理、字号缩放、隐藏界面、立绘/场景和所有玩法。无生成新美术，未改变 Galgame 静态演出。
+- 专项 [48488967200](https://github.com/dghhjii/Project-Eden/actions/runs/48488967200)：API 232 passed / 0 failed / 1 warning（16.71s），Web 类型检查、7 项定向与构建通过；新增三尺寸真实浏览器布局检查仍待核实，禁止提前声称通过。 目前不进行全量验收，不合并 main，未开启 F10。下一步 UI07：如候选专项失败先修复；成功后依用户指令一次整体正式验收（五题材及 Windows 产品流程），更新 PROJECT_STATUS 等权威文件并完成退出条件。
+
 ## 2026-12-10 — UI2 C/D IMPLEMENTATION CANDIDATE / A POLISH AND UI07 REMAIN
 
 - 用户要求一次性完成 C/D。沿用唯一 UI2 分支 `ui2/player-interface-20261209`，B 交接 `118041ff45fa1600c7d580bf1a9677d27e95570b`。C 后端及 D/前端接入提交 `8998f79c4e22ea2118598a8cd4ddc5e46a02e7bb`、`f8a1ed994c362d0ee8c5efe248dd5c6f1e12331d`；最终代码候选 `c5e1568be3c93240cd0b8e59490dd2be5ec17f01`。首轮 48487035214 API 成功、Web JSX 编译失败；已修复，不将旧轮视为通过。
