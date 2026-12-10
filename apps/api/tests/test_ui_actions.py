@@ -85,6 +85,16 @@ def test_external_governance_is_playable_without_management(offline,genre,root):
     motion=next(row for row in snapshot["organizations"] if "治理议案" in row["title"])
     assert any(row["label"]=="本人表决权重" for row in motion["rows"])
     assert not any(row["label"].startswith("表决 · ") for row in motion["rows"])
+    # The same pending motion must not leave other new-motion commands
+    # visible. Voting stays available; raw stale submission remains rejected.
+    pending=catalogue(world,after,institutions=True,focus="organization:guild")
+    commands={x["command"] for x in pending["actions"]}
+    assert not any(x.startswith(("组织治理 罢免 guild ","组织治理 交接 guild ","组织治理 任命 guild ")) for x in commands)
+    assert any(x.startswith("组织治理 表决 ") for x in commands)
+    denied=offline.post("/api/game/turn",json={"world":world.model_dump(mode="json"),
+        "world_state":after.model_dump(mode="json"),"player_action":"组织治理 罢免 guild worker",
+        "director_preference":"no_intervention"})
+    assert denied.status_code==409
 
 
 def test_paged_rules_preserve_shortcut_limit_and_exact_selection(offline):
