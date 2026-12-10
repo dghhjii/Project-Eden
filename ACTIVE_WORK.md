@@ -1,7 +1,7 @@
 # Project Eden — ACTIVE_WORK
 
 ## 2026-12-10 — UWE04 FOURTH VERTICAL / VERIFYING
-- 唯一分支 `uwe/world-evolution-20261210`，最新候选 `ec412f88553db9d109ce72a6aa3cb8df8041177c`，[CI 48465632473](https://github.com/dghhjii/Project-Eden/actions/runs/48465632473)，API job 148876903876 / browser job 148876904201 / Web job 148876904230，结果待核实。
+- 唯一分支 `uwe/world-evolution-20261210`，最新候选 `ec412f88553db9d109ce72a6aa3cb8df8041177c`，[CI 48465632473](https://github.com/dghhjii/Project-Eden/actions/runs/48465632473)，API job 148876903876 / browser job 148876904201 / Web job 148876904230，API 362 passed / 0 failed / 1 warning，48.69s；Web typecheck success；浏览器安装阶段因 ubuntu-26.04 不支持 Playwright 1.56.1 失败，已固定 24.04，待重新运行。
 - 新增实际 WSI/F3 三市场多题材长跑、真实 SQLite 备份和 checkpoint 回放、真实 loopback 浏览器 UI 读取与重新加载验证。生产代码未变，无真实 provider/玩家存档。72/24/24回合是有界长期运行证据，不等于多世纪真实时钟。
 - 下一动作：核实精确候选结果、必要修复，确认冻结范围及剩余边界后统一全量验收；未全量、未合并 main。
 
