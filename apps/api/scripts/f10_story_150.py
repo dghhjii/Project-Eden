@@ -1,11 +1,12 @@
 """F10 fictional story-driven 150-turn test, one fresh reviewed enterprise save.
-No production edits, real saves, raw provider payloads, or secrets in artifacts.
+Only fictional synthetic session backups and accepted game content; no real saves, raw provider payloads, or secrets in artifacts.
 """
 import asyncio
 import json
 import logging
 import os
 import tempfile
+import zipfile
 from pathlib import Path
 from types import SimpleNamespace
 from collections import Counter
@@ -17,6 +18,7 @@ MAX_ATTEMPTS=180
 MAX_CALLS=650
 PLAN_TOKENS=(4096,8192,8192)
 SUMMARY_TOKENS=16384
+CHECKPOINT=Path(os.environ.get("EDEN_F10_CHECKPOINT",str(audit.REPORT.with_suffix(".checkpoint.zip"))))
 GOAL="作为启明科技经营经理，争取改善真实经营、提升研发和组织影响力、扩大公司长期利益。尊重其他人物的独立意愿。根据实际剧情、机会和结果决定下一步；不预设必胜、固定剧情或结局。"
 REPORT_KEY=""
 
@@ -67,6 +69,64 @@ def visible_options(opts,ui):
 def compact(row):
     return {"turn":row["turn"],"action":row["action"],"story":row["story"],"warnings":row["warning_codes"],"known_events":row.get("known_events",[])}
 
+def write_checkpoint(result,sid,state):
+    from app.database import create_database_backup
+    # Only a verified, single synthetic session at an accepted revision may
+    # replace the previous checkpoint. Report and database travel together.
+    CHECKPOINT.parent.mkdir(parents=True,exist_ok=True)
+    manifest={"version":1,"session_id":sid,"case":result["case"],"target":TARGET,
+              "committed":result["committed"],"revision":state["turn_index"]}
+    tmp=CHECKPOINT.with_name(CHECKPOINT.name+".tmp")
+    with zipfile.ZipFile(tmp,"w",compression=zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr("database.backup",create_database_backup())
+        archive.writestr("report.json",dump(audit.RESULT))
+        archive.writestr("manifest.json",dump(manifest))
+    tmp.replace(CHECKPOINT)
+
+def load_checkpoint(path,client):
+    from app.database import restore_database_backup
+    with zipfile.ZipFile(path) as archive:
+        manifest=json.loads(archive.read("manifest.json"))
+        report=json.loads(archive.read("report.json"))
+        if manifest["version"]!=1 or manifest["target"]!=TARGET or len(report["cases"])!=1:
+            raise ValueError("incompatible story checkpoint")
+        result=report["cases"][0]
+        if (manifest["case"]!="enterprise-story-150" or result["case"]!=manifest["case"]
+                or result["committed"]!=manifest["committed"] or len(result["turns"])!=result["committed"]):
+            raise ValueError("inconsistent story checkpoint")
+        initial=result["initial_state"]["turn_index"]
+        if manifest["revision"]!=initial+manifest["committed"]:
+            raise ValueError("checkpoint revision mismatch")
+        if any(row["turn"]!=i or row["revision"]!=initial+i for i,row in enumerate(result["turns"],1)):
+            raise ValueError("checkpoint history mismatch")
+        if restore_database_backup(archive.read("database.backup"))!=1:
+            raise ValueError("expected exactly one synthetic save")
+    sid=manifest["session_id"]
+    saved=audit.get(client,"/api/sessions/"+sid)
+    if saved["world_state"]["turn_index"]!=manifest["revision"]:
+        raise ValueError("database revision mismatch")
+    expected=result["turns"][-1]["story"] if result["turns"] else result["opening"]
+    if scrub(saved.get("current_turn"))!=expected:
+        raise ValueError("database narrative mismatch")
+    if scrub(saved["world_state"])!=result.get("checkpoint_state"):
+        raise ValueError("database state mismatch")
+    audit.CALLS[:]=report["calls"]
+    audit.RESULT.clear()
+    audit.RESULT.update(report)
+    audit.RESULT["calls"]=audit.CALLS
+    result["status"]="running"
+    result.pop("failure",None)
+    result.pop("summary_error",None)
+    result.pop("final_summary",None)
+    # Replace incomplete/failed chapter summaries; keep their raw turn records.
+    result["chapters"]=[c for c in result["chapters"] if c["end"]%30==0 and "summary" in c]
+    return sid,result
+
+def save_checkpoint(result,sid,state):
+    result["checkpoint_state"]=scrub(state)
+    audit.save()
+    write_checkpoint(result,sid,state)
+
 def chapter(result, start, end):
     audit.phase="chapter-"+str(end)
     data={"start":start,"end":end,"goal":GOAL,
@@ -90,16 +150,20 @@ def play(client,sid,result,db):
     saved=audit.get(client,p)
     old=saved["world_state"]
     initial=WorldState.model_validate(old)
-    baseline_cash=total_money(world,initial)
-    baseline_revision=old["turn_index"]
-    result["opening"]=scrub(saved.get("current_turn"))
-    result["initial_world"]=scrub(world.model_dump(mode="json"))
-    result["initial_state"]=scrub(old)
-    result["initial_cash"]=baseline_cash
-    audit.save()
+    if not result["turns"]:
+        result.setdefault("opening",scrub(saved.get("current_turn")))
+        result.setdefault("initial_world",scrub(world.model_dump(mode="json")))
+        result.setdefault("initial_state",scrub(old))
+        result.setdefault("initial_cash",total_money(world,initial))
+    baseline_cash=result["initial_cash"]
+    baseline_revision=result["initial_state"]["turn_index"]
+    assert old["turn_index"]==baseline_revision+len(result["turns"])
+    save_checkpoint(result,sid,old)
     failures=0
     previous_error=None
-    for attempt in range(1,MAX_ATTEMPTS+1):
+    last_attempt=max([row.get("attempt",0) for key in ("turns","planner_errors","rejections") for row in result[key]],default=0)
+    # Keep global unique request IDs; never replay committed turns.
+    for attempt in range(last_attempt+1,MAX_ATTEMPTS+1):
         n=len(result["turns"])+1
         if n>TARGET:break
         audit.phase="player-plan-"+str(n)
@@ -183,6 +247,8 @@ def play(client,sid,result,db):
         audit.log("STORY150 committed=%d model=%s mode=%s"%(n,row["model"],mode))
         if n%30==0:
             chapter(result,n-29,n)
+        if n%5==0:
+            save_checkpoint(result,sid,old)
     result["final_state"]=scrub(old)
     assert old["turn_index"]==baseline_revision+len(result["turns"])
     result["model_counts"]=dict(Counter(str(r["model"]) for r in result["turns"]))
@@ -192,13 +258,18 @@ def play(client,sid,result,db):
     if len(result["turns"])%30:
         n=len(result["turns"])
         chapter(result,n-n%30+1,n)
+    for end in range(30,len(result["turns"])+1,30):
+        if not any(c["end"]==end and "summary" in c for c in result["chapters"]):
+            result["chapters"]=[c for c in result["chapters"] if c["end"]!=end]
+            chapter(result,end-29,end)
+    result["chapters"].sort(key=lambda c:c["end"])
     if result["turns"]:
         audit.phase="final-story-summary"
         try:
             result["final_summary"]=ask("你是虚构商战游戏的剧情审查员。基于已保存的分段摘要及首尾状态数据生成中文JSON：synopsis, major_turning_points, character_arcs, actual_business_results, unresolved_threads, narrative_defects, limitations。区分实际事件、人物说法、计划和本地权威数据；标出回合号。不添加未发生剧情。若摘要缺失或证据不足，明确说明。",{"chapters":result["chapters"],"opening":result["opening"],"initial_cash":result["initial_cash"],"checkpoints":result["checkpoints"],"last_turns":[compact(r) for r in result["turns"][-6:]],"warning_totals":result["warning_totals"]},SUMMARY_TOKENS)
         except Exception as e:
             result["summary_error"]=type(e).__name__
-    audit.save()
+    save_checkpoint(result,sid,old)
 
 def run():
     global REPORT_KEY
@@ -221,7 +292,11 @@ def run():
             # Reuse the reviewed enterprise scenario without a paid random WCS draft.
             enterprise.DIAGNOSTIC=True
             with audit.TestClient(app,raise_server_exceptions=False) as client:
-                sid=enterprise.opening(client,result)
+                resume=os.environ.get("EDEN_F10_RESUME_CHECKPOINT","").strip()
+                if resume:
+                    sid,result=load_checkpoint(Path(resume),client)
+                else:
+                    sid=enterprise.opening(client,result)
                 play(client,sid,result,db)
     except Exception as e:
         result["status"]="findings"
