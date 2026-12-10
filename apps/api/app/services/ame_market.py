@@ -168,6 +168,7 @@ class Market(DomainModel):
     society: uwe.Society | None = None
     credit: uwe.CreditPolicy | None = None
     obligation: uwe.ObligationPolicy | None = None
+    obligations: dict[StrictStr,uwe.ObligationPolicy]=Field(default_factory=dict,max_length=4)
 
     @model_validator(mode="after")
     def limits(self):
@@ -175,7 +176,7 @@ class Market(DomainModel):
                 or self.initial_cash > self.cash_capacity or self.initial_stock > self.stock_capacity
                 or self.market_type == "internal" and (self.external_cash or self.external_stock)
                 or (self.traders or self.formation_traders or self.cash_flows or self.credit
-                    or self.obligation and self.obligation.unit=="cash" or self.society and (self.society.development
+                    or self.obligation and self.obligation.unit=="cash" or any(o.unit=="cash" for o in self.obligations.values()) or self.society and (self.society.development
                     or self.society.knowledge and self.society.knowledge.faction
                     or any(p.faction for p in self.society.projects))) and self.cash_attribute is None
                 or self.society is not None and (self.background is None or self.background.self_use != 0
@@ -187,6 +188,7 @@ class Market(DomainModel):
                 or len({x.source for x in self.imports})!=len(self.imports)
                 or any(x.target_stock>self.stock_capacity for x in self.imports)
                 or self.macro is None and any(x.employment_scaled for x in self.cash_flows)
+                or any(not key or len(key)>32 or o.net_credit for key,o in self.obligations.items())
                 or self.obligation and self.obligation.net_credit and (not self.credit
                     or self.obligation.unit!="cash" or self.obligation.direction!="market_to_faction"
                     or self.credit.faction!=self.obligation.faction or self.credit.actor!=self.obligation.actor)):
@@ -278,6 +280,7 @@ class Period(DomainModel):
     evolution: uwe.EvolutionReceipt | None = None
     credit: uwe.CreditReceipt | None = None
     obligation: uwe.ObligationReceipt | None = None
+    obligations: dict[StrictStr,uwe.ObligationReceipt]=Field(default_factory=dict,max_length=4)
 
 
 class Pool(DomainModel):
@@ -294,6 +297,7 @@ class Pool(DomainModel):
     society: uwe.SocietyState | None = None
     credit: uwe.CreditState | None = None
     obligation: uwe.ObligationState | None = None
+    obligations: dict[StrictStr,uwe.ObligationState]=Field(default_factory=dict,max_length=4)
 
 
 def _account(world, spec):
@@ -367,7 +371,7 @@ def configurations(world,state=None):
         development=spec.society.development if spec.society else None
         sponsor=spec.society.knowledge if spec.society and spec.society.knowledge and spec.society.knowledge.faction else None
         project_sponsors=[p for p in spec.society.projects if p.faction] if spec.society else []
-        bindings = [*spec.traders, *spec.formation_traders, *spec.cash_flows, *([tax] if tax else []), *([spec.credit] if spec.credit else []), *([development] if development else []),*([spec.obligation] if spec.obligation else []),*([sponsor] if sponsor else []),*project_sponsors]
+        bindings = [*spec.traders, *spec.formation_traders, *spec.cash_flows, *([tax] if tax else []), *([spec.credit] if spec.credit else []), *([development] if development else []),*([spec.obligation] if spec.obligation else []),*([sponsor] if sponsor else []),*project_sponsors,*spec.obligations.values()]
         for b in bindings:
             if b.faction not in factions or b.faction not in orgs or b.actor not in people:
                 raise ValueError("unknown reviewed market participant")
@@ -411,7 +415,7 @@ def configurations(world,state=None):
                 spec=spec.model_copy(update={"traders":[*spec.traders,*dynamic]})
                 if len(spec.traders)>MAX_PARTIES:
                     raise ValueError("runtime market formation participant capacity")
-        if (spec.credit or development or spec.obligation or sponsor or project_sponsors) and len({x.faction for x in [*spec.traders,*spec.cash_flows,*([tax] if tax else []),*([spec.credit] if spec.credit else []),*([development] if development else []),*([spec.obligation] if spec.obligation else []),*([sponsor] if sponsor else []),*project_sponsors]})>2*MAX_PARTIES+1:
+        if (spec.credit or development or spec.obligation or sponsor or project_sponsors or spec.obligations) and len({x.faction for x in [*spec.traders,*spec.cash_flows,*([tax] if tax else []),*([spec.credit] if spec.credit else []),*([development] if development else []),*([spec.obligation] if spec.obligation else []),*([sponsor] if sponsor else []),*project_sponsors,*spec.obligations.values()]})>2*MAX_PARTIES+1:
             raise ValueError("credit exceeds market receipt capacity")
         result[e.ref.id] = (e, spec, account, fp)
     locations={l.id:l for l in world.world_bible.locations}
@@ -496,7 +500,8 @@ def _initial(spec, fp):
                     employment_bp=min(10000,spec.macro.initial_capacity_bp)) if spec.macro else None,
                 society=uwe.initial(spec.society) if spec.society else None,
                 credit=uwe.CreditState() if spec.credit else None,
-                obligation=uwe.ObligationState() if spec.obligation else None)
+                obligation=uwe.ObligationState() if spec.obligation else None,
+                obligations={key:uwe.ObligationState() for key in spec.obligations})
 
 
 def _store(state, entity, pool):
@@ -505,7 +510,11 @@ def _store(state, entity, pool):
     for key in ("society","credit","obligation"):
         if data[key] is None:
             del data[key]
+    if not data["obligations"]:
+        del data["obligations"]
     if data["last"] is not None:
+        if not data["last"]["obligations"]:
+            del data["last"]["obligations"]
         for key in ("evolution","credit","obligation"):
             if data["last"][key] is None:
                 del data["last"][key]
@@ -587,6 +596,13 @@ def _pool(state,e,spec,fp):
         expected,receipt=uwe.obligation_result(spec.obligation,v.opening,r.period,paid=v.paid,mutual_offset=v.mutual_offset)
         if expected!=p.obligation or receipt!=v:
             raise ValueError("invalid standing obligation settlement")
+    if set(p.obligations)!=set(spec.obligations) or set(r.obligations)!=set(spec.obligations):
+        raise ValueError("unbound standing contract")
+    for key,o in spec.obligations.items():
+        v=r.obligations[key]
+        expected,receipt=uwe.obligation_result(o,v.opening,r.period,paid=v.paid)
+        if expected!=p.obligations[key] or receipt!=v:
+            raise ValueError("invalid named standing contract")
     if (r.credit and r.credit.mutual_offset or r.obligation and r.obligation.mutual_offset) and (
             not r.credit or not r.obligation or not spec.obligation.net_credit
             or r.credit.mutual_offset!=r.obligation.mutual_offset):
@@ -615,10 +631,12 @@ def _pool(state,e,spec,fp):
     development=spec.society.development if spec.society else None
     sponsor=spec.society.knowledge if spec.society and spec.society.knowledge and spec.society.knowledge.faction else None
     project_sponsors=[p for p in spec.society.projects if p.faction] if spec.society else []
-    parties={x.faction for x in [*spec.traders,*spec.cash_flows,*([tax] if tax else []),*([spec.credit] if spec.credit else []),*([development] if development else []),*([spec.obligation] if spec.obligation else []),*([sponsor] if sponsor else []),*project_sponsors]}
+    parties={x.faction for x in [*spec.traders,*spec.cash_flows,*([tax] if tax else []),*([spec.credit] if spec.credit else []),*([development] if development else []),*([spec.obligation] if spec.obligation else []),*([sponsor] if sponsor else []),*project_sponsors,*spec.obligations.values()]}
     escrow_delta=(p.credit.escrow-r.credit.opening.escrow) if r.credit else 0
     contract_goods=(r.obligation.paid*(1 if spec.obligation.direction=="market_to_faction" else -1)
                     if r.obligation and spec.obligation.unit=="goods" else 0)
+    contract_goods+=sum(v.paid*(1 if spec.obligations[key].direction=="market_to_faction" else -1)
+        for key,v in r.obligations.items() if spec.obligations[key].unit=="goods")
     if (r.period>_period(spec,state) or r.turn>state.turn_index
             or not set(r.changes)<=parties or r.external_cash>spec.external_cash or r.external_stock>spec.external_stock
             or p.external_cash_total<r.external_cash or p.external_stock_total<r.external_stock
@@ -902,6 +920,8 @@ def _audience(spec,p):
                         and spec.society.development.faction==b.faction else 0)
         obligation_net=(r.obligation.paid*(1 if spec.obligation.direction=="market_to_faction" else -1)
                         if r.obligation and spec.obligation.unit=="cash" and spec.obligation.faction==b.faction else 0)
+        obligation_net+=sum(v.paid*(1 if spec.obligations[key].direction=="market_to_faction" else -1)
+            for key,v in r.obligations.items() if spec.obligations[key].unit=="cash" and spec.obligations[key].faction==b.faction)
         research_net=(-r.evolution.research_cash if r.evolution and spec.society.knowledge
                     and spec.society.knowledge.faction==b.faction else 0)
         if r.evolution:
@@ -911,6 +931,7 @@ def _audience(spec,p):
             people.add(b.actor)
     if r.credit and (r.credit.draw or r.credit.paid or r.credit.setoff or r.credit.released or r.credit.mutual_offset or r.credit.property_offset):
         people.add(spec.credit.actor)
+    people.update(spec.obligations[key].actor for key,v in r.obligations.items() if v.paid)
     if r.obligation and (r.obligation.paid or r.obligation.mutual_offset):
         people.add(spec.obligation.actor)
     if r.evolution:
@@ -1435,9 +1456,8 @@ def _settle(world,previous,state,e,spec,account,fp,*,emit,prior,imports,exports,
 
     # Reviewed fixed-term obligations accrue even across skipped boundaries.
     # Only a real, authorized transfer reduces the outstanding balance.
-    if spec.obligation:
-        o=spec.obligation
-        _,due=uwe.obligation_due(o,p.obligation,period)
+    def settle_contract(o,cursor):
+        _,due=uwe.obligation_due(o,cursor,period)
         offset=r.credit.mutual_offset if o.net_credit else 0
         paid=0
         if due>offset and _eligible(world,previous,state,e,o,{}):
@@ -1463,7 +1483,11 @@ def _settle(world,previous,state,e,spec,account,fp,*,emit,prior,imports,exports,
                 else:
                     _change(state,spec,account,r,o.faction,goods=delta)
                     p.stock-=delta
-        p.obligation,r.obligation=uwe.obligation_result(o,p.obligation,period,paid=paid,mutual_offset=offset)
+        return uwe.obligation_result(o,cursor,period,paid=paid,mutual_offset=offset)
+    if spec.obligation:
+        p.obligation,r.obligation=settle_contract(spec.obligation,p.obligation)
+    for key,o in sorted(spec.obligations.items()):
+        p.obligations[key],r.obligations[key]=settle_contract(o,p.obligations[key])
 
     # Fixed/aggregate or balance-proportional standing transfers (payroll,
     # rent, levy, subsidy). Partial payment is explicit in the period summary.
