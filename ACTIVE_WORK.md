@@ -1,9 +1,9 @@
 # Project Eden — ACTIVE_WORK
 
-## 2026-12-10 — UWE04 SECOND VERTICAL / VERIFYING
-- 唯一分支 `uwe/world-evolution-20261210`，最新候选 `69e07fba7f01300adfd184efc89827e733bd9d81`，[CI 48460565646](https://github.com/dghhjii/Project-Eden/actions/runs/48460565646)，结果待核实。首次340通过/1失败（测试尝试接受伪造受众被 F3 正确拒绝，修复测试并保留未知情拒绝断言，生产未改）。
+## 2026-12-10 — UWE04 SECOND VERTICAL TARGETED_PASS / IN_PROGRESS
+- 唯一分支 `uwe/world-evolution-20261210`，最新候选 `69e07fba7f01300adfd184efc89827e733bd9d81`，[CI 48460565646](https://github.com/dghhjii/Project-Eden/actions/runs/48460565646)，job 148859580074 精确 checkout，341 passed / 0 failed / 1 warning，36.93s；之后仅文档。首次340通过/1失败（测试尝试接受伪造受众被 F3 正确拒绝，修复测试并保留未知情拒绝断言，生产未改）。
 - 新增有界 adaptive 通用条件生产/财政政策（实际前期指标、真实回执、有限补算、精确重放），已审核世界演化事实供既有 NPL 条件/数学消费者；真实 market_evolution 系统事件供既有 NPL3.1 资源效果及因果边。权限与实际知情边界保持，无新引擎。
-- 下一动作：核实候选专项，接续 WCS 审核、UI 实际可用入口、长期模拟和整体验收。不再扩大底层范围。未合并 main、不进行阶段全量、不使用真实 provider/玩家存档。
+- 下一动作：本纵切专项通过，接续 WCS 审核、UI 实际可用入口、长期模拟和整体验收。不再扩大底层范围。未合并 main、不进行阶段全量、不使用真实 provider/玩家存档。
 
 ## 2026-12-10 — UWE04 FIRST VERTICAL TARGETED_PASS / IN_PROGRESS
 - 唯一分支 `uwe/world-evolution-20261210`，生产/测试候选 `2bcf5ecc821b561f2eb9e16f0aed3d761c1517b7`，[CI 48451167807](https://github.com/dghhjii/Project-Eden/actions/runs/48451167807)，job 148827447633，333 passed, 1 warning in 41.48s，0 failed，精确 checkout；之后仅文档。非全量，不合并 main。
