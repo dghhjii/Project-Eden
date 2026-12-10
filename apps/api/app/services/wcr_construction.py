@@ -68,6 +68,10 @@ def capability_coverage(requested,world):
     from app.services.world_profile import resolve_world_profile
     mechanics=world.world_bible.mechanics
     entities=world.world_bible.entities
+    def object_or_empty(value):
+        return value if isinstance(value,dict) else {}
+    organizations=object_or_empty(object_or_empty(mechanics.get(OAE)).get("organizations"))
+    roots=object_or_empty(object_or_empty(mechanics.get(lifecycle.CONFIG)).get("roots"))
     market_specs=[]
     for entity in entities:
         if entity.ref.kind==ame.KIND and ame.CONFIG in entity.components:
@@ -79,10 +83,10 @@ def capability_coverage(requested,world):
     native_rules=list(package.actions.values()) if package else []
     _, missing_recovery=recovery_candidates(mechanics)
     checks={
-        "organization": bool(mechanics.get(OAE,{}).get("organizations")) and bool(mechanics.get(lifecycle.CONFIG,{}).get("roots")),
+        "organization": bool(organizations) and bool(roots),
         "market":bool(market_specs),
         "rights":any(e.ref.kind==urs.KIND and urs.CONFIG in e.components for e in entities)
-            or any(isinstance(r,dict) and r.get("formation_rights") for r in mechanics.get(lifecycle.CONFIG,{}).get("roots",{}).values()),
+            or any(isinstance(r,dict) and r.get("formation_rights") for r in roots.values()),
         "technology":any(m.society and (m.society.projects or m.society.knowledge) for m in market_specs),
         "finance":any(m.credit is not None or m.cash_flows for m in market_specs),
         "long_projects":any(getattr(r,"objective_work",None) is not None for r in native_rules)
