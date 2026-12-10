@@ -1579,3 +1579,64 @@ def test_strategy_rejects_unknown_goal_and_unbound_or_cyclic_recipe():
         demand={"原料":50},prepares=["local"])
     with pytest.raises(ValueError):
         policies(w)
+
+
+@pytest.mark.parametrize("genre",["古代王朝","现代企业","修仙宗门"])
+def test_bounded_aggregate_catchup_matches_separate_periods(genre):
+    from test_oae_operations import primary
+    policy=society(household_need_bp=1000,cohorts=[{"id":"population","initial":100,"births_bp":100}],
+        demographic_carry=True,knowledge={"material_per_period":4,"materials_required":8,"yield_bonus_bp":5000})
+    w,initial=case(base(demand=0,catchup_limit=4,background={"production":20},society=policy),genre)
+    ordinary=initial
+    for _ in range(4):
+        ordinary=advance(w,ordinary)
+    batched=advance(w,initial,60)
+    p,q=pool(w,batched),pool(w,ordinary)
+    assert p.last.period==4 and p.last.catchup_from==1
+    assert (p.stock,p.reserve,p.cash,p.society.populations,p.society.research_materials)==(
+        q.stock,q.reserve,q.cash,q.society.populations,q.society.research_materials)
+    assert p.last.harvest==q.last.harvest
+    assert len([e for e in batched.events if e.id.startswith("ame-period-")])==1
+    assert F3.apply_ame_market_periods(w,initial,batched)==batched
+    forged=batched.model_copy(deep=True)
+    row=next(r for r in forged.entity_states if r.ref.kind==ame.KIND)
+    row.components[ame.STATE].data["last"]["catchup_from"]=2
+    with pytest.raises(ValueError):
+        ame.validate_continuation(w,initial,forged)
+
+
+def test_aggregate_backlog_drains_without_extra_clock_or_historical_events():
+    w,s=case(base(demand=0,catchup_limit=3,background={"production":10}))
+    s=advance(w,s,150)
+    assert (pool(w,s).last.period,pool(w,s).stock)==(3,30)
+    assert F3.apply_ame_market_periods(w,s,s)==s
+    s=advance(w,s,1)
+    assert (pool(w,s).last.period,pool(w,s).stock)==(6,60)
+    s=advance(w,s,1)
+    assert (pool(w,s).last.period,pool(w,s).stock)==(9,90)
+    s=advance(w,s,1)
+    assert (pool(w,s).last.period,pool(w,s).stock)==(10,100)
+    assert s.minute_of_day==633
+    assert len([e for e in s.events if e.id.startswith("ame-period-")])==4
+    s=advance(w,s,1)
+    assert pool(w,s).last.period==10
+
+
+def test_catchup_rejects_personal_and_intermarket_dependencies():
+    with pytest.raises(ValueError):
+        case(base(catchup_limit=3,credit=credit()))
+    with pytest.raises(ValueError):
+        case(base(catchup_limit=3,traders=[dict(faction="guild",actor="worker",side="sell",quantity=10,limit_price=1)]))
+    from test_ame_market import definition
+    from app.services.state_engine import create_initial_world_state
+    w,s=case(base(catchup_limit=3))
+    w.world_bible.entities.append(definition(base(imports=[{"source":"local","quantity":1,"target_stock":5,"max_price":2}]),"remote"))
+    with pytest.raises(ValueError):
+        create_initial_world_state(w,OPENING)
+
+
+def test_legacy_market_still_settles_latest_crossing_once():
+    w,s=case(base(demand=0,background={"production":10}))
+    s=advance(w,s,150)
+    assert pool(w,s).last.period==10 and pool(w,s).stock==10
+    assert pool(w,s).last.catchup_from is None
