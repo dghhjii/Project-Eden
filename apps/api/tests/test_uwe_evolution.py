@@ -527,3 +527,96 @@ def test_small_cohort_merge_conserves_population_and_rejects_cycles():
         {"id":"b","initial":50,"merge_target":"a","merge_below":10}])
     with pytest.raises(ValueError):
         case(base(demand=0,background={"production":100},society=bad))
+
+
+def add_life(world,actor,age,lifespan=80):
+    from app.services import npl3_life as life
+    from app.domain.entities import EntityDefinition,EntityRef,EntityProvenance,ComponentInstance
+    world.world_bible.mechanics["attributes"]["hp"]={"label":"生命","kind":"integer","default":10,"minimum":0,"maximum":10}
+    world.world_bible.entities.append(EntityDefinition(ref=EntityRef(kind=life.KIND,id=actor+"-life"),
+        name="生命",provenance=EntityProvenance(note="Synthetic named life policy"),
+        components={life.CONFIG:ComponentInstance(type_id=life.CONFIG,data={
+            "owner_id":actor,"health_attribute":"hp","initial_age_years":age,"lifespan_years":lifespan})}))
+
+
+def test_named_actor_ages_and_dies_using_existing_life_clock():
+    from app.services.state_engine import create_initial_world_state
+    from app.services import uwe_evolution as uwe,npl3_life as life
+    policy=society(household_need_bp=1000,named_members=[
+        {"actor":"worker","cohort":"workers","origin":"native","elder_years":60}])
+    w,_=case(base(demand=0,background={"production":100}))
+    add_life(w,"worker",59,61)
+    w.world_bible.entities[0].components[ame.CONFIG].data["society"]=policy
+    s=create_initial_world_state(w,OPENING)
+    assert uwe.represented_population(pool(w,s).society)==101
+    s=advance(w,s)
+    assert pool(w,s).society.named_stages=={"worker":"adult"}
+    s.day_index=366
+    s.minute_of_day=465
+    s.world_time=f"第 {s.day_index} 天 07:45"
+    s=advance(w,s)
+    assert pool(w,s).society.named_stages=={"worker":"elder"}
+    s.day_index=731
+    s.minute_of_day=465
+    s.world_time=f"第 {s.day_index} 天 07:45"
+    s=advance(w,s)
+    p=pool(w,s)
+    assert life.dead(w,s,"worker") and p.society.named_stages=={"worker":"dead"}
+    assert uwe.represented_population(p.society)==100
+
+
+def test_reserved_population_slot_becomes_real_npc_without_double_count():
+    from app.services.state_engine import create_initial_world_state
+    from app.services import uwe_evolution as uwe
+    from test_npl3_spawn import case as spawn_case,config,ID,CONFIG as SPAWN_CONFIG
+    from test_npl3_effects import configure,use
+    from test_ame_market import definition
+    w,_=spawn_case()
+    w.world_bible.entities[0].components[SPAWN_CONFIG].data["parents"]=[]
+    add_life(w,ID,20)
+    policy=society(region_id="port",household_need_bp=1000,named_members=[
+        {"actor":ID,"cohort":"workers","origin":"reserved"}])
+    w.world_bible.entities.append(definition(base(demand=0,background={"production":20},society=policy)))
+    s=create_initial_world_state(w,OPENING)
+    p=pool(w,s)
+    assert p.society.populations["workers"]==19 and p.society.named_stages[ID]=="reserved"
+    assert uwe.represented_population(p.society)==100
+    s=configure(w,s,"spawn",config())
+    s,view=use(w,s,"spawn")
+    assert view and "character:"+ID in s.entity_attributes
+    s=advance(w,s)
+    p=pool(w,s)
+    assert p.society.named_stages[ID]=="adult"
+    assert p.society.populations["workers"]==19 and uwe.represented_population(p.society)==100
+
+
+def test_actual_family_birth_adds_named_person_not_anonymous_duplicate():
+    from app.services.state_engine import create_initial_world_state
+    from app.services import uwe_evolution as uwe
+    from test_npl3_spawn import family_case,family_advance
+    from test_npl3_effects import configure,bundle
+    from test_ame_market import definition
+    w,_=family_case(gestation=45,repeat=1,life_policy=True)
+    child="npl3spawn-family-child"
+    policy=society(region_id="port",household_need_bp=1000,named_members=[
+        {"actor":"hero","cohort":"owners","origin":"native"},
+        {"actor":"mira","cohort":"workers","origin":"native"},
+        {"actor":child,"cohort":"workers","origin":"birth"}])
+    w.world_bible.entities.append(definition(base(demand=0,background={"production":20},society=policy)))
+    s=create_initial_world_state(w,OPENING)
+    birth=bundle(effects=[{"kind":"spawn_group","template_id":"new-group"}])
+    birth["trigger"]={"kind":"event","event_type":"rule_action","event_rule_id":"family_birth","event_outcome":"success"}
+    s=configure(w,s,"family",birth)
+    before=s
+    s=family_advance(w,s,30,"family_birth")
+    s=F3.apply_ame_market_periods(w,before,s)
+    p=pool(w,s)
+    assert p.society.named_stages[child]=="unborn" and uwe.represented_population(p.society)==102
+    before=s
+    s=family_advance(w,s,45)
+    s=F3.apply_ame_market_periods(w,before,s)
+    p=pool(w,s)
+    assert "character:"+child in s.entity_attributes and p.society.named_stages[child]=="child"
+    assert uwe.represented_population(p.society)==103
+    from app.services.state_transition import migrate_world_state
+    assert migrate_world_state(w,s.model_dump(mode="json"))[0]==s
