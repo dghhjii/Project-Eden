@@ -62,7 +62,7 @@ class Trigger(DomainModel):
     catch_up: StrictBool = False
     phase_minute: StrictInt = Field(default=0, ge=0, le=525599)
     event_type: Literal["rule_action", "npc_action", "descendant_growth", "member_growth",
-                        "organization_lifecycle", "governance_resolution", "rights_settlement", "market_trade",
+                        "organization_lifecycle", "governance_resolution", "rights_settlement", "market_trade", "market_evolution",
                         "authority_change", "organization_achievement", "rights_distribution", "political_campaign_result"] | None = None
     event_rule_id: StrictStr | None = Field(default=None, max_length=64)
     event_scope: StrictStr | None = Field(default=None, min_length=1, max_length=64)
@@ -902,7 +902,7 @@ def _proposal(world, previous, state, key, config, *, manual=None, receipts=(), 
         if receipt is None:
             return None
         source=receipt.sources[0]
-    elif tr.event_type in {"organization_lifecycle", "governance_resolution", "rights_settlement", "market_trade",
+    elif tr.event_type in {"organization_lifecycle", "governance_resolution", "rights_settlement", "market_trade", "market_evolution",
                           "authority_change", "organization_achievement", "rights_distribution", "political_campaign_result"}:
         from app.services.npl31_bridge import accepted_source, event_value
         source=accepted_source(world,previous,state,owner,tr.event_type,cursor,scope=tr.event_scope)
