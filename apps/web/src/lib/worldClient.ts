@@ -65,13 +65,16 @@ export async function requestNextTurn(
   return { turn: advanceLocally(world, playerAction, history.length + 1), world_state: null };
 }
 
-export async function requestActionOptions(world: WorldDefinition, state: WorldState | null, sessionId: string | null, signal?: AbortSignal, onServerContact?: () => void): Promise<ActionOptionsResponse> {
+export async function requestActionOptions(world: WorldDefinition, state: WorldState | null, sessionId: string | null, signal?: AbortSignal, onServerContact?: () => void, catalogue?:{page:number;query:string}): Promise<ActionOptionsResponse & {next_page?:number|null}> {
   if (!USE_LOCAL_API) return { revision: state?.turn_index ?? 0, options: [], cohort_promotions: [] };
-  const response = await fetch(apiUrl(sessionId ? "/api/sessions/" + encodeURIComponent(sessionId) + "/action-options" : "/api/game/action-options"),
+  const response = await fetch(apiUrl((sessionId ? "/api/sessions/" + encodeURIComponent(sessionId) + "/action-options" : "/api/game/action-options")+(catalogue?"?page="+catalogue.page+"&q="+encodeURIComponent(catalogue.query):"")),
     sessionId ? { signal } : { signal, method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ world, world_state: state ?? undefined }) });
   if (!signal?.aborted) onServerContact?.();
   if (!response.ok) throw savedTurnHttpError(response.status, (await response.json().catch(() => ({})))?.detail);
-  return parseActionOptions(await response.json());
+  const raw=await response.json();
+  const parsed=parseActionOptions(raw);
+  if(raw.next_page!==undefined&&(!Number.isSafeInteger(raw.next_page)||raw.next_page<1||raw.next_page>8))throw new Error("行动目录页码无效。");
+  return {...parsed,next_page:raw.next_page??null};
 }
 
 export interface MechanismPresentation {

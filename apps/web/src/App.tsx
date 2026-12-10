@@ -65,7 +65,8 @@ export default function App() {
   // A contacted backend remains authoritative for this playthrough, even
   // after a failed refresh, an empty pool, or an invalid response.
   const serverContactRef = useRef(false);
-  const [optionPool, setOptionPool] = useState<{ world: WorldDefinition; state: WorldState; sessionId: string | null; options: StructuredActionOption[]; cohortPromotions: StructuredActionOption[]; refresh: number } | null>(null);
+  const [cataloguePage,setCataloguePage]=useState<{page:number;query:string}|null>(null);
+  const [optionPool, setOptionPool] = useState<{ world: WorldDefinition; state: WorldState; sessionId: string | null; options: StructuredActionOption[]; cohortPromotions: StructuredActionOption[]; refresh: number;catalogue:{page:number;query:string}|null;nextPage:number|null } | null>(null);
   const [optionNotice, setOptionNotice] = useState("");
   const [structuredRetry, setStructuredRetry] = useState<StructuredActionOption | null>(null);
   const [recipePanel, setRecipePanel] = useState<{
@@ -75,10 +76,11 @@ export default function App() {
   const currentRecipe = recipePanel && recipePanel.world === world &&
     recipePanel.state === worldState && recipePanel.sessionId === sessionId ? recipePanel : null;
   const currentOptions = optionPool && optionPool.world === world && optionPool.state === worldState &&
-    optionPool.sessionId === sessionId && optionPool.refresh === optionRefresh ? optionPool.options : null;
+    optionPool.sessionId === sessionId && optionPool.refresh === optionRefresh && optionPool.catalogue===cataloguePage ? optionPool.options : null;
   const currentCohortPromotions = optionPool && optionPool.world === world && optionPool.state === worldState &&
-    optionPool.sessionId === sessionId && optionPool.refresh === optionRefresh ? optionPool.cohortPromotions : null;
+    optionPool.sessionId === sessionId && optionPool.refresh === optionRefresh && optionPool.catalogue===cataloguePage ? optionPool.cohortPromotions : null;
   const refreshOptions = () => setOptionRefresh(n => n + 1);
+  useEffect(()=>{setCataloguePage(null)},[world,sessionId]);
 
   useEffect(() => {
     if (screen !== "game" || !world || !worldState || busy || structuredRetry) return;
@@ -92,21 +94,21 @@ export default function App() {
     setOptionNotice("正在读取可信行动……");
     void requestActionOptions(world, !sessionId && ephemeralMode === "initial" ? null : worldState, sessionId, controller.signal, () => {
       if (!controller.signal.aborted) serverContactRef.current = true;
-    }).then(result => {
+    },cataloguePage??undefined).then(result => {
       if (controller.signal.aborted) return;
       if (result.revision !== worldState.turn_index) {
         setOptionNotice("存档状态已变化，请重新载入存档。");
         return;
       }
       setOptionPool({ world, state: worldState, sessionId, options: result.options,
-        cohortPromotions: result.cohort_promotions, refresh: optionRefresh });
+        cohortPromotions: result.cohort_promotions, refresh: optionRefresh,catalogue:cataloguePage,nextPage:result.next_page??null });
       setOptionNotice(result.options.length || result.cohort_promotions.length
         ? "" : "当前没有可信行动，可继续选择剧情或自由输入。");
     }).catch(() => {
       if (!controller.signal.aborted) setOptionNotice("可信行动读取失败，可刷新重试。");
     });
     return () => controller.abort();
-  }, [screen, world, worldState, sessionId, busy, optionRefresh, structuredRetry, ephemeralMode]);
+  }, [screen, world, worldState, sessionId, busy, optionRefresh, structuredRetry, ephemeralMode,cataloguePage]);
 
   const refreshSavedSessions = async () => {
     const sessions = await listSavedSessions();
@@ -586,6 +588,7 @@ export default function App() {
         recipePanel={currentRecipe}
         onDiscardRecipe={() => { if (!submittingRef.current && !structuredRetry) setRecipePanel(null); }}
         onRefreshOptions={refreshOptions}
+        cataloguePage={cataloguePage} nextCataloguePage={optionPool?.catalogue===cataloguePage&&optionPool?.state===worldState?optionPool?.nextPage??null:null} onCatalogue={setCataloguePage}
         onStructuredAction={option => submitAction(option.label, option)}
         onAction={submitAction}
         mechanismApiState={sessionId || ephemeralMode==="server" ? worldState : null}
@@ -1622,6 +1625,7 @@ interface GameViewProps {
   recipePanel: { metadata: RecipeTurnMetadata; notice: string } | null;
   onDiscardRecipe: () => void;
   onRefreshOptions: () => void;
+  cataloguePage:{page:number;query:string}|null;nextCataloguePage:number|null;onCatalogue:(value:{page:number;query:string}|null)=>void;
   onStructuredAction: (option: StructuredActionOption) => Promise<void>;
   onAction: (action: string) => Promise<void>;
   mechanismApiState: WorldState | null;
@@ -1731,7 +1735,7 @@ function GameView(props: GameViewProps) {
           <div className="world-state-location"><small>当前地点</small><b>{currentLocation?.name||"位置尚未明确"}</b></div>
           <div className="world-state-metrics"><div><small>世界时间</small><WorldClock worldState={props.worldState}/></div><div><small>已探索</small><b>{props.worldState?.explored_location_ids.length??0} 处</b></div><div><small>{all?"全部记录":"已知事件"}</small><b>{playerEvents.count}</b></div></div>
           <InformationPanel world={props.world} state={props.worldState} sessionId={props.sessionId} online={props.mechanismOnline} apiState={props.mechanismApiState} tab={panelOpen?currentTab:"overview"} all={all}/>
-          {panelOpen&&(["actions","map","organizations","economy","resources","tasks","relationships"] as string[]).includes(currentTab)&&<PlayableActions key={currentTab+appearanceScope} world={props.world} state={props.worldState} apiState={props.mechanismApiState} sessionId={props.sessionId} online={props.mechanismOnline} all={all} busy={props.busy} locked={!!props.structuredRetry||props.preferenceLocked} options={[...props.options,...props.cohortPromotions]} onRefresh={props.onRefreshOptions} onContact={props.onMechanismContact} onAction={props.onAction} onStructured={props.onStructuredAction} tab={currentTab==="relationships"?"relations":currentTab as "actions"|"map"|"organizations"|"economy"|"resources"|"tasks"}/> }
+          {panelOpen&&(["actions","map","organizations","economy","resources","tasks","relationships"] as string[]).includes(currentTab)&&<PlayableActions key={currentTab+appearanceScope} world={props.world} state={props.worldState} apiState={props.mechanismApiState} sessionId={props.sessionId} online={props.mechanismOnline} all={all} busy={props.busy} locked={!!props.structuredRetry||props.preferenceLocked} options={[...props.options,...props.cohortPromotions]} onRefresh={props.onRefreshOptions} cataloguePage={props.cataloguePage} nextPage={props.nextCataloguePage} onCatalogue={props.onCatalogue} onContact={props.onMechanismContact} onAction={props.onAction} onStructured={props.onStructuredAction} tab={currentTab==="relationships"?"relations":currentTab as "actions"|"map"|"organizations"|"economy"|"resources"|"tasks"}/> }
           {panelOpen&&currentTab==="messages"&&<MessageCenter key={appearanceScope} world={props.world} state={props.worldState} all={all}/>}
           {panelOpen&&currentTab==="history"&&<DialogueHistory key={appearanceScope} sessionId={props.sessionId} revision={props.worldState?.turn_index??0} snapshot={props.worldState} local={props.dialogueHistory} busy={props.busy} current={props.turn}/>}
           {panelOpen&&currentTab==="interactions"&&<SceneInteraction world={props.world} state={props.worldState} selected={target} onSelect={setTarget} options={props.options} disabled={props.busy||props.preferenceLocked||!!props.structuredRetry} onDraft={props.setPlayerInput} onStructured={props.onStructuredAction} onMap={()=>{setTab("map");setPanelOpen(true)}}/>}

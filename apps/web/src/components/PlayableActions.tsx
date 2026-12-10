@@ -5,7 +5,7 @@ import {requestUiActions,type UiActionCatalogue,type UiMapLocation,type UiOrgani
 import {visiblePlayerId,visibleCharacters} from "../lib/uiInformation";
 import {ruleDetails} from "../lib/uiRuleDetails";
 
-type Props={world:WorldDefinition;state:WorldState|null;apiState:WorldState|null;sessionId:string|null;online:boolean;all:boolean;busy:boolean;locked:boolean;options:StructuredActionOption[];onRefresh:()=>void;onContact:()=>void;onAction:(command:string)=>Promise<void>;onStructured:(option:StructuredActionOption)=>Promise<void>;tab:"actions"|"map"|"organizations"|"economy"|"tasks"|"resources"|"relations"};
+type Props={world:WorldDefinition;state:WorldState|null;apiState:WorldState|null;sessionId:string|null;online:boolean;all:boolean;busy:boolean;locked:boolean;options:StructuredActionOption[];onRefresh:()=>void;cataloguePage:{page:number;query:string}|null;nextPage:number|null;onCatalogue:(value:{page:number;query:string}|null)=>void;onContact:()=>void;onAction:(command:string)=>Promise<void>;onStructured:(option:StructuredActionOption)=>Promise<void>;tab:"actions"|"map"|"organizations"|"economy"|"tasks"|"resources"|"relations"};
 const kindLabels:Record<string,string>={organization:"组织",department:"部门",faction:"派系",alliance:"联盟"};
 function Formation({form,disabled,onAction}:{form:UiOrganizationForm;disabled:boolean;onAction:(command:string)=>Promise<void>}){
  const [operation,setOperation]=useState<"创建"|"分裂">("创建");
@@ -41,6 +41,7 @@ function MapView({locations,world,state,all,disabled,onAction}:{locations:UiMapL
 export function PlayableActions(props:Props){
  const [data,setData]=useState<{state:WorldState|null;all:boolean;world:WorldDefinition;sessionId:string|null;value:UiActionCatalogue}|null>(null);
  const [message,setMessage]=useState("");
+ const [ruleSearch,setRuleSearch]=useState(props.cataloguePage?.query??"");
  const [refresh,setRefresh]=useState(0);
  const [minutes,setMinutes]=useState(60);
  const [confirm,setConfirm]=useState<StructuredActionOption|null>(null);
@@ -63,7 +64,7 @@ export function PlayableActions(props:Props){
  {tab==="map"&&current&&<MapView locations={current.locations} world={world} state={state} all={all} disabled={disabled} onAction={props.onAction}/>}
  {tab==="actions"&&<><h3>时间推进</h3><div className="ui-action-line"><input aria-label="等待分钟数" type="number" min={1} max={720} value={minutes} onChange={e=>setMinutes(Number(e.target.value))}/><span>分钟</span><button type="button" disabled={disabled||!Number.isInteger(minutes)||minutes<1||minutes>720} onClick={()=>void props.onAction("界面行动 "+state!.turn_index+" 等待 "+minutes)}>等待</button></div><small>真实推进时间与世界结算，单次最多 720 分钟。</small>
  </>}
- {(tab==="actions"||rules.length>0)&&<><h3>可执行规则</h3><button type="button" disabled={disabled} onClick={props.onRefresh}>刷新可信行动</button>{!rules.length&&<p>当前无可执行的已审核规则；仍可使用剧情选择。</p>}
+ {(tab==="actions"||rules.length>0||props.cataloguePage!==null)&&<><h3>可执行规则</h3><div className="ui-story-buttons"><input aria-label="搜索审核行动" value={ruleSearch} maxLength={80} onChange={e=>setRuleSearch(e.target.value)} placeholder="搜索规则名称"/><button type="button" disabled={disabled} onClick={()=>props.onCatalogue({page:0,query:ruleSearch.trim()})}>搜索行动目录</button><button type="button" disabled={disabled} onClick={()=>{setRuleSearch("");props.onCatalogue({page:0,query:""})}}>全部审核行动</button>{props.cataloguePage&&<><button type="button" disabled={disabled||props.cataloguePage.page===0} onClick={()=>props.onCatalogue({...props.cataloguePage!,page:props.cataloguePage!.page-1})}>上一页</button><small>第 {props.cataloguePage.page+1} 页</small><button type="button" disabled={disabled||props.nextPage===null} onClick={()=>props.onCatalogue({...props.cataloguePage!,page:props.nextPage!})}>下一页</button><button type="button" disabled={disabled} onClick={()=>props.onCatalogue(null)}>恢复快捷行动</button></>}</div><button type="button" disabled={disabled} onClick={props.onRefresh}>刷新可信行动</button>{!rules.length&&<p>当前无可执行的已审核规则；仍可使用剧情选择。</p>}
  {[...new Set(rules.map(r=>r.group))].map(group=><details className="ui-info-card" key={group} open><summary>{group}</summary>{rules.filter(r=>r.group===group).map(({option:o})=><button className="ui-action-entry" key={o.selection.option_id} type="button" disabled={disabled} onClick={()=>setConfirm(o)}>{o.label} · {o.minutes_are_limit?"最多 ":""}{o.minutes} 分钟</button>)}</details>)}
  {selectedRule&&<article className="ui-info-card" aria-label="规则行动预览"><b>确认：{selectedRule.option.label}</b><p>{selectedRule.option.target?"目标："+selectedRule.option.target.name:"目标由已审核规则决定"}</p><p>耗时：{selectedRule.option.minutes_are_limit?"最多 ":""}{selectedRule.option.minutes} 分钟</p>
  {selectedRule.conditions.length>0&&<><h4>本人条件</h4>{selectedRule.conditions.map((x,i)=><p key={i}>{x}</p>)}</>}
