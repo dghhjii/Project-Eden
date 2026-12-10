@@ -148,6 +148,8 @@ def construction(client,case,result):
     draft=post(client,path+"/review",{})
     w=draft["world"]; org=draft["candidates"]["wcs_proposals"]
     result["local_candidate_issue_count"]=len(org.get("local_candidate_issues",[]))
+    result["opening_rule_preview_count"]=org.get("opening_rule_preview",{}).get("count")
+    log("REVIEW detached opening option count=%s"%result["opening_rule_preview_count"])
     log("REVIEW effective candidate issues=%s"%result["local_candidate_issue_count"])
     result["generated"]={"characters":len(w["world_bible"]["characters"]),"locations":len(w["world_bible"]["locations"]),"factions":len(w["world_bible"]["factions"]),"candidate_mechanics":len(org.get("mechanics",{})),"candidate_entities":len(org.get("entities",[]))}
     review="/api/worlds/review/"+draft["draft_id"]
@@ -197,6 +199,12 @@ def construction(client,case,result):
     result["confirm_http"]=response.status_code
     log("REVIEW confirm http=%s"%response.status_code)
     saved=require(response,"CONFIRM")
+    # Verify the actual saved player menu, not just detached schema validity.
+    available=get(client,"/api/sessions/"+saved["session_id"]+"/action-options?page=0")["options"]
+    result["opening_options"]=len({o["selection"]["action_id"] for o in available})
+    log("REVIEW actual opening option count=%d"%result["opening_options"])
+    if result["opening_options"]<2:
+        raise RuntimeError("WCS missing initially executable player actions")
     return saved["session_id"]
 def fixture(client,case,result):
     global phase
@@ -510,16 +518,23 @@ def institution_proposal(client,case,result):
     from app.services import oae2_governance as gov
     from app.services.urs_rights import current_entries
     from app.services.ui_actions import catalogue
-    if case=="proposal-rights":
+    rights_case=case in {"proposal-rights","proposal-rights-pending"}
+    if rights_case:
         from test_urs_rights import world_case,pool,ref
         from test_oae_operations import OPENING
         from app.services.state_engine import create_initial_world_state
         world=world_case()
         hero,mira,guild=ref("character","hero"),ref("character","mira"),ref("faction","guild")
         world.world_bible.entities=[pool("equity",guild,[(hero,40),(mira,60)],["ownership"],transfer_rule="consent",
-            terms={"grant":{"operation":"grant","source":hero.model_dump(mode="json"),"recipient":mira.model_dump(mode="json"),"units":5,"npc_values":{"mira":100}}})]
+            terms={"grant":{"operation":"grant","source":hero.model_dump(mode="json"),"recipient":mira.model_dump(mode="json"),"units":5,"npc_values":{"mira":100 if case=="proposal-rights" else 0}}})]
         target="权益 同意 equity grant character:hero"
-        text="我希望把自己持有的五份权益授予对方，但先不要执行。请依据当前合法候选，给我一个可点击的确认操作。"
+        recipient=next(c.name for c in world.world_bible.characters if c.id=="mira")
+        text="我希望把自己持有的五份权益无偿授予"+recipient+"，但先不要替我签署。请依据当前合法候选和真实条款，给我一个可点击的确认操作。"
+        from app.services import urs_transactions as tx
+        def holdings(snapshot):
+            return {h.holder.storage_key:h.units for h in current_entries(world,snapshot)["equity"][1].holders}
+        def signatures(snapshot):
+            return tx._read(world,snapshot)[2]["equity"]
     else:
         from test_urs_integration import governance_world,OPENING
         genre,root=PROPOSAL_CASES[case]
@@ -547,26 +562,74 @@ def institution_proposal(client,case,result):
     mid=WorldState.model_validate(first["world_state"])
     assert get(client,path)["world_state"]==first["world_state"]
     proposed=any(c["label"]==target and c["id"].startswith("native-proposal-") for c in first["turn"]["choices"])
-    if case=="proposal-rights":
-        assert current_entries(world,mid)["equity"][1].holders==current_entries(world,old)["equity"][1].holders
+    if rights_case:
+        assert holdings(mid)==holdings(old)=={"character:hero":40,"character:mira":60}
+        assert not any(x.actor=="hero" for x in signatures(mid))
+        result["npc_preconsent"]=any(x.actor=="mira" for x in signatures(mid))
     else:
         assert len(gov.records(mid))==len(gov.records(old))
     result["turns"].append({"n":1,"http":200,"model":first["model"],"proposal_selected":proposed,"no_auto_settlement":True})
+    save()
     phase="turn-2"
+    # Confirm only an actual visible current command. If the model failed to
+    # propose it, keep that finding even if the independent local control works.
+    assert target in {a["command"] for a in catalogue(world,mid,institutions=True)["actions"]}
     second=post(client,path+"/turns",{"player_action":target,"request_id":"proposal-2","director_preference":"no_intervention"})
     end=WorldState.model_validate(second["world_state"])
     assert get(client,path)["world_state"]==second["world_state"]
     assert end.turn_index==mid.turn_index+1
-    if case=="proposal-rights":
-        assert any(e.id not in {x.id for x in mid.events} for e in end.events)
-        # First signature alone cannot transfer a two-party grant.
-        assert current_entries(world,end)["equity"][1].holders==current_entries(world,mid)["equity"][1].holders
+    if rights_case:
+        journal=signatures(end)
+        assert len([x for x in journal if x.actor=="hero" and x.term=="grant" and not x.reset])==1
+        assert sum(holdings(end).values())==100
+        if any(x.settled for x in journal):
+            assert {x.actor for x in journal if not x.reset}=={"hero","mira"}
+            assert holdings(end)=={"character:hero":35,"character:mira":65}
+        else:
+            assert holdings(end)==holdings(mid)
     else:
         assert len(gov.records(end))==len(gov.records(mid))+1
     result["turns"].append({"n":2,"http":200,"model":second["model"],"local_confirmation":True})
     result["committed"]=2
-    result["status"]="completed" if proposed and "deepseek" in first["model"] and second["model"]=="local-rule-engine" else "findings"
-    log("INSTITUTION proposal=%s no_auto_settlement=true local_confirmation=true case=%s"%(proposed,case))
+    save()
+    if rights_case:
+        if case=="proposal-rights":
+            # With positive reviewed NPC interest, a subsequent clock tick
+            # permits an independently admitted signature if it did not precede
+            # the player. Never install consent or bypass the rights engine.
+            for n in range(3,5):
+                if any(x.settled for x in signatures(end)):break
+                phase="turn-"+str(n)
+                waited=post(client,path+"/turns",{"player_action":"界面行动 %d 等待 15"%end.turn_index,
+                    "request_id":"rights-wait-"+str(n),"director_preference":"no_intervention"})
+                end=WorldState.model_validate(waited["world_state"])
+                assert get(client,path)["world_state"]==waited["world_state"]
+                result["turns"].append({"n":n,"http":200,"model":waited["model"],"kind":"wait"})
+                result["committed"]+=1
+            assert holdings(end)=={"character:hero":35,"character:mira":65}
+            assert {x.actor for x in signatures(end) if not x.reset}=={"hero","mira"}
+            assert any(x.settled for x in signatures(end))
+            result["rights_settled"]=True
+        else:
+            assert holdings(end)=={"character:hero":40,"character:mira":60}
+            assert not any(x.settled or x.actor=="mira" for x in signatures(end))
+            result["rights_pending"]=True
+        # Follow-up real narrative readback of the accepted holding.
+        phase="turn-"+str(result["committed"]+1)
+        expected=holdings(end)["character:hero"]
+        follow=post(client,path+"/turns",{"player_action":"请查看已结算的权益账目，直接告诉我现在本人实际持有的份额数量。只读查询，不申请签署或转让。","request_id":"rights-readback","director_preference":"no_intervention"})
+        after=WorldState.model_validate(follow["world_state"])
+        assert get(client,path)["world_state"]==follow["world_state"]
+        assert holdings(after)==holdings(end)
+        import re
+        narrative=follow["turn"]["narration"]+" "+follow["turn"]["dialogue"]
+        chinese="三十五" if expected==35 else "四十"
+        result["readback_match"]=bool(re.search(r"(?<!\\d)"+str(expected)+r"(?!\\d)",narrative) or chinese in narrative)
+        result["readback_real"]="deepseek" in follow["model"]
+        result["turns"].append({"n":result["committed"]+1,"http":200,"model":follow["model"],"kind":"readback","expected_units":expected,"match":result["readback_match"]})
+        result["committed"]+=1
+    result["status"]="completed" if proposed and "deepseek" in first["model"] and second["model"]=="local-rule-engine" and (not rights_case or result["readback_match"] and result["readback_real"]) else "findings"
+    log("INSTITUTION proposal=%s no_auto_settlement=true local_confirmation=true case=%s settled=%s pending=%s readback=%s"%(proposed,case,result.get("rights_settled"),result.get("rights_pending"),result.get("readback_match")))
 
 def run():
     global phase
@@ -592,11 +655,14 @@ def run():
             with TestClient(app,raise_server_exceptions=False) as client:
                 if case=="jev":
                     jev_consumer(result)
-                elif case in PROPOSAL_CASES or case=="proposal-rights":
+                elif case in PROPOSAL_CASES or case in {"proposal-rights","proposal-rights-pending"}:
                     institution_proposal(client,case,result)
                 else:
                     sid=construction(client,case,result) if case in CASES else fixture(client,case,result)
-                    play(client,sid,result,16 if case in CASES else 30)
+                    target=16 if case in CASES else 30
+                    if case in CASES:
+                        target=max(8,min(16,int(os.environ.get("EDEN_F10_CONSTRUCTION_PLAY_TURNS","16"))))
+                    play(client,sid,result,target)
         RESULT["status"]=result["status"]
     except Exception as e:
         result["status"]="findings";result["failure"]={"phase":phase,"type":type(e).__name__,"code":str(e) if type(e) is RuntimeError and (str(e).startswith(("GET HTTP ","POST HTTP ","WCS not completed","WCS candidate review rejected"))) else "sanitized"}
