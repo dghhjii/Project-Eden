@@ -1,5 +1,12 @@
 # Project Eden — ACTIVE_WORK
 
+## 2026-12-10 — F10 COMPOSITE COVERAGE REPAIR / TARGETED CI RUNNING
+
+- [场景表现修复 48546112203](https://github.com/dghhjii/Project-Eden/actions/runs/48546112203) 45 passed，已核实 success；非法可选 mood 不再导致合法剧情/规则提案整体丢弃，非法 StateDelta 仍拒绝。已保留原真实企业300/300、六备份和回溯证据。
+- 自主形成未覆盖的具体配置缺陷：长测为 hero 和 mira 同时分配 manager；URS formation `_authorized` 要求唯一审核授权代表，故无法合法出资形成子组织。原公司股权仅声明40/60持有，未配置可执行交易条款。修改测试世界 d1ca5b0d5f6d29ded809cde35388cc8bf983bd6a：hero 使用独立经营职位、mira 保留唯一代表，审核5份权益/3单位货币的双边交易；不修改生产权限或强迫NPC同意。原300回合配置和结论不追溯改写。
+- 58条原警告未保留具体原因，无法事后分类；新增固定有限类别计数及 unknown，不输出原始内容、不把合法校验警告吞掉（8d8edbe28c149f556705313a3cd9699cee09aa70、6b12f8fccc8bce1c28a410f4ef851d444033d138）。新增同一复合审核企业实际HTTP/SQLite正负意愿、自治形成/母公司权益、市场/货币守恒、读回验证及诊断测试 681daea48b6279691d902a8f5608af4507f3d8c6。
+- [复合专项 48547021981](https://github.com/dghhjii/Project-Eden/actions/runs/48547021981)，候选 4e21b2ec0039daad9467b8baa1352811a01225e0，已核实 in_progress，不注入真实provider、不重复300回合或正式全量。下一动作：核实实际复合专项，失败定位并修复，成功后可按必要性用短真实模型专项采集警告类别与现有权益/自治证据；失败回合费用账本未改，需单独审查，不能声称已修好；未退出F10、未合并main。
+
 ## 2026-12-10 — F10 ENTERPRISE 300/300 ENDURANCE PASS / STORY PRESENTATION REPAIR
 
 - [真实企业复验 48534073768](https://github.com/dghhjii/Project-Eden/actions/runs/48534073768) 运行SHA c320e0f3e114bc92887e72a6b391f27dd5aaf7c1，已下载并检查 artifact 16404542920：301次行动请求（含一次零回合锚定），300/300连续接受、非预期拒绝0、30次重复请求保护；六次50回合检查点备份恢复通过，300回合后回溯到294成功，291市场周期且资金守恒。第64回合通过，旧卡死没有重现。动态状态50/100/150/200/250/300回合为168932/254487/281306/310373/320312/315391字节，最终SQLite 1945600字节。140次真实调用均HTTP200（107 DeepSeek，33 JEV），100剧情回合99真实、1降级。28回合共58状态警告，报告未保存具体警告内容，不能推定全部为良性；严格 verdict findings。治理31、组织管理29、规则30、语义30、移动30、等待31、机制19；未实际形成子公司，权益交易等高级机制未覆盖，不宣称F0至今所有细粒度能力通过。WCS七阶段成功，审核时显式替换复合世界。
