@@ -1,0 +1,35 @@
+name: F10 repair focused regression
+on:
+  push:
+    branches: ["f10/real-provider-acceptance-20261210"]
+    paths: [".github/workflows/f10-repair-regression.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  targeted:
+    if: github.ref == 'refs/heads/f10/real-provider-acceptance-20261210'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [jev, governance, endurance]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: apps/api/requirements.txt
+      - run: pip install -r apps/api/requirements.txt
+      - name: Targeted offline regression (no provider secret)
+        working-directory: apps/api
+        shell: bash
+        run: |
+          python -m py_compile scripts/f10_enterprise_300.py
+          case "${{ matrix.suite }}" in
+            jev) python -m pytest -q tests/test_jev_simulation.py ;;
+            governance) python -m pytest -q tests/test_ui_actions.py tests/test_urs_integration.py ;;
+            endurance) python -m pytest -q tests/test_wsi_dynamic_world.py -k 'cross_midnight_full_jev_probabilities or saturated_history' ;;
+          esac
