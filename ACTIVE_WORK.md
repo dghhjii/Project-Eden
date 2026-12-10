@@ -1,7 +1,7 @@
 # Project Eden — ACTIVE_WORK
 
 ## 2026-12-10 — UWE04 THIRD VERTICAL / VERIFYING
-- 唯一分支 `uwe/world-evolution-20261210`，生产/测试候选 `1c2637d6f9e69f7b1c9b7d666d1416661600a4e5`，[CI 48463096224](https://github.com/dghhjii/Project-Eden/actions/runs/48463096224)，Web job 148868149085 typecheck 成功；API job 148868148703 待核实。非全量。
+- 唯一分支 `uwe/world-evolution-20261210`，生产/测试候选 `26bf4aa8c7f74bd52416a8cc83b6cd9a0718aca5`，[CI 48463400989](https://github.com/dghhjii/Project-Eden/actions/runs/48463400989)，Web job 148869200292 typecheck 成功；API job 148869200001 待核实。首轮356通过/2失败，隔离重复任务ID夹具，生产未改。非全量。
 - 交付 WCS 通用演化配置候选/跨阶段检查/既有手动修订与确认，原 mechanisms API 权限过滤的玩家世界演化面板；无新引擎、模型调用或数据表。UI 此次只做真实信息入口，尚未完整浏览器验收。
 - 下一动作：核对 API 专项，修复必要缺陷；继续长期模拟、存档及最终系统联动，之后统一全量验收。不扩大范围、不提前合并 main、不使用真实 provider/玩家存档。
 
