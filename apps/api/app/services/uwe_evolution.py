@@ -52,6 +52,14 @@ class Knowledge(DomainModel):
 class ResearchProject(Knowledge):
     key: StrictStr = Field(pattern=r"^[A-Za-z0-9_-]{1,32}$")
     prerequisites: list[StrictStr] = Field(default_factory=list,max_length=4)
+    strategic_goal: StrictStr|None=Field(default=None,min_length=1,max_length=64)
+    social_cohort: StrictStr|None=Field(default=None,min_length=1,max_length=32)
+
+    @model_validator(mode="after")
+    def initiative(self):
+        if (self.strategic_goal or self.social_cohort) and not self.faction:
+            raise ValueError("strategic research requires reviewed organizational sponsorship")
+        return self
 
 
 class ResearchCursor(DomainModel):
@@ -122,7 +130,7 @@ class SocialMandate(DomainModel):
     cohort: StrictStr=Field(min_length=1,max_length=32)
     faction: StrictStr=Field(min_length=1,max_length=64)
     observers: dict[StrictStr,StrictInt]=Field(min_length=1,max_length=8)
-    response: Literal["internal_reform","mobilization","trade","other","pause","resume","formation"]
+    response: Literal["internal_reform","mobilization","trade","other","pause","resume","formation","research","relief"]
     threshold_bp: StrictInt=Field(default=3000,ge=1,le=BP)
     memory_minutes: StrictInt=Field(default=1440,ge=15,le=5256000)
     goal_id: StrictStr|None=Field(default=None,min_length=1,max_length=64)
