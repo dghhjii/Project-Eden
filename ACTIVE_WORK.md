@@ -3,7 +3,7 @@
 ## 2026-12-10 — F10 PREPARATION / CREDENTIAL PREFLIGHT
 
 - UI2 已正式退出。F10 基线 main `690650036cec3ecdc5d74f85a4fec0855986b7aa`；新分支 `f10/real-provider-acceptance-20261210`。用户要求准备 F10、核实既有钥匙。复用历史 Secret `EDEN_TEST_API_KEY`，只运行不发送密钥的存在性检查；当前有效性、费用、真实模型表现待验。见 [F10 专项准备](docs/F10_ACCEPTANCE_PREPARATION.md)。
-- 下一动作：核对无费用 preflight 的真实结果，确认可用后按 F10-01→04 分包推进。仅两个批准模型，临时合成世界；不接真实玩家存档。正式付费测试不随普通 push 自动触发，不将历史真实调用冒充当前验收。
+- 无费用 preflight [48493806746](https://github.com/dghhjii/Project-Eden/actions/runs/48493806746) job 148970975143 success；实际日志 `EDEN_TEST_API_KEY configured: yes`、`No provider request made; credential validity not tested.` 候选 `86bf254dac1553ca0542895c7d930032d0419d11`。未产生 provider 调用、未读取密钥明文。下一动作：F10-01，核实当前费率与输出上界、冻结分段预算及请求白名单，然后执行最小真实接入；按 F10-02→04 分包推进。仅两个批准模型，临时合成世界；不接真实玩家存档。正式付费测试不随普通 push 自动触发，不将历史真实调用冒充当前验收。
 
 ## 2026-12-10 — UI07 GITHUB_ACCEPTED / COMPLETED; F10 NEXT
 
