@@ -99,3 +99,10 @@
 - 现有 NPL3.1 系统事件监听支持 market_evolution：仅真实当期市场回执、实际前后事实发生变化、已接受事件受众本人、可选具体市场 scope；沿用原一次接受/延迟一回合/领取和执行游标及 external_grant/debit 资源边界。实际效果仍由原 F3 结算并保留来源因果边，不允许模型伪造事件或任意代码；旧事件类型继续。此处未新增独立叙事生成或自动编写规则。
 - 首轮候选 `c22e366a3de3af123c63315bb83af226af277e41`，[CI 48460358057](https://github.com/dghhjii/Project-Eden/actions/runs/48460358057)，340 passed / 1 failed / 1 warning，43.29s。失败为测试使用伪造知情名单继续 F3 而被正确拒绝；修改测试断言拒绝和真实未知情观察者不触发，生产未改。修复候选 `69e07fba7f01300adfd184efc89827e733bd9d81`，[CI 48460565646](https://github.com/dghhjii/Project-Eden/actions/runs/48460565646)，job 148859580074 精确 checkout，341 passed / 0 failed / 1 warning，36.93s；之后仅文档。未做全量。
 - 后续：核实本纵切专项，接续 WCS 审核与 UI 真实消费、长期模拟/保存与整体验收。未宣称完成全部 UWE04，不扩大现有有界规则语言或历史追溯权限，不合并 main。
+
+
+## UWE04 第三纵切：世界构筑审核及玩家界面（2026-12-10）
+- WCS 现有七阶段生成契约已包含 AME native schema；增强第4/5/6阶段对社会、技术、信用、义务、条件政策及稳定跨阶段引用的约束。仍为候选，不自动安装。对包含 UWE 的候选执行 detached WorldBible 的 OAE/URS/AME 配置检查，返回有限市场摘要与待修订提示。既有审核界面列出候选，沿用原制度配置载入 JSON 修订及最终确认。非法引用拒绝；模型直接安装 UWE 配置不得绕开手动审核。没有新增模型调用、存档表或审批链。
+- 游戏利用原 saved/ephemeral mechanisms API 暴露可选 world_evolution 只读数据，逐个事实复用真实授权 metric 入口，单市场解析一次游标；仅显示获授权市场、人口、缺口、就业、价格、政策、本人组织借款/义务、技术和直接已知压力等。没有授权则省略，不以0代替未知；不展示原始私有账本。前端原 MechanismPanel 显示已结算期及积压、格式化指标；支持旧 API 无该字段。此为 UWE 信息入口，非 UI2 整体设计。
+- 生产/测试候选 `1c2637d6f9e69f7b1c9b7d666d1416661600a4e5`，[CI 48463096224](https://github.com/dghhjii/Project-Eden/actions/runs/48463096224)，web-targeted job 148868149085 已通过 npm ci/typecheck；API job 148868148703 结果待核实。新增真实 WCS 七阶段+审核+初始化+结算、权限投影及 saved/ephemeral HTTP 测试。不声称已验证浏览器端完整交互。
+- 下一动作：核实 API 专项并修复必要缺陷，随后完成既定长期模拟、存档/因果保留、跨系统实际接入的最终检查及 UWE 整体验收；不扩大底层范围。不使用真实 provider/玩家存档，不提前合并 main。
