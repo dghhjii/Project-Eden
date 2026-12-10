@@ -1139,3 +1139,42 @@ def test_real_entitlement_distribution_changes_after_accepted_rights_transfer():
     p=pool(w,s)
     assert (cash(s,"guild")-g,cash(s,"buyer")-b)==(28,12)
     assert p.cash==60 and p.last.entitlements["guild"].units==50
+
+
+@pytest.mark.parametrize("kind",["progress","production"])
+def test_mastered_knowledge_changes_actual_existing_ure_work_solver(kind):
+    from app.domain.entities import EntityDefinition,EntityRef,EntityProvenance,ComponentInstance
+    from app.services import npl3_mechanism as npl
+    from app.services.npl3_modifiers import project_package
+    from app.services.world_profile import resolve_world_profile
+    from app.services.rule_engine import MechanicsState,ActionRequest,execute_action
+    from app.services.state_engine import create_initial_world_state
+    from test_objective_work import mechanics
+    policy=society(household_need_bp=1000,projects=[project("a",materials_required=4,
+        faction="guild",actor="worker",cash_per_period=1)])
+    w,_=case(base(demand=0,background={"production":20},society=policy))
+    authored=mechanics(kind)
+    authored["attributes"]["energy"].update(default=100,maximum=100)
+    authored["attributes"]["progress"].update(default=0,maximum=1000)
+    w.world_bible.mechanics["attributes"].update(authored["attributes"])
+    w.world_bible.mechanics["actions"].update(authored["actions"])
+    w.world_bible.entities.append(EntityDefinition(ref=EntityRef(kind=npl.KIND,id="knowledge-work"),
+        name="审核技术效果",provenance=EntityProvenance(note="Synthetic technology consumer"),
+        components={npl.CONFIG:ComponentInstance(type_id=npl.CONFIG,data={
+            "owner_id":"worker","authority":"modifier","trigger":{"kind":"manual"},
+            "modifiers":[{"rule_id":"practice","slot":"objective_work."+("base_rate" if kind=="progress" else "yield_per_batch"),
+                "mode":"multiply_bp","amount":{"op":"add","args":[{"op":"const","value":10000},
+                    {"op":"mul","args":[{"op":"const","value":10000},{"op":"market_metric","scope":"local","key":"knowledge:a"}]}]}}]})}))
+    s=create_initial_world_state(w,OPENING)
+    package=resolve_world_profile(w.world_bible).rule_package
+    def run(snapshot):
+        effective=project_package(w,snapshot,package,"worker","practice")
+        initial=MechanicsState.model_validate({"entities":{"worker":{"attributes":{"energy":100,"progress":0}}}})
+        result=execute_action(effective,initial,ActionRequest(rule_id="practice",actor_id="worker"),seed=0)
+        assert result.status=="success"
+        return result.state.entities["worker"].attributes
+    before=run(s)
+    s=advance(w,s)
+    after=run(s)
+    assert after["progress"]==2*before["progress"]
+    assert after["energy"]==before["energy"]
