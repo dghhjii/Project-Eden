@@ -25,6 +25,6 @@ jobs:
           LLM_API_KEY: ""
           JEV_API_KEY: ""
         run: |
-          python -m py_compile scripts/f10_story_150.py app/services/director_system_context.py app/services/prompt_builder.py app/services/state_transition.py app/services/turn_coordinator.py
+          python -m py_compile scripts/f10_story_150.py app/services/director_system_context.py app/services/prompt_builder.py app/services/state_transition.py app/services/turn_coordinator.py app/schemas.py app/repositories/sessions.py app/main.py
           PYTHONPATH=scripts:. python -c "import f10_story_150 as s; s.enterprise.reviewed_world(); assert s.PLAN_TOKENS[-1] == 8192"
           python -m pytest -q tests/test_f10_story_continuity.py tests/test_oae2_lifecycle.py tests/test_oae2_governance.py
