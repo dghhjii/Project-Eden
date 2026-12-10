@@ -470,6 +470,7 @@ class CreditReceipt(DomainModel):
     paid: StrictInt = Field(default=0, ge=0, le=2*10**8)
     pledged: StrictInt = Field(default=0,ge=0,le=10**8)
     setoff: StrictInt = Field(default=0,ge=0,le=10**8)
+    mutual_offset: StrictInt=Field(default=0,ge=0,le=2*10**8)
     released: StrictInt = Field(default=0,ge=0,le=10**8)
 
 
@@ -491,29 +492,29 @@ def credit_due(policy, cursor, period):
     return min(cursor.balance, policy.installment)
 
 
-def credit_result(policy, cursor, period, *, draw=0, paid=0,setoff=0,released=0):
+def credit_result(policy, cursor, period, *, draw=0, paid=0,setoff=0,released=0,mutual_offset=0):
     validate_credit(policy, cursor, period)
     due = credit_due(policy, cursor, period)
     if (draw not in (0, policy.principal) or draw and cursor.draw_period is not None
-            or not 0 <= paid <= due or draw and paid):
+            or not 0<=paid<=due or not 0<=mutual_offset<=due-paid or draw and (paid or mutual_offset)):
         raise ValueError("invalid credit settlement")
-    missed=cursor.missed_periods+int(paid<due)
+    missed=cursor.missed_periods+int(paid+mutual_offset<due)
     pledged=policy.cash_pledge if draw else 0
-    if (not 0<=setoff<=min(cursor.escrow,cursor.balance-paid)
+    if (not 0<=setoff<=min(cursor.escrow,cursor.balance-paid-mutual_offset)
             or setoff and (not due or missed<policy.enforce_after_misses)
             or not 0<=released<=cursor.escrow-setoff
-            or released and cursor.balance-paid-setoff!=0):
+            or released and cursor.balance-paid-setoff-mutual_offset!=0):
         raise ValueError("invalid pledged cash disposition")
     result = cursor.model_copy(update={
         "draw_period": period if draw else cursor.draw_period,
-        "balance": policy.total if draw else cursor.balance - paid-setoff,
-        "repaid": cursor.repaid + paid+setoff,
+        "balance": policy.total if draw else cursor.balance - paid-setoff-mutual_offset,
+        "repaid": cursor.repaid + paid+setoff+mutual_offset,
         "missed_periods": missed,
         "escrow":cursor.escrow+pledged-setoff-released,
     })
     validate_credit(policy, result, period)
     return result, CreditReceipt(opening=cursor, draw=draw, due=due, paid=paid,
-        pledged=pledged,setoff=setoff,released=released)
+        pledged=pledged,setoff=setoff,released=released,mutual_offset=mutual_offset)
 
 
 class ObligationPolicy(DomainModel):
@@ -522,6 +523,7 @@ class ObligationPolicy(DomainModel):
     actor: StrictStr = Field(min_length=1,max_length=64)
     direction: Literal["faction_to_market","market_to_faction"]
     unit: Literal["cash","goods"]="cash"
+    net_credit: StrictBool=False
     amount: StrictInt = Field(ge=1,le=10**7)
     start_period: StrictInt = Field(default=1,ge=1,le=10**12)
     periods: StrictInt = Field(ge=1,le=120)
@@ -541,6 +543,7 @@ class ObligationReceipt(DomainModel):
     accrued: StrictInt = Field(ge=0,le=12*10**8)
     due: StrictInt = Field(ge=0,le=12*10**8)
     paid: StrictInt = Field(ge=0,le=10**9)
+    mutual_offset: StrictInt=Field(default=0,ge=0,le=2*10**8)
 
 
 def obligation_count(policy,period):
@@ -562,12 +565,13 @@ def obligation_due(policy,cursor,period):
     return accrued,cursor.arrears+accrued
 
 
-def obligation_result(policy,cursor,period,*,paid):
+def obligation_result(policy,cursor,period,*,paid,mutual_offset=0):
     accrued,due=obligation_due(policy,cursor,period)
-    if not 0<=paid<=min(due,policy.payment_limit):
+    if (not 0<=paid<=min(due,policy.payment_limit) or not 0<=mutual_offset<=min(due,policy.payment_limit)-paid
+            or mutual_offset and not policy.net_credit):
         raise ValueError("invalid obligation payment")
     closing=ObligationState(billed_periods=obligation_count(policy,period),
-        paid=cursor.paid+paid,arrears=due-paid,
-        missed_settlements=cursor.missed_settlements+int(paid<due))
+        paid=cursor.paid+paid+mutual_offset,arrears=due-paid-mutual_offset,
+        missed_settlements=cursor.missed_settlements+int(paid+mutual_offset<due))
     validate_obligation(policy,closing,period)
-    return closing,ObligationReceipt(opening=cursor,accrued=accrued,due=due,paid=paid)
+    return closing,ObligationReceipt(opening=cursor,accrued=accrued,due=due,paid=paid,mutual_offset=mutual_offset)
