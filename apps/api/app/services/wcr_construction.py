@@ -1,0 +1,132 @@
+"""WCR: detached construction capability checks and bounded recovery candidates.
+
+Nothing here grants runtime authority. Proposed mechanics still pass the existing
+WorldReview, rule package, cross-reference and local action catalogue gates.
+"""
+from copy import deepcopy
+
+CAPABILITIES=("organization","market","rights","technology","finance","long_projects","recovery")
+
+
+def recovery_candidates(mechanics):
+    """Offer a normal, time-consuming reviewed rule for an exhausted stamina loop.
+
+    Only conventional integer stamina attributes qualify; never synthesize
+    monetary, health, cultivation, or arbitrary attribute grants.
+    """
+    from app.services.rule_engine import ActionRule, AttributeSpec
+    out=deepcopy(mechanics)
+    attributes=out.get("attributes")
+    actions=out.get("actions")
+    if not isinstance(attributes,dict) or not isinstance(actions,dict):
+        return out,[]
+    added=[]
+    for key,raw in attributes.items():
+        if key not in {"energy","stamina","endurance","vigor"}:
+            continue
+        try:
+            spec=AttributeSpec.model_validate(raw)
+        except (ValueError,TypeError):
+            continue
+        if (spec.kind!="integer" or spec.minimum is None or spec.maximum is None
+                or type(spec.default) is not int or spec.maximum<=spec.minimum
+                or spec.unit not in (None,"point","points","stamina","energy")):
+            continue
+        ordinary=[]
+        for value in actions.values():
+            try:
+                ordinary.append(ActionRule.model_validate(value))
+            except (ValueError,TypeError):
+                continue
+        consumed=any(e.attribute==key and e.role=="actor" and e.op=="add"
+                     and type(e.value) is int and e.value<0 for rule in ordinary
+                     for e in rule.costs+rule.success_effects+rule.failure_effects)
+        replenished=any(e.attribute==key and e.role=="actor" and
+                        ((e.op=="add" and type(e.value) is int and e.value>0) or
+                         (e.op=="set" and type(e.value) is int and e.value>spec.minimum))
+                        for rule in ordinary for e in rule.success_effects)
+        if not consumed or replenished:
+            continue
+        amount=min(10,spec.maximum-spec.minimum)
+        rule_id="wcr_recover_"+key
+        if rule_id in actions or len(actions)>=64:
+            continue
+        rule=ActionRule(label="休整恢复"+spec.label[:70],minutes=120,success_percent=100,
+                        conditions=[{"attribute":key,"role":"actor","op":"lte",
+                                     "value":spec.maximum-amount}],
+                        success_effects=[{"attribute":key,"role":"actor","op":"add","value":amount}])
+        actions[rule_id]=rule.model_dump(mode="json")
+        added.append({"action_id":rule_id,"attribute":key,"amount":amount,"minutes":120,
+                      "status":"pending_review","reason":"消耗型体力属性缺少可执行恢复规则"})
+    return out,added
+
+
+def capability_coverage(requested,world):
+    """Read actual detached definitions, not narrative claims or genre names."""
+    from app.services import ame_market as ame, urs_rights as urs, oae2_lifecycle as lifecycle
+    from app.services.oae_organization import CONFIG as OAE
+    from app.services.world_profile import resolve_world_profile
+    mechanics=world.world_bible.mechanics
+    entities=world.world_bible.entities
+    market_specs=[]
+    for entity in entities:
+        if entity.ref.kind==ame.KIND and ame.CONFIG in entity.components:
+            try:
+                market_specs.append(ame.Market.model_validate(entity.components[ame.CONFIG].data))
+            except (ValueError,TypeError):
+                pass
+    package=resolve_world_profile(world.world_bible).rule_package
+    native_rules=list(package.actions.values()) if package else []
+    _, missing_recovery=recovery_candidates(mechanics)
+    checks={
+        "organization": bool(mechanics.get(OAE,{}).get("organizations")) and bool(mechanics.get(lifecycle.CONFIG,{}).get("roots")),
+        "market":bool(market_specs),
+        "rights":any(e.ref.kind==urs.KIND and urs.CONFIG in e.components for e in entities)
+            or any(isinstance(r,dict) and r.get("formation_rights") for r in mechanics.get(lifecycle.CONFIG,{}).get("roots",{}).values()),
+        "technology":any(m.society and (m.society.projects or m.society.knowledge) for m in market_specs),
+        "finance":any(m.credit is not None or m.cash_flows for m in market_specs),
+        "long_projects":any(getattr(r,"objective_work",None) is not None for r in native_rules)
+            or any(m.society and m.society.projects for m in market_specs),
+        "recovery":not missing_recovery,
+    }
+    return [{"capability":key,"status":"candidate_present" if checks[key] else "missing",
+             "authority":"pending_review"} for key in dict.fromkeys(requested) if key in checks]
+
+
+def native_examples():
+    """Compact illustrative contracts; replace every example ID/value in context.
+
+    Schema validation and actual cross-references remain the source of truth.
+    """
+    from app.services import ame_market as ame, urs_rights as urs, oae2_lifecycle as life
+    from app.services.oae_organization import CONFIG as OAE
+    return {
+        "organization":{"mechanics_key":OAE,"data":{"version":1,"organizations":{"org_a":{
+            "offices":{"manager":{"title":"负责人","actions":["internal_reform","trade"]}},
+            "assignments":{"person_a":"manager"}}}}},
+        "formation":{"mechanics_key":life.CONFIG,"data":{"roots":{"org_a":{
+            "kinds":["organization"],"autonomous":False,"interval_minutes":1440,
+            "max_children":4,"transferable_attributes":["money"],
+            "formation_rights":{"kind":"organization","rights":["ownership","revenue","vote"],
+                "mode":"share","initial_units":100,"representative_office":"manager",
+                "resource_attribute":"money","initial_amount":5,"reserve":10,
+                "resource_action":"internal_reform","offices":{"leader":{"title":"负责人","rank":60,
+                    "actions":["internal_reform","trade"]}}}}}}},
+        "market":{"ref":{"kind":ame.KIND,"id":"market_a"},"name":"市场",
+            "components":{ame.CONFIG:{"type_id":ame.CONFIG,"schema_version":1,
+                "data":{"resource":"goods","cash_attribute":"money","period_minutes":1440,
+                    "initial_cash":100,"initial_stock":20,"stock_capacity":100,"cash_capacity":1000,
+                    "demand":6,"base_price":2,"min_price":1,"max_price":4,
+                    "traders":[{"faction":"org_a","actor":"person_a","side":"sell","quantity":3,"limit_price":1}]}}}},
+        "rights":{"ref":{"kind":urs.KIND,"id":"rights_a"},"name":"权益",
+            "components":{urs.CONFIG:{"type_id":urs.CONFIG,"schema_version":1,
+                "data":{"target":{"kind":"faction","id":"org_a"},"mode":"share",
+                    "rights":["ownership","revenue","vote"],"issued_units":100,
+                    "holders":[{"holder":{"kind":"character","id":"person_a"},"units":100}],
+                    "transfer_rule":"consent"}}}},
+        "technology":{"society":{"region_id":"region_a","carrying_capacity":200,
+            "household_need_bp":1000,"cohorts":[{"id":"population","initial":100}],
+            "knowledge":{"material_per_period":4,"materials_required":8,"yield_bonus_bp":5000}}},
+        "finance":{"credit":{"faction":"org_a","actor":"person_a","principal":10,
+            "draw_below_cash":21,"interest_bp":2000,"delay_periods":1,"installment":7}},
+    }
