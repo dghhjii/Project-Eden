@@ -1224,6 +1224,21 @@ async def coordinate_turn(
             if notices:
                 turn = turn.model_copy(update={"narration": (turn.narration + "\n\n" +
                     "\n".join(dict.fromkeys(notices))).strip()})
+    # A voluntary report is a new accepted event, not an automatic grant of
+    # knowledge of its underlying lifecycle receipt. Present the exact report
+    # only after all settlement stages, without another model request.
+    if not planning_only:
+        from app.services.director_system_context import REPORT_PREFIX, accepted_visible_receipt_notices
+        if any(e.id.startswith(f"turn-{e.turn_index}-{REPORT_PREFIX}")
+               and e.turn_index == next_state.turn_index for e in next_state.events):
+            from app.services.event_semantics import retained_event_semantics
+            report_notices = accepted_visible_receipt_notices(
+                request.world, current_state, next_state,
+                retained_event_semantics(request.world, next_state),
+            )
+            additions = [notice for notice in report_notices if notice not in turn.narration]
+            if additions:
+                turn = turn.model_copy(update={"narration": turn.narration + "\n\n" + "\n".join(additions)})
     # Replace any model-supplied result with the authoritative F3 projection.
     turn = turn.model_copy(update={"story_result": StateTransitionService.project_story_result(
         request.world, next_state,
