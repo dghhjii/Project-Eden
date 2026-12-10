@@ -1480,3 +1480,81 @@ def test_known_collective_demand_can_change_actual_institutional_rights_by_indep
     assert urs.direct_fraction(w,s,H,G,"vote").numerator==2
     assert urs.direct_fraction(w,s,H,G,"vote").denominator==5
     assert urs.direct_fraction(w,s,W,G,"vote").numerator==3
+
+
+def strategy_world(genre="现代企业"):
+    from app.schemas import NPCGoalDefinition
+    from app.services.state_engine import create_initial_world_state
+    from test_oae2_opportunity import case as work_case
+    w,old=work_case(genre,second=False)
+    worker=next(c for c in w.world_bible.characters if c.id=="worker")
+    worker.goals=[NPCGoalDefinition(id="develop",title="发展生产",description="完成实际生产链")]
+    org=w.world_bible.mechanics[CONFIG]["organizations"]["guild"]
+    org["opportunities"]["local"].update(strategic_goal="develop",prepares=["finish"],
+        minutes=15,cooldown=15,demand={"成果":25})
+    org["opportunities"]["finish"]={**org["opportunities"]["local"],
+        "title":"完成生产链","inputs":{"成果":5},"outputs":{"最终产品":4},
+        "values":{"成果":1,"最终产品":10},"demand":{"最终产品":8},
+        "prepares":[]}
+    w.world_bible.factions[0].resources.append("最终产品")
+    s=create_initial_world_state(w,OPENING)
+    s.npc_relationships=old.npc_relationships
+    s.entity_attributes["character:worker"]["money"]=80
+    s.faction_states[0].resource_levels={"原料":50,"成果":0,"最终产品":0}
+    return w,s
+
+
+@pytest.mark.parametrize("genre",["现代企业","古代朝堂","修仙宗门"])
+def test_goal_owned_rolling_opportunity_composition_actual_ure_outputs(genre):
+    from test_oae2_opportunity import work,stocks,records
+    w,s=strategy_world(genre)
+    for expected,stage in [("local","start"),("local","success"),("finish","start"),("finish","success"),
+                           ("local","start"),("local","success"),("finish","start"),("finish","success")]:
+        s,event=work(w,s)
+        assert event and (records(s)[-1].opportunity,records(s)[-1].stage)==(expected,stage)
+    assert stocks(s)=={"原料":46,"成果":0,"最终产品":8}
+    s,event=work(w,s)
+    assert event is None
+    assert stocks(s)["最终产品"]==8
+    # The ongoing goal can respond to actual subsequent demand, not a fixed script.
+    s.faction_states[0].resource_levels["最终产品"]=4
+    s,event=work(w,s)
+    assert event and records(s)[-1].opportunity=="local"
+
+
+def test_strategy_cancels_if_goal_suspended_or_downstream_need_disappears():
+    from test_oae2_opportunity import work,stocks,records
+    w,s=strategy_world()
+    s,event=work(w,s)
+    assert event
+    goal=next(g for g in s.npc_goals if g.character_id=="worker" and g.goal_id=="develop")
+    goal.status="suspended"
+    s,event=work(w,s)
+    assert event and records(s)[-1].stage=="cancel"
+    assert stocks(s)=={"原料":50,"成果":0,"最终产品":0}
+    s,event=work(w,s)
+    assert event is None
+    w,s=strategy_world()
+    s,event=work(w,s)
+    s.faction_states[0].resource_levels["最终产品"]=8
+    s,event=work(w,s)
+    assert event and records(s)[-1].stage=="cancel"
+    assert stocks(s)["原料"]==50
+
+
+def test_strategy_rejects_unknown_goal_and_unbound_or_cyclic_recipe():
+    from app.services.oae_organization import policies
+    w,s=strategy_world()
+    org=w.world_bible.mechanics[CONFIG]["organizations"]["guild"]["opportunities"]
+    org["local"]["strategic_goal"]="unknown"
+    with pytest.raises(ValueError):
+        policies(w)
+    org["local"]["strategic_goal"]="develop"
+    org["local"]["prepares"]=["missing"]
+    with pytest.raises(ValueError):
+        policies(w)
+    org["local"]["prepares"]=["finish"]
+    org["finish"].update(outputs={"原料":4},values={"成果":1,"原料":10},
+        demand={"原料":50},prepares=["local"])
+    with pytest.raises(ValueError):
+        policies(w)
