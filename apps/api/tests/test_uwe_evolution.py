@@ -1201,3 +1201,132 @@ def test_independent_knowledge_usage_right_is_real_and_not_shared_between_projec
     s=consent(w,s,"license-a","grant",W)
     assert ame.metric(w,s,"worker","local","knowledge:a")==1
     assert ame.metric(w,s,"worker","local","knowledge:b")==0
+
+
+def mandate(**kw):
+    m=dict(cohort="owners",faction="guild",observers={"worker":0},
+           response="internal_reform",threshold_bp=3000,influence=100,memory_minutes=60)
+    m.update(kw)
+    return m
+
+
+@pytest.mark.parametrize("genre",["古代朝堂","现代企业","修仙宗门"])
+def test_collective_pressure_is_actual_smoothed_and_subjective_evidence_is_bounded(genre):
+    from test_oae_operations import primary
+    policy=society(social_mandates=[mandate(observers={"worker":-1000,"hero":1000})])
+    w,s=case(base(demand=0,background={"production":0},society=policy),genre)
+    assert ame.social_observations(w,s,"worker","guild")==[]
+    s=advance(w,s)
+    p=pool(w,s)
+    assert p.society.social_pressure=={"owners":5000}
+    worker,=ame.social_observations(w,s,"worker","guild")
+    hero,=ame.social_observations(w,s,"hero","guild")
+    assert worker["perceived_bp"]==4000 and hero["perceived_bp"]==6000
+    assert worker["confidence_bp"]==10000 and worker["event_id"]==hero["event_id"]
+    assert ame.social_observations(w,s,"mira","guild")==[]
+    later=primary(w,s,15)
+    aged,=ame.social_observations(w,later,"worker","guild")
+    assert aged["confidence_bp"]==7500 and aged["perceived_bp"]==3000
+    expired=primary(w,s,60)
+    assert ame.social_observations(w,expired,"worker","guild")==[]
+    s=advance(w,s)
+    assert pool(w,s).society.social_pressure=={"owners":7500}
+    forged=s.model_copy(deep=True)
+    row=next(r for r in forged.entity_states if r.ref.kind==ame.KIND)
+    row.components[ame.STATE].data["society"]["social_pressure"]["owners"]=0
+    with pytest.raises(ValueError):
+        ame.validate_snapshot(w,forged)
+
+
+def test_social_mandate_requires_real_active_goal_and_known_event():
+    from app.schemas import NPCGoalDefinition
+    from app.services.state_engine import create_initial_world_state
+    w,_=case(base(demand=0,background={"production":0}))
+    worker=next(c for c in w.world_bible.characters if c.id=="worker")
+    worker.goals=[NPCGoalDefinition(id="secure",title="保障资源",description="维持群体资源")]
+    w.world_bible.entities[0].components[ame.CONFIG].data["society"]=society(
+        social_mandates=[mandate(goal_id="secure")])
+    s=create_initial_world_state(w,OPENING)
+    s=advance(w,s)
+    assert ame.social_benefit(w,s,"worker","guild","internal_reform")==50
+    goal=next(g for g in s.npc_goals if g.character_id=="worker" and g.goal_id=="secure")
+    goal.status="suspended"
+    assert ame.social_benefit(w,s,"worker","guild","internal_reform")==0
+    goal.status="active"
+    event=next(e for e in s.events if e.actor_ref and e.actor_ref.kind==ame.KIND)
+    event.known_by_character_ids=[]
+    assert ame.social_observations(w,s,"worker","guild")==[]
+
+
+def test_pressure_can_change_actual_reform_candidate_without_granting_authority():
+    from app.services.oae_local_decision import select_local_organization_actions
+    policy=society(social_mandates=[mandate()])
+    w,s=case(base(demand=0,background={"production":0},society=policy))
+    org=w.world_bible.mechanics[CONFIG]["organizations"]["guild"]
+    org["decision"]={"cohesion_target":50,"personal_weight":0,"action_cost":10}
+    row=next(r for r in s.faction_states if r.faction_id=="guild")
+    row.cohesion=50
+    s=advance(w,s)
+    event=next(e for e in s.events if e.actor_ref and e.actor_ref.kind==ame.KIND)
+    proposals=select_local_organization_actions(w,s,trigger_event_ids={event.id})
+    assert any(p.faction_id=="guild" and p.action_type=="internal_reform"
+               and p.source_event_id==event.id for p in proposals)
+    org["offices"]["manager"]["actions"]=["trade"]
+    assert not any(p.faction_id=="guild" for p in select_local_organization_actions(w,s,trigger_event_ids={event.id}))
+
+
+def test_collective_pressure_creates_real_voluntary_organization_via_existing_lifecycle():
+    from test_oae2_lifecycle import case as life_case,primary,records,total
+    from test_ame_market import definition
+    from app.services.state_engine import create_initial_world_state
+    from app.services import oae2_lifecycle as life
+    w,old=life_case()
+    policy=society(household_need_bp=10000,social_mandates=[
+        mandate(response="formation",observers={"mira":0})])
+    w.world_bible.entities.append(definition(base(resource="资金",demand=0,background={"production":0},society=policy)))
+    s=create_initial_world_state(w,OPENING)
+    s.npc_relationships=old.npc_relationships
+    assert life.autonomous_candidate(w,s,primary(w,s,15)) is None
+    s=advance(w,s)
+    before=total(s)
+    candidate=primary(w,s,15)
+    out,event=F3.apply_oae2_lifecycle(w,s,candidate)
+    assert event is not None
+    r=records(out)[-1]
+    assert r.operation=="create" and r.autonomous and r.actor=="mira"
+    assert "hero" not in r.members and total(out)==before
+    from app.services.state_transition import migrate_world_state
+    assert migrate_world_state(w,out.model_dump(mode="json"))[0]==out
+
+
+def test_known_pressure_changes_actual_governance_motion_and_ballot():
+    from app.services.state_engine import create_initial_world_state
+    from app.services import oae2_governance as gov
+    from test_oae_operations import primary
+    from app.schemas import NPCScheduleEntry
+    policy=society(social_mandates=[mandate(response="pause",memory_minutes=1440)])
+    w,_=case(base(demand=0,background={"production":0},society=policy))
+    org=w.world_bible.mechanics[CONFIG]["organizations"]["guild"]
+    org["decision"]={"personal_weight":0,"organization_weight":2,"action_cost":10}
+    org["offices"]["manager"]["actions"].append("other")
+    org["operating_shift"]={"location_id":"port","start_minute":700,"minutes":15,
+        "inputs":{"goods":2},"outputs":{"output":3},"benefit":20}
+    org["governance"]={"mode":"vote","autonomous":True,"operating_decisions":True,
+        "interval_minutes":15,"weights":{"worker":10},"voting_minutes":60}
+    next(f for f in w.world_bible.factions if f.id=="guild").resources.append("output")
+    for c in w.world_bible.characters:
+        c.daily_schedule=[NPCScheduleEntry(id="duty",start_minute=0,end_minute=1440,
+            location_id="port",activity="活动")]
+    s=create_initial_world_state(w,OPENING)
+    assert gov._operating_benefit(w,s,"guild","worker",20)==20
+    s=advance(w,s)
+    candidate=primary(w,s,15)
+    out,event=F3.apply_oae2_governance(w,s,candidate,scope=("ephemeral","ephemeral"))
+    assert event is not None
+    motion=gov.records(out)[-1]
+    assert motion.motion.operation=="pause" and motion.actor=="worker"
+    candidate=primary(w,out,15)
+    end,event=F3.apply_oae2_governance(w,out,candidate,scope=("ephemeral","ephemeral"))
+    assert event and gov.records(end)[-1].vote=="yes"
+    from app.services.state_transition import migrate_world_state
+    assert migrate_world_state(w,end.model_dump(mode="json"))[0]==end
