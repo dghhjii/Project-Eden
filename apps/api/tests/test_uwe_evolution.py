@@ -348,3 +348,64 @@ def test_infrastructure_needs_both_cash_and_surplus_and_current_permission():
     w.world_bible.mechanics[CONFIG]["organizations"]["guild"]["offices"]["manager"]["actions"]=["internal_reform"]
     p=pool(w,advance(w,s))
     assert p.society.development_stages==0 and p.cash==100
+
+
+def standing_obligation(**kw):
+    spec=dict(faction="guild",actor="worker",direction="faction_to_market",
+              amount=7,periods=3,payment_limit=9,cash_reserve=10)
+    spec.update(kw)
+    return spec
+
+
+def test_recurring_obligation_preserves_arrears_and_pays_after_contract_end():
+    w,s=case(base(demand=0,obligation=standing_obligation()))
+    total=cash(s,"guild")+pool(w,s).cash
+    s=advance(w,s)
+    p=pool(w,s)
+    assert (p.obligation.billed_periods,p.obligation.paid,p.obligation.arrears)==(1,7,0)
+    s=advance(w,s)
+    p=pool(w,s)
+    assert (p.obligation.paid,p.obligation.arrears)==(10,4)
+    s=advance(w,s)
+    p=pool(w,s)
+    assert (p.obligation.paid,p.obligation.arrears,p.obligation.missed_settlements)==(10,11,2)
+    s=advance(w,s)
+    p=pool(w,s)
+    assert (p.last.obligation.accrued,p.last.obligation.paid,p.obligation.arrears)==(0,0,11)
+    assert cash(s,"guild")+p.cash==total
+    # A later legal AME sale replenishes cash; collection resumes next cycle.
+    # Independently test restored liquidity at the opening state.
+    s=s.model_copy(deep=True)
+    s.entity_attributes["faction:guild"]["money"]+=11
+    s=advance(w,s)
+    p=pool(w,s)
+    assert (p.obligation.paid,p.obligation.arrears)==(19,2)
+    s=advance(w,s)
+    assert pool(w,s).obligation.arrears==0
+
+
+def test_recurring_obligation_accrues_skipped_boundaries_and_finite_term():
+    w,s=case(base(demand=0,obligation=standing_obligation(cash_reserve=0)))
+    s=advance(w,s,minutes=60)
+    p=pool(w,s)
+    assert p.last.obligation.accrued==21 and p.obligation.billed_periods==3
+    assert p.obligation.arrears==12 and cash(s,"guild")==11
+    s=advance(w,s)
+    assert pool(w,s).last.obligation.accrued==0
+    forged=s.model_copy(deep=True)
+    row=next(r for r in forged.entity_states if r.ref.kind==ame.KIND)
+    row.components[ame.STATE].data["obligation"]["arrears"]-=1
+    with pytest.raises(ValueError):
+        ame.validate_snapshot(w,forged)
+
+
+def test_market_to_faction_contract_uses_finite_cash_and_reserve():
+    w,s=case(base(demand=0,initial_cash=12,obligation=standing_obligation(
+        direction="market_to_faction",amount=8,cash_reserve=5)))
+    total=cash(s,"guild")+pool(w,s).cash
+    s=advance(w,s)
+    p=pool(w,s)
+    assert p.cash==5 and p.obligation.arrears==1
+    assert cash(s,"guild")==27 and cash(s,"guild")+p.cash==total
+    s=advance(w,s)
+    assert pool(w,s).obligation.arrears==9
