@@ -117,6 +117,24 @@ class NamedMember(DomainModel):
 NamedStage=Literal["unobserved","unborn","reserved","child","adult","elder","dead"]
 
 
+class SocialMandate(DomainModel):
+    """Reviewed aggregate concerns; representatives remain independent actors."""
+    cohort: StrictStr=Field(min_length=1,max_length=32)
+    faction: StrictStr=Field(min_length=1,max_length=64)
+    observers: dict[StrictStr,StrictInt]=Field(min_length=1,max_length=8)
+    response: Literal["internal_reform","mobilization","trade","other","pause","resume","formation"]
+    threshold_bp: StrictInt=Field(default=3000,ge=1,le=BP)
+    memory_minutes: StrictInt=Field(default=1440,ge=15,le=5256000)
+    goal_id: StrictStr|None=Field(default=None,min_length=1,max_length=64)
+    influence: StrictInt=Field(default=30,ge=1,le=100)
+
+    @model_validator(mode="after")
+    def bias(self):
+        if any(not -2000<=v<=2000 for v in self.observers.values()):
+            raise ValueError("bounded subjective observation bias")
+        return self
+
+
 class Society(DomainModel):
     region_id: StrictStr = Field(min_length=1, max_length=64)
     cohorts: list[Cohort] = Field(min_length=1, max_length=8)
@@ -133,6 +151,7 @@ class Society(DomainModel):
     workforce_required: StrictInt | None = Field(default=None,ge=1,le=MAX_POPULATION)
     discretionary_need_bp: StrictInt | None = Field(default=None,ge=1,le=BP)
     named_members: list[NamedMember] = Field(default_factory=list,max_length=16)
+    social_mandates: list[SocialMandate]=Field(default_factory=list,max_length=8)
 
     @model_validator(mode="after")
     def bounds(self):
@@ -154,6 +173,8 @@ class Society(DomainModel):
         incomes=[g.income_faction for g in self.cohorts if g.income_faction]
         reserved={key:sum(m.origin=="reserved" and m.cohort==key for m in self.named_members) for key in ids}
         if (len(ids) != len(self.cohorts)
+                or any(m.cohort not in ids for m in self.social_mandates)
+                or len({(m.cohort,m.faction,m.response) for m in self.social_mandates})!=len(self.social_mandates)
                 or not 0 < sum(g.initial for g in self.cohorts) <= self.carrying_capacity
                 or len({(r.destination,r.cohort) for r in self.migrations})!=len(self.migrations)
                 or len(set(holders))!=len(holders)
@@ -178,6 +199,7 @@ class Society(DomainModel):
 class SocietyState(DomainModel):
     populations: dict[StrictStr, StrictInt] = Field(max_length=8)
     birth_remainders: dict[StrictStr,StrictInt]=Field(default_factory=dict,max_length=8)
+    social_pressure: dict[StrictStr,StrictInt]=Field(default_factory=dict,max_length=8)
     death_remainders: dict[StrictStr,StrictInt]=Field(default_factory=dict,max_length=8)
     research_materials: StrictInt = Field(default=0, ge=0, le=10**9)
     projects: dict[StrictStr,ResearchCursor]=Field(default_factory=dict,max_length=4)
@@ -191,6 +213,7 @@ class SocietyState(DomainModel):
 class EvolutionReceipt(DomainModel):
     opening: SocietyState
     household_need: StrictInt = Field(ge=0, le=10**9)
+    social_pressure: dict[StrictStr,StrictInt]=Field(default_factory=dict,max_length=8)
     research_used: StrictInt = Field(default=0, ge=0, le=10**9)
     project_spending: dict[StrictStr,ResearchSpend]=Field(default_factory=dict,max_length=4)
     project_sources: dict[StrictStr,StrictBool]=Field(default_factory=dict,max_length=4)
@@ -225,6 +248,7 @@ def initial(policy):
     return SocietyState(populations={g.id:g.initial-sum(m.origin=="reserved" and m.cohort==g.id for m in policy.named_members) for g in policy.cohorts},
         natural_stock=policy.natural.initial_stock if policy.natural else None,
         projects={p.key:ResearchCursor() for p in policy.projects},
+        social_pressure={m.cohort:0 for m in policy.social_mandates},
         birth_remainders={g.id:0 for g in policy.cohorts} if policy.demographic_carry else {},
         death_remainders={g.id:0 for g in policy.cohorts} if policy.demographic_carry else {},
         named_stages={m.actor:{"native":"unobserved","birth":"unborn","reserved":"reserved"}[m.origin] for m in policy.named_members})
@@ -239,6 +263,8 @@ def validate(policy, cursor):
             or any(not 0 <= n <= MAX_POPULATION for n in cursor.populations.values())
             or sum(cursor.populations.values()) > capacity(policy)
             or set(cursor.named_stages)!={m.actor for m in policy.named_members}
+            or set(cursor.social_pressure)!={m.cohort for m in policy.social_mandates}
+            or any(not 0<=n<=BP for n in cursor.social_pressure.values())
             or set(cursor.birth_remainders)!=(set(cursor.populations) if policy.demographic_carry else set())
             or set(cursor.death_remainders)!=(set(cursor.populations) if policy.demographic_carry else set())
             or any(not 0<=n<BP*BP for n in cursor.birth_remainders.values())
@@ -452,6 +478,14 @@ def evolve(policy, cursor, *, consumed, research_used, inbound=None, outbound=No
     group_need,rations=ration_distribution(policy,cursor,consumed,rights_units,rights_issued)
     pressure={key:(BP*(group_need[key]-rations[key])//group_need[key] if group_need[key] else 0)
               for key in group_need} if policy.ration else {key:shortage for key in cursor.populations}
+    social={}
+    for g in policy.cohorts:
+        if g.id not in opening.social_pressure:
+            continue
+        target=(opening.populations[g.id]*g.income_need_bp+BP-1)//BP
+        financial=BP*max(0,target-opening.income[g.id])//target if target and g.id in opening.income else 0
+        current=max(pressure[g.id],financial) if cursor.populations[g.id] else 0
+        social[g.id]=(opening.social_pressure[g.id]+current)//2
     survivors = {}
     births = {}
     deaths = 0
@@ -522,11 +556,11 @@ def evolve(policy, cursor, *, consumed, research_used, inbound=None, outbound=No
         if policy.knowledge and progress==policy.knowledge.materials_required and mastered is None:
             mastered=turn_index
     result = SocietyState(populations=closing, research_materials=progress,projects=projects,
-        birth_remainders=br,death_remainders=dr,
+        birth_remainders=br,death_remainders=dr,social_pressure=social,
         natural_stock=cursor.natural_stock+regenerated-extracted if policy.natural else None,
         development_stages=cursor.development_stages+int(bool(investment_cash)),mastered_turn=mastered,named_stages=named_stages,income=income)
     validate(policy, result)
-    receipt = EvolutionReceipt(opening=opening, household_need=demand,
+    receipt = EvolutionReceipt(opening=opening, household_need=demand,social_pressure=social,
         research_used=research_used, births=born, deaths=deaths, moved=moved,
         inbound=inbound,outbound=outbound,source_ready=source_ready,
         rights_units=rights_units,rights_issued=rights_issued,rations=rations,
