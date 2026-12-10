@@ -182,7 +182,10 @@ class Market(DomainModel):
                 or len({x.faction for x in self.cash_flows}) != len(self.cash_flows)
                 or len({x.source for x in self.imports})!=len(self.imports)
                 or any(x.target_stock>self.stock_capacity for x in self.imports)
-                or self.macro is None and any(x.employment_scaled for x in self.cash_flows)):
+                or self.macro is None and any(x.employment_scaled for x in self.cash_flows)
+                or self.obligation and self.obligation.net_credit and (not self.credit
+                    or self.obligation.unit!="cash" or self.obligation.direction!="market_to_faction"
+                    or self.credit.faction!=self.obligation.faction or self.credit.actor!=self.obligation.actor)):
             raise ValueError("invalid reviewed market boundaries")
         return self
 
@@ -540,14 +543,18 @@ def _pool(state,e,spec,fp):
     if spec.credit:
         v=r.credit
         expected,receipt=uwe.credit_result(spec.credit,v.opening,r.period,draw=v.draw,paid=v.paid,
-            setoff=v.setoff,released=v.released)
+            setoff=v.setoff,released=v.released,mutual_offset=v.mutual_offset)
         if expected!=p.credit or receipt!=v:
             raise ValueError("invalid credit settlement")
     if spec.obligation:
         v=r.obligation
-        expected,receipt=uwe.obligation_result(spec.obligation,v.opening,r.period,paid=v.paid)
+        expected,receipt=uwe.obligation_result(spec.obligation,v.opening,r.period,paid=v.paid,mutual_offset=v.mutual_offset)
         if expected!=p.obligation or receipt!=v:
             raise ValueError("invalid standing obligation settlement")
+    if (r.credit and r.credit.mutual_offset or r.obligation and r.obligation.mutual_offset) and (
+            not r.credit or not r.obligation or not spec.obligation.net_credit
+            or r.credit.mutual_offset!=r.obligation.mutual_offset):
+        raise ValueError("unpaired reciprocal debt offset")
     if (p.macro is None)!=(spec.macro is None) or (r.macro is None)!=(spec.macro is None):
         raise ValueError("macro binding mismatch")
     if spec.macro:
@@ -831,9 +838,9 @@ def _audience(spec,p):
                     and spec.society.knowledge.faction==b.faction else 0)
         if change and change.cash!=traded+credit_net+investment_net+obligation_net+research_net:
             people.add(b.actor)
-    if r.credit and (r.credit.draw or r.credit.paid or r.credit.setoff or r.credit.released):
+    if r.credit and (r.credit.draw or r.credit.paid or r.credit.setoff or r.credit.released or r.credit.mutual_offset):
         people.add(spec.credit.actor)
-    if r.obligation and r.obligation.paid:
+    if r.obligation and (r.obligation.paid or r.obligation.mutual_offset):
         people.add(spec.obligation.actor)
     if r.evolution and r.evolution.research_cash:
         people.add(spec.society.knowledge.actor)
@@ -1221,11 +1228,14 @@ def _settle(world,previous,state,e,spec,account,fp,*,emit,prior,imports,exports,
                   and sum(c.missed_periods for c in disclosed)<=loan.max_disclosed_missed
                   and loan.faction not in credit_drawn)
         due=uwe.credit_due(loan,p.credit,period)
-        draw=paid=setoff=released=0
+        draw=paid=setoff=released=offset=0
         if _eligible(world,previous,state,e,loan,{}):
             balance=_cash(state,loan.faction,spec,account)
             if due:
-                paid=min(due,balance,spec.cash_capacity-p.cash)
+                if spec.obligation and spec.obligation.net_credit:
+                    _,reciprocal=uwe.obligation_due(spec.obligation,p.obligation,period)
+                    offset=min(due,reciprocal,spec.obligation.payment_limit)
+                paid=min(due-offset,balance,spec.cash_capacity-p.cash)
                 paid=_permitted_quantity(world,previous,state,e,loan,paid,spec.cash_attribute) if paid else 0
             elif (approved and p.credit.draw_period is None and balance<loan.draw_below_cash
                     and p.cash>=loan.principal and balance>=loan.cash_pledge
@@ -1239,22 +1249,23 @@ def _settle(world,previous,state,e,spec,account,fp,*,emit,prior,imports,exports,
             p.cash+=paid-draw
         # Only pre-deposited cash is available under the reviewed disposition mandate.
         # No debit of a borrower's other assets after a missed payment.
-        if due and p.credit.missed_periods+int(paid<due)>=loan.enforce_after_misses:
-            setoff=min(p.credit.escrow,p.credit.balance-paid,spec.cash_capacity-p.cash)
+        if due and p.credit.missed_periods+int(paid+offset<due)>=loan.enforce_after_misses:
+            setoff=min(p.credit.escrow,p.credit.balance-paid-offset,spec.cash_capacity-p.cash)
             p.cash+=setoff
-        if not draw and p.credit.balance-paid-setoff==0 and p.credit.escrow>setoff:
+        if not draw and p.credit.balance-paid-setoff-offset==0 and p.credit.escrow>setoff:
             released=min(p.credit.escrow-setoff,account.maximum-_cash(state,loan.faction,spec,account))
             if released:
                 _change(state,spec,account,r,loan.faction,cash=released)
-        p.credit,r.credit=uwe.credit_result(loan,p.credit,period,draw=draw,paid=paid,setoff=setoff,released=released)
+        p.credit,r.credit=uwe.credit_result(loan,p.credit,period,draw=draw,paid=paid,setoff=setoff,released=released,mutual_offset=offset)
 
     # Reviewed fixed-term obligations accrue even across skipped boundaries.
     # Only a real, authorized transfer reduces the outstanding balance.
     if spec.obligation:
         o=spec.obligation
         _,due=uwe.obligation_due(o,p.obligation,period)
+        offset=r.credit.mutual_offset if o.net_credit else 0
         paid=0
-        if due and _eligible(world,previous,state,e,o,{}):
+        if due>offset and _eligible(world,previous,state,e,o,{}):
             outward=o.direction=="faction_to_market"
             cash_unit=o.unit=="cash"
             balance=_cash(state,o.faction,spec,account) if cash_unit else _goods(state,o.faction,spec)
@@ -1263,7 +1274,10 @@ def _settle(world,previous,state,e,spec,account,fp,*,emit,prior,imports,exports,
             party_capacity=account.maximum if cash_unit else 100
             source=balance if outward else pool_amount
             capacity=pool_capacity-pool_amount if outward else party_capacity-balance
-            paid=min(due,o.payment_limit,max(0,source-o.cash_reserve),capacity)
+            reserve=o.cash_reserve
+            if outward and not cash_unit:
+                reserve=max(reserve,_standing_order_reservations(world,state,o.faction,spec.resource))
+            paid=min(due-offset,o.payment_limit-offset,max(0,source-reserve),capacity)
             if paid and outward:
                 paid=_permitted_quantity(world,previous,state,e,o,paid,spec.cash_attribute if cash_unit else spec.resource)
             if paid:
@@ -1274,7 +1288,7 @@ def _settle(world,previous,state,e,spec,account,fp,*,emit,prior,imports,exports,
                 else:
                     _change(state,spec,account,r,o.faction,goods=delta)
                     p.stock-=delta
-        p.obligation,r.obligation=uwe.obligation_result(o,p.obligation,period,paid=paid)
+        p.obligation,r.obligation=uwe.obligation_result(o,p.obligation,period,paid=paid,mutual_offset=offset)
 
     # Fixed/aggregate or balance-proportional standing transfers (payroll,
     # rent, levy, subsidy). Partial payment is explicit in the period summary.
