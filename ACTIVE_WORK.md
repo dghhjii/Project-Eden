@@ -1,5 +1,10 @@
 # Project Eden — ACTIVE_WORK
 
+## 2026-12-10 — F10 STORY REAL 150 RETEST QUEUED
+
+- User explicitly authorized one fresh 150-turn real narrative unified acceptance after P1–P4. [Run 48562940935](https://github.com/dghhjii/Project-Eden/actions/runs/48562940935), exact run SHA `2552d266fc589b3a6b533082802ea53d1fe25f71`, verified queued; synthetic enterprise save, only approved DeepSeek/JEV, adaptive player choices and full accepted story evidence. No actual accepted rounds confirmed yet. No real user save. Original run lacks resumable DB.
+- Next: inspect the completed job and downloaded report/checkpoint, verify 150 accepted turns, narrative quality, warnings and fallbacks, state and economic receipt consistency, NPC autonomy, pacing, actual independent consent, memory, recoverability and cost. Do not count queued work as acceptance or merge/exit F10. No additional paid run without explicit authorization.
+
 ## 2026-12-10 — F10 STORY P1–P4 BOUNDED IMPLEMENTATION / TARGETED PASS / REAL RETEST READY
 
 - Current isolated development branch: `f10/story-150-20261210`; tested code/config candidate `1a565dfe825f365c41307b0ce76f3170fb4764b6`. [Final offline targeted run 48561863983](https://github.com/dghhjii/Project-Eden/actions/runs/48561863983), job 149206070503, confirmed success, **44 passed / 0 failed / 1 warning, 7.85s**. Syntax check and reviewed-world preflight also passed. No real providers used. This is targeted evidence, not formal full acceptance or real 150-turn evidence.
