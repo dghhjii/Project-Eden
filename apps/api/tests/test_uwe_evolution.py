@@ -620,3 +620,73 @@ def test_actual_family_birth_adds_named_person_not_anonymous_duplicate():
     assert uwe.represented_population(p.society)==103
     from app.services.state_transition import migrate_world_state
     assert migrate_world_state(w,s.model_dump(mode="json"))[0]==s
+
+
+def test_cash_pledge_is_funded_and_returned_after_full_payment():
+    w,s=case(base(demand=0,credit=credit(cash_pledge=4)))
+    total=pool(w,s).cash+cash(s,"guild")
+    s=advance(w,s)
+    p=pool(w,s)
+    assert (p.cash,p.credit.escrow,cash(s,"guild"),p.credit.balance)==(90,4,26,12)
+    assert p.last.credit.pledged==4
+    s=advance(w,s)
+    assert pool(w,s).credit.escrow==4
+    s=advance(w,s)
+    p=pool(w,s)
+    assert (p.credit.balance,p.credit.escrow,p.last.credit.released)==(0,0,4)
+    assert p.cash+cash(s,"guild")==total
+    assert cash(s,"guild")==18
+
+
+def test_default_offset_only_consumes_already_pledged_cash():
+    w,s=case(base(demand=0,credit=credit(cash_pledge=4,enforce_after_misses=2)))
+    total=pool(w,s).cash+cash(s,"guild")
+    s=advance(w,s)
+    w.world_bible.mechanics[CONFIG]["organizations"]["guild"]["offices"]["manager"]["actions"]=["internal_reform"]
+    s=advance(w,s)
+    p=pool(w,s)
+    assert p.credit.escrow==4 and p.credit.balance==12 and p.last.credit.setoff==0
+    s=advance(w,s)
+    p=pool(w,s)
+    assert (p.credit.escrow,p.credit.balance,p.last.credit.setoff)==(0,8,4)
+    assert cash(s,"guild")==26 and p.cash==94
+    assert p.cash+cash(s,"guild")+p.credit.escrow==total
+    s=advance(w,s)
+    assert pool(w,s).last.credit.setoff==0 and pool(w,s).credit.balance==8
+
+
+def test_pledge_requires_real_opening_cash_and_authority():
+    w,s=case(base(demand=0,credit=credit(cash_pledge=4)))
+    s.entity_attributes["faction:guild"]["money"]=3
+    out=advance(w,s)
+    assert pool(w,out).credit.draw_period is None
+    assert pool(w,out).credit.escrow==0 and cash(out,"guild")==3
+
+
+def test_reviewed_in_kind_obligation_uses_actual_inventory_and_retains_arrears():
+    from test_npl3_orders import stock
+    w,s=case(base(demand=0,cash_attribute=None,obligation=standing_obligation(
+        unit="goods",amount=30,payment_limit=30,cash_reserve=10)))
+    initial=stock(s,"guild")
+    s=advance(w,s)
+    p=pool(w,s)
+    assert stock(s,"guild")==initial-30 and p.stock==30
+    s=advance(w,s)
+    p=pool(w,s)
+    assert stock(s,"guild")==10 and p.stock==initial-10
+    assert p.obligation.arrears==60-(initial-10)
+    assert stock(s,"guild")+p.stock==initial
+    assert p.cash==100
+
+
+def test_in_kind_market_delivery_uses_real_inventory():
+    from test_npl3_orders import stock
+    w,s=case(base(demand=0,cash_attribute=None,initial_stock=12,obligation=standing_obligation(
+        unit="goods",direction="market_to_faction",amount=8,cash_reserve=5)))
+    initial=stock(s,"guild")
+    s=advance(w,s)
+    p=pool(w,s)
+    assert p.stock==5 and stock(s,"guild")==initial+7
+    assert p.obligation.arrears==1
+    s=advance(w,s)
+    assert pool(w,s).obligation.arrears==9
