@@ -753,3 +753,39 @@ def test_actual_technology_usage_license_unlocks_existing_production():
     assert records(s)[-1].stage=="success" and stocks(s)=={"原料":48,"成果":25}
     from app.services.state_transition import migrate_world_state
     assert migrate_world_state(w,s.model_dump(mode="json"))[0]==s
+
+
+def test_group_income_is_actual_cash_payment_and_affects_later_class_mobility():
+    policy=society(household_need_bp=1000,cohorts=[
+        {"id":"owners","initial":80,"income_faction":"guild","income_need_bp":10000,
+         "mobility_target":"workers","mobility_bp":10000},
+        {"id":"workers","initial":20}])
+    w,s=case(base(demand=0,background={"production":100},society=policy,
+        cash_flows=[{"faction":"guild","actor":"worker","direction":"market_to_faction","amount":20}]))
+    total=pool(w,s).cash+cash(s,"guild")
+    s=advance(w,s)
+    p=pool(w,s)
+    assert p.last.household_shortfall==0
+    assert p.society.income=={"owners":20} and cash(s,"guild")==40
+    assert p.society.populations=={"owners":80,"workers":20}
+    s=advance(w,s)
+    p=pool(w,s)
+    assert p.society.populations=={"owners":20,"workers":80}
+    assert p.last.evolution.moved==60 and p.last.household_shortfall==0
+    assert p.cash+cash(s,"guild")==total
+
+
+def test_income_cannot_be_claimed_without_a_reviewed_real_payment():
+    policy=society(cohorts=[{"id":"owners","initial":100,"income_faction":"guild","income_need_bp":10000}])
+    with pytest.raises(ValueError):
+        case(base(demand=0,background={"production":100},society=policy))
+    w,s=case(base(demand=0,initial_cash=0,background={"production":100},society=policy,
+        cash_flows=[{"faction":"guild","actor":"worker","direction":"market_to_faction","amount":20}]))
+    s=advance(w,s)
+    p=pool(w,s)
+    assert p.society.income=={"owners":0} and cash(s,"guild")==20
+    forged=s.model_copy(deep=True)
+    row=next(r for r in forged.entity_states if r.ref.kind==ame.KIND)
+    row.components[ame.STATE].data["society"]["income"]["owners"]=100
+    with pytest.raises(ValueError):
+        ame.validate_snapshot(w,forged)
