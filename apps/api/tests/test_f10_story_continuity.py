@@ -1,5 +1,6 @@
 """Bounded F10 continuity regressions, no real provider."""
 from types import SimpleNamespace as NS
+from test_local_npc_behavior import offline
 from app.services.director_system_context import significant_known_events, stalled_thread_hints
 
 def world():
@@ -93,3 +94,103 @@ def test_retained_thread_evidence_requires_active_identity_and_player_knowledge(
         sem("private","npc")],[thread("active"),thread("terminal","resolved"),thread("parent",children=["child"])])
     assert len(rows)==1 and rows[0]["thread_id"]=="active"
     assert [r["event_id"] for r in rows[0]["retained_evidence"]]==["recent","old"]
+
+
+def test_disclosure_willingness_is_directional_and_noncompulsory():
+    from app.services.director_system_context import report_willing
+    def relation(a,b,trust,respect=0,tension=0):
+        return NS(source_character_id=a,target_character_id=b,trust=trust,respect=respect,tension=tension)
+    s=NS(npc_relationships=[relation("hero","npc",90),relation("npc","hero",25)])
+    assert not report_willing(s,"npc","hero",30)
+    assert report_willing(s,"hero","npc",30)
+    s.npc_relationships=[relation("npc","hero",70,tension=80)]
+    assert not report_willing(s,"npc","hero",30)
+    assert report_willing(NS(npc_relationships=[]),"npc","hero",0)
+    assert not report_willing(NS(npc_relationships=[]),"npc","hero",30)
+
+def test_unbound_money_proposal_is_not_a_payment_or_balance():
+    from app.services.director_system_context import unbound_completed_finance,annotate_unbound_finance
+    from app.schemas import StateDelta,WorldEventProposal
+    from app.services.state_transition import StateTransitionService
+    from test_oae2_lifecycle import case
+    from test_oae_operations import OPENING
+    w,s=case()
+    assert not unbound_completed_finance(w,"玩家提出120万元研发预算。")
+    assert unbound_completed_finance(w,"公司已拨付120万元。")
+    assert not unbound_completed_finance(w,"公司已拨付120资金单位。")
+    proposed=OPENING.model_copy(update={"narration":"玩家提出120万元预算。","dialogue":"还要审核。"})
+    assert "未绑定审核账户单位" in annotate_unbound_finance(w,proposed).narration
+    invented=OPENING.model_copy(update={"narration":"公司已拨付120万元。","dialogue":"收到。"})
+    assert "公司已拨付120万元" not in annotate_unbound_finance(w,invented).narration
+    event=WorldEventProposal(id="fiat",summary="公司已拨付120万元。",location_id="port",
+        participant_character_ids=["hero"],known_by_character_ids=["hero"])
+    out=StateTransitionService.apply_with_outcome(w,s,StateDelta(time_advance_minutes=0,events=[event]),s.turn_index+1)
+    assert not any(e.summary==event.summary for e in out.state.events)
+    assert any("未绑定审核货币单位" in warning for warning in out.warnings)
+
+def test_known_governance_stages_do_not_expose_other_ballots():
+    from app.services.director_system_context import known_settlement_stages
+    from app.services.event_semantics import retained_event_semantics
+    from app.services import oae2_governance as gov
+    from test_oae2_governance import case,command,tick,finish
+    w,s=case()
+    s=command(w,s,"组织治理 交接 guild mira worker")
+    key=gov.identity(gov.records(s)[-1])
+    rows=known_settlement_stages(w,s,retained_event_semantics(w,s))
+    assert any(r["stage"]=="proposed" for r in rows)
+    s=command(w,s,"组织治理 表决 "+key+" 赞成")
+    s=finish(w,s)
+    rows=known_settlement_stages(w,s,retained_event_semantics(w,s))
+    assert any(r["stage"]=="own_ballot" and r["facts"]["vote"]=="yes" for r in rows)
+    assert any(r["stage"] in {"passed","rejected","stale"} for r in rows)
+    assert sum(r["stage"]=="own_ballot" for r in rows)==1
+
+def test_story_checkpoint_restores_exact_accepted_sqlite_revision(offline,monkeypatch,tmp_path):
+    import json
+    import zipfile
+    import pytest
+    from pathlib import Path
+    from test_oae2_lifecycle import case
+    from test_oae_operations import OPENING
+    from app.repositories.sessions import create_session
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1]/"scripts"))
+    import f10_story_150 as runner
+    w,_=case(autonomous=False)
+    sid=create_session(w,OPENING)["session_id"]
+    p="/api/sessions/"+sid
+    initial=offline.get(p).json()
+    rev=initial["world_state"]["turn_index"]
+    response=offline.post(p+"/turns",json={"player_action":f"界面行动 {rev} 等待 15","request_id":"checkpoint-test-1"})
+    assert response.status_code==200,response.text
+    accepted=response.json()
+    state=accepted["world_state"]
+    result={"case":"enterprise-story-150","target":150,"committed":1,
+        "turns":[{"turn":1,"revision":state["turn_index"],"attempt":1,"story":accepted["turn"]}],
+        "initial_state":initial["world_state"],"opening":initial["current_turn"],
+        "chapters":[],"planner_errors":[],"rejections":[],"status":"running"}
+    calls=[]
+    monkeypatch.setattr(runner.audit,"CALLS",calls)
+    monkeypatch.setattr(runner.audit,"RESULT",{"cases":[result],"calls":calls})
+    monkeypatch.setattr(runner.audit,"REPORT",tmp_path/"story.json")
+    monkeypatch.setattr(runner,"CHECKPOINT",tmp_path/"story.zip")
+    runner.save_checkpoint(result,sid,state)
+    later=offline.post(p+"/turns",json={"player_action":f"界面行动 {state['turn_index']} 等待 15","request_id":"checkpoint-test-2"})
+    assert later.status_code==200,later.text
+    assert later.json()["world_state"]["turn_index"]==state["turn_index"]+1
+    recovered_id,recovered=runner.load_checkpoint(runner.CHECKPOINT,offline)
+    assert recovered_id==sid and recovered["committed"]==1
+    restored=offline.get(p).json()
+    assert restored["world_state"]==state and restored["current_turn"]==accepted["turn"]
+    # Reject altered manifest rather than count an unaccepted turn.
+    corrupted=tmp_path/"corrupt.zip"
+    with zipfile.ZipFile(runner.CHECKPOINT) as source, zipfile.ZipFile(corrupted,"w") as dest:
+        for name in source.namelist():
+            data=source.read(name)
+            if name=="manifest.json":
+                manifest=json.loads(data)
+                manifest["revision"]+=1
+                data=json.dumps(manifest)
+            dest.writestr(name,data)
+    with pytest.raises(ValueError,match="revision mismatch"):
+        runner.load_checkpoint(corrupted,offline)
+    assert offline.get(p).json()["world_state"]==state
