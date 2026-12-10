@@ -1,5 +1,11 @@
 # Project Eden — ACTIVE_WORK
 
+## 2026-12-10 — UWE01/02 THIRD SLICES TARGETED_PASS / IN_PROGRESS
+- 用户要求继续 UWE01/02。唯一分支 `uwe/world-evolution-20261210`，main 基线 `c1fd0fc4356a28b9ce698b9618dc8c6da1925cb7`。main 未改、不合并。
+- 生产/测试候选 `b0b9e6f09a34a545cdc59174f2b48303593000d2`，[CI 48441924425](https://github.com/dghhjii/Project-Eden/actions/runs/48441924425)，job 148795574187，实际 checkout 精确匹配，183 passed / 0 failed / 1 warning，34.62s。前序证据不累加；之后仅纯文档 [skip ci]。非全量。
+- 新交付：真实现金担保托管、审核违约抵偿与清偿释放；真实实物履行及保留欠款；到期互负现金债务抵销；组织真实现金与材料研发、URS 技术使用权约束 OAE/URE 生产；实际群体收入及后续阶层流动；按需实际位置人口统计，原 NPL3 寿命死亡与 URS 自主继承联动。详见 [UWE](docs/UWE_ARCHITECTURE.md) 第三批边界。
+- 下一动作：核对 UWE01/02 与冻结需求的最小剩余能力，优先复用已交付，重点多知识项目、通用技术效果和权益绑定、必要真实生产资料/税费反馈、有限通用义务及人口长期模型。已审核现金担保不等同任意土地/股权抵押，区域在场人口非永久户籍，不虚构完成。UWE03/04、WCS/UI及全量验收不提前；当前普通市场跨多个周期只结算最近一次。无真实 provider、真实玩家存档或正式退出。
+
 ## 2026-12-10 — UWE01/02 SECOND SLICES TARGETED_PASS / IN_PROGRESS
 - 用户要求继续 UWE01/02。分支 `uwe/world-evolution-20261210`，main 基线 `c1fd0fc4356a28b9ce698b9618dc8c6da1925cb7`，不提前 UWE03/04、UI2/F10，不改 main、不合并。
 - 生产/测试候选 `fc2144e26b82a8e7b8876b93dd8b6444818dcf6b`，[CI 48439969041](https://github.com/dghhjii/Project-Eden/actions/runs/48439969041)，job 148788740522，实际 checkout 精确匹配，170 passed / 0 failed / 1 warning，34.94s。不同候选通过数不累加，后续纯文档 [skip ci]。专项覆盖 UWE/AME/URS/NPL3/OAE2 直接消费者，非全量。
