@@ -36,13 +36,13 @@ def selector(world,state,actor,focus=None):
     pools=[]
     # Broad discovery uses only own involvement, not hidden future NPC consent.
     for key,(entity,s) in sorted(rights.current_entries(world,state).items()):
-        refs={h.holder for h in s.holders}|{s.target}
+        refs=[h.holder for h in s.holders]+[s.target]
         for term in s.terms.values():
-            refs.update(ref for ref in (term.source,term.recipient) if ref is not None)
+            refs.extend(ref for ref in (term.source,term.recipient) if ref is not None)
         if s.investment_policy:
-            refs.update(s.investment_policy.subscribers)
+            refs.extend(s.investment_policy.subscribers)
         if any(ref.kind=="character" and ref.id==actor or ref.kind=="faction"
-               and s.representatives.get(ref.id) is not None and tx.actor_for(world,state,s,ref)==actor
+               and s.representatives.get(ref.id) is not None and (tx.actor_for(world,state,s,ref)==actor or tx.actor_for(world,state,s,ref,action="trade",target=s.target.id)==actor)
                for ref in refs):
             pools.append({"id":key,"name":entity.name})
     people=[{"id":cid,"name":names["character:"+cid]} for cid in sorted(known) if "character:"+cid in names]

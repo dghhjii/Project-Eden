@@ -136,3 +136,18 @@ def test_opportunity_workbench_uses_real_open_claim_and_saved_revision(offline,m
     offer,=ok(offline.get(url))["opportunities"]
     assert offer["status"]=="本人已领取" and offer["claim"] is None
     assert result["world_state"]["entity_attributes"]["character:hero"]["credit"]==1
+
+
+def test_focused_governance_commands_keep_external_authority_and_readonly(offline):
+    from test_urs_integration import governance_world
+    from app.services.ui_actions import catalogue
+    world,state=governance_world("现代企业",False)
+    before=state.model_dump(mode="json")
+    known=catalogue(world,state,institutions=True,focus="organization:guild",person="worker")
+    full=catalogue(world,state,institutions=True,focus="organization:guild",person="worker",all_information=True)
+    assert known["actions"]==full["actions"]
+    assert any(x["id"]=="guild" for x in known["institution_targets"]["organizations"])
+    assert "组织治理 罢免 guild worker" in {a["command"] for a in known["actions"]}
+    assert not any(a["command"]=="组织 guild 会议" for a in known["actions"])
+    assert catalogue(world,state,institutions=True,focus="organization:missing")["actions"]==[]
+    assert state.model_dump(mode="json")==before

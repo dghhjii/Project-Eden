@@ -60,6 +60,10 @@ test("UWE live browser reads authorized saved evolution facts after a real turn"
       await credit.getByText(String(balance),{exact:true}).waitFor();
       assert.equal(await panel.getByText("基本生活物资缺口：50",{exact:true}).count(),1);
       assert.equal(await panel.getByText(/^cash：|^stock：/).count(),0);
+      const history=page.getByRole("region",{name:"经济历史趋势"});
+      await history.getByText("贷款余额："+(balance===12?"0":"12")+" → "+balance,{exact:true}).waitFor();
+      await page.getByRole("region",{name:"技术依赖网络"}).getByText("暂无授权可见的技术项目。").waitFor();
+      assert.equal((await read(path)).world_state.turn_index,balance===12?1:2);
     };
     await show(12);
     // Actual saved HTTP turn on the isolated API. No intercept/mock response.

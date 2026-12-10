@@ -169,6 +169,7 @@ def catalogue(world,state,*,all_information=False,include_opportunities=False,in
     for e in state.events:
         if actor in e.known_by_character_ids:
             known_people.update(e.participant_character_ids)
+            known_people.update(ref.id for ref in [e.actor_ref,*e.target_refs] if ref and ref.kind=="character")
     # Governance can be exercised by external shareholders / sovereigns /
     # authorized representatives without membership or management privileges.
     # Bound expensive motion probes across the whole menu.
@@ -203,7 +204,7 @@ def catalogue(world,state,*,all_information=False,include_opportunities=False,in
                 incumbents=sorted(set(offices)&known_people)
                 if person and person in incumbents:
                     incumbents=[person,*[x for x in incumbents if x!=person]]
-                for incumbent in incumbents[:16]:
+                for incumbent in incumbents if person else incumbents[:16]:
                     if offices[incumbent] not in eligible:
                         continue
                     if not person or person==incumbent:
@@ -218,6 +219,12 @@ def catalogue(world,state,*,all_information=False,include_opportunities=False,in
                                f"组织治理 任命 {fid} {office} {cid}")
         if view is None:
             continue
+        if org_focus:
+            from app.services.npl_social_information import definitions
+            for definition in definitions(world):
+                approval="审批 "+definition.ref.id
+                if mg.approval_proposal(world,state,(fid,approval)) is not None:
+                    add("组织管理",f"{factions.get(fid,fid)} · "+approval,f"组织 {fid} {approval}")
         for choice in mg.command_choices(world,state,faction_id=fid):
             if choice.label!=f"组织 {fid} 查看" and choice.label.startswith((f"组织 {fid} ",f"组织治理 暂停经营 {fid}",f"组织治理 恢复经营 {fid}")):
                 add("组织管理",friendly(choice.label),choice.label)

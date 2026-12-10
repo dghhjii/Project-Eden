@@ -39,7 +39,7 @@ function MapView({locations,world,state,all,disabled,onAction}:{locations:UiMapL
  </div>;
 }
 export function PlayableActions(props:Props){
- const [data,setData]=useState<{state:WorldState|null;all:boolean;world:WorldDefinition;sessionId:string|null;value:UiActionCatalogue}|null>(null);
+ const [data,setData]=useState<{state:WorldState|null;all:boolean;world:WorldDefinition;sessionId:string|null;focus:string;person:string;value:UiActionCatalogue}|null>(null);
  const [message,setMessage]=useState("");
  const [ruleSearch,setRuleSearch]=useState(props.cataloguePage?.query??"");
  const [refresh,setRefresh]=useState(0);
@@ -47,18 +47,28 @@ export function PlayableActions(props:Props){
  const [repeat,setRepeat]=useState(4);
  const [confirm,setConfirm]=useState<StructuredActionOption|null>(null);
  const [ruleRepeat,setRuleRepeat]=useState(2);
+ const [focus,setFocus]=useState("");
+ const [person,setPerson]=useState("");
+ const [institutionCommand,setInstitutionCommand]=useState("");
+ const [commandSearch,setCommandSearch]=useState("");
  const {world,state,apiState,sessionId,online,all,busy,tab}=props;
  const disabled=busy||props.locked||!online||!state;
+ const institutionTab=["organizations","economy","resources"].includes(tab);
  const detailed=props.options.map(option=>({option,...ruleDetails(world,state,option)}));
  const allowedGroups=tab==="economy"||tab==="resources"?["生产制造","资源分配","组合与剧情程序","成长演化"]:tab==="tasks"?["持续工作与项目","组合与剧情程序","技能检定","普通规则"]:tab==="organizations"?["对抗与竞争","资源分配","持续工作与项目"]:null;
  const rules=tab==="map"||tab==="relations"?[]:detailed.filter(x=>!allowedGroups||allowedGroups.includes(x.group));
  const selectedRule=confirm&&props.options.includes(confirm)?detailed.find(x=>x.option===confirm):undefined;
  useEffect(()=>{if(!online||busy||tab==="relations")return;const ctl=new AbortController();setMessage("正在读取可用行动…");
-  void requestUiActions(world,apiState,sessionId,all,ctl.signal,tab==="tasks").then(value=>{if(ctl.signal.aborted)return;props.onContact();if(value.revision!==(state?.turn_index??0))throw Error("回合已经变化，请刷新。");setData({state,all,world,sessionId,value});setMessage("");}).catch(e=>{if(!ctl.signal.aborted)setMessage(e instanceof Error?e.message:"行动读取失败");});return()=>ctl.abort();
- },[world,state,apiState,sessionId,online,all,busy,refresh,tab]);
- const current=data?.state===state&&data?.all===all&&data?.world===world&&data?.sessionId===sessionId?data.value:null;
+  void requestUiActions(world,apiState,sessionId,all,ctl.signal,tab==="tasks",institutionTab,focus,person).then(value=>{if(ctl.signal.aborted)return;props.onContact();if(value.revision!==(state?.turn_index??0))throw Error("回合已经变化，请刷新。");setData({state,all,world,sessionId,focus,person,value});setMessage("");}).catch(e=>{if(!ctl.signal.aborted)setMessage(e instanceof Error?e.message:"行动读取失败");});return()=>ctl.abort();
+ },[world,state,apiState,sessionId,online,all,busy,refresh,tab,institutionTab,focus,person]);
+ const scopeData=data?.state===state&&data?.all===all&&data?.world===world&&data?.sessionId===sessionId?data:null;
+ const current=scopeData?.focus===focus&&scopeData?.person===person?scopeData.value:null;
+ const targets=scopeData?.value.institution_targets;
+ const term=current?.terms.find(t=>t.command===institutionCommand);
+ const confirmed=current?.actions.find(a=>a.command===institutionCommand);
+ useEffect(()=>{setInstitutionCommand("")},[world,state,sessionId,all,focus,person]);
  const commandGroups=tab==="organizations"?["组织管理","治理与表决","授权审批","组织关系","组织演化"]:tab==="economy"?["权益交易","治理与表决"]:tab==="resources"?["权益交易"]:tab==="actions"?null:[];
- const commands=(current?.actions??[]).filter(a=>commandGroups===null||commandGroups.includes(a.group));
+ const commands=(current?.actions??[]).filter(a=>(commandGroups===null||commandGroups.includes(a.group))&&(!institutionTab||!commandSearch.trim()||a.label.includes(commandSearch.trim())||a.command.includes(commandSearch.trim())));
  const groups=[...new Set(commands.map(a=>a.group))];
  if(tab==="relations")return <RelationNetwork world={props.displayWorld??world} state={state} all={all}/>;
  return <section className="ui-playable" aria-label="可执行玩法">
@@ -76,7 +86,9 @@ export function PlayableActions(props:Props){
  {selectedRule.failure.length>0&&<><h4>失败分支效果</h4>{selectedRule.failure.map((x,i)=><p key={i}>{x}</p>)}</>}
  <small>不预测实际成败、对手私有属性或最终数量，全部由服务端重新验证。</small><button type="button" disabled={disabled} onClick={()=>{const option=selectedRule.option;setConfirm(null);void props.onStructured(option)}}>执行规则行动</button>{sessionId&&repeatableRule(world,selectedRule.option)&&<div className="ui-action-line"><label>连续次数<input type="number" aria-label="连续规则行动次数" min={2} max={24} value={ruleRepeat} onChange={e=>setRuleRepeat(Number(e.target.value))}/></label><button type="button" disabled={disabled||!Number.isInteger(ruleRepeat)||ruleRepeat<2||ruleRepeat>24} onClick={()=>{const o=selectedRule.option;setConfirm(null);props.onStartRuleSequence(o,ruleRepeat)}}>开始连续规则行动</button><small>每次重新获取可信资格；失败、时间变化、地点变化、重大事件或错误时停止。</small></div>}<button type="button" onClick={()=>setConfirm(null)}>取消</button></article>}</>}
 
- {groups.map(group=><details key={group} className="ui-info-card" open><summary>{group}</summary>{commands.filter(a=>a.group===group).map(a=><button type="button" className="ui-action-entry" key={a.command} disabled={disabled} title={a.command} onClick={()=>void props.onAction(a.command)}>{a.label} · {a.minutes} 分钟</button>)}</details>)}
+ {institutionTab&&targets&&<section className="ui-info-card" aria-label="制度参数工作台"><h3>制度参数工作台</h3><label>组织或权益池<select aria-label="制度对象" value={focus} disabled={disabled} onChange={e=>{setFocus(e.target.value);setPerson("");setInstitutionCommand("");setCommandSearch("")}}><option value="">全部快捷入口</option>{tab==="organizations"&&targets.organizations.map(t=><option key={t.id} value={"organization:"+t.id}>{t.name}</option>)}{tab!=="organizations"&&targets.pools.map(t=><option key={t.id} value={"rights:"+t.id}>{t.name}</option>)}</select></label>{focus.startsWith("organization:")&&<label>已知目标人物<select aria-label="制度目标人物" value={person} disabled={disabled} onChange={e=>{setPerson(e.target.value);setInstitutionCommand("")}}><option value="">全部已知人物</option>{targets.people.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label>}<label>行动搜索<input aria-label="制度行动搜索" value={commandSearch} onChange={e=>setCommandSearch(e.target.value)}/></label><small>仅展示既有规则允许提出的申请，不预判同意、胜负或审批结果。</small></section>}
+ {groups.map(group=><details key={group} className="ui-info-card" open><summary>{group}</summary>{commands.filter(a=>a.group===group).map(a=><button type="button" className="ui-action-entry" key={a.command} disabled={disabled} title={a.command} onClick={()=>institutionTab?setInstitutionCommand(a.command):void props.onAction(a.command)}>{a.label} · {a.minutes} 分钟</button>)}</details>)}
+ {institutionTab&&confirmed&&<article className="ui-info-card" aria-label="制度行动确认"><h3>{confirmed.label}</h3>{term&&<><h4>{term.name} · {term.operation}</h4><p>标的：{term.target} · 代表签署：{term.principal}</p>{term.source&&<p>转出：{term.source}</p>}{term.recipient&&<p>接收：{term.recipient}</p>}<p>审核单位 {term.units} · 审核款项 {term.cash}</p>{term.own_changes.map(c=><p key={c.attribute}>本签署主体结算变化：{c.attribute} {c.delta>0?"+":""}{c.delta}</p>)}<p>必要主体数 {term.required_count} · {term.approval}</p><p>已知同意：{term.known_signatures.join("、")||"暂无已知签署"}</p>{term.deadline_minute!==null&&<p>待签有效截至世界分钟 {term.deadline_minute}</p>}{term.quote_period!==null&&<p>审核投资报价期 {term.quote_period}</p>}<small>{term.withdraw?"撤回只终止待签事项，不会转移权益或资金。":"签署不保证即时结算，全部必要同意和资金条件由服务端验证。"}</small></>}<p>本操作会提交真实回合。当前结果及实际权限由本机规则重新验证。</p><button type="button" disabled={disabled} onClick={()=>{setInstitutionCommand("");void props.onAction(confirmed.command)}}>{term?.withdraw?"确认撤回":term?"确认独立签署":"确认提交制度行动"}</button><button type="button" onClick={()=>setInstitutionCommand("")}>取消</button></article>}}
  {(tab==="actions"||tab==="organizations")&&current?.forms.map(f=><Formation key={f.organization+":"+state?.turn_index} form={f} disabled={disabled} onAction={props.onAction}/>)}
  {(tab==="organizations"||tab==="economy"||tab==="resources")&&current&&!commands.length&&<p>当前无可提出的制度行动；查看权限不等于管理权限。</p>}
  {online&&<button type="button" disabled={busy} onClick={()=>setRefresh(x=>x+1)}>刷新玩法入口</button>}

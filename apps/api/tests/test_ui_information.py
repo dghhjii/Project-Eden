@@ -215,3 +215,48 @@ def test_public_allocation_feedback_from_actual_accepted_turn(offline):
     row=next(r for r in panel["settlements"] if r["id"]=="turn-1-rule-ui_allocate")
     assert {"label":"实际分出","value":"4 tick"} in row["rows"]
     assert "14" not in next(r["value"] for r in row["rows"] if r["label"]=="真实已接受事件")
+
+
+def test_c_d_political_network_and_history_use_accepted_visibility():
+    from test_ame_market import case,advance,base
+    from test_uwe_evolution import society,credit,CONFIG
+    from app.services.ui_information import project
+    from app.services import ame_market as ame
+    w,_=case(base(demand=0,background={"production":20},credit=credit(),
+        society=society(household_need_bp=1000,cohorts=[{"id":"people","initial":100}],
+          projects=[{"key":"foundation","material_per_period":4,"materials_required":4,"yield_bonus_bp":1000},
+                    {"key":"advanced","material_per_period":2,"materials_required":4,"yield_bonus_bp":2000,"prerequisites":["foundation"]}])))
+    org=w.world_bible.mechanics[CONFIG]["organizations"]["guild"]
+    org["assignments"]["hero"]="manager"
+    s=create_initial_world_state(w)
+    s=advance(w,s)
+    s=advance(w,s)
+    before=s.model_dump(mode="json")
+    full=project(w,s,all_information=True,include_evolution=True,include_institutions=True)
+    graph=full["technology_graph"]
+    assert any(n["id"]=="local:knowledge:foundation" and n["mastered"] for n in graph["nodes"])
+    assert any(e["source"]=="local:knowledge:foundation" and e["target"]=="local:knowledge:advanced" and e["status"]=="已掌握" for e in graph["edges"])
+    history=next(h for h in full["market_history"] if h["id"]=="local")
+    assert len(history["points"])==2 and all(p["price"]==2 for p in history["points"])
+    assert any(c["metric"]=="credit_balance" and c["before"]==12 and c["after"]==5 for c in history["comparisons"])
+    known=project(w,s,include_evolution=True,include_institutions=True)
+    assert known["technology_graph"]["nodes"]==[]
+    assert any(e["source"]=="character:hero" and e["target"]=="faction:guild" for e in known["political_network"]["edges"])
+    assert s.model_dump(mode="json")==before
+    # Losing management authority does not create new history or disclose latest account balances.
+    org["offices"]["manager"]["actions"]=["trade"]
+    limited=project(w,s,include_evolution=True,include_institutions=True)
+    assert all(not h["flows"] and not h["comparisons"] for h in limited["market_history"])
+    assert limited["technology_graph"]["nodes"]==[]
+
+
+def test_political_network_private_other_holder_hidden():
+    world=world_case()
+    hero,mira,guild=ref("character","hero"),ref("character","mira"),ref("faction","guild")
+    world.world_bible.entities=[pool("equity",guild,[(hero,40),(mira,60)],["ownership","revenue"])]
+    state=create_initial_world_state(world)
+    known=project(world,state,include_institutions=True)["political_network"]
+    full=project(world,state,all_information=True,include_institutions=True)["political_network"]
+    assert any(e["kind"]=="rights" and e["source"]=="character:hero" and "40/100" in e["label"] for e in known["edges"])
+    assert not any(e["kind"]=="rights" and e["source"]=="character:mira" for e in known["edges"])
+    assert any(e["kind"]=="rights" and e["source"]=="character:mira" and "60/100" in e["label"] for e in full["edges"])

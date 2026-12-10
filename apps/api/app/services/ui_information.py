@@ -120,7 +120,7 @@ def project(world,state,*,all_information=False,include_evolution=False,include_
     from app.services.npl3_mechanism import player
     world=project_world(world,state)
     owner=player(world)
-    result={"revision":state.turn_index,"all_information":all_information,"organizations":[],"economy":[],"rights":[],"assets":[],"player":[],"evolution":[],"characters":[],"processes":[],"settlements":[],"projects":[],"political_network":{"nodes":[],"edges":[]}}
+    result={"revision":state.turn_index,"all_information":all_information,"organizations":[],"economy":[],"rights":[],"assets":[],"player":[],"evolution":[],"characters":[],"processes":[],"settlements":[],"projects":[],"political_network":{"nodes":[],"edges":[]},"market_history":[],"technology_graph":{"nodes":[],"edges":[]}}
     if not owner and not all_information:
         return result
     names={c.id:c.name for c in world.world_bible.characters}
@@ -279,7 +279,11 @@ def project(world,state,*,all_information=False,include_evolution=False,include_
     if include_institutions:
         from app.services.ui_institutions import network
         result["political_network"]=network(world,state,owner,all_information)
+    if include_institutions or include_evolution:
+        from app.services.ui_market_history import project as history
+        result["market_history"]=history(world,state,owner,all_information)
     if include_evolution:
-        from app.services.ui_evolution import details
+        from app.services.ui_evolution import details,technology_graph
         result["evolution"]=details(world,state,owner,all_information)
+        result["technology_graph"]=technology_graph(world,state,owner,all_information)
     return result
