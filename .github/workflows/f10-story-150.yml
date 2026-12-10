@@ -1,8 +1,18 @@
 name: F10 narrative-driven enterprise 150
 on:
+  # Explicit request marker only. Source/CI/doc changes never start paid tests.
+  push:
+    branches: ["f10/story-150-20261210"]
+    paths: ["docs/F10_STORY_150_RUN_REQUEST.txt"]
   workflow_dispatch:
+    inputs:
+      resume_run_id:
+        description: "Optional completed run of this same synthetic test, containing a checkpoint"
+        type: string
+        default: ""
 permissions:
   contents: read
+  actions: read
 concurrency:
   group: eden-f10-story-150
   cancel-in-progress: false
@@ -24,11 +34,43 @@ jobs:
         run: |
           python -m py_compile scripts/f10_story_150.py
           PYTHONPATH=scripts python -c "import f10_story_150 as s; s.enterprise.reviewed_world(); assert s.TARGET == 150"
+      - name: Resolve explicit synthetic checkpoint request
+        id: resume
+        env:
+          DISPATCH_RESUME: ${{ inputs.resume_run_id }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          resume="$DISPATCH_RESUME"
+          if [[ "$GITHUB_EVENT_NAME" == "push" ]]; then
+            resume="$(head -n 1 docs/F10_STORY_150_RUN_REQUEST.txt)"
+          fi
+          if [[ -z "$resume" || "$resume" == "fresh" ]]; then
+            echo "run_id=" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          [[ "$resume" =~ ^[0-9]+$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$resume" | jq -e --arg repo "$GITHUB_REPOSITORY" '
+            .head_repository.full_name == $repo and
+            .head_branch == "f10/story-150-20261210" and
+            .path == ".github/workflows/f10-story-150.yml" and
+            .status == "completed"' >/dev/null
+          echo "run_id=$resume" >> "$GITHUB_OUTPUT"
+      - name: Fetch only the approved synthetic run checkpoint
+        if: steps.resume.outputs.run_id != ''
+        uses: actions/download-artifact@v4
+        with:
+          name: f10-story-150-report
+          run-id: ${{ steps.resume.outputs.run_id }}
+          github-token: ${{ github.token }}
+          repository: ${{ github.repository }}
+          path: resume
       - name: Real player and game, one synthetic save
         working-directory: apps/api
         env:
           LLM_API_KEY: ${{ secrets.EDEN_TEST_API_KEY }}
           EDEN_F10_REPORT: ${{ github.workspace }}/f10-story-150.json
+          EDEN_F10_RESUME_CHECKPOINT: ${{ steps.resume.outputs.run_id != '' && format('{0}/resume/f10-story-150.checkpoint.zip', github.workspace) || '' }}
         run: python scripts/f10_story_150.py
       - name: Fictional story and state evidence
         if: always()
