@@ -1370,3 +1370,110 @@ def test_actual_social_feedback_funds_relief_and_goal_directed_innovation(genre)
     assert pool(w,s).society.social_pressure=={"owners":1875}
     s=advance(w,s)
     assert pool(w,s).last.cash_paid==0 and pool(w,s).cash+cash(s,"guild")==total
+
+
+@pytest.mark.parametrize("genre",["古代朝堂","现代企业","修仙宗门"])
+def test_subjective_information_propagates_one_hop_per_period_without_revealing_current_truth(genre):
+    from app.schemas import NPCScheduleEntry,NPCRelationshipRecord
+    from app.services.state_engine import create_initial_world_state
+    from test_oae_operations import primary
+    w,_=case(base(demand=0,background={"production":0}),genre)
+    mira=next(c for c in w.world_bible.characters if c.id=="mira")
+    mira.faction_ids.append("guild")
+    for c in w.world_bible.characters:
+        c.daily_schedule=[NPCScheduleEntry(id="duty",start_minute=0,end_minute=1440,
+            location_id="port",activity="活动")]
+    cfg=w.world_bible.entities[0].components[ame.CONFIG].data
+    cfg["society"]=society(cohorts=[{"id":"owners","initial":100}],
+        social_mandates=[mandate(observers={"worker":-1000,"mira":0,"hero":0},
+            memory_minutes=120,routes=[
+            {"source":"worker","recipient":"mira","distortion_bp":500},
+            {"source":"mira","recipient":"hero"}])])
+    s=create_initial_world_state(w,OPENING)
+    s.npc_relationships=[NPCRelationshipRecord(source_character_id="mira",target_character_id="worker",trust=60),
+        NPCRelationshipRecord(source_character_id="hero",target_character_id="mira",trust=60)]
+    s=advance(w,s)
+    assert pool(w,s).last.social_reports==[]
+    assert not ame.social_observations(w,s,"mira","guild")
+    assert not ame.social_observations(w,s,"hero","guild")
+    event=next(e for e in s.events if e.actor_ref and e.actor_ref.kind==ame.KIND)
+    assert event.known_by_character_ids==["worker"]
+    before=s
+    s=advance(w,s)
+    p=pool(w,s)
+    report,=p.last.social_reports
+    assert report.recipient=="mira" and report.pressure_bp==4500
+    assert report.source_event==event.id and p.society.social_pressure=={"owners":7500}
+    observation,=ame.social_observations(w,s,"mira","guild")
+    assert observation["confidence_bp"]==8750 and observation["perceived_bp"]==3937
+    assert not ame.social_observations(w,s,"hero","guild")
+    s=advance(w,s)
+    p=pool(w,s)
+    assert {r.recipient:r.pressure_bp for r in p.last.social_reports}=={"mira":7000,"hero":4500}
+    observation,=ame.social_observations(w,s,"hero","guild")
+    assert observation["confidence_bp"]==7500 and observation["perceived_bp"]==3375
+    forged=s.model_copy(deep=True)
+    row=next(r for r in forged.entity_states if r.ref.kind==ame.KIND)
+    row.components[ame.STATE].data["last"]["social_reports"][0]["pressure_bp"]=9999
+    with pytest.raises(ValueError):
+        ame.validate_snapshot(w,forged)
+    # Actual distrust or lost contact prevents another transmission.
+    s.npc_relationships[0].trust=-60
+    s=advance(w,s)
+    assert not ame.social_observations(w,s,"mira","guild")
+    assert not any(r.recipient=="mira" for r in pool(w,s).last.social_reports)
+
+
+def test_social_route_cycle_and_unknown_observer_rejected():
+    with pytest.raises(ValueError):
+        case(base(demand=0,background={"production":0},society=society(social_mandates=[
+            mandate(observers={"worker":0,"hero":0},routes=[
+                {"source":"worker","recipient":"hero"},{"source":"hero","recipient":"worker"}])])))
+    with pytest.raises(ValueError):
+        case(base(demand=0,background={"production":0},society=society(social_mandates=[
+            mandate(routes=[{"source":"worker","recipient":"hero"}])])))
+
+
+@pytest.mark.parametrize("genre",["现代企业","古代朝堂","修仙宗门"])
+def test_actual_resource_viability_drives_reorganization_without_artificial_cohesion(genre):
+    from test_oae2_lifecycle import case as life_case,player,autonomous,row,total,cash as life_cash
+    from app.services import oae2_lifecycle as life
+    w,s=life_case(genre)
+    w.world_bible.mechanics[life.CONFIG]["roots"]["guild"]["viability"]={
+        "account":"money","minimum_cash":6}
+    before=total(s)
+    s=player(w,s,"组织演化 分裂 guild organization 新组织 mira")
+    fid=life.records(s)[-1].target
+    assert life_cash(s,fid)==5 and row(s,fid).cohesion==50
+    assert life._distressed(s,fid,life.configured(w)["guild"])
+    assert not life._distressed(s,"guild",life.configured(w)["guild"])
+    out,event=autonomous(w,s)
+    assert event and life.records(out)[-1].operation=="dissolve"
+    assert life.retired(out,fid) and total(out)==before
+    from app.services.state_transition import migrate_world_state
+    assert migrate_world_state(w,out.model_dump(mode="json"))[0]==out
+
+
+@pytest.mark.parametrize("genre",["古代朝堂","现代企业","修仙宗门"])
+def test_known_collective_demand_can_change_actual_institutional_rights_by_independent_consent(genre):
+    from app.services.state_engine import create_initial_world_state
+    from app.services import urs_transactions as tx,urs_rights as urs
+    from test_urs_rights import pool as rights_pool
+    from test_urs_integration import term,consent,H,W,G
+    from test_oae_operations import primary
+    w,_=case(base(demand=0,background={"production":0}),genre)
+    w.world_bible.entities[0].components[ame.CONFIG].data["society"]=society(
+        social_mandates=[mandate(response="institution",rights_pool="charter",rights_term="reform")])
+    w.world_bible.entities.append(rights_pool("charter",G,[(W,100)],["vote","ownership"],transfer_rule="consent",
+        terms={"reform":term("grant",W,H,40,npc={"worker":-20})}))
+    s=create_initial_world_state(w,OPENING)
+    with pytest.raises(ValueError):
+        tx.settle(w,primary(w,s,0),"worker",("charter","reform",W),autonomous=True)
+    s=advance(w,s)
+    assert ame.institution_interest(w,s,"worker","charter","reform")==50
+    s=consent(w,s,"charter","reform",W)
+    assert urs.direct_fraction(w,s,W,G,"vote")==1
+    s=consent(w,s,"charter","reform",H)
+    assert urs.direct_fraction(w,s,H,G,"vote").numerator==2
+    assert urs.direct_fraction(w,s,H,G,"vote").denominator==5
+    assert urs.direct_fraction(w,s,W,G,"vote").numerator==3
