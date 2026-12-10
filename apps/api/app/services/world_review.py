@@ -347,6 +347,11 @@ class ReviewWorkspace:
             if (has_configured_objective_action(bible.mechanics)
                     and resolve_world_profile(bible).rule_package is None):
                 raise ReviewConflict("客观推演数值配置无效，请修订后重新审核。")
+            # For staged construction, an explicit candidate review must never
+            # quietly turn an invalid executable package into a story-only world.
+            # Unselected detached proposals remain optional, as before.
+            if prior.construction_task_id and bible.mechanics and resolve_world_profile(bible).rule_package is None:
+                raise ReviewConflict("构筑候选行动规则无效，请修订后重新审核；未停用或替换规则。")
             # Fixed contest counterpart is reviewed by canonical identity,
             # never silently retargeted by normalization.
             package = resolve_world_profile(bible).rule_package

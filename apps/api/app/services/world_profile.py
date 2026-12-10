@@ -45,6 +45,31 @@ class WorldProfile(BaseModel):
         return self.rule_package.version if self.rule_package is not None else None
 
 
+def validated_rule_package(bible: WorldBible) -> RulePackage:
+    """Strict existing validation with actionable error for explicit review."""
+    # OAE is a separate, reviewed extension in the existing mechanics
+    # envelope. Validate precisely this reserved extension before parsing
+    # the unchanged strict RulePackage DSL; unknown keys still fail closed.
+    from app.services.oae_organization import CONFIG, OrganizationPolicies
+    mechanics = dict(bible.mechanics or {})
+    if CONFIG in mechanics:
+        OrganizationPolicies.model_validate(mechanics.pop(CONFIG))
+    from app.services.oae2_lifecycle import CONFIG as LIFECYCLE, LifecyclePolicy
+    if LIFECYCLE in mechanics:
+        LifecyclePolicy.model_validate(mechanics.pop(LIFECYCLE))
+    package = RulePackage.model_validate(mechanics).model_copy(deep=True)
+    locations = {item.id for item in bible.locations}
+    for rule in package.actions.values():
+        check = rule.objective_check
+        if isinstance(check, MixedObjectiveCheckSpec) and not set(
+                check.mixed_attributes.environment_factors_bp).issubset(locations):
+            raise ValueError("mixed capability references an unknown world location")
+        if isinstance(check, LayeredObjectiveCheckSpec) and not set(
+                check.layered_attributes.environment_factors_bp).issubset(locations):
+            raise ValueError("layered capability references an unknown world location")
+    return package
+
+
 def resolve_world_profile(bible: WorldBible) -> WorldProfile:
     """Use existing descriptive labels and validated configuration only.
 
@@ -54,26 +79,7 @@ def resolve_world_profile(bible: WorldBible) -> WorldProfile:
     No genre-to-rule mapping, runtime state mutation, or provider call.
     """
     try:
-        # OAE is a separate, reviewed extension in the existing mechanics
-        # envelope. Validate precisely this reserved extension before parsing
-        # the unchanged strict RulePackage DSL; unknown keys still fail closed.
-        from app.services.oae_organization import CONFIG, OrganizationPolicies
-        mechanics = dict(bible.mechanics or {})
-        if CONFIG in mechanics:
-            OrganizationPolicies.model_validate(mechanics.pop(CONFIG))
-        from app.services.oae2_lifecycle import CONFIG as LIFECYCLE, LifecyclePolicy
-        if LIFECYCLE in mechanics:
-            LifecyclePolicy.model_validate(mechanics.pop(LIFECYCLE))
-        package = RulePackage.model_validate(mechanics).model_copy(deep=True)
-        locations = {item.id for item in bible.locations}
-        for rule in package.actions.values():
-            check = rule.objective_check
-            if isinstance(check, MixedObjectiveCheckSpec) and not set(
-                    check.mixed_attributes.environment_factors_bp).issubset(locations):
-                raise ValueError("mixed capability references an unknown world location")
-            if isinstance(check, LayeredObjectiveCheckSpec) and not set(
-                    check.layered_attributes.environment_factors_bp).issubset(locations):
-                raise ValueError("layered capability references an unknown world location")
+        package = validated_rule_package(bible)
     except (ValueError, TypeError):
         package = None
     return WorldProfile(

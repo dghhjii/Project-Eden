@@ -134,7 +134,17 @@ def construction(client,case,result):
     w["world_bible"]["entities"].extend(org.get("entities",[]))
     edit=client.post(review+"/edit",json={"expected_revision_id":draft["revision"]["revision_id"],"world":w})
     result["candidate_review_http"]=edit.status_code
-    if edit.status_code==200:draft=edit.json()
+    if edit.status_code==200:
+        draft=edit.json()
+        accepted=draft["world"]["world_bible"]["mechanics"]
+        requested=org.get("mechanics",{})
+        result["accepted_rule_count"]=len(accepted.get("actions",{}))
+        result["requested_rule_count"]=len(requested.get("actions",{})) if isinstance(requested.get("actions",{}),dict) else 0
+        result["accepted_attribute_count"]=len(accepted.get("attributes",{}))
+        result["rule_ids_preserved"]=set(requested.get("actions",{}))==set(accepted.get("actions",{}))
+        log("REVIEW rules requested=%s accepted=%s attributes=%s"%(result["requested_rule_count"],result["accepted_rule_count"],result["accepted_attribute_count"]))
+        if result["local_candidate_issue_count"] or result["accepted_rule_count"]<2 or result["accepted_attribute_count"]<2 or not result["rule_ids_preserved"]:
+            raise RuntimeError("WCS did not retain valid playable rules")
     else:
         detail=edit.json().get("detail")
         if isinstance(detail,list):
@@ -253,7 +263,8 @@ def play(client,sid,result,target):
     result["fallbacks"]=sum(x.get("fallback",False) for x in result["turns"])
     result["story_real"]=sum(x["kind"]=="story" and x["http"]==200 and not x.get("fallback") for x in result["turns"])
     result["jev_calls"]=sum(c["requested_model"].startswith("typesafe") and c.get("status")==200 for c in CALLS)
-    result["status"]="completed" if result["committed"]==target and result["story_real"]>0 and not result["fallbacks"] else "findings"
+    result["rule_turns"]=sum(x["kind"] in ("rule","semantic") and x["http"]==200 and "local-rule-engine" in x.get("model","") for x in result["turns"])
+    result["status"]="completed" if result["committed"]==target and result["story_real"]>0 and not result["fallbacks"] and (result["case"] not in CASES or result["rule_turns"]>0) else "findings"
 def build_jev_consumer_fixture():
     from app.schemas import (
         CharacterProfile,

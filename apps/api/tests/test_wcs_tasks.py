@@ -417,3 +417,28 @@ def test_f10_audit_sees_legacy_entity_collision_and_corrected_candidate():
     assert any("legacy kind" in issue for issue in institution_candidate_issues(products))
     products["4"]["entities"]=[]
     assert not institution_candidate_issues(products)
+
+
+def test_f10_review_rejects_invalid_selected_mechanics_without_silent_disable(fake):
+    client,calls,_=fake
+    t=start(client)
+    draft=client.post("/api/worlds/construction/"+t["task_id"]+"/review",json={}).json()
+    did=draft["draft_id"]
+    revision=draft["revision"]["revision_id"]
+    world=draft["world"]
+    world["world_bible"]["mechanics"]["not_a_rule_field"]=True
+    response=client.post("/api/worlds/review/"+did+"/edit",json={"expected_revision_id":revision,"world":world})
+    assert response.status_code==409
+    # Candidate remains detached; no save is created and no mutation accepted.
+    with get_connection() as db:
+        assert db.execute("SELECT COUNT(*) FROM game_sessions").fetchone()[0]==0
+    assert client.post("/api/worlds/construction/"+t["task_id"]+"/review",json={}).json()["revision"]["revision_id"]==revision
+
+def test_f10_candidate_diagnostics_identify_invalid_rule_keys():
+    from app.services.wcs_pipeline import institution_candidate_issues
+    products={"3":{"locations":[{"id":"room","name":"房间","description":"测试"}]},
+              "4":{"mechanics":{"version":1,"unknown_extra":True}},
+              "5":{"characters":[{"id":"hero","name":"玩家"}]}}
+    assert any("unknown_extra" in issue and "extra_forbidden" in issue for issue in institution_candidate_issues(products))
+    products["4"]["mechanics"]={"version":1,"attributes":{"energy":{"label":"精力","kind":"integer","default":50,"minimum":0,"maximum":100}},"actions":{"practice":{"label":"练习","minutes":15,"costs":[{"role":"actor","attribute":"energy","op":"add","value":-1}]}}}
+    assert not institution_candidate_issues(products)
