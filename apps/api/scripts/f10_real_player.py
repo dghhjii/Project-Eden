@@ -51,7 +51,7 @@ class Guard:
     async def post(self,url,*,headers=None,json=None,**kwargs):
         if url not in MODELS or not isinstance(json,dict) or json.get("model")!=MODELS[url]:
             raise RuntimeError("provider allowlist")
-        if len(CALLS)>=120:raise RuntimeError("finite diagnostic call limit")
+        if len(CALLS)>=int(os.environ.get("EDEN_F10_CALL_LIMIT","120")):raise RuntimeError("finite diagnostic call limit")
         row={"phase":phase,"requested_model":MODELS[url],"request_bytes":len(__import__("json").dumps(json,ensure_ascii=False).encode()),"max_tokens":json.get("max_tokens")}
         CALLS.append(row);started=time.monotonic()
         try:
