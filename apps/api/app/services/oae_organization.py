@@ -163,6 +163,12 @@ def policies(world):
                     or any(not opportunity.outputs[k]<=v<=100 for k,v in opportunity.demand.items())
                     or opportunity.ability_attribute is None and opportunity.minimum_ability!=0):
                 raise ValueError("invalid reviewed organization opportunity")
+            if opportunity.technology is not None:
+                from app.services.oae2_opportunity import validate_technology_binding
+                validate_technology_binding(world,opportunity)
+        if any(rule.strategic_goal or rule.prepares for rule in policy.opportunities.values()):
+            from app.services.oae2_opportunity import validate_strategy
+            validate_strategy(world,faction_id,policy.opportunities)
         for key,rule in policy.order_opportunities.items():
             if (not 1<=len(key)<=64 or sum(l.id==rule.location_id for l in world.world_bible.locations)!=1
                     or sum(e.ref.kind=="purchase_contract" and e.ref.id==key for e in world.world_bible.entities)!=1):

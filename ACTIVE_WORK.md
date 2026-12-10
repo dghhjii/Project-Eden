@@ -1,5 +1,79 @@
 # Project Eden — ACTIVE_WORK
 
+## 2026-12-10 — UWE01–04 FULL_ACCEPTANCE_REQUESTED / CI_TRIGGER_REPAIR
+- 用户已授权统一全量验收，唯一 [PR #328](https://github.com/dghhjii/Project-Eden/pull/328)，main 基线 `c1fd0fc4356a28b9ce698b9618dc8c6da1925cb7`，冻结生产/测试候选 `b6c4525877875eb0957695f0854d97a5da5b1fe8`；旧 PR head `42b183a72a0e1f77240b2b11bcc8aa94a8e4b2a4`，预合并树 `bb2676698f42edbca6261e0730e09c636bef0c75` 与旧 head 无文件差异。旧 head 提交带 CI 跳过标记，查不到 PR run。此次纯文档提交不带跳过标记，触发现有 PR 全量 CI；不修改产品源码或测试，不另开 PR。
+- 已有专项 CI 48466013670：365 passed / 0 failed / 1 warning、Web typecheck、UWE browser 1 passed；保留独立证据，不累加。分支 push 专项可能按现有配置自动触发，不主动重跑。核对新 PR head、实际 checkout 和 API/Web/Windows 三项全量结果后才正式退出；未验证前不合并、不开始 UI2、不使用真实 provider 或玩家存档。
+
+## 2026-12-10 — UWE01–04 BOUNDED_IMPLEMENTATION_COMPLETE / READY_FOR_FULL_ACCEPTANCE
+- 唯一分支 `uwe/world-evolution-20261210`；冻结生产/测试候选 `b6c4525877875eb0957695f0854d97a5da5b1fe8`，[CI 48466013670](https://github.com/dghhjii/Project-Eden/actions/runs/48466013670)。API job 148878112774 精确 checkout，365 passed / 0 failed / 1 warning，43.30s；Web job 148878112440 typecheck success；browser job 148878112916 精确 checkout，实际 loopback 浏览器 1 passed / 0 failed。此前浏览器环境安装失败已通过固定 Ubuntu 24.04 修复。前序362不累加，之后仅交接/路线文档。
+- UWE01–04 已按实际交付有界范围收尾，真实 WSI/F3 多题材72/24/24回合、三市场人口和现金守恒、事件压缩、跨期积压、SQLite 备份/回溯重放；额外30/100/500聚合数学周期（非实际多世纪游戏时钟）。WCS 审核及游戏真实权限面板已通过直接消费者；仍限审核配置及既有权限，不代表任意规则、无限人口或完整 UI2。
+- 下一唯一动作：统一全量验收，依据实际结果修复必要缺陷，正式退出后进入 UI2，F10 最后。未全量、未合并 main；不重复扩张 UWE，不用真实 provider/玩家存档。详见 docs/UWE_ARCHITECTURE.md 最末收尾证据。
+
+## 2026-12-10 — UWE04 FOURTH VERTICAL / VERIFYING
+- 唯一分支 `uwe/world-evolution-20261210`，最新候选 `ec412f88553db9d109ce72a6aa3cb8df8041177c`，[CI 48465632473](https://github.com/dghhjii/Project-Eden/actions/runs/48465632473)，API job 148876903876 / browser job 148876904201 / Web job 148876904230，API 362 passed / 0 failed / 1 warning，48.69s；Web typecheck success；浏览器安装阶段因 ubuntu-26.04 不支持 Playwright 1.56.1 失败，已固定 24.04，待重新运行。
+- 新增实际 WSI/F3 三市场多题材长跑、真实 SQLite 备份和 checkpoint 回放、真实 loopback 浏览器 UI 读取与重新加载验证。生产代码未变，无真实 provider/玩家存档。72/24/24回合是有界长期运行证据，不等于多世纪真实时钟。
+- 下一动作：核实精确候选结果、必要修复，确认冻结范围及剩余边界后统一全量验收；未全量、未合并 main。
+
+## 2026-12-10 — UWE04 THIRD VERTICAL TARGETED_PASS / IN_PROGRESS
+- 唯一分支 `uwe/world-evolution-20261210`，生产/测试候选 `26bf4aa8c7f74bd52416a8cc83b6cd9a0718aca5`，[CI 48463400989](https://github.com/dghhjii/Project-Eden/actions/runs/48463400989)，Web job 148869200292 typecheck 成功；API job 148869200001 精确 checkout，358 passed, 1 warning in 42.41s，0 failed；之后仅文档。首轮356通过/2失败，隔离重复任务ID夹具，生产未改。非全量。
+- 交付 WCS 通用演化配置候选/跨阶段检查/既有手动修订与确认，原 mechanisms API 权限过滤的玩家世界演化面板；无新引擎、模型调用或数据表。UI 此次只做真实信息入口，尚未完整浏览器验收。
+- 下一动作：本纵切 API 与前端类型专项通过；继续长期模拟、存档及最终系统联动，之后统一全量验收。不扩大范围、不提前合并 main、不使用真实 provider/玩家存档。
+
+## 2026-12-10 — UWE04 SECOND VERTICAL TARGETED_PASS / IN_PROGRESS
+- 唯一分支 `uwe/world-evolution-20261210`，最新候选 `69e07fba7f01300adfd184efc89827e733bd9d81`，[CI 48460565646](https://github.com/dghhjii/Project-Eden/actions/runs/48460565646)，job 148859580074 精确 checkout，341 passed / 0 failed / 1 warning，36.93s；之后仅文档。首次340通过/1失败（测试尝试接受伪造受众被 F3 正确拒绝，修复测试并保留未知情拒绝断言，生产未改）。
+- 新增有界 adaptive 通用条件生产/财政政策（实际前期指标、真实回执、有限补算、精确重放），已审核世界演化事实供既有 NPL 条件/数学消费者；真实 market_evolution 系统事件供既有 NPL3.1 资源效果及因果边。权限与实际知情边界保持，无新引擎。
+- 下一动作：本纵切专项通过，接续 WCS 审核、UI 实际可用入口、长期模拟和整体验收。不再扩大底层范围。未合并 main、不进行阶段全量、不使用真实 provider/玩家存档。
+
+## 2026-12-10 — UWE04 FIRST VERTICAL TARGETED_PASS / IN_PROGRESS
+- 唯一分支 `uwe/world-evolution-20261210`，生产/测试候选 `2bcf5ecc821b561f2eb9e16f0aed3d761c1517b7`，[CI 48451167807](https://github.com/dghhjii/Project-Eden/actions/runs/48451167807)，job 148827447633，333 passed, 1 warning in 41.48s，0 failed，精确 checkout；之后仅文档。非全量，不合并 main。
+- 新增 AME 可选 catchup_limit：孤立纯聚合市场最多4期/回合、最多8市场，按最早积压有限补算，实际人口/自然资源/技术/库存数学重用；一批只产生一个当前回合回执，原时钟、F3 重放和存档权威不变。旧市场继续最新一期语义。禁止给历史个人行动、权益和跨区联动伪造授权。
+- 下一动作：本纵切专项通过；接续动态规则、因果剧情、WCS/UI、长跑；所有功能完成后再全量验收。禁止真实 provider/玩家存档。
+
+## 2026-12-10 — UWE03 BOUNDED IMPLEMENTATION TARGETED_PASS / READY_FOR_UWE04
+- 唯一分支 `uwe/world-evolution-20261210`，main 基线 `c1fd0fc4356a28b9ce698b9618dc8c6da1925cb7` 未改。最新候选 `9ad2b721460d9cda44fb4a6b8188925c96642738`，[CI 48450115766](https://github.com/dghhjii/Project-Eden/actions/runs/48450115766)，job 148823875537，327 passed, 1 warning in 51.00s，0 failed，精确 checkout；之后仅文档。首次323通过/4失败；诊断定位角色集合索引错误，生产修复历史战略目标验证。未做全量。
+- 交付：已存在 F6 目标驱动有限 OAE 配方依赖链，按真实库存和下游需求滚动选择、实际 URE 结算、目标暂停/需求消失时撤销待执行任务。无新引擎或持久规划表，旧配置指纹保持。范围为同组织最多8个既有配方、每个最多2个下游，非任意代码、任意治理/贸易组合或自动改写目标进度。
+- 下一动作：本候选专项通过；UWE03 有界实现完成，进入 UWE04 跨周期调度、规则、因果、世界构筑及实际 UI 联动；不重复扩张现有切片，不提前全量或合并 main。不使用真实 provider/玩家存档。
+
+## 2026-12-10 — UWE03 SECOND VERTICAL TARGETED_PASS / IN_PROGRESS
+- 唯一分支 `uwe/world-evolution-20261210`，main 基线 `c1fd0fc4356a28b9ce698b9618dc8c6da1925cb7` 未改。最新生产/测试候选 `864984f39410fbb04f1fd606bd88bfa4aeff01a8`，[CI 48448738283](https://github.com/dghhjii/Project-Eden/actions/runs/48448738283)，job 148819163552；322 passed, 1 warning in 46.83s，0 failed，精确 checkout；之后仅文档。初次候选 a57b087610b352d37a9e4fb3d157bc7c376b73cd，319 passed / 3 failed（35.60s）；同一跨题材测试按数组位置修改了错误的关系记录，已按角色对定位并加阈值断言，未改生产代码。
+- 交付：有限跨期有向传播，真实共处/信任/成员/存活与知情，主观偏差及原始时间衰减；真实最低现金/物资驱动 OAE 建组及动态组织重组退出，保留原未结义务/权力边界；社会需求驱动 URS 审核制度条款独立同意。全部跨题材复用，无独立引擎。
+- 下一动作：本纵切专项通过；下一步核对 UWE03 有界目标策略/机会组合剩余缺口，随后进入 UWE04，不重复扩张。传播仍限最新一期有限审核网络，制度选择限已有权益条款，组织解散限原生命周期有权处置的动态组织；不是无限谣言、任意制度代码或强制解散。跨周期、WCS/UI、全量长跑尚未完成。不合并 main、禁真实 provider/玩家存档。
+
+## 2026-12-10 — UWE03 FIRST VERTICAL TARGETED_PASS / IN_PROGRESS
+- 接续既定 UWE03，唯一分支 `uwe/world-evolution-20261210`，main 基线 `c1fd0fc4356a28b9ce698b9618dc8c6da1925cb7` 未改。生产测试候选 `a194690eb62d0b65734ce5d1252bed0e2925b9fb`，[CI 48447628660](https://github.com/dghhjii/Project-Eden/actions/runs/48447628660)，job 148815466215 精确 checkout，312 passed, 1 warning in 34.49s，0 failed。非全量；之后仅文档 [skip ci]。
+- 第一纵切：真实口粮/收入压力与有限主观观察、置信度和目标门槛；现有 OAE 改革/动员/生产机会、真实治理提案与独立表决、自愿组织形成受影响；实际现金救济反馈、目标驱动真实出资研发。跨题材通用、无独立引擎。首轮三例失败源于测试群体已迁空，修正固定群体夹具，原公式未改。
+- 继续完成 UWE03 必要剩余：有界信息传播、组织真实资源危机/兴衰及制度可审核选择反馈；UWE04 才整合跨周期、WCS/UI、因果、全量与长跑。当前仅最新聚合认知，非任意谣言传播或自由制度代码。禁止真实 provider/玩家存档，不提前合并 main。
+
+## 2026-12-10 — UWE01/02 REQUESTED FOUR CAPABILITIES TARGETED_PASS
+- 用户明确一次性完成跨区多知识、更多数学消费者、通用财产权担保、更广义务及权益分配；四项有界实现已交付，保持跨题材通用。唯一分支 `uwe/world-evolution-20261210`；main 基线 `c1fd0fc4356a28b9ce698b9618dc8c6da1925cb7` 未改、不合并。
+- 生产/测试候选 `7be0ae490d9cefd21ffc2bf5b412219608455783`，[CI 48446256186](https://github.com/dghhjii/Project-Eden/actions/runs/48446256186)，job 148810549679 精确 checkout，257 passed / 0 failed / 1 warning，45.31s。前序254不累加；之后仅交接文档 [skip ci]。非全量。
+- 交付多项真实跨区技术依赖/传播、独立知识权益与类型化 NPL 事实接入既有进度及生产求解器；实际 URS 权属份额担保锁定/真实同意处置/评估抵偿；多个命名现金及实物义务、真实权益比例付款。见 [UWE](docs/UWE_ARCHITECTURE.md) 第五批。现有四项有界范围不继续重复扩张；财产权处置遵循原权属交易与同意，不支持任意强制拍卖或无限合同 DSL。
+- 下一动作：根据用户后续指令推进既定 UWE03/04，先核对 UWE01/02 既有有界成果及跨包依赖，不擅自扩大范围。UWE 全功能尚未整体验收，WCS/UI、跨多年完整调度未完成。禁真实 provider/真实玩家存档；全量只在整体收尾执行。
+
+## 2026-12-10 — UWE01/02 FOURTH SLICES TARGETED_PASS / IN_PROGRESS
+- 用户明确跨题材通用开发约束，已写本分支 DEVELOPMENT_ENTRY.md §3；所有新增能力以审核配置表达、不按题材硬编码。唯一分支 `uwe/world-evolution-20261210`，main 基线 `c1fd0fc4356a28b9ce698b9618dc8c6da1925cb7`。main 未改、不合并。
+- 生产/测试候选 `f14d3676fb550f867e71a32a94ce0c31da24b9f2`，[CI 48444542864](https://github.com/dghhjii/Project-Eden/actions/runs/48444542864)，job 148804643414，实际 checkout 精确匹配，196 passed / 0 failed / 1 warning，29.05s。前序194等结果不累加，之后仅文档 [skip ci]。非全量。
+- 第四批：最多4个额外独立本地研究项目、有限无环前置关系、真实共享材料/组织资金预算、知识标识解锁既有 OAE/URE 生产；实际 URS 资源份额+审核减免规则影响真实资源财政；可选确定性人口出生死亡余量累计。跨题材同一底层与测试通过。详见 [UWE](docs/UWE_ARCHITECTURE.md) 第四批。
+- 下一动作：按通用架构原则核对 UWE01/02 剩余必要能力，跨区多技术传播、更多已有数学消费者、一般财产权担保与有限通用义务。不要重复实现旧功能，不新增题材专用引擎。跨周期、WCS/UI、UWE03/04及整体验收未开始。当前不正式退出，禁止真实 provider/真实玩家存档。
+
+## 2026-12-10 — UWE01/02 THIRD SLICES TARGETED_PASS / IN_PROGRESS
+- 用户要求继续 UWE01/02。唯一分支 `uwe/world-evolution-20261210`，main 基线 `c1fd0fc4356a28b9ce698b9618dc8c6da1925cb7`。main 未改、不合并。
+- 生产/测试候选 `b0b9e6f09a34a545cdc59174f2b48303593000d2`，[CI 48441924425](https://github.com/dghhjii/Project-Eden/actions/runs/48441924425)，job 148795574187，实际 checkout 精确匹配，183 passed / 0 failed / 1 warning，34.62s。前序证据不累加；之后仅纯文档 [skip ci]。非全量。
+- 新交付：真实现金担保托管、审核违约抵偿与清偿释放；真实实物履行及保留欠款；到期互负现金债务抵销；组织真实现金与材料研发、URS 技术使用权约束 OAE/URE 生产；实际群体收入及后续阶层流动；按需实际位置人口统计，原 NPL3 寿命死亡与 URS 自主继承联动。详见 [UWE](docs/UWE_ARCHITECTURE.md) 第三批边界。
+- 下一动作：核对 UWE01/02 与冻结需求的最小剩余能力，优先复用已交付，重点多知识项目、通用技术效果和权益绑定、必要真实生产资料/税费反馈、有限通用义务及人口长期模型。已审核现金担保不等同任意土地/股权抵押，区域在场人口非永久户籍，不虚构完成。UWE03/04、WCS/UI及全量验收不提前；当前普通市场跨多个周期只结算最近一次。无真实 provider、真实玩家存档或正式退出。
+
+## 2026-12-10 — UWE01/02 SECOND SLICES TARGETED_PASS / IN_PROGRESS
+- 用户要求继续 UWE01/02。分支 `uwe/world-evolution-20261210`，main 基线 `c1fd0fc4356a28b9ce698b9618dc8c6da1925cb7`，不提前 UWE03/04、UI2/F10，不改 main、不合并。
+- 生产/测试候选 `fc2144e26b82a8e7b8876b93dd8b6444818dcf6b`，[CI 48439969041](https://github.com/dghhjii/Project-Eden/actions/runs/48439969041)，job 148788740522，实际 checkout 精确匹配，170 passed / 0 failed / 1 warning，34.94s。不同候选通过数不累加，后续纯文档 [skip ci]。专项覆盖 UWE/AME/URS/NPL3/OAE2 直接消费者，非全量。
+- 新实现：有限自然资源再生与消耗；真实资金和材料出资建设，后续增产；人口/劳动力/就业影响产量及额外市场需求；群体审核空槽激活/合并/退出；实际 NPL3 出生、具名年龄/死亡、预留人口转换守恒；固定期限双向现金义务、欠款累计和期满清偿；实际技术掌握解锁 OAE/URE 组织生产。全部复用原账户、F3/CAS、时钟和实体系统。
+- 下一动作：继续 UWE01/02 真实剩余缺口（重点担保锁定、授权处分及债务抵销；群体收入/资源反馈、组织自身知识研发和权限、重要NPC迁居/代际衔接），不重新开发已通过子功能。详细边界见 [UWE](docs/UWE_ARCHITECTURE.md) 第二批。普通群体身份限审核槽、具名成员区域限审核绑定、借贷和现金义务限审核常设条款；跨多个市场周期一般仍只结算最近一次，固定义务可按条款累计。无真实 provider、真实玩家存档、全量验收或正式退出。
+
+## 2026-12-10 — UWE01/02 FIRST SLICES TARGETED_PASS / IN_PROGRESS
+- 用户20轮选择 C，批准开始 UWE01/02。唯一分支 `uwe/world-evolution-20261210`，base main `c1fd0fc4356a28b9ce698b9618dc8c6da1925cb7`。本次 main 未写入，原正式状态仍 NPL3.1 完成。不要把本分支的部分交付当作整包完成。
+- 生产/测试候选 `cc460664209b0f53bc778ebf829c6529eef60577`，[CI 48437026811](https://github.com/dghhjii/Project-Eden/actions/runs/48437026811)，job 148778423080，精确 checkout，118 passed / 0 failed / 1 warning，21.41s。前序 38 passed 等结果不累加；之后仅交接文档 [skip ci]。
+- 实际交付：AME 内可选8地区/64群体，人口出生/死亡/缺粮迁移、真实地图边与双向配对记录，真实 URS 份额及转让驱动口粮分配；实际剩余物资研究、滞后增产与审核技术传播；单一审核市场借款、实款/利息/分期、违约余额、披露债务限制及真实权限校验。原市场账户、F3复算、SQLite、旧禁用状态均保留。实际 saved/ephemeral HTTP 测试通过。
+- 下一动作：续接 UWE01/02，完成剩余重要 NPC 与代际人口转换、有限群体动态生命周期、群体经济及承载反馈、通用知识/技术真实消费者、持续义务/担保等，优先复用，必要定向验证。具体边界见 [UWE](docs/UWE_ARCHITECTURE.md)。跨多个周期补算、WCS/UI、UWE03/04 不提前；当前仍只结算最近跨越周期。无真实 provider、真实玩家存档、全量验收或合并。不得宣称 UWE01/02 完整退出。
+
 ## 2026-12-09 — NPL3.1 COMPLETED / UI2 READY
 
 - NPL3.1 P01–P05 正式有界退出：[PR #327](https://github.com/dghhjii/Project-Eden/pull/327) 已合并，实际合并提交 `12623155d47da2e8ff8a00e7a9df4b5b3fd8cdd0`；冻结 head `8dafa7e47528033e640f78dbadf2512d86048c1d`，原 main `303fbacc984878ca9199ff30439c7bffcfacf866`，实际测试合并快照 `1d8c756aa614993c1872cc1350dfea6f57a7d6d8`；compare 核实冻结 head→测试快照与 head→实际合并均无文件差异。[CI 48337139070](https://github.com/dghhjii/Project-Eden/actions/runs/48337139070) 三项 success：API job 148421191195，5403 passed / 0 failed / 3 skipped / 81 warnings，832.94s；Web job 148421191343，43 passed / 0 failed，类型检查及生产构建通过；Windows job 148421190300，启动与存档恢复通过。初验 218 passed / 8 setup errors（CI 48336321827），仅补 offline fixture 导入；[定向复验 48337063811](https://github.com/dghhjii/Project-Eden/actions/runs/48337063811) 8 passed / 7 deselected，2.69s，精确冻结 head，非累加。边界：本人权益与可知组织状态、八类已接受事件、每机制每回合至多一次、玩家显式制度操作及有界主观效用，不是任意动态规则或强制 NPC 行动。无真实 provider、真实玩家存档；真实模型质量留 F10。合并与纯文档交接 [skip ci]，不冒充重复 main CI。下一唯一阶段 UI2，尚未开始。
