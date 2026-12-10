@@ -1,0 +1,88 @@
+name: 1992 story 1000 segment
+on:
+  workflow_call:
+    inputs:
+      segment:
+        required: true
+        type: number
+      previous_artifact:
+        required: false
+        type: string
+        default: ""
+    secrets:
+      EDEN_TEST_API_KEY:
+        required: true
+    outputs:
+      complete:
+        value: ${{ jobs.segment.outputs.complete }}
+permissions:
+  contents: read
+  actions: read
+jobs:
+  segment:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    outputs:
+      complete: ${{ steps.result.outputs.complete }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: apps/api/requirements.txt
+      - run: pip install -r apps/api/requirements.txt
+      - name: Retrieve the exact previously generated world
+        if: inputs.segment == 1
+        uses: actions/download-artifact@v4
+        with:
+          name: wcs-1992-repro
+          run-id: 48567148783
+          github-token: ${{ github.token }}
+          repository: ${{ github.repository }}
+          path: source
+      - name: Restore predecessor evidence
+        if: inputs.segment != 1
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ inputs.previous_artifact }}
+          path: resume
+      - name: Compile test runner without model calls
+        working-directory: apps/api
+        run: python -m py_compile scripts/f10_story_1000_1992.py
+      - name: Real narrative gameplay, continuing one verified synthetic save
+        working-directory: apps/api
+        env:
+          LLM_API_KEY: ${{ secrets.EDEN_TEST_API_KEY }}
+          EDEN_SEGMENT: ${{ inputs.segment }}
+          EDEN_F10_OUT: ${{ github.workspace }}/evidence
+          EDEN_WCS_SOURCE: ${{ github.workspace }}/source/wcs-1992-repro.json
+          EDEN_RESUME: ${{ github.workspace }}/resume/checkpoint.zip
+        run: python scripts/f10_story_1000_1992.py
+      - name: Record accepted count and result
+        id: result
+        if: always()
+        env:
+          SEGMENT: ${{ inputs.segment }}
+        run: |
+          python - <<'PY'
+          import json,os
+          from pathlib import Path
+          p=Path("evidence/report.json")
+          data=json.loads(p.read_text()) if p.exists() else {}
+          status=data.get("status","not_started")
+          complete=data.get("committed",0)==1000 and status=="completed"
+          with open(os.environ["GITHUB_OUTPUT"],"a") as f:
+              f.write("complete="+str(complete).lower()+"\n")
+          with open(os.environ["GITHUB_STEP_SUMMARY"],"a") as f:
+              f.write(f"## Segment {os.environ['SEGMENT']}\nAccepted: {data.get('committed',0)}/1000; status: {status}.\n")
+              f.write(f"Estimated cumulative new provider cost: {data.get('estimated_new_provider_usd','unknown')} USD (not invoice).\n")
+          PY
+      - name: Preserve cumulative narrative, errors, calls and verified checkpoint
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: story-1000-segment-${{ inputs.segment }}
+          path: evidence/
+          retention-days: 30
+          if-no-files-found: warn
