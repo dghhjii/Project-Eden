@@ -265,12 +265,12 @@ def play(client,sid,result,db):
         market=pool(world,current)
         money=total_money(world,current)
         fallback=payload.get("model") in ("local-fallback","budget-fallback") or (mode=="story" and "deepseek" not in str(payload.get("model","")).lower())
-        row.update(committed=committed,revision=before["turn_index"],model=payload.get("model"),warnings=len(payload.get("state_warnings",[])),
+        row.update(committed=committed,revision=before["turn_index"],model=payload.get("model"),warnings=len(payload.get("state_warnings",[])),warning_codes=audit.warning_codes(payload.get("state_warnings",[])),
             fallback=fallback,clock_delta=delta,state_bytes=len(current.model_dump_json().encode()),
             events=len(current.events),entities=len(current.entity_states),cash=money,market_period=market.last.period if market.last else 0,
             decisions=len(current.simulation_decisions),fresh_event_types=sorted({e.get("event_type","unknown") for e in fresh}))
         if fallback or row["warnings"] or money!=initial_cash:
-            findings.append({"turn":committed,"fallback":fallback,"warnings":row["warnings"],"cash_delta":money-initial_cash})
+            findings.append({"turn":committed,"fallback":fallback,"warnings":row["warnings"],"warning_codes":row["warning_codes"],"cash_delta":money-initial_cash})
         if mode=="anchor":result["anchor_created"]=True
         if committed%10==0:
             dup=client.post(p+"/turns",json=body)
