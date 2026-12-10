@@ -75,6 +75,24 @@ class Development(DomainModel):
     cash_reserve: StrictInt = Field(default=0,ge=0,le=10**9)
 
 
+class NamedMember(DomainModel):
+    """A reviewed important NPC or one reserved identity; not a new actor lifecycle."""
+    actor: StrictStr = Field(min_length=1,max_length=64)
+    cohort: StrictStr = Field(pattern=r"^[A-Za-z0-9_-]{1,32}$")
+    origin: Literal["native","birth","reserved"]
+    adult_years: StrictInt = Field(default=18,ge=1,le=10000)
+    elder_years: StrictInt = Field(default=60,ge=1,le=10000)
+
+    @model_validator(mode="after")
+    def ages(self):
+        if self.elder_years<=self.adult_years:
+            raise ValueError("invalid named member age thresholds")
+        return self
+
+
+NamedStage=Literal["unobserved","unborn","reserved","child","adult","elder","dead"]
+
+
 class Society(DomainModel):
     region_id: StrictStr = Field(min_length=1, max_length=64)
     cohorts: list[Cohort] = Field(min_length=1, max_length=8)
@@ -88,16 +106,21 @@ class Society(DomainModel):
     development: Development | None = None
     workforce_required: StrictInt | None = Field(default=None,ge=1,le=MAX_POPULATION)
     discretionary_need_bp: StrictInt | None = Field(default=None,ge=1,le=BP)
+    named_members: list[NamedMember] = Field(default_factory=list,max_length=16)
 
     @model_validator(mode="after")
     def bounds(self):
         ids = {g.id for g in self.cohorts}
         holders=[g.holder_faction for g in self.cohorts if g.holder_faction is not None]
         merging={g.id for g in self.cohorts if g.merge_target is not None}
+        reserved={key:sum(m.origin=="reserved" and m.cohort==key for m in self.named_members) for key in ids}
         if (len(ids) != len(self.cohorts)
                 or not 0 < sum(g.initial for g in self.cohorts) <= self.carrying_capacity
                 or len({(r.destination,r.cohort) for r in self.migrations})!=len(self.migrations)
                 or len(set(holders))!=len(holders)
+                or len({m.actor for m in self.named_members})!=len(self.named_members)
+                or any(m.cohort not in ids for m in self.named_members)
+                or any(reserved[g.id]>g.initial for g in self.cohorts)
                 or bool(holders)!=bool(self.ration)
                 or self.workforce_required is not None and not any(g.labor_bp for g in self.cohorts)
                 or any(r.cohort not in ids for r in self.migrations)
@@ -117,6 +140,7 @@ class SocietyState(DomainModel):
     natural_stock: StrictInt | None = Field(default=None,ge=0,le=10**9)
     development_stages: StrictInt = Field(default=0,ge=0,le=16)
     mastered_turn: StrictInt | None = Field(default=None,ge=1)
+    named_stages: dict[StrictStr,NamedStage] = Field(default_factory=dict,max_length=16)
 
 
 class EvolutionReceipt(DomainModel):
@@ -137,19 +161,33 @@ class EvolutionReceipt(DomainModel):
     activated: list[StrictStr] = Field(default_factory=list,max_length=8)
     retired: list[StrictStr] = Field(default_factory=list,max_length=8)
     merged: dict[StrictStr, StrictInt] = Field(default_factory=dict,max_length=8)
+    named_stages: dict[StrictStr,NamedStage] = Field(default_factory=dict,max_length=16)
     inbound: dict[StrictStr, dict[StrictStr, StrictInt]] = Field(default_factory=dict, max_length=8)
     outbound: dict[StrictStr, dict[StrictStr, StrictInt]] = Field(default_factory=dict, max_length=4)
 
 
+def capacity(policy):
+    # Reviewed reserved identities occupy dedicated headcount slots. The
+    # anonymous simulator cannot create, kill or migrate those same persons.
+    return policy.carrying_capacity-sum(m.origin=="reserved" for m in policy.named_members)
+
+
 def initial(policy):
-    return SocietyState(populations={g.id: g.initial for g in policy.cohorts},
-        natural_stock=policy.natural.initial_stock if policy.natural else None)
+    return SocietyState(populations={g.id:g.initial-sum(m.origin=="reserved" and m.cohort==g.id for m in policy.named_members) for g in policy.cohorts},
+        natural_stock=policy.natural.initial_stock if policy.natural else None,
+        named_stages={m.actor:{"native":"unobserved","birth":"unborn","reserved":"reserved"}[m.origin] for m in policy.named_members})
+
+
+def represented_population(cursor):
+    return sum(cursor.populations.values())+sum(s not in {"unborn","dead"} for s in cursor.named_stages.values())
 
 
 def validate(policy, cursor):
     if (cursor is None or set(cursor.populations) != {g.id for g in policy.cohorts}
             or any(not 0 <= n <= MAX_POPULATION for n in cursor.populations.values())
-            or sum(cursor.populations.values()) > policy.carrying_capacity
+            or sum(cursor.populations.values()) > capacity(policy)
+            or set(cursor.named_stages)!={m.actor for m in policy.named_members}
+            or any(cursor.named_stages[m.actor] in {"unobserved","unborn","reserved"} and cursor.named_stages[m.actor]!={"native":"unobserved","birth":"unborn","reserved":"reserved"}[m.origin] for m in policy.named_members)
             or cursor.research_materials > (policy.knowledge.materials_required if policy.knowledge else 0)
             or (cursor.natural_stock is None)!=(policy.natural is None)
             or policy.natural and cursor.natural_stock>policy.natural.capacity
@@ -287,7 +325,7 @@ def ration_distribution(policy,cursor,consumed,units,issued):
 
 def evolve(policy, cursor, *, consumed, research_used, inbound=None, outbound=None, source_ready=True,
            rights_units=None,rights_issued=0,harvest_potential=0,investment_cash=0,investment_materials=0,
-           turn_index=None):
+           turn_index=None,named_stages=None):
     """Simultaneous bounded flows: population conserved except births/deaths."""
     inbound={} if inbound is None else inbound
     outbound={} if outbound is None else outbound
@@ -315,7 +353,7 @@ def evolve(policy, cursor, *, consumed, research_used, inbound=None, outbound=No
         deaths += d
         survivors[g.id] = n - d
         births[g.id] = (n - d) * g.births_bp * (BP - pressure[g.id]) // (BP * BP)
-    room = policy.carrying_capacity - sum(survivors.values())
+    room = capacity(policy) - sum(survivors.values())
     born = 0
     for key in sorted(births):
         add = min(room, births[key])
@@ -341,6 +379,11 @@ def evolve(policy, cursor, *, consumed, research_used, inbound=None, outbound=No
             merged[g.id]=n
     activated=sorted(key for key,n in closing.items() if n and not opening.populations[key])
     retired=sorted(key for key,n in closing.items() if not n and opening.populations[key])
+    named_stages=cursor.named_stages if named_stages is None else named_stages
+    if set(named_stages)!=set(cursor.named_stages) or any(
+            cursor.named_stages[key] not in {"unobserved","unborn","reserved"} and value in {"unobserved","unborn","reserved"}
+            for key,value in named_stages.items()):
+        raise ValueError("named population cannot erase accepted actor lifecycle")
     progress=cursor.research_materials+research_used
     mastered=cursor.mastered_turn
     if turn_index is not None:
@@ -350,7 +393,7 @@ def evolve(policy, cursor, *, consumed, research_used, inbound=None, outbound=No
             mastered=turn_index
     result = SocietyState(populations=closing, research_materials=progress,
         natural_stock=cursor.natural_stock+regenerated-extracted if policy.natural else None,
-        development_stages=cursor.development_stages+int(bool(investment_cash)),mastered_turn=mastered)
+        development_stages=cursor.development_stages+int(bool(investment_cash)),mastered_turn=mastered,named_stages=named_stages)
     validate(policy, result)
     receipt = EvolutionReceipt(opening=opening, household_need=demand,
         research_used=research_used, births=born, deaths=deaths, moved=moved,
@@ -358,7 +401,7 @@ def evolve(policy, cursor, *, consumed, research_used, inbound=None, outbound=No
         rights_units=rights_units,rights_issued=rights_issued,rations=rations,
         natural_regenerated=regenerated,natural_extracted=extracted,
         investment_cash=investment_cash,investment_materials=investment_materials,
-        activated=activated,retired=retired,merged=merged)
+        activated=activated,retired=retired,merged=merged,named_stages=named_stages)
     return result, receipt
 
 
