@@ -690,3 +690,66 @@ def test_in_kind_market_delivery_uses_real_inventory():
     assert p.obligation.arrears==1
     s=advance(w,s)
     assert pool(w,s).obligation.arrears==9
+
+
+def test_organization_research_requires_real_money_materials_and_permission():
+    policy=society(household_need_bp=1000,knowledge={
+        "key":"craft","material_per_period":4,"materials_required":8,"yield_bonus_bp":5000,
+        "faction":"guild","actor":"worker","cash_per_period":6,"cash_reserve":8})
+    w,s=case(base(demand=0,background={"production":20},society=policy))
+    total=cash(s,"guild")+pool(w,s).cash
+    s=advance(w,s)
+    p=pool(w,s)
+    assert p.society.research_materials==4 and p.last.evolution.research_cash==6
+    assert p.cash==106 and cash(s,"guild")==14
+    s=advance(w,s)
+    p=pool(w,s)
+    assert p.society.research_materials==8 and p.cash==112 and cash(s,"guild")==8
+    assert p.cash+cash(s,"guild")==total
+    s=advance(w,s)
+    assert pool(w,s).last.harvest==30 and pool(w,s).last.evolution.research_cash==0
+    policy["knowledge"]["cash_reserve"]=19
+    w,s=case(base(demand=0,background={"production":20},society=policy))
+    p=pool(w,advance(w,s))
+    assert p.society.research_materials==0 and p.last.surplus==10
+    policy["knowledge"]["cash_reserve"]=0
+    w,s=case(base(demand=0,background={"production":20},society=policy))
+    w.world_bible.mechanics[CONFIG]["organizations"]["guild"]["offices"]["manager"]["actions"]=["internal_reform"]
+    p=pool(w,advance(w,s))
+    assert p.society.research_materials==0 and p.cash==100
+
+
+def test_actual_technology_usage_license_unlocks_existing_production():
+    from app.services.state_engine import create_initial_world_state
+    from test_urs_rights import ref,pool as rights_pool
+    from test_urs_integration import term,consent,H,W
+    from test_oae2_opportunity import stocks,SCOPE
+    from test_oae_operations import primary
+    from app.services.oae2_opportunity import records
+    w,old=technology_work_world()
+    rule=w.world_bible.mechanics[CONFIG]["organizations"]["guild"]["opportunities"]["local"]
+    rule["technology"]["rights_pool"]="license"
+    w.world_bible.entities.append(rights_pool("license",ref(ame.KIND,"local"),[(H,1)],
+        ["use"],mode="exclusive",transfer_rule="consent",terms={
+            "grant":term("grant",H,W,1,npc={"worker":100})}))
+    s=create_initial_world_state(w,OPENING)
+    s.faction_states=old.faction_states
+    s.entity_attributes=old.entity_attributes
+    s.npc_relationships=old.npc_relationships
+    def step(s):
+        before=s
+        candidate=primary(w,s,15)
+        candidate,event=F3.apply_oae2_opportunity(w,s,candidate,scope=SCOPE)
+        out=F3.apply_ame_market_periods(w,before,candidate)
+        ame.validate_continuation(w,before,out)
+        return out
+    for _ in range(3):
+        s=step(s)
+    assert pool(w,s).society.mastered_turn is not None and not records(s)
+    s=consent(w,s,"license","grant",H)
+    s=consent(w,s,"license","grant",W)
+    for _ in range(3):
+        s=step(s)
+    assert records(s)[-1].stage=="success" and stocks(s)=={"原料":48,"成果":25}
+    from app.services.state_transition import migrate_world_state
+    assert migrate_world_state(w,s.model_dump(mode="json"))[0]==s
