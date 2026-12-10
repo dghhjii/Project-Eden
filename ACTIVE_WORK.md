@@ -1,5 +1,9 @@
 # Project Eden — ACTIVE_WORK
 
+## 2026-12-10 — UWE COMPLETED / UI2 READY
+- UWE01–04 正式有界退出：[PR #328](https://github.com/dghhjii/Project-Eden/pull/328) 已合并，实际合并 `ef4c9b4a28758793fddda383530744d6d123b530`；冻结生产/测试 `b6c4525877875eb0957695f0854d97a5da5b1fe8`，最终 PR head `5b7203df3a8f6830ba9c8eb22053fafddded4ab6`，原 main `c1fd0fc4356a28b9ce698b9618dc8c6da1925cb7`，实际测试树 `a22bae429cfd9e9cd356affa585b2746ae5171db`。compare 核实冻结生产候选→PR head 仅三份文档，head→测试树及 head→实际合并均无文件差异。[CI 48472533024](https://github.com/dghhjii/Project-Eden/actions/runs/48472533024) 三项 success 且日志 checkout 一致：API job 148900050170，5525 passed / 0 failed / 3 skipped / 81 warnings，732.11s（既有 U05 opt-in 1、未声明 effect flag 2）；Web job 148900049651，43 passed / 0 failed、类型检查和生产构建通过；Windows job 148900050052，启动与存档恢复通过。独立专项 CI 48466013670：365 passed、UWE 实际浏览器 1 passed，不累加；首次开 PR 因 head 含跳过标记未触发，纯文档提交修复，另有自动触发专项不计入全量。边界：审核配置、有限人口/组织/规则、真实72/24/24回合及500聚合数学周期而非500年游戏；非任意历史补算、非完整UI2、无真实 provider/真实玩家存档。合并及纯文档更新 [skip ci]，不冒充重复 main CI。下一唯一阶段 UI2，尚未开始。
+- 下一动作：读取 [UI2 专项](docs/UI_2_ARCHITECTURE.md)，从最新 main 创建唯一 UI2 分支实施 UI01–UI07，不重复 UWE；UI2 整体验收后进入 F10。以下交接为历史，不再执行。
+
 ## 2026-12-10 — UWE01–04 FULL_ACCEPTANCE_REQUESTED / CI_TRIGGER_REPAIR
 - 用户已授权统一全量验收，唯一 [PR #328](https://github.com/dghhjii/Project-Eden/pull/328)，main 基线 `c1fd0fc4356a28b9ce698b9618dc8c6da1925cb7`，冻结生产/测试候选 `b6c4525877875eb0957695f0854d97a5da5b1fe8`；旧 PR head `42b183a72a0e1f77240b2b11bcc8aa94a8e4b2a4`，预合并树 `bb2676698f42edbca6261e0730e09c636bef0c75` 与旧 head 无文件差异。旧 head 提交带 CI 跳过标记，查不到 PR run。此次纯文档提交不带跳过标记，触发现有 PR 全量 CI；不修改产品源码或测试，不另开 PR。
 - 已有专项 CI 48466013670：365 passed / 0 failed / 1 warning、Web typecheck、UWE browser 1 passed；保留独立证据，不累加。分支 push 专项可能按现有配置自动触发，不主动重跑。核对新 PR head、实际 checkout 和 API/Web/Windows 三项全量结果后才正式退出；未验证前不合并、不开始 UI2、不使用真实 provider 或玩家存档。
