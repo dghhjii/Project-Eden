@@ -4,7 +4,7 @@ No extra clock, account, provider or database. The caller settles real
 household consumption and research materials before this pure calculation.
 Rates are per reviewed market period, not annual rates.
 """
-from pydantic import Field, StrictInt, StrictStr, model_validator
+from pydantic import Field, StrictInt, StrictStr, StrictBool, model_validator
 from app.domain.entities import DomainModel
 
 MAX_POPULATION = 10**9
@@ -25,6 +25,14 @@ class Knowledge(DomainModel):
     material_per_period: StrictInt = Field(ge=1, le=10**9)
     materials_required: StrictInt = Field(ge=1, le=10**9)
     yield_bonus_bp: StrictInt = Field(ge=0, le=BP)
+    key: StrictStr | None = Field(default=None,pattern=r"^[A-Za-z0-9_-]{1,32}$")
+    source_market: StrictStr | None = Field(default=None,min_length=1,max_length=64)
+
+    @model_validator(mode="after")
+    def source(self):
+        if self.source_market is not None and self.key is None:
+            raise ValueError("technology transfer requires reviewed knowledge identity")
+        return self
 
 
 class MigrationRoute(DomainModel):
@@ -65,6 +73,7 @@ class EvolutionReceipt(DomainModel):
     opening: SocietyState
     household_need: StrictInt = Field(ge=0, le=10**9)
     research_used: StrictInt = Field(default=0, ge=0, le=10**9)
+    source_ready: StrictBool = True
     births: StrictInt = Field(ge=0, le=MAX_POPULATION)
     deaths: StrictInt = Field(ge=0, le=MAX_POPULATION)
     moved: StrictInt = Field(ge=0, le=MAX_POPULATION)
@@ -95,10 +104,12 @@ def productivity(policy, cursor):
     return BP + (k.yield_bonus_bp if k and cursor.research_materials == k.materials_required else 0)
 
 
-def research_budget(policy, cursor, available):
+def research_budget(policy, cursor, available, *, source_ready=True):
     validate(policy, cursor)
     k = policy.knowledge
-    return min(available, k.material_per_period, k.materials_required - cursor.research_materials) if k else 0
+    if not source_ready and (k is None or k.source_market is None):
+        raise ValueError("unbound technology source")
+    return min(available, k.material_per_period, k.materials_required - cursor.research_materials) if k and source_ready else 0
 
 
 def migrate(policy, cursor, inbound, outbound):
@@ -124,14 +135,14 @@ def migrate(policy, cursor, inbound, outbound):
     return out
 
 
-def evolve(policy, cursor, *, consumed, research_used, inbound=None, outbound=None):
+def evolve(policy, cursor, *, consumed, research_used, inbound=None, outbound=None, source_ready=True):
     """Simultaneous bounded flows: population conserved except births/deaths."""
     inbound={} if inbound is None else inbound
     outbound={} if outbound is None else outbound
     opening=cursor
     cursor=migrate(policy,cursor,inbound,outbound)
     demand = need(policy, cursor)
-    if not 0 <= consumed <= demand or not 0 <= research_used <= research_budget(policy, cursor, 10**9):
+    if not 0 <= consumed <= demand or not 0 <= research_used <= research_budget(policy, cursor, 10**9,source_ready=source_ready):
         raise ValueError("unfunded evolution")
     shortage = BP * (demand - consumed) // demand if demand else 0
     survivors = {}
@@ -162,7 +173,7 @@ def evolve(policy, cursor, *, consumed, research_used, inbound=None, outbound=No
     validate(policy, result)
     receipt = EvolutionReceipt(opening=opening, household_need=demand,
         research_used=research_used, births=born, deaths=deaths, moved=moved,
-        inbound=inbound,outbound=outbound)
+        inbound=inbound,outbound=outbound,source_ready=source_ready)
     return result, receipt
 
 
@@ -175,6 +186,15 @@ class CreditPolicy(DomainModel):
     interest_bp: StrictInt = Field(default=0, ge=0, le=BP)
     delay_periods: StrictInt = Field(default=1, ge=1, le=120)
     installment: StrictInt = Field(ge=1, le=10**9)
+    disclosed_sources: list[StrictStr] = Field(default_factory=list,max_length=4)
+    max_disclosed_debt: StrictInt = Field(default=0,ge=0,le=8*10**8)
+    max_disclosed_missed: StrictInt = Field(default=0,ge=0,le=10**12)
+
+    @model_validator(mode="after")
+    def disclosure(self):
+        if len(set(self.disclosed_sources))!=len(self.disclosed_sources):
+            raise ValueError("duplicate credit disclosure")
+        return self
 
     @property
     def total(self):
