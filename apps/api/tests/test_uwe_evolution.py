@@ -1501,6 +1501,27 @@ def strategy_world(genre="现代企业"):
     s.npc_relationships=old.npc_relationships
     s.entity_attributes["character:worker"]["money"]=80
     s.faction_states[0].resource_levels={"原料":50,"成果":0,"最终产品":0}
+    # Verify the initial authored strategy against the actual detached candidate;
+    # F3 intentionally suppresses malformed proposal exceptions.
+    from app.services import oae2_opportunity as op
+    from app.services.oae_organization import policies,organization_roster
+    from app.services.oae2_lifecycle import _location
+    from app.services.oae2_authority import operation_allowed
+    from test_oae_operations import primary
+    candidate=primary(w,s,15)
+    p=policies(w)["guild"]
+    rule=p.opportunities["local"]
+    assert op._strategy_goal(candidate,"worker",rule),candidate.npc_goals
+    assert op._strategy_need(candidate,"guild",rule,p.opportunities)
+    assert _location(w,candidate,"worker")==rule.location_id
+    assert operation_allowed(w,candidate,"guild","worker",rule.action,debits=rule.inputs),organization_roster(w,candidate,"guild")
+    assert op._ability(candidate,"worker",rule)==80
+    assert op._demand(rule,op._stocks(candidate,"guild",rule))
+    from app.services.ure_production_batches import probe_production
+    assert probe_production(op._request(rule,op._stocks(candidate,"guild",rule),"worker","guild",80)[0]).batches==1
+    detached,event=op.candidate_state(w,s,candidate,scope=("ephemeral","ephemeral"))
+    assert event is not None,(candidate.npc_plans,candidate.events)
+    op.validate_snapshot(w,detached)
     return w,s
 
 
