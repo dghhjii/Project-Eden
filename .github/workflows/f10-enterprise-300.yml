@@ -1,4 +1,4 @@
-name: F10 single enterprise 300-turn continuous endurance
+name: F10 single enterprise 300-turn continuous endurance - repair retest
 on:
   push:
     branches: ["f10/real-provider-acceptance-20261210"]
