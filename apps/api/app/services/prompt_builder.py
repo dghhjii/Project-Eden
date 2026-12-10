@@ -23,7 +23,7 @@ from app.services.compilation_source import (
     render_legacy_sample,
 )
 
-PROMPT_VERSION = "eden-director-v20"
+PROMPT_VERSION = "eden-director-v21"
 WORLD_COMPILER_PROMPT_VERSION = "eden-world-compiler-v13"
 MAX_RECENT_ACTIONS = 6
 MAX_NPC_MEMORIES = 12
@@ -414,14 +414,14 @@ def build_story_messages(request: GameTurnRequest) -> list[dict[str, str]]:
         ),
     }
     from app.services.director_system_context import (player_known_system_facts,player_known_institution_actions,
-        significant_known_events,stalled_thread_hints,lifecycle_report_candidates,retained_thread_evidence)
+        significant_known_events,stalled_thread_hints,lifecycle_report_candidates,retained_thread_evidence,known_settlement_stages)
     significant=significant_known_events(request.world,state,semantic_by_id.values())
     reports=lifecycle_report_candidates(request.world,state,semantic_by_id.values())
     if reports:
         dynamic_state["director_voluntary_report_candidates"]=reports
         dynamic_state["director_voluntary_report_policy"]=(
             "这些是仅供导演的、拥有真实历史回执且当前同地的NPC可自愿报告的组织变化。"
-            "不是玩家已知信息，不得直接写进玩家选项、旁白或他人对白。NPC可基于自身利益决定是否报告；"
+            "不是玩家已知信息，不得直接写进玩家选项、旁白或他人对白。已通过本地单向信任阈值筛选；NPC仍可基于自身利益决定不报告；"
             "若确实选择向玩家当面报告，必须把完整候选逐字复制到state_delta.events中，最多一项。"
             "只叙述这次报告，不宣称新组织成立第二次，不披露账户、秘密表决或其他私有内容。"
             "报告未经本地接纳不能当作已知事实，不修改原事件知情名单，不授予任何制度权限。"
@@ -432,6 +432,16 @@ def build_story_messages(request: GameTurnRequest) -> list[dict[str, str]]:
             "以下为近期仍保留且玩家确实知晓的重要已接受事件，补充普通八事件窗口。优先考虑与当前行动、活跃线程有关的变化，"
             "例如组织形成、权力变化、有效交易或任务进展；把它们自然融入后续抉择，不要逐轮重复播报。"
             "仅按每条事件的实际知情名单演绎人物，不补造传播、不重放旧结算，不因缺少记录推断事实。"
+        )
+    settlement_stages=known_settlement_stages(request.world,state,semantic_by_id.values())
+    if settlement_stages:
+        dynamic_state["director_known_settlement_stages"]=settlement_stages
+        dynamic_state["director_known_settlement_stage_policy"]=(
+            "这些是有界真实本地回执与明确阶段，不是拟议行动。signed_pending只表示一个独立同意，"
+            "proposed只表示已提出议案，own_ballot只表示本人已投票，passed与settled分别表示制度决议与实际权益结算。"
+            "start只是项目启动，success/failure才有真实资源变化。withdrawn/expired/stale不代表结算。"
+            "严格引用具体事件与真实存档单位；不得把评价分当作现金或把无货币单位的资源值转换成现实货币。"
+            "不同项目、议案或条款的回执不能互相替代。只按实际知情名单向人物呈现。"
         )
     native_actions=player_known_institution_actions(request.world,state)
     if native_actions:
