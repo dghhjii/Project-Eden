@@ -1640,3 +1640,100 @@ def test_legacy_market_still_settles_latest_crossing_once():
     s=advance(w,s,150)
     assert pool(w,s).last.period==10 and pool(w,s).stock==10
     assert pool(w,s).last.catchup_from is None
+
+
+@pytest.mark.parametrize("genre",["古代王朝","现代企业","修仙宗门"])
+def test_reviewed_adaptive_policy_uses_actual_prior_shortage_and_finite_resources(genre):
+    from test_npl3_orders import stock
+    w,s=case(base(demand=12,background={"production":10,"tax":{
+        "faction":"buyer","actor":"mira","amount":2}},
+        adaptive={"metric":"unmet","threshold":1,"production_bp":20000,"fiscal_bp":5000}),genre)
+    initial=stock(s,"buyer")
+    s=advance(w,s)
+    p=pool(w,s)
+    assert (p.last.harvest,p.last.tax_paid,p.last.unmet)==(10,2,4)
+    assert not p.last.adaptive.active
+    s=advance(w,s)
+    p=pool(w,s)
+    assert p.last.adaptive.active and p.last.adaptive.basis==4
+    assert (p.last.harvest,p.last.tax_paid,p.last.unmet)==(20,1,0)
+    assert stock(s,"buyer")==initial+3
+    assert ame.metric(w,s,"mira","local","policy_active")==1
+    assert ame.metric(w,s,"mira","local","policy_active",before=True)==0
+    forged=s.model_copy(deep=True)
+    row=next(r for r in forged.entity_states if r.ref.kind==ame.KIND)
+    row.components[ame.STATE].data["last"]["adaptive"]["basis"]=0
+    with pytest.raises(ValueError):
+        ame.validate_snapshot(w,forged)
+    s=advance(w,s)
+    assert not pool(w,s).last.adaptive.active and pool(w,s).last.harvest==10
+
+
+def test_adaptive_catchup_uses_each_actual_period_not_batch_opening_signal():
+    w,s=case(base(demand=12,background={"production":10},catchup_limit=4,
+        adaptive={"metric":"unmet","threshold":1,"production_bp":20000}))
+    separate=s
+    for _ in range(4):
+        separate=advance(w,separate)
+    batch=advance(w,s,60)
+    p,q=pool(w,batch),pool(w,separate)
+    assert (p.last.harvest,p.last.unmet,p.stock,p.last.adaptive)==(q.last.harvest,q.last.unmet,q.stock,q.last.adaptive)
+    assert p.last.catchup_from==1
+    assert p.last.evolution_before=={"policy_active":0}
+
+
+def test_policy_configuration_requires_reviewed_production_or_tax():
+    with pytest.raises(ValueError):
+        case(base(adaptive={"metric":"unmet","threshold":1,"production_bp":15000}))
+    with pytest.raises(ValueError):
+        case(base(background={"production":10},adaptive={"metric":"unmet","threshold":1,"fiscal_bp":5000}))
+
+
+def test_evolution_metric_is_own_claim_or_actual_known_pressure():
+    from app.services import npl3_mechanism as npl
+    w,s=case(base(demand=0,credit=credit(),background={"production":0},
+        society=society(social_mandates=[mandate()])))
+    s=advance(w,s)
+    assert ame.metric(w,s,"worker","local","population")==100
+    assert ame.metric(w,s,"worker","local","household_shortfall")==50
+    assert ame.metric(w,s,"worker","local","pressure:owners")==5000
+    assert npl.evaluate(npl.Expression(op="market_metric",scope="local",key="credit_balance"),w,s,"worker")==12
+    with pytest.raises(ValueError):
+        ame.metric(w,s,"mira","local","credit_balance")
+    with pytest.raises(ValueError):
+        ame.metric(w,s,"mira","local","pressure:owners")
+
+
+@pytest.mark.parametrize("trigger",["condition","event"])
+def test_actual_evolution_reaches_existing_npl_effect_once_with_exact_source(trigger):
+    from app.domain.entities import EntityDefinition,EntityRef,EntityProvenance,ComponentInstance
+    from app.services import npl3_mechanism as npl
+    from app.services.state_engine import create_initial_world_state
+    from app.services.state_transition import migrate_world_state
+    from test_oae_operations import primary
+    w,_=case(base(demand=0,background={"production":0},
+        society=society(cohorts=[{"id":"owners","initial":100}],social_mandates=[mandate()])))
+    t={"kind":"condition","condition":{"op":"gte","args":[
+        {"op":"market_metric","scope":"local","key":"pressure:owners"},{"op":"const","value":4000}]}} if trigger=="condition" else {
+        "kind":"event","event_type":"market_evolution","event_scope":"local"}
+    w.world_bible.entities.append(EntityDefinition(ref=EntityRef(kind=npl.KIND,id="response"),
+        name="审核群体响应",provenance=EntityProvenance(note="Synthetic causal consumer"),
+        components={npl.CONFIG:ComponentInstance(type_id=npl.CONFIG,data={
+            "owner_id":"worker","attribute_id":"money","authority":"external_grant",
+            "max_delta":10,"amount":{"op":"const","value":2},"trigger":t,"max_executions":1})}))
+    s=create_initial_world_state(w,OPENING)
+    initial=s.entity_attributes["character:worker"]["money"]
+    s=advance(w,s)
+    assert s.entity_attributes["character:worker"]["money"]==initial
+    candidate=primary(w,s,1)
+    out=npl.apply_due(w,s,candidate)
+    assert out.entity_attributes["character:worker"]["money"]==initial+2
+    assert npl.apply_due(w,s,out)==out
+    assert migrate_world_state(w,out.model_dump(mode="json"))[0]==out
+    if trigger=="event":
+        event=next(e for e in s.events if e.actor_ref and e.actor_ref.kind==ame.KIND)
+        assert any(event.id in e.caused_by_event_ids for e in out.events if e.id.startswith("npl3-"))
+        hidden=s.model_copy(deep=True)
+        next(e for e in hidden.events if e.id==event.id).known_by_character_ids=[]
+        detached=primary(w,hidden,1)
+        assert npl.apply_due(w,hidden,detached).entity_attributes["character:worker"]["money"]==initial
