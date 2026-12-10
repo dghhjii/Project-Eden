@@ -546,7 +546,7 @@ def validate_snapshot(world,state):
     from app.services.oae_organization import policies
     world=project_world(world,state)
     configs=policies(world)
-    people={c.id for c in world.world_bible.characters}
+    people={c.id:c for c in world.world_bible.characters}
     events={e.id:e for e in state.events}
     technology_cache={}
     rights_cache={}
@@ -569,7 +569,7 @@ def validate_snapshot(world,state):
                     or (r.stage,r.changes,r.net,r.merit,r.proof)!=_solve(world,rule,p.merit,s,r)):
                 raise ValueError("invalid URE opportunity proof or merit")
         for entry in ([s,r] if r else [s]):
-            if not set(entry.audience)<=people or (entry.stage in {"success","failure"}
+            if not set(entry.audience)<=set(people) or (entry.stage in {"success","failure"}
                     and (not p.merit or not p.merit.report_to_members) and entry.audience!=[entry.actor]):
                 raise ValueError("invalid opportunity report audience")
             e=events.get(identity(entry))
