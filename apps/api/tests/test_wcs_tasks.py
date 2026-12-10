@@ -454,8 +454,11 @@ def test_f10_wcs_membership_candidates_complete_explicit_review_without_automati
     from app.services.oae_organization import CONFIG
     client,calls,options=fake
     options["organization"]=True
-    task=start(client)
+    # A fresh task identity prevents a pending workspace draft from another
+    # isolated SQLite fixture being reused by this test.
+    task=start(client,req(id="f10"+("9"*29)))
     assert task["status"]=="completed"
+    assert CONFIG in task["stages"][3]["product"]["mechanics"]
     draft=client.post("/api/worlds/construction/"+task["task_id"]+"/review",json={}).json()
     proposals=draft["candidates"]["wcs_proposals"]
     assert not proposals["local_candidate_issues"]
@@ -479,3 +482,18 @@ def test_f10_wcs_membership_candidates_complete_explicit_review_without_automati
     assert result.status_code==200,result.text
     assert set(result.json()["world_state"]["faction_states"][0]["member_character_ids"])=={"hero","mentor"}
     assert len(calls)==7
+
+def test_f10_opening_rule_probe_reuses_real_action_gate():
+    from app.services.wcs_pipeline import prospective_rule_preview
+    products={"3":{"locations":[{"id":"room","name":"房间","description":"测试"}]},
+        "4":{"mechanics":{"version":1,"attributes":{"energy":{"kind":"integer","label":"精力","default":50,"minimum":0,"maximum":100}},
+            "actions":{"blocked":{"label":"耗尽精力","minutes":15,"conditions":[{"role":"actor","attribute":"energy","op":"gte","value":99}],
+                "costs":[{"role":"actor","attribute":"energy","op":"add","value":-1}]}}}},
+        "5":{"characters":[{"id":"hero","name":"玩家"}]}}
+    before=json.dumps(products,ensure_ascii=False,sort_keys=True)
+    assert prospective_rule_preview(products)["status"]=="no_initial_action"
+    assert json.dumps(products,ensure_ascii=False,sort_keys=True)==before
+    products["4"]["mechanics"]["actions"]["work"]={"label":"处理文书","minutes":15,
+        "costs":[{"role":"actor","attribute":"energy","op":"add","value":-1}]}
+    got=prospective_rule_preview(products)
+    assert got=={"status":"available","count":1,"ids":["work"]}

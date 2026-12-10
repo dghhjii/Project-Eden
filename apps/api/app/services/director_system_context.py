@@ -52,6 +52,11 @@ def player_known_institution_actions(world,state):
         panel=catalogue(world,state,all_information=False,institutions=True)
     except (ValueError,TypeError,KeyError,StopIteration,AttributeError):
         return []
+    # Terms are the same player-authorized detail records that the UI shows.
+    # Include the actual parties and quantity instead of expecting the model
+    # to infer their meaning from the opaque command. No NPC utility or
+    # private signing history is included.
+    terms={t["command"]:t for t in panel["terms"]}
     rows=[]
     counts={}
     for item in panel["actions"]:
@@ -59,7 +64,13 @@ def player_known_institution_actions(world,state):
         group=item["group"]
         if not command.startswith(INSTITUTION_PREFIXES) or counts.get(group,0)>=6:
             continue
-        rows.append({"command":command,"label":item["label"][:140],"group":group})
+        entry={"command":command,"label":item["label"][:140],"group":group}
+        if command in terms:
+            term=terms[command]
+            entry["rights_term"]={k:(v[:120] if isinstance(v,str) else v)
+                for k in ("name","operation","source","recipient","target","principal","units","cash",
+                          "required_count","withdraw") if (v:=term.get(k)) is not None}
+        rows.append(entry)
         counts[group]=counts.get(group,0)+1
         if len(rows)>=24:
             break

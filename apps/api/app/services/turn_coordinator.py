@@ -1300,8 +1300,11 @@ async def coordinate_turn(
         except (ValueError,TypeError,KeyError,StopIteration):
             pass
     for suggestion in native_suggestions:
-        if not any(c.label==suggestion.label for c in choices):
-            choices.append(suggestion)
+        # Preserve the validated suggestion's identity even when the ordinary
+        # rights menu already contains this identical command. Deduplicate the
+        # command, not the evidence that the model selected it.
+        choices=[c for c in choices if c.label!=suggestion.label]
+        choices.append(suggestion)
     if choices != turn.choices:
         turn = turn.model_copy(update={"choices": choices})
     final_route: RouteMode = (

@@ -421,7 +421,8 @@ def build_story_messages(request: GameTurnRequest) -> list[dict[str, str]]:
             "这些是本地服务器依据当前玩家权限列出的待确认操作，不是已执行结果。"
             "若玩家用自然语言询问或希望开展组织、治理、权益操作，可在 turn.choices 中建议最符合意图的候选。"
             "格式为 id:native-proposal-1，label 必须逐字复制候选 command，intent:organization。"
-            "不得自行拼装命令、选择未知对象或假称已罢免、已转账、已表决。只有玩家下回合明确选择并通过本地审核才可能结算。"
+            "权益候选的 rights_term 指明操作、权利人、接收方、份数、现金和是否撤回；按这些已核验条款匹配意图，不根据内部ID猜测。"
+            "不得自行拼装命令、选择未知对象或假称已罢免、已转账、已表决。只有玩家下回合明确选择并通过本地审核才可能结算。其他权利人的独立签署不等于玩家已同意。"
             "最多建议三项，不得以 StateDelta 或自由叙事代替玩家确认。"
         )
     system_facts=player_known_system_facts(request.world,state)

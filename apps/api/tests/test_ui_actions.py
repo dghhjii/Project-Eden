@@ -204,3 +204,23 @@ def test_f10_model_institution_suggestion_is_player_known_and_revalidated():
     assert [c.label for c in confirmed_suggestions(world,state,state,requested)]==[allowed]
     assert confirmed_suggestions(world,state,state,[Choice(id="native-proposal-4",label="权益 同意 invented forged character:hero")])==[]
     assert state.model_dump(mode="json")==before
+
+def test_f10_director_receives_actual_rights_terms_without_npc_utility():
+    from app.services.director_system_context import player_known_institution_actions,confirmed_suggestions
+    from app.schemas import Choice
+    from test_urs_rights import world_case,pool,ref
+    world=world_case()
+    hero,mira,guild=ref("character","hero"),ref("character","mira"),ref("faction","guild")
+    world.world_bible.entities=[pool("equity",guild,[(hero,40),(mira,60)],["ownership"],transfer_rule="consent",
+        terms={"grant":{"operation":"grant","source":hero.model_dump(mode="json"),"recipient":mira.model_dump(mode="json"),"units":5,"npc_values":{"mira":100}}})]
+    state=create_initial_world_state(world)
+    before=state.model_dump(mode="json")
+    command="权益 同意 equity grant character:hero"
+    item=next(r for r in player_known_institution_actions(world,state) if r["command"]==command)
+    term=item["rights_term"]
+    assert term["operation"]=="授予" and term["units"]==5 and term["cash"]==0
+    assert term["source"]==world.protagonist_name
+    assert term["recipient"]==next(c.name for c in world.world_bible.characters if c.id=="mira")
+    assert "npc_values" not in str(item)
+    assert [c.label for c in confirmed_suggestions(world,state,state,[Choice(id="native-proposal-1",label=command)])]==[command]
+    assert state.model_dump(mode="json")==before
