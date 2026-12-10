@@ -112,5 +112,5 @@
 - 新增 test_uwe_long_run.py：三种题材复用同一 WSI/F3 实际市场链路，三个市场同时结算（跨区人口迁移、信用与有限义务、实际研发及独立有限补算），分别72/24/24接受回合，核查匿名人口、真实现金、技术进度、自然资源、游标、历史上限及序列化体积；随后150分钟跨度及积压消化。不是100年/500年实际游戏时钟验证，原 StateDelta 单次上限720分钟不变。未修改生产架构。
 - 真实 SQLite 保存/备份恢复/原 NPL3 checkpoint 回溯后重新推进，验证实际池状态、债务、知识及账户等价；不访问玩家原存档。使用原 WSI 权威结算及恢复路径。
 - 新增真实 loopback 浏览器测试 uweEvolutionFlow.browser.mjs，临时数据库真实保存/继续故事/展开游戏面板/读取经权限校验的人口及借款余额，再经实际 saved HTTP 回合推进及重新加载，验证界面更新。仅模型端口使用 synthetic/fallback，不拦截前端 HTTP。
-- 最新候选 `ec412f88553db9d109ce72a6aa3cb8df8041177c`，[CI 48465632473](https://github.com/dghhjii/Project-Eden/actions/runs/48465632473)，API job 148876903876、浏览器 job 148876904201、前端 typecheck job 148876904230；结果待核实。前序专项被新候选替换，不累加通过数。仅相关专项，未全量。
+- 最新候选 `ec412f88553db9d109ce72a6aa3cb8df8041177c`，[CI 48465632473](https://github.com/dghhjii/Project-Eden/actions/runs/48465632473)，API job 148876903876、浏览器 job 148876904201、前端 typecheck job 148876904230；API job 精确 checkout，362 passed / 0 failed / 1 warning，48.69s；Web typecheck success；browser job 在安装阶段失败，Ubuntu 26.04 不支持既有 Playwright 1.56.1，尚未运行浏览器测试。已固定浏览器 runner 到 ubuntu-24.04，生产和测试内容不变。前序专项被新候选替换，不累加通过数。仅相关专项，未全量。
 - 下一步：核对本候选三项实际结果并修复必要缺陷；确认 UWE 冻结的有界范围与保留限制，进入统一全量验收。不要把不同题材的短期长跑等同于真实多世纪游戏时钟验收，不再新增无界或题材特定功能。
