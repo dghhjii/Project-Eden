@@ -16,7 +16,7 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install -r apps/api/requirements.txt
-      - name: Offline syntax and affected consumers
+      - name: Offline syntax and affected consumers (recovery action gate recheck)
         working-directory: apps/api
         env:
           LLM_API_KEY: ""
