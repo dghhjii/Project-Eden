@@ -1,5 +1,10 @@
 # Project Eden — ACTIVE_WORK
 
+## 2026-12-10 — UWE04 FOURTH VERTICAL / VERIFYING
+- 唯一分支 `uwe/world-evolution-20261210`，最新候选 `ec412f88553db9d109ce72a6aa3cb8df8041177c`，[CI 48465632473](https://github.com/dghhjii/Project-Eden/actions/runs/48465632473)，API job 148876903876 / browser job 148876904201 / Web job 148876904230，结果待核实。
+- 新增实际 WSI/F3 三市场多题材长跑、真实 SQLite 备份和 checkpoint 回放、真实 loopback 浏览器 UI 读取与重新加载验证。生产代码未变，无真实 provider/玩家存档。72/24/24回合是有界长期运行证据，不等于多世纪真实时钟。
+- 下一动作：核实精确候选结果、必要修复，确认冻结范围及剩余边界后统一全量验收；未全量、未合并 main。
+
 ## 2026-12-10 — UWE04 THIRD VERTICAL TARGETED_PASS / IN_PROGRESS
 - 唯一分支 `uwe/world-evolution-20261210`，生产/测试候选 `26bf4aa8c7f74bd52416a8cc83b6cd9a0718aca5`，[CI 48463400989](https://github.com/dghhjii/Project-Eden/actions/runs/48463400989)，Web job 148869200292 typecheck 成功；API job 148869200001 精确 checkout，358 passed, 1 warning in 42.41s，0 failed；之后仅文档。首轮356通过/2失败，隔离重复任务ID夹具，生产未改。非全量。
 - 交付 WCS 通用演化配置候选/跨阶段检查/既有手动修订与确认，原 mechanisms API 权限过滤的玩家世界演化面板；无新引擎、模型调用或数据表。UI 此次只做真实信息入口，尚未完整浏览器验收。
