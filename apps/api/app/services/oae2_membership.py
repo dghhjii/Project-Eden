@@ -550,13 +550,13 @@ def active_alliances(world,state,*,viewer=None):
         and (viewer is None or viewer in _audience(r))))
 
 
-def player_choices(world,state):
+def player_choices(world,state,*,limit=4):
     player=_player(world)
     offers,answers,_,_=history(state)
     return [Choice(id="oae-command-"+key[-32:]+"-"+suffix,
         label=f"组织关系 {label} {key}",intent="organization")
         for key,r in offers.items() if key not in answers and r.recipient==player and r.expires>clock(state)
-        for label,suffix in (("接受","yes"),("拒绝","no"))][:4]
+        for label,suffix in (("接受","yes"),("拒绝","no"))][:limit]
 
 
 def visible_notices(world,state):

@@ -221,7 +221,7 @@ export interface WorldEventState {
   participant_character_ids: string[];
   known_by_character_ids: string[];
   importance: number;
-  event_type?: "opening_scene" | "npc_schedule" | "npc_interaction" | "npc_action" | "npc_arrival" | "faction_action" | "story_event";
+  event_type?: "opening_scene" | "npc_schedule" | "npc_interaction" | "npc_action" | "npc_arrival" | "faction_action" | "story_event" | "rule_action";
   world_time?: string;
   day_index?: number;
   minute_of_day?: number;
@@ -429,6 +429,8 @@ export interface WorldState {
   budget_spent_usd?: number;
   budget_unpriced_calls?: number;
   inventory: InventoryItemState[];
+  entity_attributes?: Record<string, Record<string, string|number|boolean>>;
+  entity_states?: {ref:EventEntityRef;attributes:Record<string,string|number|boolean>;components:Record<string,{type_id:string;data:Record<string,unknown>;schema_version:number}>;location_ref?:EventEntityRef|null}[];
   flags: Record<string, string>;
 }
 

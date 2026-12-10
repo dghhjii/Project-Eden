@@ -2,7 +2,12 @@
 
 2026-12-10 最新用户决定：F11 → OAE 1.0 → NPL 3.0 → OAE 2.0 → OAE 2.1 → AME → URS → 世界构筑升级（WCS）→ WSI 全系统集成 → NPL 3.1 → UWE → UI 2.0 → F10。各项功能依次开发并正式退出；F10仍为全部功能完成后的最终真实模型验收，不是新增功能开发。此前冲突排期均为历史。
 
-F11、OAE1、NPL3、OAE2、OAE2.1、AME、URS、WCS、WSI、NPL3.1、UWE 均已正式有界退出。当前下一唯一阶段：UI 2.0，尚未开始。既有正式验收记录保持原证据。
+F11、OAE1、NPL3、OAE2、OAE2.1、AME、URS、WCS、WSI、NPL3.1、UWE 均已正式有界退出。UI2 已通过全量基线及增量复验，PR #329 合并及树核验后正式退出；下一唯一阶段 F10。既有正式验收记录保持原证据。
+
+## UI2 / UI07 — GITHUB_ACCEPTED（2026-12-10）
+
+UI07 GITHUB_ACCEPTED：原全量 CI [48489798856](https://github.com/dghhjii/Project-Eden/actions/runs/48489798856)，冻结 `1c79699494e49c2080203998c5c3722364e26965`，实际 PR 测试树 `66824b2c2401511bb6700b65eb73acb4fc3da50c`，compare 无文件差异；原 main `2f707c67c178b3905ad522ee4671fdb167039cc1`。API 5553 passed / 1 failed / 3 skipped / 81 warnings（853.26s，job 148957614807），Windows 启停/备份/重载 success（job 148957614342），Web 38 单测、4 审核浏览器、F8 1 passed；五题材 UI07 因 Playwright Response.clone 错误中断（job 148957614665）。增量候选 `2f167d81e191f7a6d19e5a56380ec14ca8f736fc` [CI 48492542847](https://github.com/dghhjii/Project-Eden/actions/runs/48492542847) API 232 passed / 0 failed / 1 warning（94.48s，job 148966742509），Web typecheck、7 定向单测、生产构建、WCS/UI07 五题材实际浏览器（每种3次真实接受操作、存档重载、权限信息及组织权益）、UWE、URE2、NPL2、F8 全部 success（job 148966742214）。实际 checkout 与修复候选一致。修复仅涉及 structured_actions.py 的既有快捷/目录 token 命名空间先行识别、容量负例和浏览器测试 response.text；旧 256 KiB 边界及所有原断言保留；另有增量 CI 和交接文档。原全量通过证据按 G06 复用，不重复全量、不把232累加到5553；既有3跳过（U05 opt-in 1、未声明 effect flag 2）保留。合成世界、临时库、fake/mock；无真实 provider、真实玩家存档。边界：只展示真实已有/已知记录与审核资格，不保证任意题材专属功能、任意参数、裁剪历史恢复、所有玩法排列组合；Windows 证据为 CI 运行器，不冒充用户本机实测；真实模型质量与账单留 F10。
+
 
 ## UWE — GITHUB_ACCEPTED / COMPLETED（2026-12-10）
 

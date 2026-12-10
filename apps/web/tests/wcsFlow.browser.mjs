@@ -14,7 +14,7 @@ const cases=[
  ["现代校园","青禾学院","学生会成员","林会长","教学楼","活动室"],
  ["科幻社会","远航空间站","维修工程师","许舰长","指挥舱","控制室"]
 ];
-test("WCS04 actual browser and SQLite: five genres, refresh, review, stop and discard", {timeout:180000},async()=>{
+test("WCS04/UI07 actual browser and SQLite: five genres, review, play, save and restore", {timeout:300000},async()=>{
  let backend,server,browser,output="";
  const oldBase=process.env.VITE_API_BASE_URL,oldUse=process.env.VITE_USE_LOCAL_API;
  process.env.VITE_API_BASE_URL="";process.env.VITE_USE_LOCAL_API="true";
@@ -67,6 +67,15 @@ test("WCS04 actual browser and SQLite: five genres, refresh, review, stop and di
    assert.equal(edited.protagonist_role,role);assert.equal(edited.opening_location_id,"room");
    assert.deepEqual(edited.world_bible.characters.find(c=>c.id==="hero").faction_ids,["guild"]);
    assert.equal(edited.initial_relations.length,1);
+   // Same reviewed resource/rule contract, genre-specific labels only.
+   const resources=["工作资源","政务资源","修炼资源","活动资源","能源储备"];
+   const actions=["办理经营事务","办理政务","修习功法","组织活动","维护设备"];
+   const resource=resources[index], action=actions[index], secret="UI07_PRIVATE_"+index;
+   Object.assign(edited.world_bible.mechanics,{version:1,
+      attributes:{ui07_resource:{kind:"integer",label:resource,default:2,minimum:0,maximum:5}},
+      actions:{ui07_work:{label:action,minutes:10,costs:[{role:"actor",attribute:"ui07_resource",op:"add",value:-2}]}}});
+   edited.world_bible.characters.find(c=>c.id==="mentor").secret=secret;
+   await editor.fill(JSON.stringify(edited));
    await page.getByRole("button",{name:"生成修订版（不保存）"}).click();
    await page.getByRole("heading",{name:"待审核 · 第 2 版"}).waitFor();
    if(index===0){await page.reload();await page.getByRole("button",{name:"进入统一审核"}).click();await page.getByRole("heading",{name:"待审核 · 第 2 版"}).waitFor();}
@@ -84,7 +93,79 @@ test("WCS04 actual browser and SQLite: five genres, refresh, review, stop and di
    assert.ok(saved.world_state.entity_states.some(e=>e.ref.kind==="rights_pool"));
    assert.equal((await read(path)).status,"confirmed");
    assert.equal(await page.evaluate(()=>localStorage.getItem("eden-wcs-task")),null);
-   console.log("WCS04 genre confirmed:",genre);
+   const sid=saved.session_id??sessions.find(s=>s.world_title===title).session_id;
+   const savePath="/api/sessions/"+sid;
+   const before=saved.world_state;
+   assert.equal(before.entity_attributes["character:hero"].ui07_resource,2);
+   assert.equal(await page.locator("html").getAttribute("data-eden-theme"),"light");
+   const nav=page.getByRole("navigation",{name:"游戏导航"});
+   const panel=page.getByRole("complementary",{name:"世界信息面板"});
+   await nav.getByRole("button",{name:"人物档案",exact:true}).click();
+   const dossier=panel.locator(".ui-info-card").filter({hasText:speaker});
+   await dossier.locator("summary").waitFor();
+   await dossier.locator("summary").click();
+   assert.equal(await panel.getByText(secret,{exact:true}).count(),0);
+   await page.getByRole("button",{name:"游戏设置",exact:true}).click();
+   await page.getByLabel("信息模式",{exact:true}).selectOption("all");
+   await page.getByLabel("布局",{exact:true}).selectOption("management");
+   await page.getByLabel("主题",{exact:true}).selectOption("dark");
+   await page.getByRole("button",{name:"← 返回游戏"}).click();
+   await nav.getByRole("button",{name:"人物档案",exact:true}).click();
+   await dossier.locator("summary").waitFor();
+   if(await dossier.evaluate(el=>!el.open))await dossier.locator("summary").click();
+   await panel.getByText(secret,{exact:true}).waitFor();
+   await page.getByRole("button",{name:"游戏设置",exact:true}).click();
+   await page.getByLabel("信息模式",{exact:true}).selectOption("known");
+   await page.getByLabel("布局",{exact:true}).selectOption("balanced");
+   await page.getByLabel("主题",{exact:true}).selectOption("light");
+   await page.getByRole("button",{name:"← 返回游戏"}).click();
+   await nav.getByRole("button",{name:"组织势力",exact:true}).click();
+   await page.getByRole("region",{name:"政治权力网络"}).waitFor();
+   await page.getByLabel("制度对象").selectOption("organization:guild");
+   await nav.getByRole("button",{name:"经济权益",exact:true}).click();
+   await page.getByRole("region",{name:"经济历史趋势"}).waitFor();
+   await page.getByLabel("制度对象").selectOption("rights:charter");
+   await nav.getByRole("button",{name:"关系",exact:true}).count().then(async n=>{if(!n)await nav.getByRole("button",{name:"人物档案",exact:true}).click();});
+   await nav.getByRole("button",{name:"关系",exact:true}).click();
+   await panel.locator(".ui-network").waitFor();
+   await nav.getByRole("button",{name:"目标任务",exact:true}).click();
+   await page.getByLabel("任务状态筛选").waitFor();
+   await nav.getByRole("button",{name:"主动行动",exact:true}).click();
+   const rule=page.locator(".ui-playable").getByRole("button",{name:new RegExp(action)});
+   await rule.waitFor();
+   assert.deepEqual((await read(savePath)).world_state,before);
+   await rule.click();
+   await page.getByRole("article",{name:"规则行动预览"}).waitFor();
+   const accept=async(button,revision)=>{
+      const [response]=await Promise.all([page.waitForResponse(r=>r.url().endsWith(savePath+"/turns")&&r.request().method()==="POST"),button.click()]);
+      assert.equal(response.status(),200,await response.text());
+      const result=await response.json();
+      assert.equal(result.world_state.turn_index,revision);
+      assert.deepEqual((await read(savePath)).world_state,result.world_state);
+      return result;
+   };
+   const worked=await accept(page.getByRole("button",{name:"执行规则行动",exact:true}),1);
+   assert.equal(worked.world_state.entity_attributes["character:hero"].ui07_resource,0);
+   assert.ok(worked.world_state.events.some(e=>e.id==="turn-1-rule-ui07_work"));
+   await page.locator(".ui-turn-receipt").waitFor();
+   await nav.getByRole("button",{name:"结算记录",exact:true}).click();
+   await page.getByRole("heading",{name:"URE 真实结算记录"}).waitFor();
+   await nav.getByRole("button",{name:"主动行动",exact:true}).click();
+   await page.getByLabel("等待分钟数").fill("15");
+   const waited=await accept(page.getByRole("button",{name:"等待",exact:true}),2);
+   assert.equal((waited.world_state.day_index-worked.world_state.day_index)*1440+waited.world_state.minute_of_day-worked.world_state.minute_of_day,15);
+   await nav.getByRole("button",{name:"世界地图",exact:true}).click();
+   const moved=await accept(page.locator(".ui-map-travel").filter({hasText:"一层"}),3);
+   assert.equal(moved.world_state.current_location_id,"floor");
+   assert.equal((moved.world_state.day_index-waited.world_state.day_index)*1440+moved.world_state.minute_of_day-waited.world_state.minute_of_day,45);
+   await nav.getByRole("button",{name:"消息中心",exact:true}).click();
+   await nav.getByRole("button",{name:"对白历史",exact:true}).click();
+   await page.locator('[aria-label="对白历史"]').getByText("第 3 回合 · 时间与移动",{exact:true}).waitFor();
+   await page.reload();
+   await page.getByRole("button",{name:"继续游戏",exact:true}).click();
+   await page.locator(".world-state-location").getByText("一层",{exact:true}).waitFor();
+   assert.deepEqual((await read(savePath)).world_state,moved.world_state);
+   console.log("UI07 genre passed: "+genre+"; reviewed creation, privacy, institutions, actual rule, wait, movement, history, reload; turns=3");
   }
   const stopped=await start("现代企业：预算中断");
   await page.getByRole("button",{name:"丢弃构筑"}).waitFor({timeout:30000});

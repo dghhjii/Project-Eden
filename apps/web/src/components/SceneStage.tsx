@@ -16,6 +16,9 @@ interface SceneStageProps {
   previewPortraits?: boolean;
   sessionId?: string | null;
   playerAppearance?: {characterId: string; profile: FullPortraitProfile};
+  selectableIds?:string[];
+  presenceOnly?:boolean;
+  onSelectCharacter?:(id:string)=>void;
 }
 
 export function SceneStage({
@@ -25,7 +28,7 @@ export function SceneStage({
   currentLocationId,
   previewPortraits = false,
   sessionId = null,
-  playerAppearance
+  playerAppearance,selectableIds=[],onSelectCharacter,presenceOnly=false
 }: SceneStageProps) {
   const [backgroundPack, setBackgroundPack] = useState<BackgroundManifest | null>(null);
   const [fullPack, setFullPack] = useState<FullPortraitManifest | null>(null);
@@ -41,7 +44,7 @@ export function SceneStage({
   const locationId = scene?.background_location_id || currentLocationId;
   const background = backgroundPack ? resolveBackground(backgroundPack, theme, locationId || "") : null;
   const location = world.world_bible.locations.find((item) => item.id === locationId);
-  const allPlannedCharacters = scene?.characters?.length
+  const allPlannedCharacters = presenceOnly?(scene?.characters??[]):scene?.characters?.length
     ? scene.characters
     : (() => {
         const speaker = world.world_bible.characters.find(
@@ -88,6 +91,7 @@ export function SceneStage({
       data-visual-theme={theme}
       data-background-state={background && brokenBackground !== background.src ? "asset" : "fallback"}
       aria-label="当前剧情场景"
+      data-presence-only={String(presenceOnly)}
     >
       <div className="scene-background" />
       {background && brokenBackground !== background.src && <img className="scene-pack-background"
@@ -127,11 +131,12 @@ export function SceneStage({
               aria-label={name + (isSpeaker ? "，当前发言人物" : "")}
             >
               <FullPortrait portrait={portrait} uploadSrc={uploadSrc} name={name} sex={fullProfile?.sex ?? portrait?.sex ?? record?.sex ?? null} active={isSpeaker} />
-              <span className="scene-character-name">{name}</span>
+              {onSelectCharacter&&selectableIds.includes(plan.character_id)?<button type="button" className="scene-character-name ui-portrait-select" aria-label={"选择人物 "+name} onClick={()=>onSelectCharacter(plan.character_id)}>{name}</button>:<span className="scene-character-name">{name}</span>}
             </div>
           );
         })}
-        {plannedCharacters.length === 0 && (
+        {plannedCharacters.length===0&&presenceOnly&&<div className="ui-empty-presence">暂无已确认在场人物</div>}
+        {plannedCharacters.length === 0 && !presenceOnly && (
           <div className="scene-character scene-slot-center is-emphasized is-speaking">
             <div className="scene-character-placeholder" aria-hidden="true">
               <span>{speakerName.slice(0, 1)}</span>

@@ -593,27 +593,102 @@ def preview_saved_narrative_program(session_id: str, program_id: str):
 
 
 @app.post("/api/game/action-options", response_model=ActionOptionsResponse, response_model_exclude_none=True)
-def game_action_options_endpoint(request: ActionOptionsRequest) -> ActionOptionsResponse:
+def game_action_options_endpoint(request: ActionOptionsRequest, page: int | None = None, q: str = "") -> ActionOptionsResponse:
     state = _ephemeral_snapshot(request.world, request.world_state)
+    if page is not None:
+        if not 0<=page<=8 or len(q)>80: raise HTTPException(status_code=422,detail="行动目录查询无效。")
+        from app.services.structured_actions import catalogue_page
+        options,promotions,next_page=catalogue_page(request.world,state,("ephemeral",),page=page,query=q)
+        return ActionOptionsResponse(revision=state.turn_index,options=list(options),cohort_promotions=list(promotions),next_page=next_page)
     options, cohort_promotions = action_option_groups(request.world, state, ("ephemeral",))
     return ActionOptionsResponse(revision=state.turn_index,
         options=list(options), cohort_promotions=list(cohort_promotions))
 
 
 @app.get("/api/sessions/{session_id}/action-options", response_model=ActionOptionsResponse, response_model_exclude_none=True)
-def saved_action_options_endpoint(session_id: str) -> ActionOptionsResponse:
+def saved_action_options_endpoint(session_id: str, page: int | None = None, q: str = "") -> ActionOptionsResponse:
     session = _load_session_or_conflict(session_id)
     if session is None:
         raise HTTPException(status_code=404, detail="存档不存在或已被删除。")
     state = session["world_state"]
     if state.turn_index != session["turn_count"]:
         raise HTTPException(status_code=409, detail="存档回合编号不一致。")
+    if page is not None:
+        if not 0<=page<=8 or len(q)>80: raise HTTPException(status_code=422,detail="行动目录查询无效。")
+        from app.services.structured_actions import catalogue_page
+        options,promotions,next_page=catalogue_page(session["world"],state,_saved_option_scope(session_id,session),page=page,query=q,contest_review=session["world_review"])
+        return ActionOptionsResponse(revision=state.turn_index,options=list(options),cohort_promotions=list(promotions),next_page=next_page)
     options, cohort_promotions = action_option_groups(
         session["world"], state, _saved_option_scope(session_id, session),
         contest_review=session["world_review"],
     )
     return ActionOptionsResponse(revision=state.turn_index,
         options=list(options), cohort_promotions=list(cohort_promotions))
+
+
+@app.post("/api/game/ui-actions")
+def ephemeral_ui_actions(request: ActionOptionsRequest, all_information: bool = False, opportunities: bool = False, institutions: bool = False, focus: str = "", person: str = ""):
+    from app.services.ui_actions import catalogue
+    state=_ephemeral_snapshot(request.world,request.world_state)
+    try:
+        return catalogue(request.world,state,all_information=all_information,include_opportunities=opportunities,institutions=institutions,focus=focus,person=person)
+    except (ValueError,TypeError,KeyError,AttributeError,StopIteration):
+        raise HTTPException(status_code=409,detail="当前行动菜单不可用。") from None
+
+
+@app.get("/api/sessions/{session_id}/ui-actions")
+def saved_ui_actions(session_id: str, all_information: bool = False, opportunities: bool = False, institutions: bool = False, focus: str = "", person: str = ""):
+    from app.services.ui_actions import catalogue
+    session=get_session(session_id,read_only=True)
+    if session is None:
+        raise HTTPException(status_code=404,detail="存档不存在。")
+    try:
+        return catalogue(session["world"],session["world_state"],all_information=all_information,include_opportunities=opportunities,institutions=institutions,focus=focus,person=person)
+    except (ValueError,TypeError,KeyError,AttributeError,StopIteration):
+        raise HTTPException(status_code=409,detail="当前行动菜单不可用。") from None
+
+
+@app.post("/api/game/ui-roster")
+def ephemeral_ui_roster(request: ActionOptionsRequest, all_information: bool = False):
+    from app.services.ui_roster import project
+    try:
+        return project(request.world,_ephemeral_snapshot(request.world,request.world_state),all_information=all_information)
+    except (ValueError,TypeError,KeyError,StopIteration):
+        raise HTTPException(status_code=409,detail="运行时目录不可用。") from None
+
+
+@app.get("/api/sessions/{session_id}/ui-roster")
+def saved_ui_roster(session_id: str, all_information: bool = False):
+    from app.services.ui_roster import project
+    session=get_session(session_id,read_only=True)
+    if session is None:
+        raise HTTPException(status_code=404,detail="存档不存在。")
+    try:
+        return project(session["world"],session["world_state"],all_information=all_information)
+    except (ValueError,TypeError,KeyError,StopIteration):
+        raise HTTPException(status_code=409,detail="运行时目录不可用。") from None
+
+
+@app.post("/api/game/ui-information")
+def ephemeral_ui_information(request: ActionOptionsRequest, all_information: bool = False, evolution: bool = False, characters: bool = False, processes: bool = False, settlements: bool = False, institutions: bool = False):
+    from app.services.ui_information import project
+    state=_ephemeral_snapshot(request.world,request.world_state)
+    try:
+        return project(request.world,state,all_information=all_information,include_evolution=evolution,include_characters=characters,include_processes=processes,include_settlements=settlements,include_institutions=institutions)
+    except (ValueError,TypeError,KeyError,StopIteration):
+        raise HTTPException(status_code=409,detail="世界信息当前不可用。") from None
+
+
+@app.get("/api/sessions/{session_id}/ui-information")
+def saved_ui_information(session_id: str, all_information: bool = False, evolution: bool = False, characters: bool = False, processes: bool = False, settlements: bool = False, institutions: bool = False):
+    from app.services.ui_information import project
+    session=get_session(session_id,read_only=True)
+    if session is None:
+        raise HTTPException(status_code=404,detail="存档不存在。")
+    try:
+        return project(session["world"],session["world_state"],all_information=all_information,include_evolution=evolution,include_characters=characters,include_processes=processes,include_settlements=settlements,include_institutions=institutions,scope=("saved",session_id))
+    except (ValueError,TypeError,KeyError,StopIteration):
+        raise HTTPException(status_code=409,detail="世界信息当前不可用。") from None
 
 
 @app.post("/api/game/mechanisms")
@@ -799,6 +874,52 @@ def get_session_endpoint(session_id: str) -> SessionDetail:
     if session is None:
         raise HTTPException(status_code=404, detail="存档不存在或已被删除。")
     return SessionDetail(**session)
+
+
+from pydantic import BaseModel, Field, StrictInt
+
+
+class UiSaveTitle(BaseModel):
+    title: str = Field(min_length=1,max_length=80)
+
+
+class UiSaveSnapshot(UiSaveTitle):
+    expected_revision: StrictInt = Field(ge=0)
+
+
+@app.get("/api/sessions/{session_id}/history")
+def ui_session_history(session_id: str,before: int | None = None,limit: int = 30):
+    from app.repositories.ui_save_slots import history_page
+    try:
+        return history_page(session_id,before,limit)
+    except KeyError:
+        raise HTTPException(status_code=404,detail="存档不存在。") from None
+    except (ValueError,TypeError):
+        raise HTTPException(status_code=409,detail="历史记录不可用。") from None
+
+
+@app.patch("/api/sessions/{session_id}/title")
+def ui_rename_session(session_id: str,request: UiSaveTitle):
+    from app.repositories.ui_save_slots import rename,SlotConflict
+    try:
+        return rename(session_id,request.title)
+    except KeyError:
+        raise HTTPException(status_code=404,detail="存档不存在。") from None
+    except SlotConflict as exc:
+        raise HTTPException(status_code=409,detail=str(exc)) from None
+
+
+@app.post("/api/sessions/{session_id}/snapshot")
+def ui_snapshot_session(session_id: str,request: UiSaveSnapshot):
+    from app.repositories.ui_save_slots import snapshot,SlotConflict
+    try:
+        return snapshot(session_id,request.title,request.expected_revision)
+    except KeyError:
+        raise HTTPException(status_code=404,detail="存档不存在。") from None
+    except SlotConflict as exc:
+        raise HTTPException(status_code=409,detail=str(exc)) from None
+    except (ValueError,TypeError):
+        raise HTTPException(status_code=409,detail="存档正在使用、版本不一致或含不可复制的权威证据。请使用完整数据库备份。") from None
 
 
 @app.get("/api/sessions/{session_id}/appearances/{character_id}")

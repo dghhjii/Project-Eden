@@ -5,25 +5,26 @@ type PlayerVisibleEventsProjection = ReturnType<typeof projectPlayerVisibleEvent
 
 interface WorldEventTimelineProps {
   projection: PlayerVisibleEventsProjection;
+  all?:boolean;
 }
 
-export function WorldEventTimeline({ projection }: WorldEventTimelineProps) {
+export function WorldEventTimeline({ projection, all=false }: WorldEventTimelineProps) {
   const { count, recent } = projection;
 
   return (
-    <section className="world-event-timeline" aria-label="玩家已知事件时间线" aria-live="polite">
+    <section className="world-event-timeline" aria-label={all?"全部事件时间线":"玩家已知事件时间线"} aria-live="polite">
       <header className="world-event-timeline__header">
         <div>
           <span className="world-event-timeline__eyebrow">WORLD RECORD</span>
-          <h2>已知事件</h2>
+          <h2>{all?"全部事件":"已知事件"}</h2>
         </div>
-        <span className="world-event-timeline__count" aria-label={`共 ${count} 条已知事件`}>
+        <span className="world-event-timeline__count" aria-label={`共 ${count} 条${all?"全部":"已知"}事件`}>
           {count}
         </span>
       </header>
 
       {recent.length === 0 ? (
-        <p className="world-event-timeline__empty">目前没有可回顾的已知事件</p>
+        <p className="world-event-timeline__empty">目前没有可回顾的事件</p>
       ) : (
         <ol className="world-event-timeline__list">
           {recent.map(({ event, causes }) => (
@@ -45,7 +46,7 @@ export function WorldEventTimeline({ projection }: WorldEventTimelineProps) {
 
       {count > recent.length && (
         <p className="world-event-timeline__footnote">
-          显示最近 {recent.length} 条，共 {count} 条已知事件
+          显示最近 {recent.length} 条，共 {count} 条{all?"事件":"已知事件"}
         </p>
       )}
     </section>

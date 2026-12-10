@@ -1,4 +1,3 @@
-@import url('https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Manrope:wght@400;500;600;700;800&family=Noto+Serif+SC:wght@400;500;600;700&display=swap');
 
 :root {
   font-family: Manrope, 'Noto Sans SC', 'Microsoft YaHei', sans-serif;
@@ -1774,3 +1773,320 @@ a { color: inherit; text-decoration: none; }
 .portrait-gallery-item img { display:block; width:100%; height:116px; object-fit:contain; background:#0a0d1b; }
 .portrait-gallery-item span { display:block; font-size:10px; line-height:1.3; overflow-wrap:anywhere; }
 @media(max-width:520px) { .portrait-gallery {grid-template-columns:repeat(3,minmax(0,1fr));max-height:320px;} }
+
+/* UI2 local light-first surfaces; scene art retains its lighting. */
+:root{--ui-bg:#f5f7fa;--ui-surface:#fff;--ui-ink:#263447;--ui-muted:#53677e;--ui-border:#d6dfeb;--ui-accent:#426b99;--ui-font:16px;--ui-zoom:1}
+:root[data-eden-theme="dark"]{--ui-bg:#111925;--ui-surface:#202c3e;--ui-ink:#f0f4fa;--ui-muted:#b1c2d6;--ui-border:#43536b;--ui-accent:#a3c5f2;color-scheme:dark}
+body{zoom:var(--ui-zoom)}
+:root[data-eden-theme="light"]{color-scheme:light;--ink:var(--ui-ink);--muted:var(--ui-muted);--faint:var(--ui-muted);--line:var(--ui-border);--gold:var(--ui-accent);--violet:var(--ui-accent);color:var(--ui-ink);background:var(--ui-bg)}
+:root[data-eden-theme="light"] body{background:var(--ui-bg)}
+.eden-main-menu,.eden-game,.settings-page{font-size:var(--ui-font);color:var(--ui-ink);background:var(--ui-bg)}
+.eden-main-menu{padding:0 clamp(20px,6vw,100px)}.eden-main-menu .site-header{height:66px;border-color:var(--ui-border)}
+.menu-layout{display:grid;grid-template-columns:minmax(230px,1fr) minmax(0,1fr);gap:32px;align-items:center;max-width:1100px;margin:auto;min-height:480px}
+.menu-copy h1{font-size:clamp(48px,8vw,100px);font-family:var(--serif);margin:12px 0;letter-spacing:.13em}.menu-copy>p{color:var(--ui-muted)}
+.main-menu-buttons{display:grid;gap:10px;max-width:360px;margin:28px 0}
+.ui-menu-action,.ui-game-nav button,.ui-panel-tools button,.ui-display-settings select{border:1px solid var(--ui-border);background:var(--ui-surface);color:var(--ui-ink);border-radius:8px;padding:12px 15px;cursor:pointer;text-align:left;font-size:inherit}
+.ui-menu-action:hover:not(:disabled),.ui-game-nav button:hover,.ui-panel-tools button:hover{border-color:var(--ui-accent);color:var(--ui-accent)}
+.menu-art img{max-height:520px;width:100%;object-fit:contain}.eden-main-menu .saved-card{background:var(--ui-surface);border-color:var(--ui-border)}
+.eden-main-menu :is(.saved-card-copy strong,.saved-card-copy span,.saved-card-copy small,.saved-continue,.saved-delete,.button-quiet,.saved-section-heading h2,.landing-footer){color:var(--ui-ink)}
+.eden-main-menu .saved-section{margin:0 auto 30px;max-width:1100px}
+.eden-game{padding:8px;justify-content:flex-start}
+.eden-game.theme-campus{--ui-accent:#497d70}.eden-game.theme-cultivation{--ui-accent:#587e88}.eden-game.theme-eastern_ancient{--ui-accent:#9c7440}.eden-game.theme-scifi{--ui-accent:#557ab1}
+.eden-game .game-shell{display:grid;grid-template-columns:124px minmax(0,1fr) minmax(250px,320px);grid-template-rows:auto minmax(250px,1fr) auto;grid-template-areas:"header header header" "nav scene side" "nav dialogue side";gap:8px;width:100%;max-width:1760px;min-height:calc(100vh - 44px);aspect-ratio:auto;overflow:visible;background:var(--ui-bg);border:0;box-shadow:none}
+.eden-game .game-shell.ui-nav-collapsed{grid-template-columns:46px minmax(0,1fr) minmax(250px,320px)}
+.eden-game .game-shell.ui-layout-management{grid-template-columns:124px minmax(0,1fr) minmax(320px,40%)}
+.eden-game .game-shell.ui-layout-management.ui-nav-collapsed{grid-template-columns:46px minmax(0,1fr) minmax(320px,40%)}
+.eden-game .game-shell.ui-panel-closed{grid-template-columns:124px minmax(0,1fr);grid-template-areas:"header header" "nav scene" "nav dialogue"}
+.eden-game .game-shell.ui-panel-closed.ui-nav-collapsed{grid-template-columns:46px minmax(0,1fr)}
+.eden-game .game-shell.ui-layout-immersive{grid-template-columns:48px minmax(0,1fr);grid-template-areas:"header header" "nav scene" "nav dialogue"}
+.eden-game .ui-layout-immersive .world-state-note{position:absolute;z-index:8;right:0;top:74px;bottom:0;width:min(360px,80vw);height:auto;box-shadow:0 8px 40px #0004}
+.eden-game .ui-layout-immersive .ui-game-nav button{font-size:0}.eden-game .ui-layout-immersive .ui-game-nav button::first-letter{font-size:18px}
+.eden-game .game-topbar{grid-area:header;position:relative;inset:auto;height:auto;min-height:58px;padding:8px 12px;background:var(--ui-surface);border:1px solid var(--ui-border);border-radius:8px;display:flex;flex-wrap:wrap;gap:12px;justify-content:space-between;align-items:center;color:var(--ui-ink)}
+.eden-game :is(.game-world-label strong,.game-brand strong){color:var(--ui-ink);font-size:14px}.eden-game :is(.game-world-label span,.game-brand small,.game-status){color:var(--ui-muted);font-size:11px;letter-spacing:0}
+.ui-top-metrics{display:flex;flex-wrap:wrap;gap:10px;color:var(--ui-ink);font-size:.85em}
+.ui-game-nav{grid-area:nav;display:flex;flex-direction:column;gap:7px;padding:6px;background:var(--ui-surface);border:1px solid var(--ui-border);border-radius:8px;align-self:stretch}.ui-game-nav button{white-space:nowrap;padding:10px 7px;font-size:.82em}
+.ui-scene{grid-area:scene;position:relative;min-height:300px;background:#222b42;border-radius:8px;overflow:hidden;isolation:isolate}.eden-game .ui-scene .scene-stage{inset:0}.eden-game .ui-scene .scene-caption{top:12px;left:14px;color:#fff}
+.eden-game .world-state-note{grid-area:side;position:relative;inset:auto;width:auto;max-height:calc(100vh - 92px);min-width:0;overflow:auto;background:var(--ui-surface);color:var(--ui-ink);padding:12px;border:1px solid var(--ui-border);border-radius:8px;align-self:start}.eden-game .world-state-note[hidden]{display:none}
+.eden-game .ui-panel-wide .world-state-note{position:absolute;inset:65px 0 0;max-height:none;width:auto;z-index:10;box-shadow:0 12px 40px #0004}
+.ui-panel-tools{display:flex;gap:6px;align-items:center;border-bottom:1px solid var(--ui-border);padding-bottom:8px;margin-bottom:10px}.ui-panel-tools b{flex:1}.ui-panel-tools button{padding:5px 8px}
+.eden-game .dialogue-panel{grid-area:dialogue;position:relative;inset:auto;min-height:220px;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,.9fr);gap:14px;padding:16px;background:var(--ui-surface);color:var(--ui-ink);border:1px solid var(--ui-border);border-radius:8px;box-shadow:none;backdrop-filter:none}
+.eden-game :is(.narration-text,.character-dialogue){font-size:var(--ui-font);color:var(--ui-ink);line-height:1.65}.eden-game :is(.speaker-line strong,.narration-label,.choice-heading span){color:var(--ui-accent)}
+.eden-game :is(.choice-button,.free-action-form input,.director-style select,.free-action-form button){background:var(--ui-surface);border-color:var(--ui-border);color:var(--ui-ink);font-size:.85em}
+.eden-game :is(.button-quiet,.director-preference,.director-style,.speaker-line span,.choice-heading small,.runtime-disclaimer){color:var(--ui-muted)}.eden-game .game-bottomline{display:none}
+.ui-settings-overlay{position:fixed;inset:0;overflow:auto;background:var(--ui-bg);z-index:80}
+.ui-display-settings{grid-column:1/-1;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.ui-display-settings h2,.ui-display-settings p{grid-column:1/-1;margin:6px 0}.ui-display-settings label{display:flex;gap:10px;align-items:center;justify-content:space-between;color:var(--ui-ink)}.ui-display-settings select{padding:6px;max-width:70%}
+:root[data-eden-theme="light"] :is(.setup-page,.settings-page,.preview-page,.landing-page){background:var(--ui-bg);color:var(--ui-ink)}
+:root[data-eden-theme="light"] :is(.setup-card,.settings-card,.review-card,.preview-card,.saved-card){background:var(--ui-surface);color:var(--ui-ink);border-color:var(--ui-border);box-shadow:none}
+:root[data-eden-theme="light"] :is(.settings-page,.setup-page,.preview-page) :is(h1,h2,h3,p,small,span,label,strong,em,.button-quiet,.back-link,.source-tabs button){color:var(--ui-ink)}
+:root[data-eden-theme="light"] :is(.settings-page,.setup-page,.preview-page) :is(input,select,textarea,.upload-zone){background:var(--ui-surface);color:var(--ui-ink);border-color:var(--ui-border)}
+:root[data-eden-theme="light"] .button-primary{background:var(--ui-accent);color:white;border-color:var(--ui-accent)}
+:root[data-eden-transitions="false"] .scene-stage *{animation:none!important;transition:none!important}
+@media(max-width:900px){.eden-game .game-shell,.eden-game .game-shell.ui-nav-collapsed,.eden-game .game-shell.ui-layout-management{grid-template-columns:56px minmax(0,1fr);grid-template-areas:"header header" "nav scene" "nav dialogue" "side side";grid-template-rows:auto minmax(250px,1fr) auto auto}.eden-game .world-state-note{max-height:none}.eden-game .dialogue-panel{grid-template-columns:1fr}.ui-game-nav button{overflow:hidden}.eden-game .ui-layout-immersive .world-state-note{position:relative;inset:auto;width:auto}.menu-layout{min-height:350px}}
+@media(max-width:540px){.menu-layout{grid-template-columns:1fr}.menu-art{display:none}.ui-display-settings{grid-template-columns:1fr}.eden-game .ui-scene{min-height:220px}}
+
+/* UI02 shared information projection styles */
+.ui-game-nav button[aria-pressed="true"]{border-color:var(--ui-accent);box-shadow:inset 3px 0 var(--ui-accent);color:var(--ui-accent);font-weight:600}
+.ui-game-nav{min-width:0;overflow:auto}.ui-info-content{font-size:.82em;line-height:1.65;overflow-wrap:anywhere}.ui-info-content h3{font-size:1em;color:var(--ui-accent);margin:12px 0 6px}.ui-rows{margin:8px 0;display:grid;gap:6px}.ui-rows>div{display:flex;justify-content:space-between;gap:10px;border-bottom:1px solid var(--ui-border);padding-bottom:5px}.ui-rows dt{color:var(--ui-muted);min-width:48px}.ui-rows dd{margin:0;text-align:right;white-space:pre-wrap;overflow-wrap:anywhere;min-width:0}.ui-info-card{border:1px solid var(--ui-border);border-radius:6px;padding:9px;margin:6px 0;overflow-wrap:anywhere}.ui-info-card summary{cursor:pointer;font-weight:600}.ui-muted{color:var(--ui-muted)}.ui-dynamic{margin:12px 0;border-top:1px solid var(--ui-border);padding-top:8px}.ui-dynamic>button{border:1px solid var(--ui-border);border-radius:6px;padding:7px;background:var(--ui-surface);color:var(--ui-ink);cursor:pointer;width:100%}.ui-dynamic>small{display:block;color:var(--ui-muted);margin-top:6px}.eden-game :is(.world-state-location,.world-state-metrics,.world-state-relationship,.world-task-row,.world-task-list,.world-source-index,.inventory-panel,.world-event-timeline){background:var(--ui-surface);color:var(--ui-ink);border-color:var(--ui-border)}.eden-game :is(.world-state-location,.world-state-metrics,.world-state-relationship,.world-task-row,.world-task-list,.world-source-index,.inventory-panel,.world-event-timeline) :is(b,p,small,span,strong,h2,h3,time,em){color:var(--ui-ink)}.eden-game .world-progress-track{background:var(--ui-border)}.eden-game .world-progress-track i{background:var(--ui-accent)}
+
+/* UI03/04: actual interaction entrypoints, bounded map and receipt. */
+.ui-playable,.ui-network{font-size:.85em;line-height:1.6;color:var(--ui-ink);margin-top:12px;border-top:1px solid var(--ui-border);padding-top:10px}
+.ui-playable button,.ui-network button,.ui-map button,.ui-playable input,.ui-playable select,.ui-network select{font:inherit;color:var(--ui-ink);background:var(--ui-surface);border:1px solid var(--ui-border);border-radius:5px;padding:7px;max-width:100%;cursor:pointer}
+.ui-playable button:not(:disabled):hover,.ui-map-node.current button{border-color:var(--ui-accent);color:var(--ui-accent)}
+.ui-playable label,.ui-network label{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:6px 0}.ui-playable fieldset{border:1px solid var(--ui-border);max-height:150px;overflow:auto}
+.ui-action-entry,.ui-map-travel{display:block;width:100%;text-align:left;margin:4px 0;overflow-wrap:anywhere}
+.ui-action-line{display:flex;gap:5px;align-items:center;flex-wrap:wrap}.ui-action-line input{width:90px}
+.ui-map-toolbar{display:flex;flex-wrap:wrap;gap:5px}.ui-map-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(100px,1fr));gap:8px;margin:12px 0}
+.ui-map-node{display:grid;align-content:start;gap:4px;border:1px solid var(--ui-border);background:var(--ui-bg);border-radius:6px;padding:5px}.ui-map-node.current{border:2px solid var(--ui-accent)}.ui-map-node small{display:block;color:var(--ui-muted)}
+.ui-network-center{margin:10px auto;text-align:center;border:2px solid var(--ui-accent);border-radius:8px;padding:10px;font-weight:bold}.ui-network-edges{display:grid;grid-template-columns:repeat(auto-fit,minmax(100px,1fr));gap:12px}.ui-network-edges button{position:relative;display:grid;gap:4px}.ui-network-edges small{color:var(--ui-muted)}.ui-network-edges button::before{content:"";height:9px;width:1px;background:var(--ui-accent);position:absolute;top:-10px;left:50%}
+.ui-turn-receipt{border:1px solid var(--ui-border);border-radius:6px;padding:8px;margin-bottom:10px;color:var(--ui-ink);font-size:.82em;max-height:250px;overflow:auto}.ui-turn-receipt summary{cursor:pointer;color:var(--ui-accent);font-weight:bold}
+
+/* UI05/06: player-visible history, interactions and local save controls. */
+.ui-story-tools,.ui-save-controls,.ui-genre-presets{font-size:.85em;color:var(--ui-ink);line-height:1.65;overflow-wrap:anywhere;min-width:0}
+.ui-story-tools label,.ui-save-controls label{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:6px 0}
+.ui-story-buttons{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:7px 0}
+.ui-story-buttons button,.ui-story-tools button,.ui-story-tools input,.ui-story-tools select,.ui-save-controls input,.saved-section>label input{font:inherit;color:var(--ui-ink);background:var(--ui-surface);border:1px solid var(--ui-border);border-radius:6px;padding:7px;max-width:100%}
+.ui-story-buttons button[aria-pressed="true"]{color:var(--ui-accent);border-color:var(--ui-accent)}
+.ui-story-tools small,.ui-save-controls small,.ui-genre-presets small{display:block;color:var(--ui-muted)}
+.ui-contact-notice{display:block;color:var(--ui-accent);background:var(--ui-surface);border:1px solid var(--ui-accent);border-radius:6px;padding:8px;margin:6px 0;font:inherit;text-align:left;width:100%}
+.ui-scene-toggle{position:absolute;z-index:12;right:10px;top:10px;background:#172135dc;color:white;border:1px solid #ffffff60;border-radius:6px;padding:7px;font-size:12px;cursor:pointer}
+.eden-game.ui-hide-interface .game-shell{grid-template-columns:minmax(0,1fr);grid-template-areas:"scene";grid-template-rows:minmax(70vh,1fr)}
+.eden-game.ui-hide-interface :is(.game-topbar,.ui-game-nav,.world-state-note,.dialogue-panel){display:none!important}
+.ui-portrait-select{pointer-events:auto;cursor:pointer}
+.ui-save-controls{margin-top:8px;flex-basis:100%;width:100%}.saved-card{flex-wrap:wrap}.ui-genre-presets{margin:10px 0;border-bottom:1px solid var(--ui-border);padding-bottom:8px}
+
+.ui-scene-controls{position:absolute;z-index:12;right:10px;top:10px;display:flex;flex-wrap:wrap;gap:6px;max-width:70%;justify-content:flex-end}.ui-scene-controls button{background:#172135dc;color:white;border:1px solid #ffffff60;border-radius:6px;padding:7px;font-size:12px;cursor:pointer}.ui-scene-controls button[aria-pressed=true]{background:#304e8a}.ui-empty-presence{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);color:white;padding:10px;background:#172135bf;border-radius:5px}
+
+/* Central workspace: one authority-backed panel, not a second copy of the state. */
+.ui-workspace-nav .ui-nav-group{display:flex;flex-direction:column;gap:4px}
+.ui-workspace-nav .ui-nav-primary{display:flex;align-items:center;gap:8px;min-height:38px}
+.ui-nav-primary>span:first-child{font-size:1.2em;min-width:18px;text-align:center}
+.ui-nav-secondary{display:grid;gap:4px;padding-left:9px;border-left:2px solid var(--ui-border)}
+.ui-nav-secondary button{font-size:.76em;padding:6px!important}
+.eden-game .game-shell.ui-workspace-active{grid-template-columns:124px minmax(0,1fr) minmax(210px,260px);grid-template-rows:auto minmax(300px,1fr) auto;grid-template-areas:"header header header" "nav workspace rail" "nav dialogue rail";align-items:start}
+.eden-game .game-shell.ui-workspace-active.ui-nav-collapsed{grid-template-columns:46px minmax(0,1fr) minmax(210px,260px)}
+.eden-game .ui-workspace-active .ui-scene{display:none}
+.eden-game .ui-workspace-active .world-state-note{grid-area:workspace;position:relative;inset:auto;width:auto;max-height:none;min-width:0;min-height:330px;align-self:stretch;padding:18px;font-size:1.04em}
+.eden-game .ui-workspace-active.ui-panel-wide .world-state-note{position:relative;inset:auto;grid-column:2/-1;z-index:2;box-shadow:none}
+.eden-game .ui-workspace-active.ui-panel-wide .ui-workspace-rail{display:none}
+.ui-workspace-rail{grid-area:rail;min-width:0;overflow-wrap:anywhere;align-self:stretch;background:var(--ui-surface);border:1px solid var(--ui-border);border-radius:8px;padding:12px;color:var(--ui-ink);font-size:.82em}
+.ui-workspace-rail button{display:block;width:100%;margin:5px 0;text-align:left;font:inherit;color:var(--ui-ink);background:var(--ui-surface);border:1px solid var(--ui-border);padding:8px;border-radius:5px;cursor:pointer}
+.ui-workspace-rail h3{font-size:1em;margin:14px 0 4px}
+.eden-game .ui-workspace-active .ui-info-content,.eden-game .ui-workspace-active .ui-playable,.eden-game .ui-workspace-active .ui-story-tools{font-size:.92em}
+.eden-game .ui-workspace-active .ui-map-grid{grid-template-columns:repeat(auto-fit,minmax(145px,1fr))}
+.eden-game .ui-workspace-active .dialogue-panel{min-height:180px}
+@media(max-width:900px){.eden-game .game-shell.ui-workspace-active,.eden-game .game-shell.ui-workspace-active.ui-nav-collapsed{grid-template-columns:72px minmax(0,1fr);grid-template-areas:"header header" "nav workspace" "nav dialogue" "rail rail";grid-template-rows:auto minmax(260px,1fr) auto auto}.eden-game .ui-workspace-active .world-state-note{padding:9px}.ui-nav-secondary{padding-left:2px}.ui-workspace-nav .ui-nav-primary{gap:3px;padding:6px}.ui-workspace-active .dialogue-panel{grid-template-columns:1fr}.ui-workspace-rail{max-height:220px;overflow:auto}}
+
+/* UI2 final responsive shell: one presentation, same authoritative consumers. */
+.eden-game{--eden-radius:12px;--eden-gap:10px;--eden-soft:color-mix(in srgb,var(--ui-surface) 88%,var(--ui-bg));--eden-accent-soft:color-mix(in srgb,var(--ui-accent) 12%,var(--ui-surface));container:eden / inline-size;width:100%;min-width:0;padding:var(--eden-gap)}
+:root[data-eden-theme="light"] .eden-game.theme-campus{--ui-accent:#327263}
+:root[data-eden-theme="light"] .eden-game.theme-cultivation{--ui-accent:#396d78}
+:root[data-eden-theme="light"] .eden-game.theme-eastern_ancient{--ui-accent:#805a2b}
+:root[data-eden-theme="light"] .eden-game.theme-scifi{--ui-accent:#3a65a1}
+:root[data-eden-theme="dark"] .eden-game.theme-campus{--ui-accent:#8ed9c3}
+:root[data-eden-theme="dark"] .eden-game.theme-cultivation{--ui-accent:#97d3de}
+:root[data-eden-theme="dark"] .eden-game.theme-eastern_ancient{--ui-accent:#e2bf83}
+:root[data-eden-theme="dark"] .eden-game.theme-scifi{--ui-accent:#aac9fc}
+.eden-game .game-shell,.eden-game .game-shell.ui-nav-collapsed,.eden-game .game-shell.ui-layout-management,.eden-game .game-shell.ui-layout-management.ui-nav-collapsed,.eden-game .game-shell.ui-panel-closed,.eden-game .game-shell.ui-panel-closed.ui-nav-collapsed,.eden-game .game-shell.ui-layout-immersive,.eden-game .game-shell.ui-workspace-active,.eden-game .game-shell.ui-workspace-active.ui-nav-collapsed{
+ display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto auto auto auto;grid-template-areas:"header" "nav" "scene" "dialogue" "side";gap:var(--eden-gap);align-items:start;min-height:0;height:auto;min-width:0;width:100%;overflow:visible
+}
+.eden-game .game-shell.ui-panel-closed,.eden-game .game-shell.ui-panel-closed.ui-nav-collapsed{grid-template-rows:auto auto auto auto;grid-template-areas:"header" "nav" "scene" "dialogue"}
+.eden-game .game-shell.ui-workspace-active,.eden-game .game-shell.ui-workspace-active.ui-nav-collapsed{grid-template-rows:auto auto auto auto auto;grid-template-areas:"header" "nav" "workspace" "dialogue" "rail"}
+.eden-game .game-shell>*{min-width:0}
+.eden-game :is(.game-topbar,.ui-game-nav,.world-state-note,.dialogue-panel,.ui-workspace-rail){border-radius:var(--eden-radius);box-shadow:0 2px 10px #1723370a;min-width:0;backdrop-filter:none}
+.eden-game .game-topbar{display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px 12px;padding:10px 12px;align-items:center;min-height:0;z-index:6}
+.eden-game .game-brand{display:flex;align-items:center;gap:7px;padding:0;min-width:0}
+.eden-game .game-brand .brand-symbol{width:34px;height:34px;font-size:20px;border-radius:8px}
+.eden-game .game-brand strong{font-size:.76em;font-weight:700;white-space:nowrap}
+.eden-game .game-brand small{display:block;margin-top:3px;font-size:.66em}
+.eden-game .game-world-label{display:flex;align-items:flex-start;text-align:left;min-width:0;gap:3px}
+.eden-game .game-world-label strong{font-size:1em;font-family:inherit;font-weight:700;overflow-wrap:anywhere}
+.eden-game .game-world-label span{font:inherit;font-size:.76em;overflow-wrap:anywhere}
+.eden-game .ui-top-metrics{grid-column:1/-1;gap:6px;align-items:center;min-width:0}
+.eden-game .ui-top-metrics>span,.eden-game .ui-top-metrics>.world-clock{font-size:.86em;border:1px solid var(--ui-border);background:var(--eden-soft);padding:5px 8px;border-radius:7px;min-width:0;overflow-wrap:anywhere}
+.eden-game .ui-top-actions{grid-column:1/-1;display:flex;align-items:center;flex-wrap:wrap;gap:6px;min-width:0}
+.eden-game .ui-top-actions .game-status{display:flex;align-items:center;gap:6px;margin-left:auto;white-space:normal;font:inherit;font-size:.73em;line-height:1.4}
+.eden-game .ui-mode-indicator{font-size:.73em;padding:5px 8px;background:var(--eden-accent-soft);border-radius:6px;border:1px solid var(--ui-border);color:var(--ui-ink)}
+.eden-game .ui-sequence-status{grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;padding:8px 10px;background:var(--eden-accent-soft);border:1px solid var(--ui-accent);border-radius:8px;font-size:.86em}
+.eden-game .ui-workspace-nav{position:sticky;top:0;z-index:7;display:flex;flex-direction:row;align-items:stretch;gap:5px;padding:6px;overflow-x:auto;overflow-y:hidden;max-width:100%;scrollbar-width:thin;scrollbar-color:var(--ui-border) transparent;overscroll-behavior-x:contain}
+.eden-game .ui-workspace-nav>.ui-nav-group{flex:none;display:flex;flex-direction:column;gap:4px;min-width:0}
+.eden-game .ui-workspace-nav>button,.eden-game .ui-workspace-nav .ui-nav-primary{flex:none;min-height:40px;display:flex;align-items:center;justify-content:center;gap:5px;padding:8px;font-size:.8em;white-space:nowrap}
+.eden-game .ui-workspace-nav .ui-nav-primary>span{font-family:inherit;letter-spacing:0;color:inherit}
+.eden-game .ui-workspace-nav .ui-nav-primary>span:first-child{font-size:1.1em;min-width:16px}
+.eden-game .ui-workspace-nav .ui-nav-secondary{display:flex;gap:4px;padding:0;border:0}
+.eden-game .ui-workspace-nav .ui-nav-secondary button{font-size:.75em;min-height:32px;padding:5px 8px!important;white-space:nowrap}
+.eden-game .ui-workspace-nav button[aria-pressed="true"]{background:var(--eden-accent-soft);box-shadow:inset 0 -2px var(--ui-accent);color:var(--ui-ink);border-color:var(--ui-accent)}
+.eden-game .ui-workspace-nav button[aria-current="page"]{font-weight:750}
+.eden-game .ui-layout-immersive .ui-game-nav button{font-size:.8em}
+.eden-game .ui-layout-immersive .ui-game-nav button::first-letter{font-size:inherit}
+.eden-game .ui-scene{min-height:0;aspect-ratio:16/9;border-radius:var(--eden-radius);background:#202d43;align-self:stretch;overflow:hidden}
+.eden-game .game-vignette{background:linear-gradient(180deg,#0a122455,transparent 20%,transparent 70%,#0a122437)}
+.eden-game .scene-caption{font-size:.72em;letter-spacing:0;gap:6px;max-width:44%;align-items:flex-start;overflow-wrap:anywhere}
+.eden-game .scene-caption strong{color:white;font-weight:650;line-height:1.4}
+.eden-game .scene-caption i{flex:0 0 12px;margin-top:8px}
+.eden-game .scene-location-label{top:auto;bottom:12px;right:12px;gap:3px;max-width:40%;opacity:1;background:#152035ba;border-radius:6px;padding:5px 8px;text-align:right;overflow-wrap:anywhere}
+.eden-game .scene-location-label span{font-size:10px;color:#d6e0ee}
+.eden-game .scene-location-label strong{font-size:13px;color:white}
+.eden-game .ui-scene-controls{top:10px;right:10px;max-width:54%;gap:4px}
+.eden-game .ui-scene-controls button{font-size:.72em;min-height:32px;padding:5px 8px}
+.eden-game .scene-character-name{max-width:100%;white-space:normal;overflow-wrap:anywhere;text-align:center;font-size:.8em}
+.eden-game .world-state-note,.eden-game .ui-layout-immersive .world-state-note,.eden-game .ui-panel-wide .world-state-note,.eden-game .ui-workspace-active .world-state-note,.eden-game .ui-workspace-active.ui-panel-wide .world-state-note{position:relative;inset:auto;width:auto;max-width:none;max-height:none;min-height:0;grid-column:auto;align-self:stretch;overflow:visible;padding:0 14px 14px;color:var(--ui-ink);font-size:1em;box-shadow:none;scroll-margin-top:110px}
+.eden-game .world-state-note[hidden]{display:none}
+.eden-game .ui-workspace-active .world-state-note{grid-area:workspace}
+.eden-game .ui-panel-tools{position:sticky;top:0;z-index:3;display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:0 -14px 10px;padding:10px 14px;background:var(--ui-surface);border-radius:var(--eden-radius) var(--eden-radius) 0 0;border-bottom:1px solid var(--ui-border)}
+.eden-game .ui-panel-tools b{font-size:1em;flex:1 1 100px;font-weight:720}
+.eden-game .ui-panel-tools button{min-height:34px;font-size:.82em;padding:5px 9px;white-space:nowrap}
+.eden-game .ui-panel-shortcuts{flex:1 0 100%;display:flex;gap:5px;flex-wrap:wrap}
+.eden-game .ui-panel-shortcuts button{background:var(--eden-soft);flex:1;min-width:max-content;text-align:center}
+.eden-game .ui-panel-shortcuts button:first-child{background:var(--eden-accent-soft);border-color:var(--ui-accent)}
+.eden-game .ui-panel-section{scroll-margin-top:110px;min-width:0}
+.eden-game .ui-panel-section:focus{outline:none}
+.eden-game .world-state-location{padding:9px 10px;border-radius:8px;background:var(--eden-soft);border:1px solid var(--ui-border)}
+.eden-game .world-state-metrics{grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:8px 0 12px}
+.eden-game .world-state-metrics>div{padding:8px;border:1px solid var(--ui-border);border-radius:7px;background:var(--eden-soft);min-width:0;overflow-wrap:anywhere}
+.eden-game :is(.world-state-location,.world-state-metrics,.world-state-relationship) small{font:inherit;font-size:.73em;color:var(--ui-muted);letter-spacing:0}
+.eden-game :is(.world-state-location,.world-state-metrics,.world-state-relationship) b{font:inherit;font-size:.91em;font-weight:650;overflow-wrap:anywhere}
+.eden-game .world-state-note :is(p,span,strong){font-family:inherit;letter-spacing:0;color:var(--ui-ink)}
+.eden-game .world-state-note p{font-size:.87em;line-height:1.6}
+.eden-game .world-state-note strong{font-size:1em;margin:0;font-weight:650}
+.eden-game .world-state-note span{font-size:inherit}
+.eden-game .world-state-note :is(.ui-info-content,.ui-playable,.ui-story-tools,.ui-save-controls,.ui-network){font-size:.94em;line-height:1.55;min-width:0}
+.eden-game .world-state-note :is(h3,h4){font-family:inherit;line-height:1.4;font-size:1em;letter-spacing:0;color:var(--ui-ink);margin:14px 0 7px}
+.eden-game .world-state-note h3{border-bottom:1px solid var(--ui-border);padding-bottom:7px}
+.eden-game .world-state-note h4{font-size:.94em}
+.eden-game .ui-info-card{padding:12px;border-radius:9px;background:var(--eden-soft);border:1px solid var(--ui-border);margin:8px 0;min-width:0}
+.eden-game .ui-info-card summary{font-size:.95em;line-height:1.45;overflow-wrap:anywhere;padding:3px 0;color:var(--ui-ink)}
+.eden-game .ui-info-card[open] summary{margin-bottom:7px}
+.eden-game .ui-rows{gap:0}
+.eden-game .ui-rows>div{display:grid;grid-template-columns:minmax(75px,.9fr) minmax(0,1.4fr);gap:10px;padding:8px 0;align-items:start}
+.eden-game .ui-rows dt{font-size:.86em;overflow-wrap:anywhere;color:var(--ui-muted)}
+.eden-game .ui-rows dd{font-size:.91em;text-align:left;min-width:0;line-height:1.5}
+.eden-game .ui-rows>div:last-child{border-bottom:0}
+.eden-game .ui-group-search{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:10px 0}
+.eden-game .ui-group-search input{flex:1;min-width:100px}
+.eden-game :is(.world-state-note,.ui-workspace-rail,.player-actions,.ui-story-buttons,.ui-sequence-status,.ui-top-actions) :is(button,input,select,textarea):not(.ui-portrait-select){font-family:inherit;font-size:.88em;color:var(--ui-ink);background:var(--ui-surface);border:1px solid var(--ui-border);border-radius:7px;min-height:36px;padding:7px 9px;max-width:100%}
+.eden-game :is(.world-state-note,.ui-workspace-rail,.player-actions) :is(input,select,textarea){min-width:0}
+.eden-game :is(.world-state-note,.ui-workspace-rail,.player-actions) input[type=checkbox]{min-height:0;min-width:16px;accent-color:var(--ui-accent)}
+.eden-game :is(.world-state-note,.ui-workspace-rail,.player-actions,.ui-story-buttons,.ui-top-actions) button:not(:disabled):hover{border-color:var(--ui-accent);background:var(--eden-accent-soft)}
+.eden-game :is(button,select,input,textarea):focus-visible{outline:2px solid var(--ui-accent);outline-offset:2px}
+.eden-game button:disabled{opacity:.5;cursor:not-allowed}
+.eden-game .ui-playable .ui-action-entry{line-height:1.45;padding:9px 10px;text-align:left}
+.eden-game .ui-playable article[aria-label] button:first-of-type{border-color:var(--ui-accent);background:var(--eden-accent-soft)}
+.eden-game .ui-map-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,145px),1fr));gap:10px}
+.eden-game .ui-map-node{border-radius:8px;padding:8px;min-width:0}
+.eden-game .ui-map-node button{overflow-wrap:anywhere}
+.eden-game .ui-network-edges{grid-template-columns:repeat(auto-fit,minmax(min(100%,165px),1fr));gap:8px}
+.eden-game .ui-network-edges>article{margin:0;min-width:0}
+.eden-game .ui-network-edges button{display:inline-flex;max-width:100%;white-space:normal;overflow-wrap:anywhere}
+.eden-game .ui-network-edges button::before{display:none}
+.eden-game .world-state-note table{border-collapse:collapse;width:100%;font-size:.85em;font-variant-numeric:tabular-nums}
+.eden-game .world-state-note :is(td,th){padding:7px 9px;border-bottom:1px solid var(--ui-border);text-align:left;white-space:nowrap}
+.eden-game .world-state-note th{color:var(--ui-muted);font-weight:650;background:var(--eden-soft)}
+.eden-game .world-state-note .world-progress-track{height:7px;border-radius:5px;overflow:hidden}
+.eden-game .ui-workspace-rail{padding:12px;max-height:none;overflow:visible;font-size:.86em}
+.eden-game .ui-workspace-rail h3{color:var(--ui-ink);font-weight:650;font-size:.96em;margin:14px 0 7px}
+.eden-game .ui-workspace-rail p{margin:6px 0;overflow-wrap:anywhere}
+.eden-game .ui-workspace-rail>button:first-child{border-color:var(--ui-accent);background:var(--eden-accent-soft);font-weight:650}
+.eden-game .dialogue-panel,.eden-game .ui-workspace-active .dialogue-panel{grid-template-columns:minmax(0,1fr);gap:12px;padding:14px;min-height:0;min-width:0;align-items:start;overflow:visible}
+.eden-game .dialogue-copy,.eden-game .player-actions{display:block;min-width:0;min-height:0;overflow-wrap:anywhere}
+.eden-game .dialogue-copy{padding:0 0 12px;border-bottom:1px solid var(--ui-border)}
+.eden-game .dialogue-copy :is(.narration-text,.character-dialogue){font-size:1em;line-height:1.75;overflow-wrap:anywhere;margin:8px 0 12px}
+.eden-game .dialogue-copy .character-dialogue{border-left:3px solid var(--ui-accent);padding-left:10px}
+.eden-game .speaker-line{display:flex;align-items:baseline;flex-wrap:wrap;gap:8px}
+.eden-game .speaker-line strong{font-size:1em;font-weight:700;font-family:inherit;color:var(--ui-accent)}
+.eden-game :is(.speaker-line span,.narration-label,.choice-heading small){font:inherit;font-size:.78em;color:var(--ui-muted);letter-spacing:0}
+.eden-game .choice-heading{display:flex;align-items:center;flex-wrap:wrap;gap:6px;justify-content:space-between;margin:5px 0 8px}
+.eden-game .choice-heading span{font:inherit;font-size:.88em;color:var(--ui-ink);font-weight:700}
+.eden-game .ui-action-compose{padding:0 0 8px;background:var(--ui-surface);min-width:0}
+.eden-game .free-action-form{margin:0;align-items:stretch;gap:6px}
+.eden-game .free-action-form input{height:auto;min-height:42px;flex:1;line-height:1.45;padding:8px 10px;cursor:text}
+.eden-game .free-action-form input::placeholder{color:var(--ui-muted)}
+.eden-game .player-actions .free-action-form button{width:auto;min-width:58px;background:var(--ui-accent);color:var(--ui-surface);border-color:var(--ui-accent);font-weight:650}
+.eden-game .player-actions .free-action-form button:not(:disabled):hover{background:var(--ui-accent);color:var(--ui-surface);filter:brightness(.95)}
+.eden-game .ui-action-compose p{font-size:.82em;margin:7px 0 0}
+.eden-game .ui-action-options{display:flex;flex-direction:column;gap:9px;min-height:0;min-width:0}
+.eden-game .ui-action-options .choice-list{gap:6px}
+.eden-game .player-actions .choice-button{grid-template-columns:minmax(0,1fr) auto;gap:8px;min-height:39px;align-items:center;padding:8px 10px;text-align:left;line-height:1.45;overflow-wrap:anywhere}
+.eden-game .player-actions .choice-button:has(.choice-index){grid-template-columns:auto minmax(0,1fr) auto}
+.eden-game .player-actions .choice-button>.choice-index{color:var(--ui-muted)}
+.eden-game .player-actions .choice-button>small{font-size:.76em;color:var(--ui-muted);text-align:right;white-space:normal}
+.eden-game .player-actions .choice-button>span{min-width:0}
+.eden-game .director-style{display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px;align-items:center;font-size:.86em;margin:0}
+.eden-game .director-style small{font-size:.8em;color:var(--ui-muted);line-height:1.45}
+.eden-game .director-preference{display:flex;align-items:flex-start;gap:7px;line-height:1.45;font-size:.8em}
+.eden-game .ui-turn-receipt{max-height:200px;font-size:.83em}
+.eden-game .runtime-disclaimer{max-width:1760px;width:100%;color:var(--ui-muted);font-size:.73em;line-height:1.5;margin:8px 0 0;overflow-wrap:anywhere}
+.eden-game .form-error{color:#a62e37;border-color:#c8868c;background:color-mix(in srgb,#c85d65 12%,var(--ui-surface));padding:8px;border-radius:6px}
+:root[data-eden-theme="dark"] .eden-game .form-error{color:#ffbec4}
+.eden-game.ui-hide-interface .game-shell{grid-template-columns:minmax(0,1fr)!important;grid-template-areas:"scene"!important;grid-template-rows:minmax(0,1fr)!important;min-height:0;height:auto}
+.eden-game.ui-hide-interface .ui-scene{display:block;aspect-ratio:16/9;min-height:min(70vh,480px)}
+.eden-game.ui-hide-interface :is(.ui-workspace-rail,.runtime-disclaimer){display:none!important}
+@container eden (max-width:1019px){
+ .eden-game .ui-panel-tools{position:relative;top:auto}
+ .eden-game .ui-sequence-status{position:fixed;bottom:8px;left:8px;right:8px;z-index:30;box-shadow:0 4px 18px #18233838}
+ .eden-game .game-shell:has(.ui-sequence-status){padding-bottom:72px}
+ .eden-game .ui-workspace-active.ui-panel-wide .ui-workspace-rail{display:none}
+}
+@container eden (min-width:650px) and (max-width:1019px){
+ .eden-game .game-topbar{grid-template-columns:auto minmax(0,1fr) auto}
+ .eden-game .ui-top-actions{grid-column:3;grid-row:1;justify-content:flex-end}
+ .eden-game .dialogue-panel,.eden-game .ui-workspace-active .dialogue-panel{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+ .eden-game .dialogue-copy{border-bottom:0;border-right:1px solid var(--ui-border);padding:0 12px 0 0}
+}
+@container eden (min-width:1020px){
+ .eden-game .game-shell,.eden-game .game-shell.ui-layout-management,.eden-game .game-shell.ui-layout-immersive{--eden-nav:132px;--eden-side:clamp(260px,23%,345px);grid-template-columns:var(--eden-nav) minmax(0,1fr) var(--eden-side);grid-template-rows:auto minmax(0,1.1fr) minmax(0,1fr);grid-template-areas:"header header header" "nav scene side" "nav dialogue side";align-items:stretch}
+ .eden-game .game-shell.ui-layout-management{--eden-side:clamp(300px,30%,450px)}
+ .eden-game .game-shell.ui-nav-collapsed,.eden-game .game-shell.ui-layout-management.ui-nav-collapsed,.eden-game .game-shell.ui-layout-immersive.ui-nav-collapsed{--eden-nav:52px;grid-template-columns:var(--eden-nav) minmax(0,1fr) var(--eden-side)}
+ .eden-game .game-shell.ui-panel-closed,.eden-game .game-shell.ui-panel-closed.ui-nav-collapsed{grid-template-columns:var(--eden-nav) minmax(0,1fr);grid-template-areas:"header header" "nav scene" "nav dialogue"}
+ .eden-game .game-shell.ui-workspace-active,.eden-game .game-shell.ui-workspace-active.ui-nav-collapsed{--eden-side:clamp(210px,19%,270px);grid-template-columns:var(--eden-nav) minmax(0,1fr) var(--eden-side);grid-template-rows:auto minmax(0,1.7fr) minmax(0,1fr);grid-template-areas:"header header header" "nav workspace rail" "nav dialogue rail"}
+ .eden-game .game-shell.ui-workspace-active.ui-panel-wide,.eden-game .game-shell.ui-workspace-active.ui-panel-wide.ui-nav-collapsed{grid-template-columns:var(--eden-nav) minmax(0,1fr);grid-template-areas:"header header" "nav workspace" "nav dialogue"}
+ .eden-game .game-shell.ui-panel-wide:not(.ui-workspace-active){grid-template-columns:var(--eden-nav) minmax(0,1fr);grid-template-areas:"header header" "nav side" "nav dialogue"}
+ .eden-game .ui-panel-wide:not(.ui-workspace-active) .ui-scene{display:none}
+ .eden-game .game-topbar{grid-template-columns:auto minmax(0,1fr) auto;gap:7px 16px;padding:10px 12px}
+ .eden-game .ui-top-actions{grid-row:1;grid-column:3;justify-content:flex-end}
+ .eden-game .ui-top-actions .game-status{margin-left:0}
+ .eden-game .ui-workspace-nav{position:relative;top:auto;flex-direction:column;align-self:stretch;overflow:auto;padding:7px;gap:5px;min-height:0}
+ .eden-game .ui-workspace-nav>button,.eden-game .ui-workspace-nav .ui-nav-primary{justify-content:flex-start;min-height:38px;gap:8px}
+ .eden-game .ui-workspace-nav .ui-nav-secondary{display:grid;gap:4px;padding-left:10px;border-left:2px solid var(--ui-border)}
+ .eden-game .ui-nav-collapsed .ui-workspace-nav .ui-nav-secondary{padding-left:0;border-left:0}
+ .eden-game .ui-nav-collapsed .ui-workspace-nav>button,.eden-game .ui-nav-collapsed .ui-workspace-nav .ui-nav-primary{justify-content:center}
+ .eden-game .ui-workspace-nav button[aria-pressed="true"]{box-shadow:inset 3px 0 var(--ui-accent)}
+ .eden-game .ui-scene{aspect-ratio:auto;height:100%;min-height:0}
+ .eden-game .world-state-note,.eden-game .ui-layout-immersive .world-state-note,.eden-game .ui-panel-wide .world-state-note,.eden-game .ui-workspace-active .world-state-note,.eden-game .ui-workspace-active.ui-panel-wide .world-state-note{min-height:0;height:100%;overflow:auto;overscroll-behavior:contain}
+ .eden-game .ui-workspace-rail{min-height:0;height:100%;overflow:auto;overscroll-behavior:contain}
+ .eden-game .dialogue-panel,.eden-game .ui-workspace-active .dialogue-panel{height:100%;min-height:0;grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:stretch;overflow:hidden;padding:12px}
+ .eden-game .dialogue-copy{overflow:auto;overscroll-behavior:contain;border-bottom:0;border-right:1px solid var(--ui-border);padding:0 12px 0 0}
+ .eden-game .player-actions{display:flex;flex-direction:column;justify-content:flex-start;overflow:hidden}
+ .eden-game .ui-action-compose{flex:0 0 auto;max-height:60%;overflow:auto}
+ .eden-game .ui-action-options{flex:1 1 0;overflow:auto;overscroll-behavior:contain;padding-right:4px}
+ .eden-game :is(.world-state-note,.dialogue-copy,.ui-action-options,.ui-action-compose,.ui-workspace-rail,.ui-workspace-nav){scrollbar-width:thin;scrollbar-color:var(--ui-border) transparent}
+ .eden-game .game-shell{height:max(620px,calc(100dvh / var(--ui-zoom) - 20px));min-height:620px}
+ .eden-game.ui-hide-interface .game-shell{height:calc(100dvh / var(--ui-zoom) - 20px);min-height:0}
+ .eden-game.ui-hide-interface .ui-scene{aspect-ratio:auto;height:100%;min-height:0}
+}
+.eden-main-menu{padding:0 clamp(16px,5vw,80px)}
+.eden-main-menu .menu-layout{gap:clamp(20px,5vw,70px);min-height:clamp(350px,65vh,600px)}
+.eden-main-menu .menu-copy h1{font-size:clamp(46px,7vw,90px);letter-spacing:.1em}
+.eden-main-menu .main-menu-buttons{max-width:400px;gap:9px;margin:22px 0}
+.eden-main-menu .ui-menu-action{min-height:44px;border-radius:10px;font-weight:550;line-height:1.4}
+.eden-main-menu .main-menu-buttons .nav-cta{background:var(--ui-accent);color:var(--ui-surface);border-color:var(--ui-accent);font-weight:700}
+.eden-main-menu .main-menu-buttons .nav-cta:hover{color:var(--ui-surface);filter:brightness(.95)}
+.eden-main-menu .saved-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:12px}
+.eden-main-menu .saved-card{padding:14px;border-radius:12px;gap:8px;min-width:0;align-items:flex-start}
+.eden-main-menu .saved-card-copy{min-width:0;overflow-wrap:anywhere}
+.eden-main-menu .saved-card-copy strong{font-size:1em;font-weight:650;line-height:1.4}
+.eden-main-menu .saved-card-copy :is(span,small){font-size:.79em;line-height:1.5;color:var(--ui-muted)}
+.eden-main-menu .saved-card-actions{display:flex;gap:6px;flex-wrap:wrap}
+.eden-main-menu :is(.saved-continue,.saved-delete,.ui-save-controls button,.ui-save-controls input,.saved-section>label input){min-height:36px;padding:6px 10px;border:1px solid var(--ui-border);border-radius:7px;background:var(--ui-surface);color:var(--ui-ink);font-size:.84em;max-width:100%}
+.eden-main-menu .saved-continue{border-color:var(--ui-accent)}
+.eden-main-menu .saved-section>label{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0;font-size:.88em}
+.eden-main-menu .saved-section>label input{flex:1;min-width:120px}
+.eden-main-menu .site-header{gap:8px}
+.eden-main-menu .site-header>span{font-size:.78em;color:var(--ui-muted)}
+.eden-main-menu .menu-art img{max-height:min(54vh,520px)}
+.settings-page,.setup-page,.preview-page{min-width:0;overflow-wrap:anywhere}
+.settings-page :is(.settings-card,.ui-display-settings),.setup-page :is(.setup-card,.review-card),.preview-page .preview-card{border-radius:12px;min-width:0}
+.ui-display-settings label{min-width:0;flex-wrap:wrap}
+.ui-display-settings select{max-width:100%;min-width:0}
+:root[data-eden-transitions="false"] .eden-game *{animation:none!important;transition:none!important;scroll-behavior:auto!important}
+@media(max-width:540px){.eden-main-menu .menu-layout{min-height:0;padding:28px 0}.eden-main-menu .main-menu-buttons{max-width:none;margin:18px 0}.eden-main-menu .site-header{height:58px}.eden-game{padding:6px;--eden-gap:6px}.eden-game .ui-top-actions .game-status{margin-left:0}.eden-game .game-brand small{display:none}.eden-game .game-topbar{padding:9px}.eden-game .world-state-metrics>div{padding:5px}.eden-game .ui-panel-tools button{min-height:34px}}
+@media(prefers-reduced-motion:reduce){.eden-game *{animation-duration:.01ms!important;transition-duration:.01ms!important;scroll-behavior:auto!important}}

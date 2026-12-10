@@ -92,7 +92,7 @@ def _reviewed_boolean_gate_transition(world, package, action_id, rule):
     return bool(changed) and set(changed).issubset(reviewed_gate_attributes)
 
 
-def _action_options(world, state, scope, *, contest_review=None, include_cohort_promotions: bool):
+def _action_options(world, state, scope, *, contest_review=None, include_cohort_promotions: bool, rule_keys=None, catalogue=False):
     """Build one bounded option pool; F5 promotion admission is explicitly opt-in."""
     if (state.schema_version != CURRENT_WORLD_STATE_SCHEMA_VERSION
             or not state.current_location_id
@@ -134,6 +134,8 @@ def _action_options(world, state, scope, *, contest_review=None, include_cohort_
     from app.services.npl_constraints_scheduling import rule_available as n05_rule_available
     from app.services.npl_environment_task import rule_available
     for key, rule in sorted(package.actions.items()):
+        if rule_keys is not None and key not in rule_keys:
+            continue
         if (not rule_available(world, state, key, state.current_location_id)
                 or not n05_rule_available(world, state, key, state.current_location_id)):
             continue
@@ -307,7 +309,7 @@ def _action_options(world, state, scope, *, contest_review=None, include_cohort_
     if not eligible and withdrawal is None:
         return ()
     bound = _digest({"version": 1, "scope": scope, "world": world.model_dump(mode="json"),
-                     "snapshot": state.model_dump(mode="json")})
+                     "snapshot": state.model_dump(mode="json"), **({"catalogue":1} if catalogue else {})})
     options = tuple(StructuredActionOption(
         selection=StructuredActionSelection(action_id=key, revision=state.turn_index,
             option_id=_digest({"bound": bound, "action_id": key,
@@ -353,17 +355,55 @@ def action_option_groups(world, state, scope, *, contest_review=None):
     return tuple(ordinary), tuple(cohort_promotions)
 
 
+def catalogue_page(world,state,scope,*,page=0,query="",contest_review=None):
+    """Bounded page of reviewed definitions, using the same preflight.
+    Empty windows can still have a next page. No guessed target or outcome.
+    """
+    package=resolve_world_profile(world.world_bible).rule_package
+    if package is None:
+        return (),(),None
+    query=query.strip().casefold()
+    keys=[k for k,r in sorted(package.actions.items()) if not query or query in r.label.casefold() or query in k.casefold()]
+    size=16
+    subset=keys[page*size:(page+1)*size]
+    combined=_action_options(world,state,scope,contest_review=contest_review,include_cohort_promotions=True,
+                             rule_keys=set(subset),catalogue=True)
+    ordinary=tuple(o for o in combined if not is_cohort_promotion_rule(world,o.selection.action_id))
+    promotions=tuple(o for o in combined if is_cohort_promotion_rule(world,o.selection.action_id))
+    return ordinary,promotions,page+1 if (page+1)*size<len(keys) else None
+
+
 def resolve_selection(world, state, selection, scope, *, contest_review=None):
     if selection.revision != state.turn_index:
         return None
+    package = resolve_world_profile(world.world_bible).rule_package
+    if package is None:
+        return None
+    # Determine which snapshot-bound identity namespace was supplied before
+    # probing eligibility. A rejected shortcut must not be probed a second
+    # time as a catalogue action. These candidate hashes grant no authority:
+    # the selected namespace must still produce the exact eligible option.
+    bound = _digest({"version": 1, "scope": scope, "world": world.model_dump(mode="json"),
+                     "snapshot": state.model_dump(mode="json"), "catalogue": 1})
+    targets = [None, *(f"character:{c.id}" for c in world.world_bible.characters),
+               *(f"faction:{f.id}" for f in world.world_bible.factions)]
+    catalogue = any(selection.option_id == _digest({
+        "bound": bound, "action_id": selection.action_id,
+        **({"target": target} if target is not None else {}),
+    }) for target in targets)
+    keys = None
+    if catalogue:
+        from app.services.ure_contest_disengagement import withdrawal_identity
+        withdraw, _ = withdrawal_identity(package)
+        keys = ({k for k, r in package.actions.items() if isinstance(r, DirectedContestActionRule)}
+                if selection.action_id == withdraw else {selection.action_id})
     matches = [o for o in _action_options(
         world, state, scope, contest_review=contest_review,
-        include_cohort_promotions=True,
+        include_cohort_promotions=True, rule_keys=keys, catalogue=catalogue,
     ) if o.selection == selection]
     if len(matches) != 1:
         return None
     selected = matches[0]
-    package = resolve_world_profile(world.world_bible).rule_package
     from app.services.ure_contest_disengagement import withdrawal_identity
     withdrawal_id, _ = withdrawal_identity(package)
     disengage = selection.action_id == withdrawal_id

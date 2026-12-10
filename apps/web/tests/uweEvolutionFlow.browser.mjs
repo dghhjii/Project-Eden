@@ -50,12 +50,20 @@ test("UWE live browser reads authorized saved evolution facts after a real turn"
     const show=async balance=>{
       await page.goto(url);
       await page.getByRole("button",{name:"继续故事"}).click();
-      await page.getByText("世界演化 / 自定义机制 / 金手指",{exact:true}).click();
+      await page.getByRole("button",{name:"世界演化",exact:true}).click();
+      assert.equal(await page.locator(".game-shell").evaluate(el=>el.classList.contains("ui-workspace-active")),true);
       const panel=page.getByRole("region",{name:"世界演化"});
       await panel.getByText("聚合人口：100",{exact:true}).waitFor();
       await panel.getByText("本组织贷款余额："+balance,{exact:true}).waitFor();
+      const credit=page.locator(".ui-info-card").filter({hasText:"信贷与担保"});
+      await credit.getByText("实际余额",{exact:true}).waitFor();
+      await credit.getByText(String(balance),{exact:true}).waitFor();
       assert.equal(await panel.getByText("基本生活物资缺口：50",{exact:true}).count(),1);
       assert.equal(await panel.getByText(/^cash：|^stock：/).count(),0);
+      const history=page.getByRole("region",{name:"经济历史趋势"});
+      await history.getByText("贷款余额："+(balance===12?"0":"12")+" → "+balance,{exact:true}).waitFor();
+      await page.getByRole("region",{name:"技术依赖网络"}).getByText("暂无授权可见的技术项目。").waitFor();
+      assert.equal((await read(path)).world_state.turn_index,balance===12?1:2);
     };
     await show(12);
     // Actual saved HTTP turn on the isolated API. No intercept/mock response.

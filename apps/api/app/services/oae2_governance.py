@@ -658,7 +658,7 @@ def autonomous_candidate(world,previous,state):
     return None
 
 
-def player_choices(world,state):
+def player_choices(world,state,*,limit=3,faction_id=None):
     from app.services.npl3_spawn import project_world
     from app.services.oae2_lifecycle import _player
     from app.services.oae_operations import clock
@@ -668,9 +668,9 @@ def player_choices(world,state):
     world=project_world(world,state)
     actor=_player(world)
     return [Choice(id="oae-command-"+key[-32:]+"-"+vote,label=f"组织治理 表决 {key} {label}",intent="organization")
-        for key,o in motions.items() if key not in closed and actor in responders(o.motion)
+        for key,o in motions.items() if (faction_id is None or o.faction==faction_id) and key not in closed and actor in responders(o.motion)
         and actor not in ballots[key] and clock(state)<o.motion.deadline and _binding(world,state,o.faction,o.motion,o.actor)
-        for vote,label in (("yes","赞成"),("no","反对"),("abstain","弃权"))][:3]
+        for vote,label in (("yes","赞成"),("no","反对"),("abstain","弃权"))][:limit]
 
 
 def visible_notices(world,state):

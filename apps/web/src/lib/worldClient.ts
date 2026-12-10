@@ -65,13 +65,16 @@ export async function requestNextTurn(
   return { turn: advanceLocally(world, playerAction, history.length + 1), world_state: null };
 }
 
-export async function requestActionOptions(world: WorldDefinition, state: WorldState | null, sessionId: string | null, signal?: AbortSignal, onServerContact?: () => void): Promise<ActionOptionsResponse> {
+export async function requestActionOptions(world: WorldDefinition, state: WorldState | null, sessionId: string | null, signal?: AbortSignal, onServerContact?: () => void, catalogue?:{page:number;query:string}): Promise<ActionOptionsResponse & {next_page?:number|null}> {
   if (!USE_LOCAL_API) return { revision: state?.turn_index ?? 0, options: [], cohort_promotions: [] };
-  const response = await fetch(apiUrl(sessionId ? "/api/sessions/" + encodeURIComponent(sessionId) + "/action-options" : "/api/game/action-options"),
+  const response = await fetch(apiUrl((sessionId ? "/api/sessions/" + encodeURIComponent(sessionId) + "/action-options" : "/api/game/action-options")+(catalogue?"?page="+catalogue.page+"&q="+encodeURIComponent(catalogue.query):"")),
     sessionId ? { signal } : { signal, method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ world, world_state: state ?? undefined }) });
   if (!signal?.aborted) onServerContact?.();
   if (!response.ok) throw savedTurnHttpError(response.status, (await response.json().catch(() => ({})))?.detail);
-  return parseActionOptions(await response.json());
+  const raw=await response.json();
+  const parsed=parseActionOptions(raw);
+  if(raw.next_page!==undefined&&(!Number.isSafeInteger(raw.next_page)||raw.next_page<1||raw.next_page>8))throw new Error("行动目录页码无效。");
+  return {...parsed,next_page:raw.next_page??null};
 }
 
 export interface MechanismPresentation {
@@ -583,4 +586,69 @@ export async function loadOrInitializeFullAppearance(sessionId: string, characte
   return readAppearanceResponse(await fetch(appearanceUrl(sessionId, characterId)+"/full",{
     method:"PUT", headers:{"Content-Type":"application/json"},body:JSON.stringify({generation:current.generation}),
   }));
+}
+
+export interface UiInformationGroup { id:string; title:string; rows:{label:string;value:string}[]; }
+export interface UiInformationResponse { revision:number; all_information:boolean; organizations:UiInformationGroup[]; economy:UiInformationGroup[]; rights:UiInformationGroup[]; assets:UiInformationGroup[]; player:UiInformationGroup[]; evolution:UiInformationGroup[]; characters:UiInformationGroup[]; processes:UiInformationGroup[]; settlements:UiInformationGroup[]; projects:UiInformationGroup[]; political_network:UiPoliticalNetwork; market_history:UiMarketHistory[]; technology_graph:UiTechnologyGraph; }
+export async function requestUiInformation(world:WorldDefinition,state:WorldState|null,sessionId:string|null,all:boolean,signal:AbortSignal,evolution=false,characters=false,processes=false,settlements=false,institutions=false):Promise<UiInformationResponse>{
+  if(!USE_LOCAL_API)throw new Error("本机服务未启用。");
+  const path=(sessionId?"/api/sessions/"+encodeURIComponent(sessionId)+"/ui-information":"/api/game/ui-information")+"?all_information="+String(all)+"&evolution="+String(evolution)+"&characters="+String(characters)+"&processes="+String(processes)+"&settlements="+String(settlements)+"&institutions="+String(institutions);
+  const response=await fetch(apiUrl(path),sessionId?{signal}:{signal,method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({world,world_state:state??undefined})});
+  if(!response.ok)throw new Error("无法读取当前制度信息。");
+  const data=await response.json() as UiInformationResponse;
+  if(data.all_information!==all||!Number.isSafeInteger(data.revision)||![data.organizations,data.economy,data.rights,data.assets,data.player,data.evolution,data.characters,data.processes,data.settlements,data.projects,data.political_network?.nodes,data.political_network?.edges,data.market_history,data.technology_graph?.nodes,data.technology_graph?.edges].every(Array.isArray))throw new Error("信息投影格式无效。");
+  return data;
+}
+
+
+export interface UiActionCommand {group:string;label:string;command:string;minutes:number}
+export interface UiMapLocation {id:string;name:string;level:string|null;parent:string|null;connections:string[];current:boolean;explored:boolean;description:string;move:string|null;minutes:number|null;reason:string|null}
+export interface UiOrganizationForm {organization:string;name:string;kinds:string[];members:{id:string;name:string}[];can_split:boolean}
+export interface UiOpportunity {id:string;title:string;name:string;location:string;status:string;deadline_minute:number;remaining_minutes:number;reward:string;condition:string;claim:{id:string;label:string}|null;decline:{id:string;label:string}|null;claimant:string|null}
+export interface UiInstitutionTarget {id:string;name:string}
+export interface UiRightsTerm {id:string;pool:string;name:string;term:string;operation:string;source:string|null;recipient:string|null;target:string|null;principal:string|null;units:number;cash:number;own_changes:{attribute:string;delta:number}[];known_signatures:string[];required_count:number;deadline_minute:number|null;approval:string;quote_period:number|null;withdraw:boolean;command:string}
+export interface UiMarketHistory {id:string;name:string;resource:string;period:number|null;points:{id:string;turn:number;time:string;price:number;bought:number;sold:number;unmet:number;household_shortfall:number;phase:string|null;employment_percent:number|null}[];comparisons:{metric:string;before:number;after:number}[];flows:{id:string;name:string;goods:number;cash:number}[]}
+export interface UiTechnologyGraph {nodes:{id:string;name:string;market:string;mastered:boolean;materials:number;required:number;bonus_bp:number;sponsor:string|null;rights_pool:string|null;access:string}[];edges:{source:string;target:string;kind:string;label:string;status:string}[]}
+export interface UiPoliticalNetwork {nodes:{id:string;name:string;kind:string}[];edges:{source:string;target:string;kind:string;label:string}[]}
+export interface UiActionCatalogue {revision:number;all_information:boolean;actions:UiActionCommand[];locations:UiMapLocation[];forms:UiOrganizationForm[];opportunities:UiOpportunity[];institution_targets:{organizations:UiInstitutionTarget[];pools:UiInstitutionTarget[];people:UiInstitutionTarget[]};terms:UiRightsTerm[]}
+export async function requestUiActions(world:WorldDefinition,state:WorldState|null,sessionId:string|null,all:boolean,signal:AbortSignal,opportunities=false,institutions=false,focus="",person=""):Promise<UiActionCatalogue>{
+  if(!USE_LOCAL_API)throw new Error("本机服务未启用。");
+  const path=(sessionId?"/api/sessions/"+encodeURIComponent(sessionId)+"/ui-actions":"/api/game/ui-actions")+"?all_information="+String(all)+"&opportunities="+String(opportunities)+"&institutions="+String(institutions)+"&focus="+encodeURIComponent(focus)+"&person="+encodeURIComponent(person);
+  const response=await fetch(apiUrl(path),sessionId?{signal}:{signal,method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({world,world_state:state??undefined})});
+  if(!response.ok)throw new Error("无法读取当前行动菜单。");
+  const data=await response.json() as UiActionCatalogue;
+  if(data.all_information!==all||!Number.isSafeInteger(data.revision)||![data.actions,data.locations,data.forms,data.opportunities,data.terms,data.institution_targets?.organizations,data.institution_targets?.pools,data.institution_targets?.people].every(Array.isArray))throw new Error("行动菜单格式无效。");
+  return data;
+}
+
+
+export interface DialogueHistoryEntry {turn_index:number;action:string;turn:StoryTurn}
+export interface DialogueHistoryPage {revision:number;entries:DialogueHistoryEntry[];next_before:number|null}
+export async function requestDialogueHistory(sessionId:string,before:number|null,signal:AbortSignal):Promise<DialogueHistoryPage>{
+ const path="/api/sessions/"+encodeURIComponent(sessionId)+"/history?limit=30"+(before!==null?"&before="+before:"");
+ const res=await fetch(apiUrl(path),{signal});
+ if(!res.ok)throw new Error("无法读取已保存的对白历史。");
+ const data=await res.json() as DialogueHistoryPage;
+ if(!Number.isSafeInteger(data.revision)||!Array.isArray(data.entries))throw new Error("历史记录格式无效。");
+ return data;
+}
+async function slotRequest(path:string,method:"POST"|"PATCH",body:object){
+ const res=await fetch(apiUrl(path),{method,headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
+ const data=await res.json().catch(()=>({}));
+ if(!res.ok)throw new Error(typeof data.detail==="string"?data.detail:"存档操作失败（HTTP "+res.status+"）。");
+ return data as {session_id:string;title:string;turn_count?:number};
+}
+export function renameSavedSession(id:string,title:string){return slotRequest("/api/sessions/"+encodeURIComponent(id)+"/title","PATCH",{title});}
+export function snapshotSavedSession(id:string,title:string,revision:number){return slotRequest("/api/sessions/"+encodeURIComponent(id)+"/snapshot","POST",{title,expected_revision:revision});}
+
+
+export interface UiRoster {revision:number;all_information:boolean;characters:import("../types").CharacterProfile[];locations:import("../types").WorldLocation[]}
+export async function requestUiRoster(world:WorldDefinition,state:WorldState|null,sessionId:string|null,all:boolean,signal:AbortSignal):Promise<UiRoster>{
+ if(!USE_LOCAL_API)throw new Error("本机服务未启用。");
+ const path=(sessionId?"/api/sessions/"+encodeURIComponent(sessionId)+"/ui-roster":"/api/game/ui-roster")+"?all_information="+String(all);
+ const res=await fetch(apiUrl(path),sessionId?{signal}:{signal,method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({world,world_state:state??undefined})});
+ if(!res.ok)throw new Error("运行时人物目录不可用。");
+ const data=await res.json() as UiRoster;
+ if(data.all_information!==all||!Number.isSafeInteger(data.revision)||!Array.isArray(data.characters)||!Array.isArray(data.locations))throw new Error("运行时目录无效。");
+ return data;
 }
