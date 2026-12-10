@@ -106,3 +106,11 @@
 - 游戏利用原 saved/ephemeral mechanisms API 暴露可选 world_evolution 只读数据，逐个事实复用真实授权 metric 入口，单市场解析一次游标；仅显示获授权市场、人口、缺口、就业、价格、政策、本人组织借款/义务、技术和直接已知压力等。没有授权则省略，不以0代替未知；不展示原始私有账本。前端原 MechanismPanel 显示已结算期及积压、格式化指标；支持旧 API 无该字段。此为 UWE 信息入口，非 UI2 整体设计。
 - 生产/测试候选 `1c2637d6f9e69f7b1c9b7d666d1416661600a4e5`，[CI 48463096224](https://github.com/dghhjii/Project-Eden/actions/runs/48463096224)，web-targeted job 148868149085 已通过 npm ci/typecheck；API job 148868148703，356 passed / 2 failed / 1 warning，58.68s。两项为新 WCS 测试读到先前同任务ID的全局审核工作区候选（缺少 world_evolution）；测试改为唯一任务ID并验证第四阶段真实实体产物，生产未改。候选 `26bf4aa8c7f74bd52416a8cc83b6cd9a0718aca5`，[CI 48463400989](https://github.com/dghhjii/Project-Eden/actions/runs/48463400989)，Web job 148869200292 已通过，API job 148869200001 精确 checkout，358 passed, 1 warning in 42.41s，0 failed；之后仅文档。新增真实 WCS 七阶段+审核+初始化+结算、权限投影及 saved/ephemeral HTTP 测试。不声称已验证浏览器端完整交互。
 - 下一动作：核实 API 专项并修复必要缺陷，随后完成既定长期模拟、存档/因果保留、跨系统实际接入的最终检查及 UWE 整体验收；不扩大底层范围。不使用真实 provider/玩家存档，不提前合并 main。
+
+
+## UWE04 第四纵切：收尾长期运行及实际浏览器验证（2026-12-10）
+- 新增 test_uwe_long_run.py：三种题材复用同一 WSI/F3 实际市场链路，三个市场同时结算（跨区人口迁移、信用与有限义务、实际研发及独立有限补算），分别72/24/24接受回合，核查匿名人口、真实现金、技术进度、自然资源、游标、历史上限及序列化体积；随后150分钟跨度及积压消化。不是100年/500年实际游戏时钟验证，原 StateDelta 单次上限720分钟不变。未修改生产架构。
+- 真实 SQLite 保存/备份恢复/原 NPL3 checkpoint 回溯后重新推进，验证实际池状态、债务、知识及账户等价；不访问玩家原存档。使用原 WSI 权威结算及恢复路径。
+- 新增真实 loopback 浏览器测试 uweEvolutionFlow.browser.mjs，临时数据库真实保存/继续故事/展开游戏面板/读取经权限校验的人口及借款余额，再经实际 saved HTTP 回合推进及重新加载，验证界面更新。仅模型端口使用 synthetic/fallback，不拦截前端 HTTP。
+- 最新候选 `ec412f88553db9d109ce72a6aa3cb8df8041177c`，[CI 48465632473](https://github.com/dghhjii/Project-Eden/actions/runs/48465632473)，API job 148876903876、浏览器 job 148876904201、前端 typecheck job 148876904230；结果待核实。前序专项被新候选替换，不累加通过数。仅相关专项，未全量。
+- 下一步：核对本候选三项实际结果并修复必要缺陷；确认 UWE 冻结的有界范围与保留限制，进入统一全量验收。不要把不同题材的短期长跑等同于真实多世纪游戏时钟验收，不再新增无界或题材特定功能。
