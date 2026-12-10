@@ -356,6 +356,11 @@ def configurations(world,state=None):
                 or not set(tax.relief_cohorts)<={g.id for g in spec.society.cohorts if g.holder_faction}):
             raise ValueError("fiscal relief requires reviewed fractional resource holders")
         if spec.society:
+            for m in spec.society.social_mandates:
+                if m.faction not in orgs or any(a not in people or m.faction not in people[a].faction_ids
+                        or people[a].simulation_tier=="background" or m.goal_id and not any(g.id==m.goal_id for g in people[a].goals)
+                        for a in m.observers):
+                    raise ValueError("unbound collective representative or strategic goal")
             income_factions={f.faction for f in spec.cash_flows if f.direction=="market_to_faction"}
             if any(g.income_faction and g.income_faction not in income_factions for g in spec.society.cohorts):
                 raise ValueError("cohort income requires actual reviewed market payment")
@@ -989,6 +994,8 @@ def _audience(spec,p):
         people.add(spec.obligation.actor)
     if r.evolution:
         people.update(p.actor for p in spec.society.projects if p.key in r.evolution.project_spending and r.evolution.project_spending[p.key].cash)
+    if r.evolution:
+        people.update(a for m in spec.society.social_mandates for a in m.observers)
     if r.evolution and r.evolution.research_cash:
         people.add(spec.society.knowledge.actor)
     if r.evolution and r.evolution.investment_cash:
@@ -1297,6 +1304,61 @@ def _named_stages(world,state,policy,life_entries):
         else:
             result[member.actor]="elder"
     return result
+
+
+def social_observations(world,state,actor,faction,response=None):
+    """Latest personally known accepted aggregate, never unseen world truth.
+
+    No extra journal. Stale observations decay, absent evidence is unknown.
+    An authored bias changes perception, not pressure or accepted outcomes.
+    """
+    from app.services.actor_evidence import actor_known_events
+    from app.services.oae_organization import organization_roster
+    raw=[e for e in world.world_bible.entities if e.ref.kind==KIND and CONFIG in e.components
+         and any(m.get("faction")==faction and actor in m.get("observers",{})
+                 and (response is None or m.get("response")==response)
+                 for m in (e.components[CONFIG].data.get("society") or {}).get("social_mandates",[]))]
+    if not raw or actor not in organization_roster(world,state,faction)[0]:
+        return []
+    events={e.id:e for e in actor_known_events(state,actor)}
+    active={g.goal_id for g in state.npc_goals if g.character_id==actor and g.status=="active"}
+    result=[]
+    for e in sorted(raw,key=lambda e:e.ref.id):
+        spec=Market.model_validate(e.components[CONFIG].data)
+        rows=[r for r in state.entity_states if r.ref==e.ref and STATE in r.components]
+        if len(rows)!=1:
+            continue
+        p=Pool.model_validate(rows[0].components[STATE].data)
+        r=p.last
+        if not r or not r.evolution:
+            continue
+        event=events.get(_event_id(world,e,r.period))
+        if event is None or event.turn_index!=r.turn or event.actor_ref!=e.ref:
+            continue
+        elapsed=clock(state)-((event.day_index-1)*1440+event.minute_of_day)
+        for mandate in spec.society.social_mandates:
+            if (mandate.faction!=faction or actor not in mandate.observers
+                    or response is not None and mandate.response!=response
+                    or mandate.goal_id and mandate.goal_id not in active or not 0<=elapsed<mandate.memory_minutes):
+                continue
+            confidence=10000*(mandate.memory_minutes-elapsed)//mandate.memory_minutes
+            perceived=max(0,min(10000,r.evolution.social_pressure[mandate.cohort]+mandate.observers[actor]))
+            perceived=perceived*confidence//10000
+            result.append({"market":e.ref.id,"cohort":mandate.cohort,"response":mandate.response,
+                "event_id":event.id,"confidence_bp":confidence,"perceived_bp":perceived,
+                "threshold_bp":mandate.threshold_bp,"benefit":mandate.influence*perceived//10000
+                    if perceived>=mandate.threshold_bp else 0})
+    return result
+
+
+def social_benefit(world,state,actor,faction,response):
+    return min(100,sum(o["benefit"] for o in social_observations(world,state,actor,faction,response)))
+
+
+def social_configured(world,actor,faction,response):
+    return any(m.get("faction")==faction and actor in m.get("observers",{}) and m.get("response")==response
+        for e in world.world_bible.entities if e.ref.kind==KIND and CONFIG in e.components
+        for m in (e.components[CONFIG].data.get("society") or {}).get("social_mandates",[]))
 
 
 def regional_population(world,state):
