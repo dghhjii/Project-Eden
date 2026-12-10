@@ -1233,6 +1233,16 @@ async def propose_jev_social_simulation(
         allowed_options = questions.get(key, {}).get("criteria", {})
         if selected is None or selected not in allowed_options:
             continue
+        # The provider may legally return all 2–20 option probabilities (the
+        # relationship question alone has ten). WorldState retains at most
+        # eight. Keep the selected option if reported, then the strongest
+        # remaining admitted options, with deterministic tie-breaking. Never
+        # renormalize or invent confidence, and never store unasked options.
+        admitted_probabilities = {key: value for key, value in probabilities.items()
+                                  if key in allowed_options}
+        probability_keys = sorted(admitted_probabilities,
+            key=lambda key: (key != selected, -admitted_probabilities[key], key))[:8]
+        probabilities = {key: admitted_probabilities[key] for key in probability_keys}
         entity_id = meta["entity_id"]
         decision_id = f"jev-{turn_index}-{meta['entity_type']}-{_safe_key(entity_id)}"
         if meta["decision_type"] == "npc_relationship":
