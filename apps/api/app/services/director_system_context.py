@@ -95,3 +95,44 @@ def confirmed_suggestions(world,before,after,choices):
             if len(accepted)>=3:
                 break
     return accepted
+
+
+# Only accepted retained records. A long-running market must not crowd out
+# significant player-known institutional events from the ordinary 8-event window.
+MAX_SIGNIFICANT_EVENTS=12
+SIGNIFICANT_TURN_WINDOW=30
+STALL_TURNS=5
+
+def significant_known_events(world,state,semantics):
+    from app.services.opportunity_rules import protagonist
+    player=protagonist(world)
+    if player is None:
+        return []
+    by_id={row.event_id:row for row in semantics}
+    candidates=[]
+    for event in state.events:
+        row=by_id.get(event.id)
+        if (row is None or player.id not in row.known_by_character_ids
+                or event.importance<3 or not 0<=state.turn_index-event.turn_index<=SIGNIFICANT_TURN_WINDOW):
+            continue
+        candidates.append((event,row))
+    candidates.sort(key=lambda pair:(pair[0].turn_index,pair[0].importance,pair[0].id),reverse=True)
+    return [{"event_id":event.id,"turn":event.turn_index,"event_type":event.event_type,
+             "summary":event.summary[:240],"known_by_character_ids":list(row.known_by_character_ids)}
+            for event,row in candidates[:MAX_SIGNIFICANT_EVENTS]]
+
+def stalled_thread_hints(state,threads):
+    """Director planning hints, never a new event or proof of player boredom."""
+    rows=[]
+    for thread in threads:
+        if thread.get("state") not in {"active","resolving","open"} or thread.get("child_thread_ids"):
+            continue
+        progress=thread.get("last_progress_turn")
+        created=thread.get("created_turn")
+        if type(progress) is not int or type(created) is not int:
+            continue
+        age=state.turn_index-max(progress,created)
+        if age>=STALL_TURNS:
+            rows.append({"thread_id":thread["thread_id"],"turns_since_recorded_progress":age,
+                         "state":thread["state"],"last_progress_event_id":thread.get("last_progress_event_id")})
+    return sorted(rows,key=lambda row:(-row["turns_since_recorded_progress"],row["thread_id"]))[:8]
