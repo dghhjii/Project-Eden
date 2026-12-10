@@ -13,7 +13,7 @@ import { InformationPanel, informationTabs, type InformationTab } from "./compon
 import { WorkspaceNavigation, workspaceTab } from "./components/WorkspaceNavigation";
 import { PlayableActions } from "./components/PlayableActions";
 import { TurnReceipt, type Receipt } from "./components/TurnReceipt";
-import { ownAttributes, eventProjection, visibleCharacters } from "./lib/uiInformation";
+import { ownAttributes, eventProjection, visibleCharacters, visibleEvents } from "./lib/uiInformation";
 import { MessageCenter, DialogueHistory, SceneInteraction, playerContacts } from "./components/StoryTools";
 import { SaveSlotControls, HelpPanel, type SlotOperation } from "./components/SaveSlotControls";
 import { renameSavedSession, snapshotSavedSession, type DialogueHistoryEntry } from "./lib/worldClient";
@@ -41,6 +41,10 @@ export default function App() {
   const [error, setError] = useState("");
   const [compiling, setCompiling] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [waitSequence,setWaitSequence]=useState<{minutes:number;remaining:number;total:number;completed:number}|null>(null);
+  const waitSequenceRef=useRef<typeof waitSequence>(null);
+  const [waitNotice,setWaitNotice]=useState("");
+  const stopSequence=(reason="已停止连续等待。当前已提交回合不会撤销。")=>{waitSequenceRef.current=null;setWaitSequence(null);setWaitNotice(reason);};
   const submittingRef = useRef(false);
   const pendingSavedTurnRef = useRef<PendingSavedTurn | null>(null);
   const [playerInput, setPlayerInput] = useState("");
@@ -213,7 +217,7 @@ export default function App() {
   };
 
   const manageSlot:SlotOperation=async(id,kind,title,revision)=>{
-    if(submittingRef.current||pendingSavedTurnRef.current||reviewBusyRef.current)throw new Error("当前有未完成的操作。");
+    if(submittingRef.current||waitSequenceRef.current||pendingSavedTurnRef.current||reviewBusyRef.current)throw new Error("当前有未完成的操作。");
     submittingRef.current=true;setBusy(true);
     try{
       const result=kind==="rename"?await renameSavedSession(id,title):await snapshotSavedSession(id,title,revision);
@@ -343,9 +347,10 @@ export default function App() {
     }
   };
 
-  const submitAction = async (rawAction: string, option?: StructuredActionOption) => {
+  const submitAction = async (rawAction: string, option?: StructuredActionOption, fromSequence=false) => {
     const action = rawAction.trim();
     if (!world || !turn || !action || submittingRef.current) return;
+    if(waitSequenceRef.current&&!fromSequence){setError("连续等待正在运行，先停止后再执行其他行动。");return;}
     if (/^(机制|界面行动|组织|组织权限|组织治理|组织演化|组织关系|权益)(?: |$)/.test(action) && !sessionId && ephemeralMode==="offline") {
       setError("该行动必须由本机 API 验证，离线不会执行。");
       return;
@@ -442,7 +447,28 @@ export default function App() {
       setPlayerInput("");
       setError("");
       if (sessionId) void refreshSavedSessions();
+      if(fromSequence){
+        const plan=waitSequenceRef.current;
+        if(plan){
+          if(!receivedState||!worldState||rewindHistory!==null||receivedState.turn_index!==worldState.turn_index+1){
+            stopSequence("未确认下一回合，连续等待已停止。");
+          }else{
+            const elapsed=((receivedState.day_index??1)-(worldState.day_index??1))*1440+(receivedState.minute_of_day??480)-(worldState.minute_of_day??480);
+            const prior=new Set(worldState.events.map(e=>e.id));
+            const important=visibleEvents(world,receivedState,false).find(e=>!prior.has(e.id)&&e.importance>=4);
+            if(elapsed!==plan.minutes||nextTurn.story_result||important){
+              stopSequence(important?"重要事件中断："+important.summary:nextTurn.story_result?"剧情结果已出现，连续等待已停止。":"实际时间与计划不一致，连续等待已停止。");
+            }else if(plan.remaining<=1){
+              stopSequence("连续等待完成，共 "+(plan.completed+1)+" 个实际接受回合。");
+            }else{
+              const next={...plan,remaining:plan.remaining-1,completed:plan.completed+1};
+              waitSequenceRef.current=next;setWaitSequence(next);
+            }
+          }
+        }
+      }
     } catch (actionError) {
+      if(fromSequence)stopSequence("行动未确认，连续等待已停止。请核对提示；不会自动重试。");
       if (sessionId && actionError instanceof SavedTurnRequestError && (actionError.reloadRequired || (option && actionError.status === 409))) {
         try {
           // A previous attempt committed, but its response was lost. Load the
@@ -486,8 +512,22 @@ export default function App() {
     }
   };
 
+  const startSequence=(minutes:number,count:number)=>{
+    if(!worldState||!sessionId||busy||submittingRef.current||pendingSavedTurnRef.current||structuredRetry||waitSequenceRef.current||
+        !Number.isInteger(minutes)||minutes<1||minutes>720||!Number.isInteger(count)||count<2||count>24)return;
+    const plan={minutes,remaining:count,total:count,completed:0};
+    waitSequenceRef.current=plan;setWaitSequence(plan);setWaitNotice("");
+  };
+  useEffect(()=>{
+    if(!waitSequence||!waitSequenceRef.current||busy||screen!=="game"||!sessionId||!worldState)return;
+    const timer=window.setTimeout(()=>{
+      if(waitSequenceRef.current===waitSequence&&!submittingRef.current)
+        void submitAction("界面行动 "+worldState.turn_index+" 等待 "+waitSequence.minutes,undefined,true);
+    },200);
+    return()=>window.clearTimeout(timer);
+  },[waitSequence,busy,screen,sessionId,worldState]);
   const designMechanism = async (action: "create"|"edit", key: string, text: string, presentation?: MechanismPresentation): Promise<MechanismDesign> => {
-    if (!world || !worldState || submittingRef.current || structuredRetry || ephemeralMode==="offline") {
+    if (!world || !worldState || submittingRef.current || waitSequenceRef.current || structuredRetry || ephemeralMode==="offline") {
       throw new Error("当前无法规划机制。");
     }
     submittingRef.current=true;
@@ -568,9 +608,10 @@ export default function App() {
         sourceIndex={sourceIndex}
         turn={turn}
         dialogueHistory={dialogueHistory}
+        waitSequence={waitSequence} waitNotice={waitNotice} onStartSequence={startSequence} onStopSequence={()=>stopSequence()}
         saveTitle={savedSessions.find(s=>s.session_id===sessionId)?.title??world.title}
         manageSlot={manageSlot}
-        busy={busy}
+        busy={busy||!!waitSequence}
         playerInput={playerInput}
         setPlayerInput={setPlayerInput}
         noDirectorIntervention={noDirectorIntervention}
@@ -600,7 +641,8 @@ export default function App() {
         sessionId={sessionId}
         error={error}
         onExit={() => {
-          if (submittingRef.current) return;
+          if (submittingRef.current||waitSequenceRef.current) return;
+          setWaitNotice("");
           pendingSavedTurnRef.current = null;
           setNoDirectorIntervention(false);
           setDirectorStyle("balanced");
@@ -1602,6 +1644,7 @@ interface GameViewProps {
   sourceIndex: SourceIndexSummary | null;
   turn: StoryTurn;
   dialogueHistory:DialogueHistoryEntry[];
+  waitSequence:{minutes:number;remaining:number;total:number;completed:number}|null;waitNotice:string;onStartSequence:(minutes:number,count:number)=>void;onStopSequence:()=>void;
   saveTitle:string;
   manageSlot:SlotOperation;
   busy: boolean;
@@ -1716,6 +1759,7 @@ function GameView(props: GameViewProps) {
           <button className="button-quiet" disabled={props.busy||props.preferenceLocked} onClick={()=>setSettingsOpen(true)}>游戏设置</button>
           {props.sessionSaved&&<button className="button-quiet" disabled={props.busy||props.preferenceLocked} onClick={()=>{setTab("saves");setPanelOpen(true)}}>存档管理</button>}
           {player && <button className="button-quiet" disabled={props.busy} onClick={()=>setEditingAppearance(true)}>玩家外貌</button>}
+          {props.waitSequence&&<div className="ui-sequence-status" role="status">连续等待 {props.waitSequence.completed}/{props.waitSequence.total}<button type="button" onClick={props.onStopSequence}>停止连续等待</button></div>}
           <div className="game-status"><span className="status-dot" /> {props.sessionSaved ? "本机自动存档已开启" : apiConfigured ? "本地 AI 服务 · 未保存" : "本地剧情预览 · 未保存"}</div>
         </header>
         {editingAppearance && player && <AppearanceEditor key={appearanceScope} world={props.world}
@@ -1735,7 +1779,7 @@ function GameView(props: GameViewProps) {
           <div className="world-state-location"><small>当前地点</small><b>{currentLocation?.name||"位置尚未明确"}</b></div>
           <div className="world-state-metrics"><div><small>世界时间</small><WorldClock worldState={props.worldState}/></div><div><small>已探索</small><b>{props.worldState?.explored_location_ids.length??0} 处</b></div><div><small>{all?"全部记录":"已知事件"}</small><b>{playerEvents.count}</b></div></div>
           <InformationPanel world={props.world} state={props.worldState} sessionId={props.sessionId} online={props.mechanismOnline} apiState={props.mechanismApiState} tab={panelOpen?currentTab:"overview"} all={all}/>
-          {panelOpen&&(["actions","map","organizations","economy","resources","tasks","relationships"] as string[]).includes(currentTab)&&<PlayableActions key={currentTab+appearanceScope} world={props.world} state={props.worldState} apiState={props.mechanismApiState} sessionId={props.sessionId} online={props.mechanismOnline} all={all} busy={props.busy} locked={!!props.structuredRetry||props.preferenceLocked} options={[...props.options,...props.cohortPromotions]} onRefresh={props.onRefreshOptions} cataloguePage={props.cataloguePage} nextPage={props.nextCataloguePage} onCatalogue={props.onCatalogue} onContact={props.onMechanismContact} onAction={props.onAction} onStructured={props.onStructuredAction} tab={currentTab==="relationships"?"relations":currentTab as "actions"|"map"|"organizations"|"economy"|"resources"|"tasks"}/> }
+          {panelOpen&&(["actions","map","organizations","economy","resources","tasks","relationships"] as string[]).includes(currentTab)&&<PlayableActions key={currentTab+appearanceScope} world={props.world} state={props.worldState} apiState={props.mechanismApiState} sessionId={props.sessionId} online={props.mechanismOnline} all={all} busy={props.busy} locked={!!props.structuredRetry||props.preferenceLocked} options={[...props.options,...props.cohortPromotions]} onRefresh={props.onRefreshOptions} cataloguePage={props.cataloguePage} nextPage={props.nextCataloguePage} onCatalogue={props.onCatalogue} waitSequence={props.waitSequence} onStartSequence={props.onStartSequence} onContact={props.onMechanismContact} onAction={props.onAction} onStructured={props.onStructuredAction} tab={currentTab==="relationships"?"relations":currentTab as "actions"|"map"|"organizations"|"economy"|"resources"|"tasks"}/> }
           {panelOpen&&currentTab==="messages"&&<MessageCenter key={appearanceScope} world={props.world} state={props.worldState} all={all}/>}
           {panelOpen&&currentTab==="history"&&<DialogueHistory key={appearanceScope} sessionId={props.sessionId} revision={props.worldState?.turn_index??0} snapshot={props.worldState} local={props.dialogueHistory} busy={props.busy} current={props.turn}/>}
           {panelOpen&&currentTab==="interactions"&&<SceneInteraction world={props.world} state={props.worldState} selected={target} onSelect={setTarget} options={props.options} disabled={props.busy||props.preferenceLocked||!!props.structuredRetry} onDraft={props.setPlayerInput} onStructured={props.onStructuredAction} onMap={()=>{setTab("map");setPanelOpen(true)}}/>}
@@ -1829,6 +1873,7 @@ function GameView(props: GameViewProps) {
               <input value={props.playerInput} onChange={(event) => props.setPlayerInput(event.currentTarget.value)} placeholder="或者，写下你自己的行动……" aria-label="输入自己的行动" maxLength={180} />
               <button type="submit" disabled={props.busy || !!props.structuredRetry || !props.playerInput.trim()} aria-label="提交行动">{props.busy ? "…" : "↑"}</button>
             </form>
+            {props.waitNotice&&<p role="status">{props.waitNotice}</p>}
             {props.error && <p className="form-error save-error" role="alert">{props.error}</p>}
             {props.pendingRawAction&&!props.busy&&<button type="button" className="choice-button" onClick={()=>void props.onAction(props.pendingRawAction!)}>重试未确认行动：{props.pendingRawAction}</button>}
           </div>

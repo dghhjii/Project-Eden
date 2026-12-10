@@ -3,7 +3,7 @@ import type {WorldDefinition,WorldState} from "../types";
 import {ownAttributes,visibleTasks,visibleCharacters,visiblePlayerId,visibleEvents} from "../lib/uiInformation";
 import {requestUiInformation,type UiInformationResponse,type UiInformationGroup} from "../lib/worldClient";
 export type InformationTab="overview"|"player"|"characters"|"relationships"|"resources"|"tasks"|"organizations"|"economy"|"mechanisms"|"actions"|"map"|"messages"|"history"|"interactions"|"saves"|"help"|"world";
-export function informationTabs(world:WorldDefinition,state:WorldState|null,all:boolean):{id:InformationTab;label:string;icon:string}[]{
+export function informationTabs(world:WorldDefinition,state:WorldState|null,_all:boolean):{id:InformationTab;label:string;icon:string}[]{
   const rows:{id:InformationTab;label:string;icon:string}[]=[{id:"overview",label:"总览",icon:"◈"},{id:"player",label:"人物状态",icon:"人"},{id:"characters",label:"人物档案",icon:"册"},{id:"relationships",label:"关系",icon:"联"},{id:"resources",label:"物品资源",icon:"箱"}];
   rows.push({id:"tasks",label:"目标任务",icon:"✓"});
   if(world.world_bible.factions.length||(state?.faction_states??[]).length)rows.push({id:"organizations",label:"组织势力",icon:"旗"});
