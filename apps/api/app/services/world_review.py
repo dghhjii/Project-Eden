@@ -183,9 +183,10 @@ class ReviewWorkspace:
                 if origin != "manual_edit" and rights(world):
                     raise ValueError("rights pools require explicit manual review")
                 validate_npl3_definitions(world)
-                from app.services.ame_market import configurations as validate_markets
-                if any(spec.formation_traders for _,spec,_,_ in validate_markets(world).values()) and origin!="manual_edit":
-                    raise ValueError("formation market admission requires explicit manual review")
+                from app.services.ame_market import configurations as validate_markets, uses_evolution
+                markets=validate_markets(world)
+                if origin!="manual_edit" and any(spec.formation_traders or uses_evolution(spec) for _,spec,_,_ in markets.values()):
+                    raise ValueError("world evolution and formation market admission require explicit manual review")
             except (ValueError, TypeError, KeyError) as error:
                 raise ReviewConflict("机制、权益和市场配置须绑定合法的审核对象、触发与效果。") from error
             from app.services.oae_organization import policies as validate_oae_policies
