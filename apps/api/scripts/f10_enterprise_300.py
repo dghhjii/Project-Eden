@@ -143,6 +143,8 @@ def play(client,sid,result,db):
     start_revision=before["turn_index"]
     coverage=Counter(); groups=Counter(); selected=Counter(); offered=Counter(); event_types=Counter()
     milestones=[]; findings=[]; attempts=0; committed=0; rejected_previous=False
+    consecutive_rejections=0
+    blocked_revision=None
     result.update(target=TARGET,committed=0,attempted=0,checkpoints=milestones,findings=findings,
                   coverage={},groups={},offered_groups={},event_types={})
     while committed<TARGET and attempts<MAX_ATTEMPTS:
@@ -165,7 +167,9 @@ def play(client,sid,result,db):
         # Choose diverse legal options; if the preceding request was rejected,
         # use a safe wait in the same save, not a fabricated successful turn.
         if rejected_previous:
-            body["player_action"]="界面行动 %d 等待 15"%old["turn_index"];mode="wait"
+            # Do not repeatedly pay for the same failed revision. Try at most
+            # two different local probes, then stop with the original save.
+            body["player_action"]="界面行动 %d 等待 %d"%(old["turn_index"],1 if consecutive_rejections==1 else 15);mode="wait"
         elif n==295:
             body["player_action"]="机制 career-anchor 锚定";mode="anchor"
         elif n%15==0 and n<295:
@@ -201,11 +205,29 @@ def play(client,sid,result,db):
             row["unchanged"]=audit.get(client,p)["world_state"]==old
             assert row["unchanged"]
             rejected_previous=True
-            findings.append({"attempt":attempts,"kind":mode,"group":group,"http":res.status_code})
+            consecutive_rejections+=1
+            try:
+                detail=res.json().get("detail")
+                # No raw provider/game content in public reports.
+                known={"当前状态无法通过回合校验，本回合未提交。":"primary_rejected",
+                       "回合状态编号不一致，本回合未提交。":"revision_mismatch",
+                       "存档或规划用量账本暂不可用，本回合未提交。":"runtime_or_validation",
+                       "存档已在其他操作中更新，请重新载入后继续。":"cas_conflict"}
+                row["reject_code"]=known.get(detail,"unclassified") if isinstance(detail,str) else (
+                    str(detail.get("code","unclassified"))[:48] if isinstance(detail,dict) else "unclassified")
+            except (ValueError,TypeError):
+                row["reject_code"]="unclassified"
+            findings.append({"attempt":attempts,"kind":mode,"group":group,"http":res.status_code,"code":row["reject_code"]})
+            if consecutive_rejections>=3:
+                blocked_revision=old["turn_index"]
+                result["blocked_revision"]=blocked_revision
             audit.save()
-            audit.log("REJECT attempt=%d kind=%s http=%s"%(attempts,mode,res.status_code))
+            audit.log("REJECT attempt=%d kind=%s http=%s code=%s streak=%s"%(attempts,mode,res.status_code,row["reject_code"],consecutive_rejections))
+            if blocked_revision is not None:
+                break
             continue
         rejected_previous=False
+        consecutive_rejections=0
         payload=res.json()
         before=payload["world_state"]
         # Anchor is allowed to be a read/write checkpoint without advancing
@@ -300,6 +322,11 @@ def run():
             adapter=SimpleNamespace(AsyncClient=audit.Guard,Timeout=audit.httpx.Timeout)
             llm_client.httpx=adapter;jev_client.httpx=adapter
             logging.disable(logging.CRITICAL)
+            from app.services import routing_telemetry
+            def capture_trace(path,events,truncated):
+                rows=[{"stage":e.stage,"code":e.code,"count":e.count} for e in events]
+                audit.RESULT.setdefault("traces",[]).append({"phase":audit.phase,"path":path,"events":rows,"truncated":truncated})
+            routing_telemetry._publish=capture_trace
             with audit.TestClient(app,raise_server_exceptions=False) as client:
                 sid=opening(client,result)
                 play(client,sid,result,db)
