@@ -34,6 +34,7 @@ class Knowledge(DomainModel):
     yield_bonus_bp: StrictInt = Field(ge=0, le=BP)
     key: StrictStr | None = Field(default=None,pattern=r"^[A-Za-z0-9_-]{1,32}$")
     source_market: StrictStr | None = Field(default=None,min_length=1,max_length=64)
+    use_rights_pool: StrictStr|None=Field(default=None,min_length=1,max_length=64)
     faction: StrictStr|None=Field(default=None,min_length=1,max_length=64)
     actor: StrictStr|None=Field(default=None,min_length=1,max_length=64)
     cash_per_period: StrictInt=Field(default=0,ge=0,le=10**8)
