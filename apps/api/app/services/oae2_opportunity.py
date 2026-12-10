@@ -21,6 +21,14 @@ WorkAction=Literal["other","trade","internal_reform","mobilization","intelligenc
 class TechnologyRequirement(DomainModel):
     market: StrictStr=Field(min_length=1,max_length=64)
     key: StrictStr=Field(pattern=r"^[A-Za-z0-9_-]{1,32}$")
+    rights_pool: StrictStr|None=Field(default=None,min_length=1,max_length=64)
+
+    @model_serializer(mode="wrap")
+    def _serialize(self,handler):
+        data=handler(self)
+        if self.rights_pool is None:
+            data.pop("rights_pool",None)
+        return data
 
 
 class OpportunityPolicy(DomainModel):
@@ -174,6 +182,14 @@ def validate_technology_binding(world,rule):
     knowledge=spec.society.knowledge if spec.society else None
     if knowledge is None or knowledge.key!=requirement.key or spec.society.region_id!=rule.location_id:
         raise ValueError("unbound opportunity technology identity or region")
+    if requirement.rights_pool:
+        from app.services import urs_rights as urs
+        rights=[e for e in world.world_bible.entities if e.ref.kind==urs.KIND and e.ref.id==requirement.rights_pool]
+        if len(rights)!=1 or urs.CONFIG not in rights[0].components:
+            raise ValueError("unbound technology usage rights")
+        policy=urs.RightsPool.model_validate(rights[0].components[urs.CONFIG].data)
+        if policy.target!=matches[0].ref or "use" not in policy.rights:
+            raise ValueError("technology requires actual reviewed use right")
 
 
 def _technology_ready(state,rule,turn,cache):
@@ -190,6 +206,18 @@ def _technology_ready(state,rule,turn,cache):
             cache[req.market]=p.society.mastered_turn if p.society else None
     mastered=cache[req.market]
     return mastered is not None and mastered<turn
+
+
+def _technology_authorized(world,state,rule,faction,actor,through_turn,cache):
+    req=rule.technology
+    if req is None or req.rights_pool is None:
+        return True
+    if through_turn not in cache:
+        from app.services.urs_rights import current_entries
+        cache[through_turn]=current_entries(world,state,through_turn=through_turn)
+    entry=cache[through_turn].get(req.rights_pool)
+    return entry is not None and any(h.holder.storage_key in {"faction:"+faction,"character:"+actor}
+        for h in entry[1].holders)
 
 
 def _configuration(rule,merit_rule):
@@ -332,6 +360,7 @@ def candidate_state(world,previous,state,*,scope):
         return state,None
     configs=policies(world)
     technology_cache={}
+    rights_cache={}
     starts,ends=history(state)
     active={k:s for k,s in starts.items() if k not in ends}
     now=clock(state)
@@ -353,6 +382,7 @@ def candidate_state(world,previous,state,*,scope):
         if (rule is None or s.configuration!=_configuration(rule,p.merit) or retired(state,s.faction)
                 or dead(world,state,s.actor) or office!=s.office
                 or not _technology_ready(state,rule,s.turn,technology_cache)
+                or not _technology_authorized(world,state,rule,s.faction,s.actor,state.turn_index,rights_cache)
                 or not operation_allowed(world,state,s.faction,s.actor,rule.action,debits=rule.inputs)
                 or ability is None or ability<rule.minimum_ability
                 or state.flags.get(pause_key(s.faction))=="paused"
@@ -415,6 +445,8 @@ def candidate_state(world,previous,state,*,scope):
                         or dead(world,state,actor) or _location(world,state,actor)!=rule.location_id
                         or not operation_allowed(world,state,fid,actor,rule.action,debits=rule.inputs)):
                     continue
+                if not _technology_authorized(world,state,rule,fid,actor,state.turn_index-1,rights_cache) or not _technology_authorized(world,state,rule,fid,actor,state.turn_index,rights_cache):
+                    continue
                 ability=_ability(state,actor,rule)
                 if ability is None or ability<rule.minimum_ability:
                     continue
@@ -450,6 +482,7 @@ def validate_snapshot(world,state):
     people={c.id for c in world.world_bible.characters}
     events={e.id:e for e in state.events}
     technology_cache={}
+    rights_cache={}
     for key,s in starts.items():
         p=configs.get(s.faction)
         rule=p.opportunities.get(s.opportunity) if p else None
@@ -457,12 +490,14 @@ def validate_snapshot(world,state):
                 or s.actor not in people or s.location!=rule.location_id
                 or s.office not in p.offices or rule.action not in p.offices[s.office].actions
                 or s.ability<rule.minimum_ability
-                or not _technology_ready(state,rule,s.turn,technology_cache)):
+                or not _technology_ready(state,rule,s.turn,technology_cache)
+                or not _technology_authorized(world,state,rule,s.faction,s.actor,s.turn-1,rights_cache)):
             raise ValueError("invalid opportunity policy binding")
         r=ends.get(key)
         if r and r.stage in {"success","failure"}:
             if (r.minute<s.minute+rule.minutes or r.minute>s.minute+rule.minutes+720
                     or r.ability<rule.minimum_ability or not _demand(rule,r.before)
+                    or not _technology_authorized(world,state,rule,s.faction,s.actor,r.turn,rights_cache)
                     or (r.stage,r.changes,r.net,r.merit,r.proof)!=_solve(world,rule,p.merit,s,r)):
                 raise ValueError("invalid URE opportunity proof or merit")
         for entry in ([s,r] if r else [s]):
