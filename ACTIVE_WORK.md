@@ -1,9 +1,9 @@
 # Project Eden — ACTIVE_WORK
 
-## 2026-12-10 — UWE04 FIRST VERTICAL / VERIFYING
-- 唯一分支 `uwe/world-evolution-20261210`，生产/测试候选 `2bcf5ecc821b561f2eb9e16f0aed3d761c1517b7`，[CI 48451167807](https://github.com/dghhjii/Project-Eden/actions/runs/48451167807)，job 148827447633，结果待核实。非全量，不合并 main。
+## 2026-12-10 — UWE04 FIRST VERTICAL TARGETED_PASS / IN_PROGRESS
+- 唯一分支 `uwe/world-evolution-20261210`，生产/测试候选 `2bcf5ecc821b561f2eb9e16f0aed3d761c1517b7`，[CI 48451167807](https://github.com/dghhjii/Project-Eden/actions/runs/48451167807)，job 148827447633，333 passed, 1 warning in 41.48s，0 failed，精确 checkout；之后仅文档。非全量，不合并 main。
 - 新增 AME 可选 catchup_limit：孤立纯聚合市场最多4期/回合、最多8市场，按最早积压有限补算，实际人口/自然资源/技术/库存数学重用；一批只产生一个当前回合回执，原时钟、F3 重放和存档权威不变。旧市场继续最新一期语义。禁止给历史个人行动、权益和跨区联动伪造授权。
-- 下一动作：核对专项结果，随后接续动态规则、因果剧情、WCS/UI、长跑；所有功能完成后再全量验收。禁止真实 provider/玩家存档。
+- 下一动作：本纵切专项通过；接续动态规则、因果剧情、WCS/UI、长跑；所有功能完成后再全量验收。禁止真实 provider/玩家存档。
 
 ## 2026-12-10 — UWE03 BOUNDED IMPLEMENTATION TARGETED_PASS / READY_FOR_UWE04
 - 唯一分支 `uwe/world-evolution-20261210`，main 基线 `c1fd0fc4356a28b9ce698b9618dc8c6da1925cb7` 未改。最新候选 `9ad2b721460d9cda44fb4a6b8188925c96642738`，[CI 48450115766](https://github.com/dghhjii/Project-Eden/actions/runs/48450115766)，job 148823875537，327 passed, 1 warning in 51.00s，0 failed，精确 checkout；之后仅文档。首次323通过/4失败；诊断定位角色集合索引错误，生产修复历史战略目标验证。未做全量。
