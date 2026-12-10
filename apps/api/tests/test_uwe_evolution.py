@@ -446,3 +446,51 @@ def test_demographic_demand_requires_exclusive_consumer():
     policy=society(discretionary_need_bp=2000)
     with pytest.raises(ValueError):
         case(base(demand=10,background={"production":100},society=policy))
+
+
+def technology_work_world(*,key="advanced"):
+    from app.services.state_engine import create_initial_world_state
+    from test_oae2_opportunity import case as work_case
+    from test_ame_market import definition
+    w,old=work_case(second=False)
+    policy=society(region_id="port",household_need_bp=1000,knowledge={
+        "key":"advanced","material_per_period":4,"materials_required":8,"yield_bonus_bp":0})
+    w.world_bible.entities.append(definition(base(resource="成果",demand=0,
+        background={"production":20},society=policy)))
+    rule=w.world_bible.mechanics[CONFIG]["organizations"]["guild"]["opportunities"]["local"]
+    rule["technology"]={"market":"local","key":key}
+    s=create_initial_world_state(w,OPENING)
+    s.faction_states=old.faction_states
+    s.entity_attributes=old.entity_attributes
+    s.npc_relationships=old.npc_relationships
+    return w,s
+
+
+def test_real_knowledge_unlocks_actual_ure_organization_project():
+    from test_oae2_opportunity import stocks, SCOPE
+    from test_oae_operations import primary
+    from app.services.oae2_opportunity import records,merit
+    from app.services.state_transition import migrate_world_state
+    w,s=technology_work_world()
+    for i in range(5):
+        before=s
+        candidate=primary(w,s,15)
+        candidate,event=F3.apply_oae2_opportunity(w,s,candidate,scope=SCOPE)
+        s=F3.apply_ame_market_periods(w,before,candidate)
+        assert migrate_world_state(w,s.model_dump(mode="json"))[0]==s
+        ame.validate_continuation(w,before,s)
+        if i<2:
+            assert not records(s)
+        if i==1:
+            assert pool(w,s).society.mastered_turn==s.turn_index
+        if i==2:
+            assert records(s)[0].stage=="start"
+            assert records(s)[0].turn>pool(w,s).society.mastered_turn
+    assert records(s)[-1].stage=="success"
+    assert stocks(s)=={"原料":48,"成果":25}
+    assert merit(s,"guild","worker")==23
+
+
+def test_wrong_technology_identity_is_rejected():
+    with pytest.raises(ValueError):
+        technology_work_world(key="unknown")
