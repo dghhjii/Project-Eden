@@ -372,7 +372,15 @@ def configurations(world,state=None):
         if spec.credit and len({x.faction for x in [*spec.traders,*spec.cash_flows,*([tax] if tax else []),spec.credit]})>2*MAX_PARTIES+1:
             raise ValueError("credit exceeds market receipt capacity")
         result[e.ref.id] = (e, spec, account, fp)
+    locations={l.id:l for l in world.world_bible.locations}
     for key,(_,spec,_,_) in result.items():
+        if spec.society:
+            for route in spec.society.migrations:
+                dest=result.get(route.destination)
+                if (dest is None or route.destination==key or dest[1].society is None
+                        or route.cohort not in {g.id for g in dest[1].society.cohorts}
+                        or dest[1].society.region_id not in locations[spec.society.region_id].connections):
+                    raise ValueError("unbound reviewed population migration route")
         if spec.macro and any(dep not in result or dep==key for dep in spec.macro.dependencies):
             raise ValueError("unbound upstream market")
         for route in spec.imports:
@@ -444,7 +452,8 @@ def _pool(state,e,spec,fp):
         productivity=uwe.productivity(spec.society,v.opening)
         available=r.opening_reserve-r.seed_used+r.harvest-r.household_used-r.tax_paid
         research=uwe.research_budget(spec.society,v.opening,max(0,available-spec.background.reserve_target))
-        expected,receipt=uwe.evolve(spec.society,v.opening,consumed=r.household_used,research_used=research)
+        expected,receipt=uwe.evolve(spec.society,v.opening,consumed=r.household_used,research_used=research,
+            inbound=v.inbound,outbound=v.outbound)
         if expected!=p.society or receipt!=v:
             raise ValueError("invalid society settlement")
     if spec.credit:
@@ -521,6 +530,24 @@ def validate_snapshot(world,state):
                     total=p.merit.get(_merit_key(fid,t.actor))
                     if total is None or total.points<points or any(total.known.get(a,0)<points for a in t.audience):
                         raise ValueError("market credit missing from cumulative total")
+            if p.last.evolution:
+                v=p.last.evolution
+                for source,groups in v.inbound.items():
+                    source_spec=entries.get(source)
+                    if (source_spec is None or source_spec[1].society is None
+                            or not set(groups)<={r.cohort for r in source_spec[1].society.migrations if r.destination==key}):
+                        raise ValueError("unreviewed inbound population flow")
+                    other=pools[source].last
+                    if other is None or other.evolution is None or other.turn<p.last.turn or (
+                            other.turn==p.last.turn and other.evolution.outbound.get(key)!=groups):
+                        raise ValueError("unpaired incoming population flow")
+                for dest,groups in v.outbound.items():
+                    if dest not in pools:
+                        raise ValueError("unreviewed outbound population flow")
+                    other=pools[dest].last
+                    if other is None or other.evolution is None or other.turn<p.last.turn or (
+                            other.turn==p.last.turn and other.evolution.inbound.get(key)!=groups):
+                        raise ValueError("unpaired outgoing population flow")
             for source,t in p.last.imports.items():
                 route=next(x for x in spec.imports if x.source==source)
                 if t.quantity>route.quantity or t.price>route.max_price:
@@ -923,7 +950,44 @@ def _credit_trade(world,state,p,r,t,quantity):
         p.merit[key]=total
 
 
-def _settle(world,previous,state,e,spec,account,fp,*,emit,prior,imports,exports,committed,legacy=False):
+def _migration_plan(entries,prior,due):
+    """One bounded, simultaneous move per reviewed route, using prior facts."""
+    inbound={key:{} for key in due}
+    outbound={key:{} for key in due}
+    active={key for key in due if entries[key][1].society is not None}
+    room={key:entries[key][1].society.carrying_capacity-sum(prior[key].society.populations.values()) for key in active}
+    available={key:dict(prior[key].society.populations) for key in active}
+    def shortage(key):
+        last=prior[key].last
+        if last is None or last.evolution is None:
+            return None
+        need=last.evolution.household_need
+        return 10000*last.household_shortfall//need if need else 0
+    for key in sorted(active):
+        source_pressure=shortage(key)
+        if source_pressure is None:
+            continue
+        policy=entries[key][1].society
+        for route in sorted(policy.migrations,key=lambda r:(r.destination,r.cohort)):
+            dest=route.destination
+            if dest not in active:
+                continue
+            dest_pressure=shortage(dest)
+            if dest_pressure is None or dest_pressure>=source_pressure:
+                continue
+            original=prior[key].society.populations[route.cohort]
+            quantity=min(available[key][route.cohort],room[dest],
+                original*route.rate_bp*(source_pressure-dest_pressure)//10**8)
+            if quantity:
+                available[key][route.cohort]-=quantity
+                room[dest]-=quantity
+                outbound[key].setdefault(dest,{})[route.cohort]=quantity
+                inbound[dest].setdefault(key,{})[route.cohort]=quantity
+    return inbound,outbound
+
+
+def _settle(world,previous,state,e,spec,account,fp,*,emit,prior,imports,exports,committed,legacy=False,
+            migration_in=None,migration_out=None):
     p=_pool(state,e,spec,fp)
     period=_period(spec,state)
     if period<=_period(spec,previous) or p.last is not None and period<=p.last.period:
@@ -949,7 +1013,8 @@ def _settle(world,previous,state,e,spec,account,fp,*,emit,prior,imports,exports,
         # Preserve next planting stock first, then self-use, then reviewed
         # in-kind fiscal obligations, reserve target, and finally market supply.
         seed_hold=min(available,b.seed_need)
-        need=uwe.need(spec.society,p.society) if spec.society else b.self_use
+        people=uwe.migrate(spec.society,p.society,migration_in or {},migration_out or {}) if spec.society else None
+        need=uwe.need(spec.society,people) if spec.society else b.self_use
         r.household_used=min(need,available-seed_hold)
         r.household_shortfall=need-r.household_used
         available-=r.household_used
@@ -965,7 +1030,8 @@ def _settle(world,previous,state,e,spec,account,fp,*,emit,prior,imports,exports,
         excess=available-p.reserve
         if spec.society:
             research=uwe.research_budget(spec.society,p.society,excess)
-            p.society,r.evolution=uwe.evolve(spec.society,p.society,consumed=r.household_used,research_used=research)
+            p.society,r.evolution=uwe.evolve(spec.society,p.society,consumed=r.household_used,research_used=research,
+                inbound=migration_in,outbound=migration_out)
             excess-=research
         r.surplus=min(excess,spec.stock_capacity-p.stock)
         # Explicit recorded overflow; never silently create a second stock.
@@ -1116,6 +1182,7 @@ def candidate_state(world,previous,state,*,emit=True,legacy=False):
     if not due:
         return state
     inbound,outbound=_route_plan(entries,prior,due)
+    migration_in,migration_out=_migration_plan(entries,prior,due)
     result=state.model_copy(deep=True)
     from app.services.oae2_opportunity import active_actors
     committed=active_actors(state)|{p.character_id for p in state.npc_plans if p.status in {"active","paused"}}
@@ -1127,7 +1194,8 @@ def candidate_state(world,previous,state,*,emit=True,legacy=False):
     for key in sorted(due):
         e,s,account,fp=entries[key]
         _settle(world,previous,result,e,s,account,fp,emit=emit,prior=prior,
-                imports=inbound[key],exports=outbound[key],committed=committed,legacy=legacy)
+                imports=inbound[key],exports=outbound[key],committed=committed,legacy=legacy,
+                migration_in=migration_in[key],migration_out=migration_out[key])
     return result
 
 
