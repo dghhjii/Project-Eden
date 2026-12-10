@@ -51,7 +51,6 @@ class Knowledge(DomainModel):
 class ResearchProject(Knowledge):
     key: StrictStr = Field(pattern=r"^[A-Za-z0-9_-]{1,32}$")
     prerequisites: list[StrictStr] = Field(default_factory=list,max_length=4)
-    source_market: None = None
 
 
 class ResearchCursor(DomainModel):
@@ -193,6 +192,7 @@ class EvolutionReceipt(DomainModel):
     household_need: StrictInt = Field(ge=0, le=10**9)
     research_used: StrictInt = Field(default=0, ge=0, le=10**9)
     project_spending: dict[StrictStr,ResearchSpend]=Field(default_factory=dict,max_length=4)
+    project_sources: dict[StrictStr,StrictBool]=Field(default_factory=dict,max_length=4)
     source_ready: StrictBool = True
     natural_regenerated: StrictInt = Field(default=0,ge=0,le=10**9)
     natural_extracted: StrictInt = Field(default=0,ge=0,le=10**9)
@@ -315,17 +315,25 @@ def knowledge_definition(policy,key):
     return next((p for p in policy.projects if p.key==key),None)
 
 
-def project_budget(policy,cursor,project,available):
+def mastery_turn(policy,cursor,key):
+    if cursor is None or knowledge_definition(policy,key) is None:
+        return None
+    return cursor.projects[key].mastered_turn if key in cursor.projects else cursor.mastered_turn
+
+
+def project_budget(policy,cursor,project,available,*,source_ready=True):
     validate(policy,cursor)
     mastered={key for key,p in cursor.projects.items() if p.mastered_turn is not None}
     if policy.knowledge and cursor.mastered_turn is not None:
         mastered.add(policy.knowledge.key)
-    if not set(project.prerequisites)<=mastered:
+    if not source_ready or not set(project.prerequisites)<=mastered:
         return 0
     return min(available,project.material_per_period,project.materials_required-cursor.projects[project.key].materials)
 
 
-def apply_projects(policy,cursor,spending,turn):
+def apply_projects(policy,cursor,spending,turn,sources):
+    if set(sources)!={p.key for p in policy.projects if p.source_market}:
+        raise ValueError("unbound project source readiness")
     if not set(spending)<={p.key for p in policy.projects}:
         raise ValueError("unreviewed research project")
     result=dict(cursor.projects)
@@ -333,7 +341,7 @@ def apply_projects(policy,cursor,spending,turn):
         if p.key not in spending:
             continue
         v=spending[p.key]
-        if (v.materials>project_budget(policy,cursor,p,10**9) or v.cash!=p.cash_per_period
+        if (v.materials>project_budget(policy,cursor,p,10**9,source_ready=sources.get(p.key,True)) or v.cash!=p.cash_per_period
                 or turn is None or turn<1):
             raise ValueError("invalid research expenditure")
         amount=result[p.key].materials+v.materials
@@ -421,13 +429,14 @@ def ration_distribution(policy,cursor,consumed,units,issued):
 
 def evolve(policy, cursor, *, consumed, research_used, inbound=None, outbound=None, source_ready=True,
            rights_units=None,rights_issued=0,harvest_potential=0,investment_cash=0,investment_materials=0,
-           turn_index=None,named_stages=None,research_cash=0,income=None,project_spending=None):
+           turn_index=None,named_stages=None,research_cash=0,income=None,project_spending=None,project_sources=None):
     """Simultaneous bounded flows: population conserved except births/deaths."""
     inbound={} if inbound is None else inbound
     outbound={} if outbound is None else outbound
     opening=cursor
     project_spending={} if project_spending is None else project_spending
-    projects=apply_projects(policy,cursor,project_spending,turn_index)
+    project_sources={} if project_sources is None else project_sources
+    projects=apply_projects(policy,cursor,project_spending,turn_index,project_sources)
     _,regenerated,extracted=extraction(policy,cursor,harvest_potential)
     d=policy.development
     if (investment_cash or investment_materials) and (not d or cursor.development_stages>=d.stages
@@ -522,8 +531,15 @@ def evolve(policy, cursor, *, consumed, research_used, inbound=None, outbound=No
         rights_units=rights_units,rights_issued=rights_issued,rations=rations,
         natural_regenerated=regenerated,natural_extracted=extracted,
         investment_cash=investment_cash,investment_materials=investment_materials,
-        activated=activated,retired=retired,merged=merged,named_stages=named_stages,research_cash=research_cash,income=income,project_spending=project_spending)
+        activated=activated,retired=retired,merged=merged,named_stages=named_stages,research_cash=research_cash,income=income,project_spending=project_spending,project_sources=project_sources)
     return result, receipt
+
+
+class PropertyPledge(DomainModel):
+    """Existing URS units reserved for one reviewed loan, not a new ownership ledger."""
+    pool: StrictStr=Field(min_length=1,max_length=64)
+    enforcement_term: StrictStr=Field(min_length=1,max_length=48)
+    value: StrictInt=Field(ge=1,le=10**8)
 
 
 class CreditPolicy(DomainModel):
@@ -536,6 +552,7 @@ class CreditPolicy(DomainModel):
     delay_periods: StrictInt = Field(default=1, ge=1, le=120)
     installment: StrictInt = Field(ge=1, le=10**9)
     cash_pledge: StrictInt = Field(default=0,ge=0,le=10**8)
+    property_pledge: PropertyPledge|None=None
     enforce_after_misses: StrictInt = Field(default=1,ge=1,le=120)
     disclosed_sources: list[StrictStr] = Field(default_factory=list,max_length=4)
     max_disclosed_debt: StrictInt = Field(default=0,ge=0,le=8*10**8)
@@ -543,7 +560,7 @@ class CreditPolicy(DomainModel):
 
     @model_validator(mode="after")
     def disclosure(self):
-        if len(set(self.disclosed_sources))!=len(self.disclosed_sources) or self.cash_pledge>=self.principal:
+        if len(set(self.disclosed_sources))!=len(self.disclosed_sources) or self.cash_pledge>=self.principal or self.property_pledge and self.property_pledge.value>self.total:
             raise ValueError("duplicate credit disclosure")
         return self
 
@@ -558,6 +575,7 @@ class CreditState(DomainModel):
     repaid: StrictInt = Field(default=0, ge=0, le=2*10**8)
     missed_periods: StrictInt = Field(default=0, ge=0, le=10**12)
     escrow: StrictInt = Field(default=0,ge=0,le=10**8)
+    property_realized: StrictBool=False
 
 
 class CreditReceipt(DomainModel):
@@ -568,6 +586,7 @@ class CreditReceipt(DomainModel):
     pledged: StrictInt = Field(default=0,ge=0,le=10**8)
     setoff: StrictInt = Field(default=0,ge=0,le=10**8)
     mutual_offset: StrictInt=Field(default=0,ge=0,le=2*10**8)
+    property_offset: StrictInt=Field(default=0,ge=0,le=10**8)
     released: StrictInt = Field(default=0,ge=0,le=10**8)
 
 
@@ -579,6 +598,7 @@ def validate_credit(policy, cursor, period):
             raise ValueError("unfunded credit")
     elif (cursor.draw_period > period or cursor.balance + cursor.repaid != policy.total
           or cursor.escrow>policy.cash_pledge
+          or cursor.property_realized and policy.property_pledge is None
           or cursor.missed_periods > max(0, period - cursor.draw_period - policy.delay_periods + 1)):
         raise ValueError("invalid credit balance")
 
@@ -589,29 +609,35 @@ def credit_due(policy, cursor, period):
     return min(cursor.balance, policy.installment)
 
 
-def credit_result(policy, cursor, period, *, draw=0, paid=0,setoff=0,released=0,mutual_offset=0):
+def credit_result(policy, cursor, period, *, draw=0, paid=0,setoff=0,released=0,mutual_offset=0,property_offset=0):
     validate_credit(policy, cursor, period)
     due = credit_due(policy, cursor, period)
+    if property_offset and (not policy.property_pledge or cursor.property_realized
+            or property_offset!=policy.property_pledge.value or property_offset>cursor.balance
+            or not due or cursor.missed_periods<policy.enforce_after_misses):
+        raise ValueError("invalid property realization")
+    due_after=max(0,due-property_offset)
     if (draw not in (0, policy.principal) or draw and cursor.draw_period is not None
-            or not 0<=paid<=due or not 0<=mutual_offset<=due-paid or draw and (paid or mutual_offset)):
+            or not 0<=paid<=due_after or not 0<=mutual_offset<=due_after-paid or draw and (paid or mutual_offset)):
         raise ValueError("invalid credit settlement")
-    missed=cursor.missed_periods+int(paid+mutual_offset<due)
+    missed=cursor.missed_periods+int(paid+mutual_offset<due_after)
     pledged=policy.cash_pledge if draw else 0
-    if (not 0<=setoff<=min(cursor.escrow,cursor.balance-paid-mutual_offset)
+    if (not 0<=setoff<=min(cursor.escrow,cursor.balance-paid-mutual_offset-property_offset)
             or setoff and (not due or missed<policy.enforce_after_misses)
             or not 0<=released<=cursor.escrow-setoff
-            or released and cursor.balance-paid-setoff-mutual_offset!=0):
+            or released and cursor.balance-paid-setoff-mutual_offset-property_offset!=0):
         raise ValueError("invalid pledged cash disposition")
     result = cursor.model_copy(update={
         "draw_period": period if draw else cursor.draw_period,
-        "balance": policy.total if draw else cursor.balance - paid-setoff-mutual_offset,
-        "repaid": cursor.repaid + paid+setoff+mutual_offset,
+        "balance": policy.total if draw else cursor.balance - paid-setoff-mutual_offset-property_offset,
+        "repaid": cursor.repaid + paid+setoff+mutual_offset+property_offset,
+        "property_realized":cursor.property_realized or bool(property_offset),
         "missed_periods": missed,
         "escrow":cursor.escrow+pledged-setoff-released,
     })
     validate_credit(policy, result, period)
     return result, CreditReceipt(opening=cursor, draw=draw, due=due, paid=paid,
-        pledged=pledged,setoff=setoff,released=released,mutual_offset=mutual_offset)
+        pledged=pledged,setoff=setoff,released=released,mutual_offset=mutual_offset,property_offset=property_offset)
 
 
 class ObligationPolicy(DomainModel):
