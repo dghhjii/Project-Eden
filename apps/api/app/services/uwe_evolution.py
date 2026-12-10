@@ -27,6 +27,12 @@ class Knowledge(DomainModel):
     yield_bonus_bp: StrictInt = Field(ge=0, le=BP)
 
 
+class MigrationRoute(DomainModel):
+    destination: StrictStr = Field(min_length=1, max_length=64)
+    cohort: StrictStr = Field(pattern=r"^[A-Za-z0-9_-]{1,32}$")
+    rate_bp: StrictInt = Field(ge=1, le=BP)
+
+
 class Society(DomainModel):
     region_id: StrictStr = Field(min_length=1, max_length=64)
     cohorts: list[Cohort] = Field(min_length=1, max_length=8)
@@ -34,12 +40,15 @@ class Society(DomainModel):
     # Integer quantity of household goods per population quantum, in bp.
     household_need_bp: StrictInt = Field(ge=1, le=BP)
     knowledge: Knowledge | None = None
+    migrations: list[MigrationRoute] = Field(default_factory=list, max_length=4)
 
     @model_validator(mode="after")
     def bounds(self):
         ids = {g.id for g in self.cohorts}
         if (len(ids) != len(self.cohorts)
                 or not 0 < sum(g.initial for g in self.cohorts) <= self.carrying_capacity
+                or len({(r.destination,r.cohort) for r in self.migrations})!=len(self.migrations)
+                or any(r.cohort not in ids for r in self.migrations)
                 or any(g.mobility_target is not None and
                        (g.mobility_target not in ids or g.mobility_target == g.id)
                        or g.mobility_bp and g.mobility_target is None for g in self.cohorts)):
@@ -59,6 +68,8 @@ class EvolutionReceipt(DomainModel):
     births: StrictInt = Field(ge=0, le=MAX_POPULATION)
     deaths: StrictInt = Field(ge=0, le=MAX_POPULATION)
     moved: StrictInt = Field(ge=0, le=MAX_POPULATION)
+    inbound: dict[StrictStr, dict[StrictStr, StrictInt]] = Field(default_factory=dict, max_length=8)
+    outbound: dict[StrictStr, dict[StrictStr, StrictInt]] = Field(default_factory=dict, max_length=4)
 
 
 def initial(policy):
@@ -90,8 +101,35 @@ def research_budget(policy, cursor, available):
     return min(available, k.material_per_period, k.materials_required - cursor.research_materials) if k else 0
 
 
-def evolve(policy, cursor, *, consumed, research_used):
+def migrate(policy, cursor, inbound, outbound):
+    validate(policy,cursor)
+    values=dict(cursor.populations)
+    leaving={key:0 for key in values}
+    arriving={key:0 for key in values}
+    allowed={(r.destination,r.cohort) for r in policy.migrations}
+    for flows, totals, outgoing in ((inbound,arriving,False),(outbound,leaving,True)):
+        for market, groups in flows.items():
+            if not groups or len(groups)>8:
+                raise ValueError("empty or unbounded migration")
+            for key,n in groups.items():
+                if key not in values or type(n) is not int or not 0<n<=MAX_POPULATION or outgoing and (market,key) not in allowed:
+                    raise ValueError("unreviewed population flow")
+                totals[key]+=n
+    for key in values:
+        if leaving[key]>values[key]:
+            raise ValueError("migration exceeds opening cohort")
+        values[key]+=arriving[key]-leaving[key]
+    out=cursor.model_copy(update={"populations":values})
+    validate(policy,out)
+    return out
+
+
+def evolve(policy, cursor, *, consumed, research_used, inbound=None, outbound=None):
     """Simultaneous bounded flows: population conserved except births/deaths."""
+    inbound={} if inbound is None else inbound
+    outbound={} if outbound is None else outbound
+    opening=cursor
+    cursor=migrate(policy,cursor,inbound,outbound)
     demand = need(policy, cursor)
     if not 0 <= consumed <= demand or not 0 <= research_used <= research_budget(policy, cursor, 10**9):
         raise ValueError("unfunded evolution")
@@ -122,8 +160,9 @@ def evolve(policy, cursor, *, consumed, research_used):
             moved += count
     result = SocietyState(populations=closing, research_materials=cursor.research_materials + research_used)
     validate(policy, result)
-    receipt = EvolutionReceipt(opening=cursor, household_need=demand,
-        research_used=research_used, births=born, deaths=deaths, moved=moved)
+    receipt = EvolutionReceipt(opening=opening, household_need=demand,
+        research_used=research_used, births=born, deaths=deaths, moved=moved,
+        inbound=inbound,outbound=outbound)
     return result, receipt
 
 
