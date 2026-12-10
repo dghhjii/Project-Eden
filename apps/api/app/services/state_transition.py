@@ -4280,6 +4280,17 @@ class StateTransitionService:
                 if ambiguous:
                     invalid_mixed_relationship_groups.add(i)
 
+        from app.services.director_system_context import (
+            REPORT_PREFIX, lifecycle_report_candidates, accepted_report_proposal,
+        )
+        report_candidates = []
+        report_consumed = False
+        if any(proposal.id.strip().startswith(REPORT_PREFIX) for proposal in delta.events):
+            from app.services.event_semantics import retained_event_semantics
+            report_candidates = lifecycle_report_candidates(
+                world, current_state, retained_event_semantics(world, current_state),
+            )
+
         for index, proposal in enumerate(delta.events, start=1):
             proposed_id = proposal.id.strip()
             safe_id = _safe_id(proposed_id)
@@ -4361,6 +4372,22 @@ class StateTransitionService:
                 not_after_absolute_minute=(state.day_index - 1) * 1440 + state.minute_of_day,
                 source_resolver=resolve_post_event_source,
             )
+            is_native_report = proposed_id.startswith(REPORT_PREFIX)
+            if is_native_report:
+                # A voluntary report is a distinct accepted story occurrence,
+                # not a retroactive change to the native receipt audience.
+                # Require the exact pre-turn candidate AND actual post-clock
+                # co-presence, and reject any additional inventory/flag effect.
+                if (report_consumed or proposal.location_id != state.current_location_id
+                        or not accepted_report_proposal(proposal, report_candidates,
+                                                        participants, cause_event_ids)
+                        or not set(proposal.participant_character_ids).issubset(
+                            {p.character_id for p in event_presence if p.location_id == proposal.location_id})
+                        or proposed_id in initial_event_ids):
+                    warnings.append("组织情况报告未通过本地来源或在场校验。")
+                    continue
+                known_by = list(proposal.known_by_character_ids)
+
             record_id = f"turn-{turn_index}-{safe_id}"[:96]
             suffix = 2
             base_id = record_id
@@ -4519,6 +4546,8 @@ class StateTransitionService:
                             key=effect.key, after_value=settlement.record.after_value,
                         ))
             state.events.append(event)
+            if is_native_report:
+                report_consumed = True
             record_event_acceptance("story_event", index - 1, proposal, event,
                                     proposal.caused_by_event_ids, proposal.known_by_character_ids)
             player_relationship_sources.append((proposed_id, event))
