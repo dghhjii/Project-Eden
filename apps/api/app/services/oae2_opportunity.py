@@ -179,7 +179,8 @@ def validate_technology_binding(world,rule):
     if len(matches)!=1 or ame.CONFIG not in matches[0].components:
         raise ValueError("unbound opportunity technology market")
     spec=ame.Market.model_validate(matches[0].components[ame.CONFIG].data)
-    knowledge=spec.society.knowledge if spec.society else None
+    from app.services.uwe_evolution import knowledge_definition
+    knowledge=knowledge_definition(spec.society,requirement.key)
     if knowledge is None or knowledge.key!=requirement.key or spec.society.region_id!=rule.location_id:
         raise ValueError("unbound opportunity technology identity or region")
     if requirement.rights_pool:
@@ -203,8 +204,9 @@ def _technology_ready(state,rule,turn,cache):
             cache[req.market]=None
         else:
             p=ame.Pool.model_validate(rows[0].components[ame.STATE].data)
-            cache[req.market]=p.society.mastered_turn if p.society else None
-    mastered=cache[req.market]
+            cache[req.market]=p.society
+    society=cache[req.market]
+    mastered=(society.projects[req.key].mastered_turn if req.key in society.projects else society.mastered_turn) if society else None
     return mastered is not None and mastered<turn
 
 
