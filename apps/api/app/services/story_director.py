@@ -2,12 +2,12 @@ import json
 import logging
 from copy import deepcopy
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, get_args
 
 from pydantic import PrivateAttr
 
 from app.schemas import (
-    CacheMetrics, Choice, GameTurnRequest, ScenePlan, StateDelta, StoryTurn,
+    CacheMetrics, Choice, GameTurnRequest, SceneMood, ScenePlan, StateDelta, StoryTurn,
     StoryDirectorOutput,
 )
 from app.compat.legacy_runtime import budget_metadata_from_legacy_state
@@ -111,6 +111,14 @@ async def direct_story_turn(
                 result = await client.complete(messages)
             record("story_port", "received")
             payload = parse_json_content(result.content)
+            # F11 mood is optional cosmetic metadata, not a world-state claim.
+            # A provider synonym must not discard valid narration or rule
+            # proposals. Omit only the invalid mood; all other fields retain
+            # their existing strict validation and authoritative settlement.
+            raw_turn = payload.get("turn") if isinstance(payload.get("turn"), dict) else payload
+            raw_scene = raw_turn.get("scene")
+            if isinstance(raw_scene, dict) and "mood" in raw_scene and raw_scene["mood"] not in get_args(SceneMood):
+                raw_scene.pop("mood")
             # story_result is a backend projection, not a model response field.
             # Ignore even malformed claims before validation; they must not
             # discard an otherwise lawful turn or its accepted effects.
