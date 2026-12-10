@@ -123,7 +123,9 @@ def construction(client,case,result):
     if task["status"]!="completed":raise RuntimeError("WCS not completed")
     phase="review"
     draft=post(client,path+"/review",{})
-    w=draft["world"]; org=task["stages"][3]["product"]
+    w=draft["world"]; org=draft["candidates"]["wcs_proposals"]
+    result["local_candidate_issue_count"]=len(org.get("local_candidate_issues",[]))
+    log("REVIEW effective candidate issues=%s"%result["local_candidate_issue_count"])
     result["generated"]={"characters":len(w["world_bible"]["characters"]),"locations":len(w["world_bible"]["locations"]),"factions":len(w["world_bible"]["factions"]),"candidate_mechanics":len(org.get("mechanics",{})),"candidate_entities":len(org.get("entities",[]))}
     review="/api/worlds/review/"+draft["draft_id"]
     # The UI exposes stage-4 candidates as an explicit review option. Try them,
@@ -133,8 +135,18 @@ def construction(client,case,result):
     edit=client.post(review+"/edit",json={"expected_revision_id":draft["revision"]["revision_id"],"world":w})
     result["candidate_review_http"]=edit.status_code
     if edit.status_code==200:draft=edit.json()
-    else:raise RuntimeError("WCS candidate review rejected")
-    saved=post(client,review+"/confirm",{"expected_revision_id":draft["revision"]["revision_id"],"confirmed":True})
+    else:
+        detail=edit.json().get("detail")
+        if isinstance(detail,list):
+            allowed={"body","world","world_bible","entities","ref","kind","id","components","data","mechanics","characters","factions","locations"}
+            result["candidate_review_errors"]=[{"field":".".join(str(v) if isinstance(v,int) or v in allowed else "other" for v in err.get("loc",[])),"type":err.get("type")} for err in detail[:12]]
+        log("REVIEW edit http=%s errors=%s"%(edit.status_code,json.dumps(result.get("candidate_review_errors",[]))))
+        raise RuntimeError("WCS candidate review rejected")
+    phase="confirm"
+    response=client.post(review+"/confirm",json={"expected_revision_id":draft["revision"]["revision_id"],"confirmed":True})
+    result["confirm_http"]=response.status_code
+    log("REVIEW confirm http=%s"%response.status_code)
+    saved=require(response,"CONFIRM")
     return saved["session_id"]
 def fixture(client,case,result):
     global phase
