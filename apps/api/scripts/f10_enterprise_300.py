@@ -7,8 +7,9 @@ from collections import Counter
 from types import SimpleNamespace
 import f10_real_player as audit
 
-TARGET=300
-MAX_ATTEMPTS=390
+DIAGNOSTIC=os.environ.get("EDEN_F10_SHORT_DIAGNOSTIC")=="1"
+TARGET=30 if DIAGNOSTIC else 300
+MAX_ATTEMPTS=40 if DIAGNOSTIC else 390
 PROMPTS=[
  "我向同事询问他们的真实职责、工作进展以及目前遇到的困难，听取独立意见。",
  "我了解市场供需和实际资金、货物情况，制定下一阶段的经营计划，不虚构成交。",
@@ -103,14 +104,17 @@ def opening(client,result):
     path="/api/worlds/construction/"+tid
     draft=None
     try:
-        audit.post(client,"/api/worlds/construction",{"task_id":tid,
+        if DIAGNOSTIC:
+            result["wcs"]={"status":"not_exercised","reason":"prior_full_wcs_evidence"}
+        else:
+            audit.post(client,"/api/worlds/construction",{"task_id":tid,
             "prompt":"现代科技企业，玩家是公司经理，拥有经营、研发、市场、公司治理与员工自主行动。原创可玩企业世界。",
             "source_text":"","source_name":""})
-        task=audit.get(client,path)
-        result["wcs"]={"status":task["status"],"stages":[x["status"] for x in task["stages"]]}
-        if task["status"]=="completed":
-            draft=audit.post(client,path+"/review",{})
-            result["wcs"]["candidate_issues"]=len(draft["candidates"]["wcs_proposals"].get("local_candidate_issues",[]))
+            task=audit.get(client,path)
+            result["wcs"]={"status":task["status"],"stages":[x["status"] for x in task["stages"]]}
+            if task["status"]=="completed":
+                draft=audit.post(client,path+"/review",{})
+                result["wcs"]["candidate_issues"]=len(draft["candidates"]["wcs_proposals"].get("local_candidate_issues",[]))
     except Exception as e:
         result["wcs"]={"status":"failed","type":type(e).__name__}
     audit.save()
@@ -123,7 +127,7 @@ def opening(client,result):
             draft=audit.post(client,"/api/worlds/review/compile",{"prompt":"现代企业合成综合验收世界"})
         finally:
             os.environ["LLM_API_KEY"]=key
-        result["review_source"]="offline draft after WCS failure"
+        result["review_source"]="explicit reviewed diagnostic fixture" if DIAGNOSTIC else "offline draft after WCS failure"
     else:
         result["review_source"]="real WCS draft; explicit authored replacement before approval"
     world=reviewed_world()
@@ -179,6 +183,12 @@ def play(client,sid,result,db):
             # Do not repeatedly pay for the same failed revision. Try at most
             # two different local probes, then stop with the original save.
             body["player_action"]="界面行动 %d 等待 %d"%(old["turn_index"],1 if consecutive_rejections==1 else 15);mode="wait"
+        elif DIAGNOSTIC and n==1:
+            body["player_action"]="权益 同意 company-equity purchase-five character:hero"
+            mode="institution";group="权益"
+            assert any(a.get("command")==body["player_action"] for a in acts)
+        elif DIAGNOSTIC and n==2:
+            body["player_action"]="界面行动 %d 等待 15"%old["turn_index"];mode="wait"
         elif n==295:
             body["player_action"]="机制 career-anchor 锚定";mode="anchor"
         elif n%15==0 and n<295:
@@ -301,6 +311,20 @@ def play(client,sid,result,db):
     result["real_story_turns"]=sum(1 for x in result["turns"] if x.get("kind")=="story" and x.get("committed") and not x.get("fallback"))
     result["real_jev_calls"]=sum(x.get("status")==200 and x["requested_model"].startswith("typesafe") for x in audit.CALLS)
     result["endurance_complete"]=committed==TARGET
+    if DIAGNOSTIC:
+        final=WorldState.model_validate(before)
+        from app.services import urs_transactions as tx
+        records=[r for r in life.records(final) if r.operation=="create"]
+        journal=tx._read(world,final)[2]["company-equity"]
+        result["diagnostic_institutions"]={
+            "autonomous_formations":sum(r.autonomous for r in records),
+            "mother_company_ownership":any(rights.has_right(world,final,ref("faction","guild"),ref("faction",r.target),"ownership") for r in records),
+            "equity_settled":any(x.term=="purchase-five" and x.settled for x in journal),
+            "hero_units":str(rights.direct_fraction(world,final,ref("character","hero"),ref("faction","guild"),"ownership")),
+            "cash_conserved":total_money(world,final)==initial_cash}
+        result["warning_code_totals"]=dict(sum((Counter(x.get("warning_codes",{})) for x in result["turns"]),Counter()))
+        if not all(result["diagnostic_institutions"][k] for k in ("autonomous_formations","mother_company_ownership","equity_settled","cash_conserved")):
+            findings.append({"kind":"institution_coverage"})
     # Keep the 300-turn snapshot evidence before trying intentional rewind.
     # Never substitute post-rewind progress for the 300 accepted turns.
     audit.save()
@@ -313,10 +337,10 @@ def play(client,sid,result,db):
         if response.status_code!=200 or restored["turn_index"]>=original["turn_index"]:findings.append({"kind":"post_300_rewind","http":response.status_code})
     else:
         result["post_300_rewind"]={"status":"not_exercised"}
-    result["status"]="completed" if committed==TARGET and not findings and result.get("wcs",{}).get("status")=="completed" and result["real_story_turns"]>0 and result["real_jev_calls"]>0 else "findings"
+    result["status"]="completed" if committed==TARGET and not findings and (DIAGNOSTIC or result.get("wcs",{}).get("status")=="completed") and result["real_story_turns"]>0 and result["real_jev_calls"]>0 else "findings"
 
 def run():
-    result={"case":"single-enterprise-300","turns":[],"status":"running"}
+    result={"case":"single-enterprise-diagnostic-30" if DIAGNOSTIC else "single-enterprise-300","turns":[],"status":"running"}
     audit.RESULT["cases"].append(result)
     key=os.environ.get("LLM_API_KEY","").strip()
     try:
@@ -324,8 +348,8 @@ def run():
         with tempfile.TemporaryDirectory(prefix="eden-f10-enterprise-") as tmp:
             db=Path(tmp)/"audit.sqlite3"
             audit.configure(db,key)
-            os.environ["EDEN_SESSION_BUDGET_USD"]="30"
-            os.environ["EDEN_F10_CALL_LIMIT"]="1500"
+            os.environ["EDEN_SESSION_BUDGET_USD"]="3" if DIAGNOSTIC else "30"
+            os.environ["EDEN_F10_CALL_LIMIT"]="60" if DIAGNOSTIC else "1500"
             from app.main import app
             from app.services import llm_client,jev_client
             adapter=SimpleNamespace(AsyncClient=audit.Guard,Timeout=audit.httpx.Timeout)
