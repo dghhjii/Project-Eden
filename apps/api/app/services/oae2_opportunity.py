@@ -6,7 +6,7 @@ the same authority and actual stocks. Only a replayable accepted URE batch
 earns credit. No second stock ledger, new clock or model call.
 """
 from typing import Literal
-from pydantic import Field, StrictInt, StrictStr, StrictBool
+from pydantic import Field, StrictInt, StrictStr, StrictBool, model_serializer, model_validator
 from app.domain.entities import DomainModel, EntityRef, EntityState, EntityDefinition, EntityProvenance, ComponentInstance
 from app.schemas import WorldEventRecord
 
@@ -16,6 +16,11 @@ PREFIX="oae2-work-"
 MAX_RECEIPTS=128
 MAX_ACTIVE=16
 WorkAction=Literal["other","trade","internal_reform","mobilization","intelligence","diplomacy"]
+
+
+class TechnologyRequirement(DomainModel):
+    market: StrictStr=Field(min_length=1,max_length=64)
+    key: StrictStr=Field(pattern=r"^[A-Za-z0-9_-]{1,32}$")
 
 
 class OpportunityPolicy(DomainModel):
@@ -32,6 +37,14 @@ class OpportunityPolicy(DomainModel):
     failure_weight: StrictInt=Field(default=0,ge=0,le=1000)
     ability_attribute: StrictStr|None=Field(default=None,min_length=1,max_length=64)
     minimum_ability: StrictInt=Field(default=0,ge=0,le=100)
+    technology: TechnologyRequirement|None=None
+
+    @model_serializer(mode="wrap")
+    def _serialize(self,handler):
+        data=handler(self)
+        if self.technology is None:
+            data.pop("technology",None)
+        return data
 
 
 class MeritPolicy(DomainModel):
@@ -146,6 +159,37 @@ def merit(state,faction,actor,*,viewer=None):
 
 def merit_bonus(state,faction,actor,viewer,weight):
     return max(-100,min(100,merit(state,faction,actor,viewer=viewer)*weight)) if actor else 0
+
+
+def validate_technology_binding(world,rule):
+    """Reviewed recipe consumes a region's actual mastered knowledge."""
+    requirement=rule.technology
+    if requirement is None:
+        return
+    from app.services import ame_market as ame
+    matches=[e for e in world.world_bible.entities if e.ref.kind==ame.KIND and e.ref.id==requirement.market]
+    if len(matches)!=1 or ame.CONFIG not in matches[0].components:
+        raise ValueError("unbound opportunity technology market")
+    spec=ame.Market.model_validate(matches[0].components[ame.CONFIG].data)
+    knowledge=spec.society.knowledge if spec.society else None
+    if knowledge is None or knowledge.key!=requirement.key or spec.society.region_id!=rule.location_id:
+        raise ValueError("unbound opportunity technology identity or region")
+
+
+def _technology_ready(state,rule,turn,cache):
+    req=rule.technology
+    if req is None:
+        return True
+    if req.market not in cache:
+        from app.services import ame_market as ame
+        rows=[r for r in state.entity_states if r.ref.kind==ame.KIND and r.ref.id==req.market]
+        if len(rows)!=1 or ame.STATE not in rows[0].components:
+            cache[req.market]=None
+        else:
+            p=ame.Pool.model_validate(rows[0].components[ame.STATE].data)
+            cache[req.market]=p.society.mastered_turn if p.society else None
+    mastered=cache[req.market]
+    return mastered is not None and mastered<turn
 
 
 def _configuration(rule,merit_rule):
@@ -287,6 +331,7 @@ def candidate_state(world,previous,state,*,scope):
     if used>=limit:
         return state,None
     configs=policies(world)
+    technology_cache={}
     starts,ends=history(state)
     active={k:s for k,s in starts.items() if k not in ends}
     now=clock(state)
@@ -307,6 +352,7 @@ def candidate_state(world,previous,state,*,scope):
         ability=_ability(state,s.actor,rule) if rule else None
         if (rule is None or s.configuration!=_configuration(rule,p.merit) or retired(state,s.faction)
                 or dead(world,state,s.actor) or office!=s.office
+                or not _technology_ready(state,rule,s.turn,technology_cache)
                 or not operation_allowed(world,state,s.faction,s.actor,rule.action,debits=rule.inputs)
                 or ability is None or ability<rule.minimum_ability
                 or state.flags.get(pause_key(s.faction))=="paused"
@@ -355,6 +401,8 @@ def candidate_state(world,previous,state,*,scope):
             continue
         members,offices=organization_roster(world,state,fid)
         for key,rule in sorted(p.opportunities.items()):
+            if not _technology_ready(state,rule,state.turn_index,technology_cache):
+                continue
             if any(s.faction==fid and s.opportunity==key and now-ends[k].minute<rule.cooldown
                    for k,s in starts.items() if k in ends):
                 continue
@@ -401,13 +449,15 @@ def validate_snapshot(world,state):
     configs=policies(world)
     people={c.id for c in world.world_bible.characters}
     events={e.id:e for e in state.events}
+    technology_cache={}
     for key,s in starts.items():
         p=configs.get(s.faction)
         rule=p.opportunities.get(s.opportunity) if p else None
         if (rule is None or s.configuration!=_configuration(rule,p.merit)
                 or s.actor not in people or s.location!=rule.location_id
                 or s.office not in p.offices or rule.action not in p.offices[s.office].actions
-                or s.ability<rule.minimum_ability):
+                or s.ability<rule.minimum_ability
+                or not _technology_ready(state,rule,s.turn,technology_cache)):
             raise ValueError("invalid opportunity policy binding")
         r=ends.get(key)
         if r and r.stage in {"success","failure"}:
