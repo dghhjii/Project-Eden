@@ -1,5 +1,10 @@
 # Project Eden — ACTIVE_WORK
 
+## 2026-12-10 — F10 PREPARATION / CREDENTIAL PREFLIGHT
+
+- UI2 已正式退出。F10 基线 main `690650036cec3ecdc5d74f85a4fec0855986b7aa`；新分支 `f10/real-provider-acceptance-20261210`。用户要求准备 F10、核实既有钥匙。复用历史 Secret `EDEN_TEST_API_KEY`，只运行不发送密钥的存在性检查；当前有效性、费用、真实模型表现待验。见 [F10 专项准备](docs/F10_ACCEPTANCE_PREPARATION.md)。
+- 下一动作：核对无费用 preflight 的真实结果，确认可用后按 F10-01→04 分包推进。仅两个批准模型，临时合成世界；不接真实玩家存档。正式付费测试不随普通 push 自动触发，不将历史真实调用冒充当前验收。
+
 ## 2026-12-10 — UI07 GITHUB_ACCEPTED / COMPLETED; F10 NEXT
 
 UI07 GITHUB_ACCEPTED：原全量 CI [48489798856](https://github.com/dghhjii/Project-Eden/actions/runs/48489798856)，冻结 `1c79699494e49c2080203998c5c3722364e26965`，实际 PR 测试树 `66824b2c2401511bb6700b65eb73acb4fc3da50c`，compare 无文件差异；原 main `2f707c67c178b3905ad522ee4671fdb167039cc1`。API 5553 passed / 1 failed / 3 skipped / 81 warnings（853.26s，job 148957614807），Windows 启停/备份/重载 success（job 148957614342），Web 38 单测、4 审核浏览器、F8 1 passed；五题材 UI07 因 Playwright Response.clone 错误中断（job 148957614665）。增量候选 `2f167d81e191f7a6d19e5a56380ec14ca8f736fc` [CI 48492542847](https://github.com/dghhjii/Project-Eden/actions/runs/48492542847) API 232 passed / 0 failed / 1 warning（94.48s，job 148966742509），Web typecheck、7 定向单测、生产构建、WCS/UI07 五题材实际浏览器（每种3次真实接受操作、存档重载、权限信息及组织权益）、UWE、URE2、NPL2、F8 全部 success（job 148966742214）。实际 checkout 与修复候选一致。修复仅涉及 structured_actions.py 的既有快捷/目录 token 命名空间先行识别、容量负例和浏览器测试 response.text；旧 256 KiB 边界及所有原断言保留；另有增量 CI 和交接文档。原全量通过证据按 G06 复用，不重复全量、不把232累加到5553；既有3跳过（U05 opt-in 1、未声明 effect flag 2）保留。合成世界、临时库、fake/mock；无真实 provider、真实玩家存档。边界：只展示真实已有/已知记录与审核资格，不保证任意题材专属功能、任意参数、裁剪历史恢复、所有玩法排列组合；Windows 证据为 CI 运行器，不冒充用户本机实测；真实模型质量与账单留 F10。
