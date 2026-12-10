@@ -505,7 +505,7 @@ def _pool(state,e,spec,fp):
         expected,receipt=uwe.evolve(spec.society,v.opening,consumed=r.household_used,research_used=research,
             inbound=v.inbound,outbound=v.outbound,source_ready=v.source_ready,
             rights_units=v.rights_units,rights_issued=v.rights_issued,
-             harvest_potential=potential,investment_cash=v.investment_cash,investment_materials=investment)
+             harvest_potential=potential,investment_cash=v.investment_cash,investment_materials=investment,turn_index=r.turn)
         if expected!=p.society or receipt!=v:
             raise ValueError("invalid society settlement")
     if spec.credit:
@@ -1126,7 +1126,7 @@ def _settle(world,previous,state,e,spec,account,fp,*,emit,prior,imports,exports,
             p.society,r.evolution=uwe.evolve(spec.society,p.society,consumed=r.household_used,research_used=research,
                 inbound=migration_in,outbound=migration_out,source_ready=knowledge_ready,
                 rights_units=rights_units,rights_issued=rights_issued,harvest_potential=potential,
-                investment_cash=paid,investment_materials=investment)
+                investment_cash=paid,investment_materials=investment,turn_index=state.turn_index)
             excess-=research+investment
         r.surplus=min(excess,spec.stock_capacity-p.stock)
         # Explicit recorded overflow; never silently create a second stock.
