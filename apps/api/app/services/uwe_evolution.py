@@ -32,11 +32,17 @@ class Knowledge(DomainModel):
     yield_bonus_bp: StrictInt = Field(ge=0, le=BP)
     key: StrictStr | None = Field(default=None,pattern=r"^[A-Za-z0-9_-]{1,32}$")
     source_market: StrictStr | None = Field(default=None,min_length=1,max_length=64)
+    faction: StrictStr|None=Field(default=None,min_length=1,max_length=64)
+    actor: StrictStr|None=Field(default=None,min_length=1,max_length=64)
+    cash_per_period: StrictInt=Field(default=0,ge=0,le=10**8)
+    cash_reserve: StrictInt=Field(default=0,ge=0,le=10**9)
 
     @model_validator(mode="after")
     def source(self):
         if self.source_market is not None and self.key is None:
             raise ValueError("technology transfer requires reviewed knowledge identity")
+        if bool(self.faction)!=bool(self.actor) or bool(self.faction)!=bool(self.cash_per_period) or self.cash_reserve and not self.faction:
+            raise ValueError("research sponsorship requires reviewed representative and actual budget")
         return self
 
 
@@ -151,6 +157,7 @@ class EvolutionReceipt(DomainModel):
     natural_regenerated: StrictInt = Field(default=0,ge=0,le=10**9)
     natural_extracted: StrictInt = Field(default=0,ge=0,le=10**9)
     investment_cash: StrictInt = Field(default=0,ge=0,le=10**8)
+    research_cash: StrictInt = Field(default=0,ge=0,le=10**8)
     investment_materials: StrictInt = Field(default=0,ge=0,le=10**9)
     rights_units: dict[StrictStr, StrictInt] = Field(default_factory=dict,max_length=8)
     rights_issued: StrictInt = Field(default=0,ge=0,le=10**9)
@@ -325,7 +332,7 @@ def ration_distribution(policy,cursor,consumed,units,issued):
 
 def evolve(policy, cursor, *, consumed, research_used, inbound=None, outbound=None, source_ready=True,
            rights_units=None,rights_issued=0,harvest_potential=0,investment_cash=0,investment_materials=0,
-           turn_index=None,named_stages=None):
+           turn_index=None,named_stages=None,research_cash=0):
     """Simultaneous bounded flows: population conserved except births/deaths."""
     inbound={} if inbound is None else inbound
     outbound={} if outbound is None else outbound
@@ -384,6 +391,9 @@ def evolve(policy, cursor, *, consumed, research_used, inbound=None, outbound=No
             cursor.named_stages[key] not in {"unobserved","unborn","reserved"} and value in {"unobserved","unborn","reserved"}
             for key,value in named_stages.items()):
         raise ValueError("named population cannot erase accepted actor lifecycle")
+    k=policy.knowledge
+    if research_cash!=(k.cash_per_period if k and research_used else 0):
+        raise ValueError("research must use actual reviewed cash budget")
     progress=cursor.research_materials+research_used
     mastered=cursor.mastered_turn
     if turn_index is not None:
@@ -401,7 +411,7 @@ def evolve(policy, cursor, *, consumed, research_used, inbound=None, outbound=No
         rights_units=rights_units,rights_issued=rights_issued,rations=rations,
         natural_regenerated=regenerated,natural_extracted=extracted,
         investment_cash=investment_cash,investment_materials=investment_materials,
-        activated=activated,retired=retired,merged=merged,named_stages=named_stages)
+        activated=activated,retired=retired,merged=merged,named_stages=named_stages,research_cash=research_cash)
     return result, receipt
 
 
