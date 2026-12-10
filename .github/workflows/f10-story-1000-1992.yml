@@ -1,0 +1,226 @@
+name: F10 1992 single-world 1000-turn real narrative audit
+on:
+  push:
+    branches: ["f10/1992-story-1000-20261210"]
+    paths: [".github/workflows/f10-story-1000-1992.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: eden-f10-1992-story-1000
+  cancel-in-progress: false
+jobs:
+  segment01:
+    uses: ./.github/workflows/f10-story-1000-segment.yml
+    with:
+      segment: 1
+    secrets:
+      EDEN_TEST_API_KEY: ${{ secrets.EDEN_TEST_API_KEY }}
+  segment02:
+    needs: segment01
+    if: needs.segment01.outputs.complete != 'true'
+    uses: ./.github/workflows/f10-story-1000-segment.yml
+    with:
+      segment: 2
+      previous_artifact: story-1000-segment-1
+    secrets:
+      EDEN_TEST_API_KEY: ${{ secrets.EDEN_TEST_API_KEY }}
+  segment03:
+    needs: segment02
+    if: needs.segment02.outputs.complete != 'true'
+    uses: ./.github/workflows/f10-story-1000-segment.yml
+    with:
+      segment: 3
+      previous_artifact: story-1000-segment-2
+    secrets:
+      EDEN_TEST_API_KEY: ${{ secrets.EDEN_TEST_API_KEY }}
+  segment04:
+    needs: segment03
+    if: needs.segment03.outputs.complete != 'true'
+    uses: ./.github/workflows/f10-story-1000-segment.yml
+    with:
+      segment: 4
+      previous_artifact: story-1000-segment-3
+    secrets:
+      EDEN_TEST_API_KEY: ${{ secrets.EDEN_TEST_API_KEY }}
+  segment05:
+    needs: segment04
+    if: needs.segment04.outputs.complete != 'true'
+    uses: ./.github/workflows/f10-story-1000-segment.yml
+    with:
+      segment: 5
+      previous_artifact: story-1000-segment-4
+    secrets:
+      EDEN_TEST_API_KEY: ${{ secrets.EDEN_TEST_API_KEY }}
+  segment06:
+    needs: segment05
+    if: needs.segment05.outputs.complete != 'true'
+    uses: ./.github/workflows/f10-story-1000-segment.yml
+    with:
+      segment: 6
+      previous_artifact: story-1000-segment-5
+    secrets:
+      EDEN_TEST_API_KEY: ${{ secrets.EDEN_TEST_API_KEY }}
+  segment07:
+    needs: segment06
+    if: needs.segment06.outputs.complete != 'true'
+    uses: ./.github/workflows/f10-story-1000-segment.yml
+    with:
+      segment: 7
+      previous_artifact: story-1000-segment-6
+    secrets:
+      EDEN_TEST_API_KEY: ${{ secrets.EDEN_TEST_API_KEY }}
+  segment08:
+    needs: segment07
+    if: needs.segment07.outputs.complete != 'true'
+    uses: ./.github/workflows/f10-story-1000-segment.yml
+    with:
+      segment: 8
+      previous_artifact: story-1000-segment-7
+    secrets:
+      EDEN_TEST_API_KEY: ${{ secrets.EDEN_TEST_API_KEY }}
+  segment09:
+    needs: segment08
+    if: needs.segment08.outputs.complete != 'true'
+    uses: ./.github/workflows/f10-story-1000-segment.yml
+    with:
+      segment: 9
+      previous_artifact: story-1000-segment-8
+    secrets:
+      EDEN_TEST_API_KEY: ${{ secrets.EDEN_TEST_API_KEY }}
+  segment10:
+    needs: segment09
+    if: needs.segment09.outputs.complete != 'true'
+    uses: ./.github/workflows/f10-story-1000-segment.yml
+    with:
+      segment: 10
+      previous_artifact: story-1000-segment-9
+    secrets:
+      EDEN_TEST_API_KEY: ${{ secrets.EDEN_TEST_API_KEY }}
+  segment11:
+    needs: segment10
+    if: needs.segment10.outputs.complete != 'true'
+    uses: ./.github/workflows/f10-story-1000-segment.yml
+    with:
+      segment: 11
+      previous_artifact: story-1000-segment-10
+    secrets:
+      EDEN_TEST_API_KEY: ${{ secrets.EDEN_TEST_API_KEY }}
+  segment12:
+    needs: segment11
+    if: needs.segment11.outputs.complete != 'true'
+    uses: ./.github/workflows/f10-story-1000-segment.yml
+    with:
+      segment: 12
+      previous_artifact: story-1000-segment-11
+    secrets:
+      EDEN_TEST_API_KEY: ${{ secrets.EDEN_TEST_API_KEY }}
+  segment13:
+    needs: segment12
+    if: needs.segment12.outputs.complete != 'true'
+    uses: ./.github/workflows/f10-story-1000-segment.yml
+    with:
+      segment: 13
+      previous_artifact: story-1000-segment-12
+    secrets:
+      EDEN_TEST_API_KEY: ${{ secrets.EDEN_TEST_API_KEY }}
+  segment14:
+    needs: segment13
+    if: needs.segment13.outputs.complete != 'true'
+    uses: ./.github/workflows/f10-story-1000-segment.yml
+    with:
+      segment: 14
+      previous_artifact: story-1000-segment-13
+    secrets:
+      EDEN_TEST_API_KEY: ${{ secrets.EDEN_TEST_API_KEY }}
+  segment15:
+    needs: segment14
+    if: needs.segment14.outputs.complete != 'true'
+    uses: ./.github/workflows/f10-story-1000-segment.yml
+    with:
+      segment: 15
+      previous_artifact: story-1000-segment-14
+    secrets:
+      EDEN_TEST_API_KEY: ${{ secrets.EDEN_TEST_API_KEY }}
+  segment16:
+    needs: segment15
+    if: needs.segment15.outputs.complete != 'true'
+    uses: ./.github/workflows/f10-story-1000-segment.yml
+    with:
+      segment: 16
+      previous_artifact: story-1000-segment-15
+    secrets:
+      EDEN_TEST_API_KEY: ${{ secrets.EDEN_TEST_API_KEY }}
+  segment17:
+    needs: segment16
+    if: needs.segment16.outputs.complete != 'true'
+    uses: ./.github/workflows/f10-story-1000-segment.yml
+    with:
+      segment: 17
+      previous_artifact: story-1000-segment-16
+    secrets:
+      EDEN_TEST_API_KEY: ${{ secrets.EDEN_TEST_API_KEY }}
+  segment18:
+    needs: segment17
+    if: needs.segment17.outputs.complete != 'true'
+    uses: ./.github/workflows/f10-story-1000-segment.yml
+    with:
+      segment: 18
+      previous_artifact: story-1000-segment-17
+    secrets:
+      EDEN_TEST_API_KEY: ${{ secrets.EDEN_TEST_API_KEY }}
+  segment19:
+    needs: segment18
+    if: needs.segment18.outputs.complete != 'true'
+    uses: ./.github/workflows/f10-story-1000-segment.yml
+    with:
+      segment: 19
+      previous_artifact: story-1000-segment-18
+    secrets:
+      EDEN_TEST_API_KEY: ${{ secrets.EDEN_TEST_API_KEY }}
+  segment20:
+    needs: segment19
+    if: needs.segment19.outputs.complete != 'true'
+    uses: ./.github/workflows/f10-story-1000-segment.yml
+    with:
+      segment: 20
+      previous_artifact: story-1000-segment-19
+    secrets:
+      EDEN_TEST_API_KEY: ${{ secrets.EDEN_TEST_API_KEY }}
+  segment21:
+    needs: segment20
+    if: needs.segment20.outputs.complete != 'true'
+    uses: ./.github/workflows/f10-story-1000-segment.yml
+    with:
+      segment: 21
+      previous_artifact: story-1000-segment-20
+    secrets:
+      EDEN_TEST_API_KEY: ${{ secrets.EDEN_TEST_API_KEY }}
+  segment22:
+    needs: segment21
+    if: needs.segment21.outputs.complete != 'true'
+    uses: ./.github/workflows/f10-story-1000-segment.yml
+    with:
+      segment: 22
+      previous_artifact: story-1000-segment-21
+    secrets:
+      EDEN_TEST_API_KEY: ${{ secrets.EDEN_TEST_API_KEY }}
+  segment23:
+    needs: segment22
+    if: needs.segment22.outputs.complete != 'true'
+    uses: ./.github/workflows/f10-story-1000-segment.yml
+    with:
+      segment: 23
+      previous_artifact: story-1000-segment-22
+    secrets:
+      EDEN_TEST_API_KEY: ${{ secrets.EDEN_TEST_API_KEY }}
+  segment24:
+    needs: segment23
+    if: needs.segment23.outputs.complete != 'true'
+    uses: ./.github/workflows/f10-story-1000-segment.yml
+    with:
+      segment: 24
+      previous_artifact: story-1000-segment-23
+    secrets:
+      EDEN_TEST_API_KEY: ${{ secrets.EDEN_TEST_API_KEY }}
