@@ -1,5 +1,6 @@
 """Bounded F10 continuity regressions, no real provider."""
 from types import SimpleNamespace as NS
+import pytest
 from test_local_npc_behavior import offline
 from app.services.director_system_context import significant_known_events, stalled_thread_hints
 
@@ -40,13 +41,14 @@ def test_five_turn_stall_only_for_current_nonterminal_leaf():
     assert [r["turns_since_recorded_progress"] for r in rows]==[8,5]
 
 
-def test_native_report_real_f3_acceptance_and_rejection():
+@pytest.mark.parametrize('genre',['古代朝堂','现代企业','修仙宗门'])
+def test_native_report_real_f3_acceptance_and_rejection(genre):
     from app.schemas import StateDelta, WorldEventProposal
     from app.services.state_transition import StateTransitionService
     from app.services.event_semantics import retained_event_semantics
     from app.services.director_system_context import lifecycle_report_candidates
     from test_oae2_lifecycle import case, autonomous
-    w,initial=case()
+    w,initial=case(genre)
     state,source=autonomous(w,initial)
     assert source is not None and "hero" not in source.known_by_character_ids
     candidates=lifecycle_report_candidates(w,state,retained_event_semantics(w,state))
@@ -194,3 +196,31 @@ def test_story_checkpoint_restores_exact_accepted_sqlite_revision(offline,monkey
     with pytest.raises(ValueError,match="revision mismatch"):
         runner.load_checkpoint(corrupted,offline)
     assert offline.get(p).json()["world_state"]==state
+
+
+def test_real_rights_signatures_do_not_create_payment_until_settlement(offline,monkeypatch):
+    from pathlib import Path
+    from app.services.event_semantics import retained_event_semantics
+    from app.services.director_system_context import known_settlement_stages,current_settlement_notices
+    from app.services.urs_transactions import _read
+    from app.services.urs_rights import direct_fraction
+    from test_urs_rights import ref
+    from test_wsi_dynamic_world import runner
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1]/"scripts"))
+    from f10_enterprise_300 import reviewed_world
+    w=reviewed_world()
+    sid,s,call=runner(offline,monkeypatch,w,False)
+    before=s
+    one=call("权益 同意 company-equity purchase-five character:hero")
+    rows=known_settlement_stages(w,one,retained_event_semantics(w,one))
+    pending=[r for r in rows if r["family"]=="rights"]
+    assert pending and pending[0]["stage"]=="signed_pending"
+    assert "cash" not in pending[0]["facts"] and "units" not in pending[0]["facts"]
+    assert direct_fraction(w,one,ref("character","hero"),ref("faction","guild"),"ownership")==direct_fraction(
+        w,before,ref("character","hero"),ref("faction","guild"),"ownership")
+    after=call("界面行动 "+str(one.turn_index)+" 等待 15")
+    rows=known_settlement_stages(w,after,retained_event_semantics(w,after))
+    settled=[r for r in rows if r["family"]=="rights" and r["stage"]=="settled"]
+    assert len(settled)==1 and settled[0]["facts"]["units"]==5 and settled[0]["facts"]["cash"]==3
+    assert any("权益单位 5" in text and "货款 3" in text for text in current_settlement_notices(
+        w,one,after,retained_event_semantics(w,after)))
