@@ -649,23 +649,23 @@ def saved_ui_actions(session_id: str, all_information: bool = False):
 
 
 @app.post("/api/game/ui-information")
-def ephemeral_ui_information(request: ActionOptionsRequest, all_information: bool = False, evolution: bool = False):
+def ephemeral_ui_information(request: ActionOptionsRequest, all_information: bool = False, evolution: bool = False, characters: bool = False):
     from app.services.ui_information import project
     state=_ephemeral_snapshot(request.world,request.world_state)
     try:
-        return project(request.world,state,all_information=all_information,include_evolution=evolution)
+        return project(request.world,state,all_information=all_information,include_evolution=evolution,include_characters=characters)
     except (ValueError,TypeError,KeyError,StopIteration):
         raise HTTPException(status_code=409,detail="世界信息当前不可用。") from None
 
 
 @app.get("/api/sessions/{session_id}/ui-information")
-def saved_ui_information(session_id: str, all_information: bool = False, evolution: bool = False):
+def saved_ui_information(session_id: str, all_information: bool = False, evolution: bool = False, characters: bool = False):
     from app.services.ui_information import project
     session=get_session(session_id,read_only=True)
     if session is None:
         raise HTTPException(status_code=404,detail="存档不存在。")
     try:
-        return project(session["world"],session["world_state"],all_information=all_information,include_evolution=evolution)
+        return project(session["world"],session["world_state"],all_information=all_information,include_evolution=evolution,include_characters=characters)
     except (ValueError,TypeError,KeyError,StopIteration):
         raise HTTPException(status_code=409,detail="世界信息当前不可用。") from None
 

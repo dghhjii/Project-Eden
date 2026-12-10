@@ -59,3 +59,38 @@ def test_evolution_workbench_uses_real_facts_and_manager_gate():
     org["offices"]["manager"]["actions"]=["trade"]
     assert project(w,s,include_evolution=True)["evolution"]==[]
     assert project(w,s,all_information=True,include_evolution=True)["evolution"]
+
+
+def test_runtime_character_directory_is_read_only_and_visibility_filtered():
+    from test_npl3_spawn import case,config,ID
+    from test_npl3_effects import configure,use
+    from app.services.npl3_spawn import CONFIG
+    world,_=case()
+    world.world_bible.entities[0].components[CONFIG].data["characters"][0]["secret"]="RUNTIME_PRIVATE_SECRET"
+    state=create_initial_world_state(world)
+    assert ID not in {g["id"] for g in project(world,state,all_information=True,include_characters=True)["characters"]}
+    created,receipt=use(world,configure(world,state,"spawn",config()),"spawn")
+    assert receipt
+    before=created.model_dump(mode="json")
+    original=world.model_dump(mode="json")
+    known=project(world,created,include_characters=True)["characters"]
+    full=project(world,created,all_information=True,include_characters=True)["characters"]
+    record=next(g for g in full if g["id"]==ID)
+    assert record["title"]=="新工匠"
+    assert {"label":"秘密","value":"RUNTIME_PRIVATE_SECRET"} in record["rows"]
+    assert any(r["label"].startswith("目标 · ") for r in record["rows"])
+    assert any(r["label"]=="父母" for r in record["rows"])
+    assert "RUNTIME_PRIVATE_SECRET" not in str(known)
+    assert created.model_dump(mode="json")==before
+    assert world.model_dump(mode="json")==original
+
+
+def test_character_directory_http_modes(offline):
+    world=world_case()
+    state=create_initial_world_state(world)
+    body={"world":world.model_dump(mode="json"),"world_state":state.model_dump(mode="json")}
+    for mode in ("true","false"):
+        response=offline.post("/api/game/ui-information?characters=true&all_information="+mode,json=body)
+        assert response.status_code==200,response.text
+        assert isinstance(response.json()["characters"],list)
+        assert response.json()["revision"]==state.turn_index

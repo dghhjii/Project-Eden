@@ -5,7 +5,78 @@ def _group(key,title,rows):
     return {"id":key,"title":title,"rows":[{"label":label,"value":str(value)} for label,value in rows if value is not None]}
 
 
-def project(world,state,*,all_information=False,include_evolution=False):
+def _characters(world,state,owner,all_information,known_events):
+    """Use only activated native profiles, never uninstantiated templates."""
+    from collections import defaultdict
+    from app.services import npl3_life as life
+    from app.services.npl3_lineage import active_edges
+
+    known={owner}
+    for event in known_events:
+        known.update(event.participant_character_ids)
+        for ref in [event.actor_ref,*event.target_refs]:
+            if ref and ref.kind=="character":
+                known.add(ref.id)
+    relationships={r.character_id:r for r in state.relationships}
+    known.update(relationships)
+    presence={p.character_id:p for p in state.npc_presence}
+    known.update(p.character_id for p in presence.values() if p.location_id==state.current_location_id)
+    locations={l.id:l.name for l in world.world_bible.locations}
+    names={c.id:c.name for c in world.world_bible.characters}
+    definitions=world.world_bible.mechanics.get("attributes",{})
+    goals,plans,memories,family=(defaultdict(list) for _ in range(4))
+    if all_information:
+        for g in state.npc_goals:
+            goals[g.character_id].append(g)
+        for p in state.npc_plans:
+            plans[p.character_id].append(p)
+        for m in state.npc_memories:
+            memories[m.character_id].append(m)
+        for edge in active_edges(world,state):
+            family[edge.parent_id].append(("子女",names.get(edge.child_id,edge.child_id)))
+            family[edge.child_id].append(("父母",names.get(edge.parent_id,edge.parent_id)))
+    life_policies=life.policies(world) if all_information else {}
+    groups=[]
+    for character in world.world_bible.characters:
+        cid=character.id
+        if cid==owner or not all_information and cid not in known:
+            continue
+        p=presence.get(cid)
+        visible_presence=p and (all_information or p.location_id==state.current_location_id)
+        rows=[]
+        if all_information or visible_presence:
+            rows.append(("身份",character.role or None))
+        if visible_presence:
+            rows.extend([("位置",locations.get(p.location_id,p.location_id)),("活动",p.activity)])
+        if cid in relationships:
+            rel=relationships[cid]
+            rows.append(("与你的关系",f"{rel.label} {rel.score}"))
+        if all_information:
+            rows.extend([("性格","、".join(character.personality) or None),("动机",character.motivation or None),("秘密",character.secret or None)])
+            for key,value in state.entity_attributes.get("character:"+cid,{}).items():
+                definition=definitions.get(key,{}) if isinstance(definitions,dict) else {}
+                label=definition.get("label",key) if isinstance(definition,dict) else key
+                unit=definition.get("unit","") if isinstance(definition,dict) else ""
+                rows.append(("属性 · "+label,str(value)+(" "+unit if unit else "")))
+            if character.psychology:
+                rows.extend(("心理 · "+k,v) for k,v in character.psychology.facets.items())
+                rows.extend(("价值 · "+k,v) for k,v in character.psychology.values.items())
+            if cid in life_policies:
+                health=life.status(world,state,cid)
+                if health:
+                    rows.extend([("生命",health["health"]),("生命状态","死亡" if health["dead"] else "存活"),("年龄（世界分钟）",health["age_minutes"])])
+            rows.extend(family[cid])
+            titles={g.id:g.title for g in character.goals}
+            rows.extend(("目标 · "+titles.get(g.goal_id,g.goal_id),f"{g.status} · {g.progress}% · {g.current_step}") for g in goals[cid])
+            for plan in plans[cid]:
+                rows.append(("计划 · "+plan.title,plan.status+" · "+plan.rationale))
+                rows.extend(("步骤 · "+step.title,f"{step.status} · {step.progress}%") for step in plan.steps)
+            rows.extend(("记忆 · 回合 "+str(m.turn_index),m.content) for m in memories[cid])
+        groups.append(_group(cid,character.name,rows))
+    return groups
+
+
+def project(world,state,*,all_information=False,include_evolution=False,include_characters=False):
     from app.services.npl3_spawn import project_world
     from app.services.oae_organization import policies,organization_roster
     from app.services.oae_management import organization_view
@@ -13,7 +84,7 @@ def project(world,state,*,all_information=False,include_evolution=False):
     from app.services.npl3_mechanism import player
     world=project_world(world,state)
     owner=player(world)
-    result={"revision":state.turn_index,"all_information":all_information,"organizations":[],"economy":[],"rights":[],"assets":[],"player":[],"evolution":[]}
+    result={"revision":state.turn_index,"all_information":all_information,"organizations":[],"economy":[],"rights":[],"assets":[],"player":[],"evolution":[],"characters":[]}
     if not owner and not all_information:
         return result
     names={c.id:c.name for c in world.world_bible.characters}
@@ -48,6 +119,8 @@ def project(world,state,*,all_information=False,include_evolution=False):
     known_people.update(p.character_id for p in state.npc_presence if p.location_id==state.current_location_id)
     for e in known_events.values():
         known_people.update(e.participant_character_ids)
+    if include_characters:
+        result["characters"]=_characters(world,state,owner,all_information,known_events.values())
     from app.services import oae2_governance as gov,oae2_opportunity as opp
     motions,ballots,closed=gov.history(state)
     governance_by={}
