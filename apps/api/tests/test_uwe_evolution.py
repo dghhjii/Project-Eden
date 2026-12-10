@@ -246,3 +246,43 @@ def test_wrong_credit_disclosure_is_rejected():
         faction="buyer",actor="mira",disclosed_sources=["local"])),"remote"))
     with pytest.raises(ValueError):
         create_initial_world_state(w,OPENING)
+
+
+def ration_world():
+    from app.services.state_engine import create_initial_world_state
+    from test_urs_rights import ref, pool as rights_pool
+    from test_urs_integration import term
+    policy=society(household_need_bp=10000,cohorts=[
+        {"id":"owners","initial":50},{"id":"workers","initial":50}])
+    w,_=case(base(demand=0,background={"production":50},society=policy),"古代")
+    policy["cohorts"][0]["holder_faction"]="guild"
+    policy["cohorts"][1]["holder_faction"]="buyer"
+    policy["ration"]={"rights_pool":"land","entitlement_bp":10000}
+    w.world_bible.entities[0].components[ame.CONFIG].data["society"]=policy
+    g,b=ref("faction","guild"),ref("faction","buyer")
+    w.world_bible.entities.append(rights_pool("land",ref("location",policy["region_id"]),[(g,90),(b,10)],
+        ["ownership"],transfer_rule="consent",representatives={"guild":"manager","buyer":"manager"},
+        terms={"reform":term("grant",g,b,40,npc={"worker":100,"mira":100})}))
+    return w,create_initial_world_state(w,OPENING)
+
+
+def test_real_urs_entitlement_allocates_finite_household_goods():
+    w,s=ration_world()
+    out=advance(w,s)
+    p=pool(w,out)
+    assert p.last.evolution.rights_units=={"owners":90,"workers":10}
+    assert p.last.evolution.rations=={"owners":45,"workers":5}
+    assert sum(p.last.evolution.rations.values())==p.last.household_used==50
+    assert p.last.household_shortfall==50
+
+
+def test_actual_urs_transfer_changes_next_ration_without_second_ownership_ledger():
+    from test_urs_integration import consent, G, B
+    w,s=ration_world()
+    s=advance(w,s)
+    assert pool(w,s).last.evolution.rations=={"owners":45,"workers":5}
+    s=consent(w,s,"land","reform",G,"worker")
+    s=consent(w,s,"land","reform",B,"mira")
+    out=advance(w,s)
+    assert pool(w,out).last.evolution.rights_units=={"owners":50,"workers":50}
+    assert pool(w,out).last.evolution.rations=={"owners":25,"workers":25}
