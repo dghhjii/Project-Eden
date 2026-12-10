@@ -138,7 +138,7 @@ test("WCS04/UI07 actual browser and SQLite: five genres, review, play, save and 
    await page.getByRole("article",{name:"规则行动预览"}).waitFor();
    const accept=async(button,revision)=>{
       const [response]=await Promise.all([page.waitForResponse(r=>r.url().endsWith(savePath+"/turns")&&r.request().method()==="POST"),button.click()]);
-      assert.equal(response.status(),200,await response.clone().text());
+      assert.equal(response.status(),200,await response.text());
       const result=await response.json();
       assert.equal(result.world_state.turn_index,revision);
       assert.deepEqual((await read(savePath)).world_state,result.world_state);

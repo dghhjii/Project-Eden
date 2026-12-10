@@ -1,5 +1,8 @@
 name: UI2 targeted
 on:
+  push:
+    branches: ["ui2/ui07-recheck-20261210"]
+    paths: [".github/workflows/ui2-targeted.yml"]
   workflow_dispatch:
 permissions:
   contents: read
@@ -21,7 +24,7 @@ jobs:
           cache: pip
           cache-dependency-path: apps/api/requirements.txt
       - run: pip install -r requirements.txt
-      - run: python -m pytest tests/test_ui_information.py tests/test_ui_actions.py tests/test_ui_save_slots.py tests/test_structured_actions.py tests/test_ure_progress_saved_consumer.py -q
+      - run: python -m pytest tests/test_ui_actions.py tests/test_structured_actions.py tests/test_ure_contest_capacity.py tests/test_ure_contest_api_integration.py tests/test_ure_contest_admission_consumers.py tests/test_ure_contest_disengagement_retention.py -q
   web:
     runs-on: ubuntu-24.04
     defaults:
@@ -44,5 +47,8 @@ jobs:
           cache: pip
           cache-dependency-path: apps/api/requirements.txt
       - run: pip install -r ../api/requirements.txt
-      - run: npm run test:product-flow
+      - run: node --test tests/wcsFlow.browser.mjs
       - run: node --test tests/uweEvolutionFlow.browser.mjs
+      - run: npm run test:ure2-flow
+      - run: npm run test:n14-browser
+      - run: npm run test:product-flow

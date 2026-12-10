@@ -1,6 +1,10 @@
 # Project Eden — ACTIVE_WORK
 
-## 2026-12-10 — UI07 FULL ACCEPTANCE RUNNING
+## 2026-12-10 — UI07 FULL ACCEPTANCE FAILED / INCREMENTAL RECHECK
+
+- CI 48489798856 结束：API 5553 passed / 1 failed / 3 skipped / 81 warnings，853.26s；Windows success；Web 38 单测 + 4 审核浏览器 + F8 1 通过，WCS/UI07 因 Playwright Response.clone 不存在而中断，后续消费者尚未执行。失败的容量测试发现 shortcut 被拒后目录重复探测；改为先匹配原有 snapshot-bound token 命名空间，再执行原权威资格探测。新增目录边界负例，不削弱原断言。修复 Playwright 响应读取。独立增量分支按 G06 复验，原 PR 未合并。
+
+## 2026-12-10 — UI07 FULL ACCEPTANCE RUNNING（历史候选）
 
 - 用户要求全量验收。UI2 分支 `ui2/player-interface-20261209`，正式候选 `1c79699494e49c2080203998c5c3722364e26965`，main 基线 `2f707c67c178b3905ad522ee4671fdb167039cc1`。PR [#329](https://github.com/dghhjii/Project-Eden/pull/329)，正式 CI [48489798856](https://github.com/dghhjii/Project-Eden/actions/runs/48489798856) 已启动；未完成，不能宣称通过、合并或进入 F10。最后通过的专项 48488967200 仅用于参考。
 - 候选相对布局代码增加五题材 WCS/UI07 真实浏览器玩法（审核世界、资源规则/权限、档案知情模式、组织/权益/任务、结算、等待、地图移动、历史和保存重载）以及全量 UWE/URE2/NPL2 浏览器消费者；统一 CI 运行所有 API pytest、全 Web 单测/构建/审核/产品浏览器、Windows PowerShell 启停、SQLite 备份重启恢复。关闭旧分支 push 专项自动触发以免重复正式回归，保留手动专项。全部合成临时数据，不接真实 provider/存档。

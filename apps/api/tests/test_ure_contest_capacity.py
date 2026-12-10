@@ -112,6 +112,8 @@ def test_exact_record_byte_boundary_rejects_current_option_then_retries(client, 
     selection = options(client, sid)
     assert sizes and len(set(sizes)) == 1 and errors == []
     size = sizes[0]
+    catalogue, = [o["selection"] for o in ok(client.get(f"/api/sessions/{sid}/action-options?page=0&q={RULE}"))["options"] if o["selection"]["action_id"] == RULE]
+    assert catalogue["option_id"] != selection["option_id"]
     assert 1 < size < RECORD_LIMIT
     before = db_snapshot()
     # Test exact inclusive bound and one-byte excess against the genuine
@@ -125,6 +127,9 @@ def test_exact_record_byte_boundary_rejects_current_option_then_retries(client, 
     assert errors[-1] == "contest audit evidence exceeds byte limit"
     count = len(errors)
     reject(saved_turn(client, sid, selection, "record-boundary"), code="invalid_action_option")
+    assert errors[count:] == ["contest audit evidence exceeds byte limit"]
+    count = len(errors)
+    reject(saved_turn(client, sid, catalogue, "catalogue-boundary"), code="invalid_action_option")
     assert errors[count:] == ["contest audit evidence exceeds byte limit"]
     assert read_contest_audit(sid, 1) is None
     assert_unchanged(client, sid, detail, before)

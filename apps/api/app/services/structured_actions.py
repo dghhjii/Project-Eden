@@ -376,18 +376,31 @@ def catalogue_page(world,state,scope,*,page=0,query="",contest_review=None):
 def resolve_selection(world, state, selection, scope, *, contest_review=None):
     if selection.revision != state.turn_index:
         return None
+    package = resolve_world_profile(world.world_bible).rule_package
+    if package is None:
+        return None
+    # Determine which snapshot-bound identity namespace was supplied before
+    # probing eligibility. A rejected shortcut must not be probed a second
+    # time as a catalogue action. These candidate hashes grant no authority:
+    # the selected namespace must still produce the exact eligible option.
+    bound = _digest({"version": 1, "scope": scope, "world": world.model_dump(mode="json"),
+                     "snapshot": state.model_dump(mode="json"), "catalogue": 1})
+    targets = [None, *(f"character:{c.id}" for c in world.world_bible.characters),
+               *(f"faction:{f.id}" for f in world.world_bible.factions)]
+    catalogue = any(selection.option_id == _digest({
+        "bound": bound, "action_id": selection.action_id,
+        **({"target": target} if target is not None else {}),
+    }) for target in targets)
+    keys = None
+    if catalogue:
+        from app.services.ure_contest_disengagement import withdrawal_identity
+        withdraw, _ = withdrawal_identity(package)
+        keys = ({k for k, r in package.actions.items() if isinstance(r, DirectedContestActionRule)}
+                if selection.action_id == withdraw else {selection.action_id})
     matches = [o for o in _action_options(
         world, state, scope, contest_review=contest_review,
-        include_cohort_promotions=True,
+        include_cohort_promotions=True, rule_keys=keys, catalogue=catalogue,
     ) if o.selection == selection]
-    package = resolve_world_profile(world.world_bible).rule_package
-    if not matches and package is not None:
-        from app.services.ure_contest_disengagement import withdrawal_identity
-        withdraw,_=withdrawal_identity(package)
-        keys=({k for k,r in package.actions.items() if isinstance(r,DirectedContestActionRule)}
-              if selection.action_id==withdraw else {selection.action_id})
-        matches=[o for o in _action_options(world,state,scope,contest_review=contest_review,
-            include_cohort_promotions=True,rule_keys=keys,catalogue=True) if o.selection==selection]
     if len(matches) != 1:
         return None
     selected = matches[0]
