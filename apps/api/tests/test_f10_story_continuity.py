@@ -198,29 +198,41 @@ def test_story_checkpoint_restores_exact_accepted_sqlite_revision(offline,monkey
     assert offline.get(p).json()["world_state"]==state
 
 
-def test_real_rights_signatures_do_not_create_payment_until_settlement(offline,monkeypatch):
-    from pathlib import Path
+def test_real_rights_signatures_do_not_create_payment_until_settlement():
+    from app.schemas import StateDelta
+    from app.services.state_transition import StateTransitionService as F3
+    from app.services.state_engine import create_initial_world_state
     from app.services.event_semantics import retained_event_semantics
     from app.services.director_system_context import known_settlement_stages,current_settlement_notices
-    from app.services.urs_transactions import _read
     from app.services.urs_rights import direct_fraction
-    from test_urs_rights import ref
-    from test_wsi_dynamic_world import runner
-    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1]/"scripts"))
-    from f10_enterprise_300 import reviewed_world
-    w=reviewed_world()
-    sid,s,call=runner(offline,monkeypatch,w,False)
-    before=s
-    one=call("权益 同意 company-equity purchase-five character:hero")
+    from test_urs_rights import ref,pool,world_case
+    w=world_case()
+    # Isolate the actual F3 rights consumer: the enterprise fixture also
+    # schedules market and lifecycle stages which can legitimately defer a trade.
+    next(c for c in w.world_bible.characters if c.id=="mira").simulation_tier="core"
+    hero,mira,guild=ref("character","hero"),ref("character","mira"),ref("faction","guild")
+    w.world_bible.entities=[pool("equity",guild,[(hero,40),(mira,60)],
+        ["ownership","vote"],transfer_rule="consent",cash_attribute="money",
+        terms={"purchase-five":{"operation":"transfer","source":hero.model_dump(mode="json"),
+            "recipient":mira.model_dump(mode="json"),"units":5,"cash":3,"npc_values":{"mira":100}}})]
+    before=create_initial_world_state(w)
+    def primary(state,minutes):
+        out=F3.apply_with_outcome(w,state,StateDelta(time_advance_minutes=minutes),state.turn_index+1)
+        assert out.status=="accepted",out.warnings
+        return out.state
+    one,signature=F3.apply_urs_rights(w,before,primary(before,0),
+        player_action="权益 同意 equity purchase-five character:hero")
+    assert signature is not None
     rows=known_settlement_stages(w,one,retained_event_semantics(w,one))
     pending=[r for r in rows if r["family"]=="rights"]
     assert pending and pending[0]["stage"]=="signed_pending"
     assert "cash" not in pending[0]["facts"] and "units" not in pending[0]["facts"]
-    assert direct_fraction(w,one,ref("character","hero"),ref("faction","guild"),"ownership")==direct_fraction(
-        w,before,ref("character","hero"),ref("faction","guild"),"ownership")
-    after=call("界面行动 "+str(one.turn_index)+" 等待 15")
+    assert direct_fraction(w,one,hero,guild,"ownership")==direct_fraction(w,before,hero,guild,"ownership")
+    after,receipt=F3.apply_urs_rights(w,one,primary(one,15))
+    assert receipt is not None
     rows=known_settlement_stages(w,after,retained_event_semantics(w,after))
     settled=[r for r in rows if r["family"]=="rights" and r["stage"]=="settled"]
     assert len(settled)==1 and settled[0]["facts"]["units"]==5 and settled[0]["facts"]["cash"]==3
+    assert direct_fraction(w,after,hero,guild,"ownership")<direct_fraction(w,one,hero,guild,"ownership")
     assert any("权益单位 5" in text and "货款 3" in text for text in current_settlement_notices(
         w,one,after,retained_event_semantics(w,after)))
