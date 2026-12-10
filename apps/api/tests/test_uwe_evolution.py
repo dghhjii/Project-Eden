@@ -1418,7 +1418,10 @@ def test_subjective_information_propagates_one_hop_per_period_without_revealing_
     with pytest.raises(ValueError):
         ame.validate_snapshot(w,forged)
     # Actual distrust or lost contact prevents another transmission.
-    s.npc_relationships[0].trust=-60
+    relation=next(r for r in s.npc_relationships if r.source_character_id=="mira" and r.target_character_id=="worker")
+    relation.trust=-60
+    from app.services.oae2_membership import _trust
+    assert _trust(s,"mira","worker")<30
     s=advance(w,s)
     assert not ame.social_observations(w,s,"mira","guild")
     assert not any(r.recipient=="mira" for r in pool(w,s).last.social_reports)
