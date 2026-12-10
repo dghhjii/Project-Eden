@@ -1725,7 +1725,7 @@ function GameView(props: GameViewProps) {
           <h3>在场人物（{present.length}）</h3>{present.slice(0,8).map(p=><button type="button" key={p.id} onClick={()=>{setTarget(p.id);selectTab("interactions")}}>{p.name}</button>)}
           <h3>近期动态</h3><WorldEventTimeline projection={playerEvents} all={all}/>
           <button type="button" onClick={()=>selectTab("messages")}>查看消息</button>
-        </aside>
+        </aside>}
         <aside className="world-side-note world-state-note" hidden={!panelOpen} aria-label="世界信息面板">
           <div className="ui-panel-tools"><b>{tabs.find(x=>x.id===currentTab)?.label||"总览"}</b>{workspace&&<button type="button" onClick={returnStory}>返回剧情</button>}<button aria-label="全屏展开面板" onClick={()=>setPanelWide(!panelWide)}>{panelWide?"还原":"展开"}</button><button aria-label="关闭面板" onClick={()=>{if(workspace)returnStory();else setPanelOpen(false);setPanelWide(false)}}>×</button></div>
           <div className="world-state-location"><small>当前地点</small><b>{currentLocation?.name||"位置尚未明确"}</b></div>
