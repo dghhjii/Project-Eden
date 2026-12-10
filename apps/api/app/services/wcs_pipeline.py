@@ -244,7 +244,7 @@ def messages(task,stage):
         2:"基础设定采用1–4条关键规则和0–3条必要历史，每项文字简明；不要展开百科或重复玩家原文。",
         3:"优先4–8个可直接游玩的地点；每处说明简短。确保父级与连通ID真实存在。",
         4:"若题材需要数值玩法，mechanics 用 version:1、attributes 字典、actions 字典，键为稳定英文ID；至少2项有实际作用的属性和2项可执行普通规则。示例 attributes.energy={kind:integer,label:精力,default:50,minimum:0,maximum:100}，actions.practice={label:练习,minutes:15,costs:[{role:actor,attribute:energy,op:add,value:-1}]}。具体能力按题材选择。普通规则只用 ordinary_action_fields 中字段；属性只能 integer/boolean/label，条件 op 只能 eq/ne/gte/lte，效果 op 只能 set/add/transfer。unit 如需使用必须 ASCII 英文标识。禁止增加 mechanics_keys 以外顶层字段、初始值地图、公式、说明字段或自创求解器。机构、市场和权益配置仅在能满足真实契约时提出。entities 只用于非原生扩展实体；绝对不得把已有 character、faction、location 再放进 entities，不得重复 (kind,id)。市场和权益必须使用 entity_component_binding 给出的精确 kind、component key、type_id 和 data 对象，不能自创类型或把组件塞进 mechanics。",
-        5:"优先玩家加2–5位有明确动机的角色；日程与地点相符；simulation_tier 只能 core/supporting/background；不熟悉 psychology 等可选字段的完整枚举与边界时省略而非猜测。不要生成未经确认的来源证据或重复人物；简短但具体。",
+        5:"优先玩家加2–4位有明确动机的角色，除非真实组织绑定要求更多；先输出必需的角色字段、简短动机与有效地点日程，每人1–2个目标、至多2段日程，关系边只记录关键联系，不重复全部背景；没有必要时省略可选复杂字段，保留足够空间完整闭合JSON。日程与地点相符；simulation_tier 只能 core/supporting/background；不熟悉 psychology 等可选字段的完整枚举与边界时省略而非猜测。不要生成未经确认的来源证据或重复人物；简短但具体。",
         6:"local_candidate_issues 来自真实本地校验器，必须优先修复其中问题；核对 ordinary_rule_example、ordinary_action_fields 和 mechanics_keys，逐项修复具体路径，不允许仅删除整个 attributes/actions 或将数值规则改为描述。若问题属于组织/经济/权益实体或规则，选择 repair_stage=4 并完整返回修订的 Institutions；不篡改人物、地点或数值权限，不用虚假 schema，不重复其他阶段。仅必要时完整修复一个阶段。",
         7:"简明且贴合玩家身份，三个行动应具体可执行。"
     }[stage]

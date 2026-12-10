@@ -370,3 +370,18 @@ def test_f10_expanded_completion_transport_ceiling_and_timeout(monkeypatch):
     for raw,expected in (("60",60),("240",240),("600",600),("0",240),("bad",240)):
         monkeypatch.setenv("LLM_TIMEOUT_SECONDS",raw)
         assert primary_timeout_seconds()==expected
+
+
+def test_f10_fallback_is_grounded_in_current_world_without_inventing_plot():
+    from app.services.story_director import build_fallback_turn
+    world,state=fixture()
+    world.title="合成校园世界"
+    for action in ("询问详情","观察附近","帮助他","前往会议室"):
+        turn=build_fallback_turn(GameTurnRequest(world=world,world_state=state,player_action=action))
+        assert turn.chapter==world.title
+        assert turn.speaker_name==world.protagonist_name
+        assert turn.scene.background_location_id==state.current_location_id
+        assert "未能生成" in turn.narration
+        assert "档案馆苏醒" not in turn.chapter
+        assert "莉雅" not in turn.narration+turn.dialogue
+        assert len(turn.choices)==3

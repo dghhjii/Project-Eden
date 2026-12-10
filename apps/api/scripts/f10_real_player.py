@@ -19,6 +19,7 @@ CASES={
  "cultivation":"原创修仙宗门。玩家顾远是外门弟子，开局在宗门传功堂，拥有有限修炼资源、师友、任务、功绩与修炼规则。精简小世界。",
  "campus":"原创现代大学校园，玩家林澈是成年学生会成员，开局在活动室，有独立动机的成年同学、社团资源、活动和关系规则。精简小世界。",
  "scifi":"原创科幻空间站。玩家陆明是维修工程师，开局在控制室，有能源、物资、值班组织和维修规则，精简小世界。"}
+INTEGRATION_GENRES={"integration-enterprise":"现代企业","integration-historical":"古代朝堂","integration-cultivation":"修仙宗门","integration-campus":"学校社团","integration-scifi":"科幻殖民地"}
 REPORT=Path(os.environ.get("EDEN_F10_REPORT","f10-report.json"))
 CALLS=[]
 RESULT={"cases":[],"calls":CALLS,"status":"running","model_allowlist":list(MODELS.values()),"billing":"usage counters only; not provider invoice"}
@@ -89,6 +90,26 @@ class Guard:
                     except Exception as e:
                         row["shape_validation"]=type(e).__name__
                     log("WCS shape stage=%d status=%s issues=%s"%(stage_count,row.get("shape_validation"),__import__("json").dumps(row.get("validation_issues",[]))))
+                if phase.startswith("turn-") and url.endswith("chat/completions"):
+                    from app.services.llm_client import parse_json_content
+                    from app.schemas import StoryDirectorOutput,StoryTurn,StateDelta
+                    from pydantic import ValidationError
+                    try:
+                        raw=parse_json_content(p["choices"][0]["message"]["content"])
+                        if isinstance(raw.get("turn"),dict):
+                            raw["turn"].pop("story_result",None)
+                            StoryDirectorOutput.model_validate(raw)
+                        else:
+                            StoryTurn.model_validate({k:v for k,v in raw.items() if k!="story_result"})
+                            StateDelta.model_validate(raw.get("state_delta") or {})
+                        row["story_shape"]="pass"
+                    except ValidationError as exc:
+                        allowed={"turn","state_delta","narration","dialogue","choices","scene","mood","transition","characters","character_id","expression","slot","events","npc_memories","npc_goal_updates","npc_plan_creations","npc_actions","faction_actions","rule_actions","time_advance_minutes","current_location_id","relationships","inventory_changes","flag_changes","id","status","importance","source_event_id"}
+                        row["story_shape"]="validation_error"
+                        row["story_issues"]=[{"field":".".join(str(v) if isinstance(v,int) or v in allowed else "other" for v in err["loc"]),"type":err["type"]} for err in exc.errors(include_input=False,include_url=False)[:12]]
+                    except Exception as exc:
+                        row["story_shape"]=type(exc).__name__
+                    log("STORY shape=%s finish=%s issues=%s"%(row.get("story_shape"),row.get("finish_reason"),__import__("json").dumps(row.get("story_issues",[]))))
                 if not row.get("model_match",False):raise RuntimeError("unexpected response model")
             return response
         except Exception as e:
@@ -163,9 +184,9 @@ def fixture(client,case,result):
     phase="fixture"
     from app.repositories.sessions import create_session
     from test_oae_operations import OPENING
-    if case=="integration":
+    if case=="integration" or case in INTEGRATION_GENRES:
         from test_wsi_dynamic_world import case as world_case
-        world,_=world_case("现代企业")
+        world,_=world_case(INTEGRATION_GENRES.get(case,"现代企业"))
     else:
         from test_ame_market import base,case as world_case
         from test_uwe_evolution import society,credit
@@ -175,7 +196,7 @@ def fixture(client,case,result):
     # These fixtures require the actual F5 review receipt. Open only this
     # synthetic draft without a provider, then re-enable the exact real key.
     # No fake story or social decision is installed for gameplay.
-    if case=="integration":
+    if case=="integration" or case in INTEGRATION_GENRES:
         key=os.environ.pop("LLM_API_KEY")
         try:
             draft=post(client,"/api/worlds/review/compile",{"prompt":"合成复杂系统审核样本"})
@@ -192,6 +213,7 @@ def play(client,sid,result,target):
     global phase
     path="/api/sessions/"+sid
     before=get(client,path)["world_state"]
+    initial=before
     for n in range(1,target+1):
         phase="turn-"+str(n)
         old=before;start=time.monotonic();first=len(CALLS)
@@ -265,6 +287,33 @@ def play(client,sid,result,target):
     result["jev_calls"]=sum(c["requested_model"].startswith("typesafe") and c.get("status")==200 for c in CALLS)
     result["rule_turns"]=sum(x["kind"] in ("rule","semantic") and x["http"]==200 and "local-rule-engine" in x.get("model","") for x in result["turns"])
     result["status"]="completed" if result["committed"]==target and result["story_real"]>0 and not result["fallbacks"] and (result["case"] not in CASES or result["rule_turns"]>0) else "findings"
+    if result["case"] in INTEGRATION_GENRES:
+        # Verify durable cross-system consumption, not just HTTP success.
+        from app.schemas import WorldDefinition,WorldState
+        from app.services import oae2_lifecycle as life,urs_rights as rights
+        from test_wsi_dynamic_world import total_money,pool
+        from test_urs_rights import ref
+        from app.repositories.sessions import get_session
+        session=get_session(sid)
+        world=session["world"]
+        if not isinstance(world,WorldDefinition):world=WorldDefinition.model_validate(world)
+        start=WorldState.model_validate(initial)
+        end=WorldState.model_validate(before)
+        records=life.records(end)
+        report=pool(world,end)
+        children=[r.target for r in records]
+        result["integration_evidence"]={
+            "formation_receipts":len(records),
+            "market_period":report.last.period if report.last else 0,
+            "ownership_consumed":any(rights.has_right(world,end,ref("faction","guild"),ref("faction",child),"ownership") for child in children),
+            "growth":end.entity_attributes.get("character:mira",{}).get("skill",0),
+            "cash_conserved":total_money(world,start)==total_money(world,end),
+        }
+        log("INTEGRATION "+json.dumps(result["integration_evidence"],ensure_ascii=False))
+        e=result["integration_evidence"]
+        if not(e["formation_receipts"] and e["market_period"] and e["ownership_consumed"] and e["growth"]>0 and e["cash_conserved"]):
+            result["status"]="findings"
+
 def build_jev_consumer_fixture():
     from app.schemas import (
         CharacterProfile,
@@ -451,6 +500,11 @@ def run():
             adapter=SimpleNamespace(AsyncClient=Guard,Timeout=httpx.Timeout)
             llm_client.httpx=adapter;jev_client.httpx=adapter
             logging.disable(logging.CRITICAL)
+            from app.services import routing_telemetry
+            def capture_trace(path,events,truncated):
+                rows=[{"stage":e.stage,"code":e.code,"count":e.count} for e in events]
+                RESULT.setdefault("traces",[]).append({"phase":phase,"path":path,"events":rows,"truncated":truncated})
+            routing_telemetry._publish=capture_trace
             with TestClient(app,raise_server_exceptions=False) as client:
                 if case=="jev":
                     jev_consumer(result)

@@ -173,68 +173,21 @@ async def direct_story_turn(
 
 
 def build_fallback_turn(request: GameTurnRequest) -> StoryTurn:
-    action = request.player_action.strip()[:180]
-    if any(word in action for word in ("相信", "跟随", "帮助", "一起", "保护", "陪")):
-        intent = "trust"
-        narration = "你选择与她并肩。原本沉寂的星图亮起一条细长的蓝色路径，通向档案馆从未开放过的第七层。"
-        dialogue = "谢谢你愿意相信我。接下来看到的东西，可能会改变你对这个世界的全部认识。"
-    elif any(word in action for word in ("拒绝", "离开", "质疑", "警惕", "停止")):
-        intent = "cautious"
-        narration = "你没有立刻靠近。警示灯在墙面上缓慢闪烁，档案封面上的符号却因此变得更加清晰。"
-        dialogue = "你比我想象得谨慎。也许这是好事——这座档案馆并不总是欢迎活人。"
-    elif any(word in action for word in ("观察", "检查", "星图", "记录", "查看", "研究")):
-        intent = "observe"
-        narration = "你仔细观察那些光点，发现它们并非随机闪烁，而是在重复一个尚未被破译的坐标。"
-        dialogue = "等等……这个坐标不在任何星图上。它指向的地方，应该早就不存在了。"
-    elif any(word in action for word in ("问", "询问", "为什么", "是谁", "来历", "解释")):
-        intent = "ask"
-        narration = "莉雅沉默片刻。她将手放在档案边缘，像是在确认某段不愿回忆的往事。"
-        dialogue = "三百年前，我的导师也见过这道光。第二天，他和那颗星球一起从所有记录中消失了。"
-    else:
-        intent = "investigate"
-        narration = "你的行动让档案产生了新的变化。纸页无风自动，一行陌生文字浮现在空白处。"
-        dialogue = "我会记住你的决定：“" + action + "”。也许它会成为我们找到答案的关键。"
-
-    if len(request.history) >= 3 and intent == "investigate":
-        narration = "蓝色路径穿过层层书架，尽头是一扇从未出现在建筑图纸上的门。门后传来熟悉的声音。"
-        dialogue = "门后面……有人在叫我的名字。可那个人，已经不可能还在这里了。"
-
-    if intent == "trust":
-        choices = [
-            Choice(id="follow-light", label="跟随走廊尽头的蓝色微光", intent="investigate"),
-            Choice(id="ask-past", label="问她是否曾见过这颗星球", intent="ask"),
-            Choice(id="keep-record", label="先记录眼前发生的一切", intent="observe"),
-        ]
-    elif intent == "cautious":
-        choices = [
-            Choice(id="stand-ground", label="留在原地，等待档案回应", intent="observe"),
-            Choice(id="leave-room", label="带莉雅离开档案室", intent="cautious"),
-            Choice(id="open-together", label="和莉雅一起打开档案", intent="trust"),
-        ]
-    else:
-        choices = [
-            Choice(id="follow-thread", label="沿着光线寻找源头", intent="investigate"),
-            Choice(id="question-record", label="追问档案中缺失的部分", intent="ask"),
-            Choice(id="wait-and-see", label="暂时不行动，观察变化", intent="observe"),
-        ]
-
-    mood = {
-        "trust": "warm",
-        "cautious": "tension",
-        "ask": "somber",
-        "observe": "mystery",
-        "investigate": "mystery",
-    }.get(intent, "serene")
+    """Neutral failure presentation: never invent a setting, NPC, or outcome."""
+    state=request.world_state
+    location=next((item.name for item in request.world.world_bible.locations
+                   if item.id==state.current_location_id),None)
+    position="你当前位于"+location+"。" if location else "你仍处于当前场景。"
     return StoryTurn(
-        chapter="第一章 · 档案馆苏醒",
-        narration=narration,
+        chapter=request.world.title[:100] or "当前场景",
+        narration=position+"本轮模型叙事未能生成，不能据此确认新的剧情结果；本地规则仍会按实际回执结算。",
         speaker_name=request.world.protagonist_name,
         speaker_role=request.world.protagonist_role,
-        dialogue=dialogue,
-        choices=choices,
-        scene=ScenePlan(
-            background_location_id=request.world_state.current_location_id,
-            mood=mood,
-            transition="fade",
-        ),
+        dialogue="暂时没有新的可靠叙事信息。",
+        choices=[
+            Choice(id="fallback-observe",label="观察当前情况",intent="observe"),
+            Choice(id="fallback-review",label="查看已知情况",intent="ask"),
+            Choice(id="fallback-plan",label="考虑下一步行动",intent="investigate"),
+        ],
+        scene=ScenePlan(background_location_id=state.current_location_id,mood="serene",transition="fade"),
     )
