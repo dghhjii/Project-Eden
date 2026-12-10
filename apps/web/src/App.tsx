@@ -1232,7 +1232,10 @@ function SettingsView({ onBack, onRestored, preferences,setPreferences,inGame=fa
             <input
               type="checkbox"
               checked={budgetDraft.enabled}
-              onChange={(event) => setBudgetDraft((current) => ({ ...current, enabled: event.currentTarget.checked }))}
+              onChange={(event) => {
+                const value = event.currentTarget.checked;
+                setBudgetDraft((current) => ({ ...current, enabled: value }));
+              }}
             />
             <span>
               <strong>启用单存档预算保护</strong>
@@ -1247,7 +1250,10 @@ function SettingsView({ onBack, onRestored, preferences,setPreferences,inGame=fa
               min="0"
               step="0.01"
               value={budgetDraft.session_budget_usd}
-              onChange={(event) => setBudgetDraft((current) => ({ ...current, session_budget_usd: Number(event.currentTarget.value) }))}
+              onChange={(event) => {
+                const value = Number(event.currentTarget.value);
+                setBudgetDraft((current) => ({ ...current, session_budget_usd: value }));
+              }}
             />
           </label>
           <label className="field-label">
@@ -1259,7 +1265,10 @@ function SettingsView({ onBack, onRestored, preferences,setPreferences,inGame=fa
               max="8192"
               step="1"
               value={budgetDraft.max_primary_output_tokens}
-              onChange={(event) => setBudgetDraft((current) => ({ ...current, max_primary_output_tokens: Number(event.currentTarget.value) }))}
+              onChange={(event) => {
+                const value = Number(event.currentTarget.value);
+                setBudgetDraft((current) => ({ ...current, max_primary_output_tokens: value }));
+              }}
             />
           </label>
           <label className="field-label">
@@ -1271,7 +1280,10 @@ function SettingsView({ onBack, onRestored, preferences,setPreferences,inGame=fa
               max="0.8"
               step="0.05"
               value={budgetDraft.story_reserve_ratio}
-              onChange={(event) => setBudgetDraft((current) => ({ ...current, story_reserve_ratio: Number(event.currentTarget.value) }))}
+              onChange={(event) => {
+                const value = Number(event.currentTarget.value);
+                setBudgetDraft((current) => ({ ...current, story_reserve_ratio: value }));
+              }}
             />
           </label>
           <div className="budget-pricing-section">
