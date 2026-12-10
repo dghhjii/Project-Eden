@@ -2461,6 +2461,12 @@ class StateTransitionService:
                 resolved = accepted_occurrences.get(occurrence, "")
             elif not owners:
                 occurrence = accepted_occurrence_by_id.get(key)
+            if occurrence is not None and unique_occurrence(occurrence) and not resolved:
+                # A unique declared proposal may have failed its own settlement
+                # or not yet reached its phase. That is not an alias collision.
+                if report:
+                    warnings.append("接受后副作用的来源事件尚未接纳。")
+                return None
             if (not key or len(owners) > 1 or
                 (occurrence is not None and (
                     not unique_occurrence(occurrence)
@@ -4282,6 +4288,7 @@ class StateTransitionService:
 
         from app.services.director_system_context import (
             REPORT_PREFIX, lifecycle_report_candidates, accepted_report_proposal, unbound_completed_finance,
+            unsettled_completed_finance,
         )
         report_candidates = []
         report_consumed = False
@@ -4311,6 +4318,11 @@ class StateTransitionService:
                 continue
             if unbound_completed_finance(world, proposal.summary):
                 warnings.append("未绑定审核货币单位的完成性支付声明未获接纳。")
+                continue
+            if unsettled_completed_finance(world,proposal.summary):
+                # An ordinary story event is not a cash-transfer handler. Its
+                # inventory/flag links cannot prove a money settlement either.
+                warnings.append("剧情付款声明缺少本地交易结算回执，未获接纳。")
                 continue
             if not safe_id:
                 warnings.append("忽略了缺少有效 ID 的世界事件。")
