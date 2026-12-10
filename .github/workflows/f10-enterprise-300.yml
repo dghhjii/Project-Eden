@@ -1,0 +1,43 @@
+name: F10 single enterprise 300-turn continuous endurance
+on:
+  push:
+    branches: ["f10/real-provider-acceptance-20261210"]
+    paths: [".github/workflows/f10-enterprise-300.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: eden-f10-enterprise-300
+  cancel-in-progress: false
+jobs:
+  endurance:
+    if: github.ref == 'refs/heads/f10/real-provider-acceptance-20261210'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: apps/api/requirements.txt
+      - run: pip install -r apps/api/requirements.txt
+      - name: Syntax and reviewed composite preflight (no key)
+        working-directory: apps/api
+        run: |
+          python -m py_compile scripts/f10_real_player.py scripts/f10_enterprise_300.py
+          PYTHONPATH=scripts python -c "from f10_enterprise_300 import reviewed_world; reviewed_world()"
+      - name: One actual enterprise save, 300 accepted turns
+        working-directory: apps/api
+        env:
+          LLM_API_KEY: ${{ secrets.EDEN_TEST_API_KEY }}
+          EDEN_F10_REPORT: ${{ github.workspace }}/f10-enterprise-300.json
+        run: python scripts/f10_enterprise_300.py
+      - name: Sanitized endurance report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: f10-enterprise-300-report
+          path: f10-enterprise-300.json
+          retention-days: 7
+          if-no-files-found: warn
