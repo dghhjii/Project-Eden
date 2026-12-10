@@ -125,7 +125,7 @@ def stalled_thread_hints(state,threads):
     """Director planning hints, never a new event or proof of player boredom."""
     rows=[]
     for thread in threads:
-        if thread.get("state") not in {"active","resolving","open"} or thread.get("child_thread_ids"):
+        if thread.get("state") not in {"developing","stalled","resolving"} or thread.get("child_thread_ids"):
             continue
         progress=thread.get("last_progress_turn")
         created=thread.get("created_turn")
