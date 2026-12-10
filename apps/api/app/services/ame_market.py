@@ -416,8 +416,22 @@ def configurations(world,state=None):
         result[e.ref.id] = (e, spec, account, fp)
     locations={l.id:l for l in world.world_bible.locations}
     reviewed_rights={e.ref.id:e for e in world.world_bible.entities if e.ref.kind=="rights_pool"}
+    pledged_pools=set()
     for key,(_,spec,_,_) in result.items():
         if spec.credit:
+            pledge=spec.credit.property_pledge
+            if pledge:
+                from app.services.urs_rights import CONFIG as RIGHTS_CONFIG,RightsPool
+                definition=reviewed_rights.get(pledge.pool)
+                if definition is None or pledge.pool in pledged_pools or RIGHTS_CONFIG not in definition.components:
+                    raise ValueError("unbound or multiply pledged property pool")
+                rights=RightsPool.model_validate(definition.components[RIGHTS_CONFIG].data)
+                term=rights.terms.get(pledge.enforcement_term)
+                if (not term or term.operation!="grant" or term.source.storage_key!="faction:"+spec.credit.faction
+                        or not {"ownership","revenue","use"}&set(rights.rights) or rights.mode=="eligibility"
+                        or rights.transfer_rule=="none" or term.units>rights.issued_units):
+                    raise ValueError("property security needs actual reviewed transferable rights and disposition term")
+                pledged_pools.add(pledge.pool)
             for disclosed in spec.credit.disclosed_sources:
                 other=result.get(disclosed)
                 if (other is None or disclosed==key or other[1].credit is None
@@ -565,7 +579,7 @@ def _pool(state,e,spec,fp):
     if spec.credit:
         v=r.credit
         expected,receipt=uwe.credit_result(spec.credit,v.opening,r.period,draw=v.draw,paid=v.paid,
-            setoff=v.setoff,released=v.released,mutual_offset=v.mutual_offset)
+            setoff=v.setoff,released=v.released,mutual_offset=v.mutual_offset,property_offset=v.property_offset)
         if expected!=p.credit or receipt!=v:
             raise ValueError("invalid credit settlement")
     if spec.obligation:
@@ -649,6 +663,13 @@ def validate_snapshot(world,state):
     for key,(e,spec,_,fp) in entries.items():
         p=pools[key]
         if p.last is not None:
+            if spec.credit and spec.credit.property_pledge:
+                from app.services.urs_transactions import _read
+                pledge=spec.credit.property_pledge
+                journal=_read(world,state)[2][pledge.pool]
+                settled=next((x for x in journal if x.term==pledge.enforcement_term and x.settled),None)
+                if p.credit.property_realized and (settled is None or settled.turn>p.last.turn):
+                    raise ValueError("property debt offset lacks actual URS disposition")
             for fid,t in p.last.trades.items():
                 binding=next(x for x in spec.traders if x.faction==fid)
                 rule=orgs[fid].merit
@@ -888,7 +909,7 @@ def _audience(spec,p):
                 if p.faction==b.faction and p.key in r.evolution.project_spending)
         if change and change.cash!=traded+credit_net+investment_net+obligation_net+research_net:
             people.add(b.actor)
-    if r.credit and (r.credit.draw or r.credit.paid or r.credit.setoff or r.credit.released or r.credit.mutual_offset):
+    if r.credit and (r.credit.draw or r.credit.paid or r.credit.setoff or r.credit.released or r.credit.mutual_offset or r.credit.property_offset):
         people.add(spec.credit.actor)
     if r.obligation and (r.obligation.paid or r.obligation.mutual_offset):
         people.add(spec.obligation.actor)
@@ -1369,6 +1390,19 @@ def _settle(world,previous,state,e,spec,account,fp,*,emit,prior,imports,exports,
                   and sum(c.missed_periods for c in disclosed)<=loan.max_disclosed_missed
                   and loan.faction not in credit_drawn)
         due=uwe.credit_due(loan,p.credit,period)
+        property_offset=0
+        property_ready=True
+        if loan.property_pledge:
+            from app.services.urs_transactions import _read
+            pledge=loan.property_pledge
+            rights=property_entries[pledge.pool][1]
+            term=rights.terms[pledge.enforcement_term]
+            journal=_read(world,state)[2][pledge.pool]
+            settled=any(x.term==pledge.enforcement_term and x.settled for x in journal)
+            property_ready=not settled and sum(h.units for h in rights.holders if h.holder==term.source)>=term.units
+            if settled and not p.credit.property_realized:
+                property_offset=pledge.value
+                due=max(0,due-property_offset)
         draw=paid=setoff=released=offset=0
         if _eligible(world,previous,state,e,loan,{}):
             balance=_cash(state,loan.faction,spec,account)
@@ -1378,7 +1412,7 @@ def _settle(world,previous,state,e,spec,account,fp,*,emit,prior,imports,exports,
                     offset=min(due,reciprocal,spec.obligation.payment_limit)
                 paid=min(due-offset,balance,spec.cash_capacity-p.cash)
                 paid=_permitted_quantity(world,previous,state,e,loan,paid,spec.cash_attribute) if paid else 0
-            elif (approved and p.credit.draw_period is None and balance<loan.draw_below_cash
+            elif (approved and property_ready and p.credit.draw_period is None and balance<loan.draw_below_cash
                     and p.cash>=loan.principal and balance>=loan.cash_pledge
                     and account.maximum-balance>=loan.principal-loan.cash_pledge
                     and (not loan.cash_pledge or _permitted_quantity(world,previous,state,e,loan,loan.cash_pledge,spec.cash_attribute)==loan.cash_pledge)):
@@ -1391,13 +1425,13 @@ def _settle(world,previous,state,e,spec,account,fp,*,emit,prior,imports,exports,
         # Only pre-deposited cash is available under the reviewed disposition mandate.
         # No debit of a borrower's other assets after a missed payment.
         if due and p.credit.missed_periods+int(paid+offset<due)>=loan.enforce_after_misses:
-            setoff=min(p.credit.escrow,p.credit.balance-paid-offset,spec.cash_capacity-p.cash)
+            setoff=min(p.credit.escrow,p.credit.balance-paid-offset-property_offset,spec.cash_capacity-p.cash)
             p.cash+=setoff
-        if not draw and p.credit.balance-paid-setoff-offset==0 and p.credit.escrow>setoff:
+        if not draw and p.credit.balance-paid-setoff-offset-property_offset==0 and p.credit.escrow>setoff:
             released=min(p.credit.escrow-setoff,account.maximum-_cash(state,loan.faction,spec,account))
             if released:
                 _change(state,spec,account,r,loan.faction,cash=released)
-        p.credit,r.credit=uwe.credit_result(loan,p.credit,period,draw=draw,paid=paid,setoff=setoff,released=released,mutual_offset=offset)
+        p.credit,r.credit=uwe.credit_result(loan,p.credit,period,draw=draw,paid=paid,setoff=setoff,released=released,mutual_offset=offset,property_offset=property_offset)
 
     # Reviewed fixed-term obligations accrue even across skipped boundaries.
     # Only a real, authorized transfer reduces the outstanding balance.
@@ -1578,7 +1612,8 @@ def candidate_state(world,previous,state,*,emit=True,legacy=False):
         from app.services.npl3_life import policies as life_policies
         life_entries=life_policies(world)
     rights_entries={}
-    if any(entries[key][1].society and entries[key][1].society.ration for key in due):
+    if any((entries[key][1].society and entries[key][1].society.ration) or
+           (entries[key][1].credit and entries[key][1].credit.property_pledge) for key in due):
         from app.services.urs_rights import current_entries
         rights_entries=current_entries(world,state)
     # Also avoid double attribution to the same autonomous representative
@@ -1605,7 +1640,7 @@ def candidate_state(world,previous,state,*,emit=True,legacy=False):
                 migration_in=migration_in[key],migration_out=migration_out[key],knowledge_ready=knowledge_ready,
                 credit_drawn=credit_drawn,rights_units=units,rights_issued=issued,
                 named_stages=_named_stages(world,state,s.society,life_entries) if s.society and s.society.named_members else None,
-                project_sources=project_sources)
+                project_sources=project_sources,property_entries=rights_entries)
     return result
 
 
