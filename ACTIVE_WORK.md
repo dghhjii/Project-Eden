@@ -1,5 +1,11 @@
 # Project Eden — ACTIVE_WORK
 
+## 2026-12-10 — UWE01/02 FOURTH SLICES TARGETED_PASS / IN_PROGRESS
+- 用户明确跨题材通用开发约束，已写本分支 DEVELOPMENT_ENTRY.md §3；所有新增能力以审核配置表达、不按题材硬编码。唯一分支 `uwe/world-evolution-20261210`，main 基线 `c1fd0fc4356a28b9ce698b9618dc8c6da1925cb7`。main 未改、不合并。
+- 生产/测试候选 `f14d3676fb550f867e71a32a94ce0c31da24b9f2`，[CI 48444542864](https://github.com/dghhjii/Project-Eden/actions/runs/48444542864)，job 148804643414，实际 checkout 精确匹配，196 passed / 0 failed / 1 warning，29.05s。前序194等结果不累加，之后仅文档 [skip ci]。非全量。
+- 第四批：最多4个额外独立本地研究项目、有限无环前置关系、真实共享材料/组织资金预算、知识标识解锁既有 OAE/URE 生产；实际 URS 资源份额+审核减免规则影响真实资源财政；可选确定性人口出生死亡余量累计。跨题材同一底层与测试通过。详见 [UWE](docs/UWE_ARCHITECTURE.md) 第四批。
+- 下一动作：按通用架构原则核对 UWE01/02 剩余必要能力，跨区多技术传播、更多已有数学消费者、一般财产权担保与有限通用义务。不要重复实现旧功能，不新增题材专用引擎。跨周期、WCS/UI、UWE03/04及整体验收未开始。当前不正式退出，禁止真实 provider/真实玩家存档。
+
 ## 2026-12-10 — UWE01/02 THIRD SLICES TARGETED_PASS / IN_PROGRESS
 - 用户要求继续 UWE01/02。唯一分支 `uwe/world-evolution-20261210`，main 基线 `c1fd0fc4356a28b9ce698b9618dc8c6da1925cb7`。main 未改、不合并。
 - 生产/测试候选 `b0b9e6f09a34a545cdc59174f2b48303593000d2`，[CI 48441924425](https://github.com/dghhjii/Project-Eden/actions/runs/48441924425)，job 148795574187，实际 checkout 精确匹配，183 passed / 0 failed / 1 warning，34.62s。前序证据不累加；之后仅纯文档 [skip ci]。非全量。
