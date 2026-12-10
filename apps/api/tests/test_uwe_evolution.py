@@ -982,3 +982,18 @@ def test_fiscal_relief_requires_actual_rights_binding():
         case(base(demand=0,background={"production":100,"tax":{
             "faction":"buyer","actor":"mira","rate_bp":2000,"relief_cohorts":["owners"],"relief_bp":10000}},
             society=society()))
+
+
+@pytest.mark.parametrize("rate,closing",[("births_bp",11),("deaths_bp",9)])
+def test_small_cohort_fractional_rates_accumulate_without_per_person_simulation(rate,closing):
+    policy=society(household_need_bp=1000,demographic_carry=True,cohorts=[
+        {"id":"people","initial":10,rate:100}])
+    w,s=case(base(demand=0,background={"production":20},society=policy))
+    for i in range(10):
+        s=advance(w,s)
+        p=pool(w,s)
+        if i<9:
+            assert p.society.populations["people"]==10
+    assert p.society.populations["people"]==closing
+    assert p.society.birth_remainders=={"people":0}
+    assert p.society.death_remainders=={"people":0}
