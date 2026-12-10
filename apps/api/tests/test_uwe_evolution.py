@@ -1,0 +1,151 @@
+"""UWE01/02 first vertical slice: real AME/F3 and saved/ephemeral consumers."""
+import pytest
+from app.services import ame_market as ame
+from app.services.state_transition import StateTransitionService as F3
+from app.services.oae_organization import CONFIG
+from app.schemas import WorldState, StateDelta, CacheMetrics
+from app.repositories.sessions import create_session, get_session
+from app import main as api
+from test_ame_market import base, case, pool, advance
+from test_npl3_orders import cash
+from test_oae_operations import OPENING
+from test_local_npc_behavior import offline
+
+
+def society(**updates):
+    w,_=case(base())
+    spec=dict(region_id=w.world_bible.locations[0].id, carrying_capacity=200,
+              household_need_bp=5000, cohorts=[
+                  {"id":"owners","initial":80,"mobility_target":"workers","mobility_bp":10000},
+                  {"id":"workers","initial":20}])
+    spec.update(updates)
+    return spec
+
+
+def credit(**updates):
+    spec=dict(faction="guild", actor="worker", principal=10, draw_below_cash=21,
+              interest_bp=2000, delay_periods=1, installment=7)
+    spec.update(updates)
+    return spec
+
+
+def test_cohort_shortage_mobility_and_conservation():
+    w,s=case(base(demand=0,background={"production":40},society=society()),"古代")
+    out=advance(w,s)
+    p=pool(w,out)
+    assert p.last.household_used==40 and p.last.household_shortfall==10
+    assert p.society.populations=={"owners":64,"workers":36}
+    assert p.last.evolution.moved==16
+    assert sum(p.society.populations.values())==100
+    assert F3.apply_ame_market_periods(w,s,out)==out
+    forged=out.model_copy(deep=True)
+    row=next(r for r in forged.entity_states if r.ref.kind==ame.KIND)
+    row.components[ame.STATE].data["society"]["populations"]["owners"]+=1
+    with pytest.raises(ValueError):
+        ame.validate_continuation(w,s,forged)
+
+
+def test_births_deaths_and_capacity():
+    policy=society(carrying_capacity=105,household_need_bp=1000,
+                   cohorts=[{"id":"population","initial":100,"births_bp":2000,"deaths_bp":1000}])
+    w,s=case(base(demand=0,background={"production":100},society=policy))
+    out=advance(w,s)
+    p=pool(w,out)
+    assert p.last.evolution.deaths==10 and p.last.evolution.births==15
+    assert p.society.populations["population"]==105
+
+
+def test_knowledge_consumes_real_surplus_and_changes_next_harvest():
+    policy=society(household_need_bp=1000,
+        knowledge={"material_per_period":4,"materials_required":8,"yield_bonus_bp":5000})
+    w,s=case(base(demand=0,background={"production":20},society=policy))
+    s=advance(w,s)
+    p=pool(w,s)
+    assert (p.last.harvest,p.last.household_used,p.last.evolution.research_used,p.last.surplus)==(20,10,4,6)
+    s=advance(w,s)
+    p=pool(w,s)
+    assert p.society.research_materials==8 and p.last.harvest==20
+    s=advance(w,s)
+    p=pool(w,s)
+    assert (p.last.harvest,p.last.evolution.research_used,p.last.surplus)==(30,0,20)
+    assert p.stock==32
+
+
+def test_no_surplus_no_research():
+    policy=society(knowledge={"material_per_period":4,"materials_required":8,"yield_bonus_bp":5000})
+    w,s=case(base(demand=0,background={"production":20},society=policy))
+    p=pool(w,advance(w,s))
+    assert p.last.household_shortfall==30 and p.society.research_materials==0
+
+
+def test_credit_real_cash_interest_and_no_second_draw():
+    w,s=case(base(demand=0,credit=credit()))
+    total=pool(w,s).cash+cash(s,"guild")
+    s=advance(w,s)
+    p=pool(w,s)
+    assert p.last.credit.draw==10 and p.credit.balance==12
+    assert cash(s,"guild")==30 and p.cash==90
+    s=advance(w,s)
+    assert pool(w,s).credit.balance==5 and cash(s,"guild")==23
+    s=advance(w,s)
+    p=pool(w,s)
+    assert p.credit.balance==0 and p.credit.repaid==12 and cash(s,"guild")==18
+    assert p.cash+cash(s,"guild")==total
+    s=advance(w,s)
+    assert pool(w,s).last.credit.draw==0 and cash(s,"guild")==18
+
+
+def test_credit_default_does_not_mint_or_seize():
+    w,s=case(base(demand=0,credit=credit()))
+    s=advance(w,s)
+    w.world_bible.mechanics[CONFIG]["organizations"]["guild"]["offices"]["manager"]["actions"]=["internal_reform"]
+    out=advance(w,s)
+    p=pool(w,out)
+    assert p.last.credit.due==7 and p.last.credit.paid==0
+    assert p.credit.missed_periods==1 and p.credit.balance==12
+    assert p.cash==pool(w,s).cash and cash(out,"guild")==cash(s,"guild")
+
+
+def test_credit_unfunded_and_invalid_reviewed_policy():
+    w,s=case(base(demand=0,initial_cash=5,credit=credit()))
+    p=pool(w,advance(w,s))
+    assert p.credit.draw_period is None and p.credit.balance==0
+    with pytest.raises(ValueError):
+        case(base(background={"production":10},society=society(region_id="missing-region")))
+    with pytest.raises(ValueError):
+        case(base(background={"production":10,"self_use":1},society=society()))
+
+
+def test_disabled_world_serialization_unchanged():
+    w,s=case(base())
+    out=advance(w,s)
+    data=next(r for r in out.entity_states if r.ref.kind==ame.KIND).components[ame.STATE].data
+    assert "society" not in data and "credit" not in data
+    assert "evolution" not in data["last"] and "credit" not in data["last"]
+
+
+@pytest.mark.parametrize("saved",[False,True])
+def test_real_http_population_knowledge_credit(offline,monkeypatch,saved):
+    policy=society(household_need_bp=1000,
+        knowledge={"material_per_period":4,"materials_required":8,"yield_bonus_bp":5000})
+    w,s=case(base(demand=0,background={"production":20},society=policy,credit=credit()))
+    async def story(*args,**kwargs):
+        return OPENING,StateDelta(time_advance_minutes=15),"local-fallback",CacheMetrics()
+    monkeypatch.setattr(api,"direct_story_turn",story)
+    if saved:
+        sid=create_session(w,OPENING)["session_id"]
+        s=get_session(sid)["world_state"]
+        endpoint=f"/api/sessions/{sid}/turns"
+    else:
+        endpoint="/api/game/turn"
+    body={"player_action":"观察","director_preference":"no_intervention"}
+    if not saved:
+        body.update(world=w.model_dump(mode="json"),world_state=s.model_dump(mode="json"))
+    response=offline.post(endpoint,json=body)
+    assert response.status_code==200,response.text
+    out=WorldState.model_validate(response.json()["world_state"])
+    p=pool(w,out)
+    assert p.society.research_materials==4 and p.credit.balance==12
+    assert cash(out,"guild")==cash(s,"guild")+10
+    if saved:
+        assert get_session(sid)["world_state"]==out
