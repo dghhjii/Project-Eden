@@ -598,6 +598,34 @@ def _unconfirmed_flag_effects(
     return rejected
 
 
+def _accepted_visible_record_summaries(context, eligible_event_ids):
+    """Render only exact current player-visible receipts, never rejected draft prose."""
+    from app.services.opportunity_rules import protagonist
+    from app.services.director_system_context import unsettled_completed_finance
+    player=protagonist(context.world)
+    if player is None:
+        return []
+    events={e.id:e for e in context.accepted_state.events}
+    rows=[]
+    for receipt in context.proposal_receipts or ():
+        if not isinstance(receipt,EventAcceptance) or not receipt.claims_complete:
+            continue
+        event=events.get(receipt.event_id)
+        if (event is None or event.id not in eligible_event_ids
+                or player.id not in event.known_by_character_ids
+                or event.model_dump_json()!=receipt.event_json
+                or any(key not in events or events[key].model_dump_json()!=source
+                       for key,source in receipt.source_events)
+                or unsettled_completed_finance(context.world,event.summary)):
+            continue
+        summary=event.summary.strip()
+        if summary and summary not in rows:
+            rows.append(summary[:180])
+        if len(rows)==3:
+            break
+    return rows
+
+
 def _safe_rejected_outcome_turn(
     context: AcceptedNarrativeContext, eligible_event_ids: frozenset[str],
     location_result: StoryTurn, location_rejected: bool,
@@ -666,6 +694,9 @@ def _safe_rejected_outcome_turn(
     if rejected:
         parts = "、".join(f"{count} 项{label}" for label, count in rejected)
         narration += f"本回合有{parts}尚未得到确认。已接受的世界变化仍然保留。"
+    summaries=_accepted_visible_record_summaries(context,eligible_event_ids)
+    if summaries:
+        narration+="\n\n已记录且玩家知情的本轮事件（不代替其他结算回执）：\n"+"\n".join(summaries)
     return safe_outcome_turn(
         context.accepted_state, chapter=chapter, narration=narration, dialogue=dialogue,
     )
