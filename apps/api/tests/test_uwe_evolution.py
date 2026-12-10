@@ -1330,3 +1330,41 @@ def test_known_pressure_changes_actual_governance_motion_and_ballot():
     assert event and gov.records(end)[-1].vote=="yes"
     from app.services.state_transition import migrate_world_state
     assert migrate_world_state(w,end.model_dump(mode="json"))[0]==end
+
+
+@pytest.mark.parametrize("genre",["现代企业","古代王朝","修仙宗门"])
+def test_actual_social_feedback_funds_relief_and_goal_directed_innovation(genre):
+    from app.schemas import NPCGoalDefinition
+    from app.services.state_engine import create_initial_world_state
+    w,_=case(base(demand=0,initial_cash=500,background={"production":30}),genre)
+    worker=next(c for c in w.world_bible.characters if c.id=="worker")
+    worker.goals=[NPCGoalDefinition(id="secure",title="保障资源",description="维持生产与分配")]
+    cfg=w.world_bible.entities[0].components[ame.CONFIG].data
+    cfg["society"]=society(household_need_bp=1000,cohorts=[
+        {"id":"owners","initial":100,"income_faction":"guild","income_need_bp":10000}],
+        social_mandates=[mandate(response="relief"),mandate(response="research",goal_id="secure")],
+        projects=[project("a",materials_required=8,faction="guild",actor="worker",cash_per_period=1,
+            strategic_goal="secure",social_cohort="owners")])
+    cfg["cash_flows"]=[{"faction":"guild","actor":"worker","direction":"market_to_faction","amount":100,
+                        "relief_cohort":"owners"}]
+    s=create_initial_world_state(w,OPENING)
+    total=pool(w,s).cash+cash(s,"guild")
+    s=advance(w,s)
+    p=pool(w,s)
+    assert p.society.income=={"owners":0} and p.society.social_pressure=={"owners":0}
+    assert not p.last.evolution.project_spending
+    s=advance(w,s)
+    p=pool(w,s)
+    assert p.society.social_pressure=={"owners":5000} and p.last.cash_paid==0
+    s=advance(w,s)
+    p=pool(w,s)
+    assert p.society.social_pressure=={"owners":7500} and p.society.income=={"owners":100}
+    assert p.society.projects["a"].materials==4 and p.last.evolution.project_spending["a"].cash==1
+    assert p.cash+cash(s,"guild")==total
+    s=advance(w,s)
+    p=pool(w,s)
+    assert p.society.social_pressure=={"owners":3750} and p.society.projects["a"].mastered_turn==s.turn_index
+    s=advance(w,s)
+    assert pool(w,s).society.social_pressure=={"owners":1875}
+    s=advance(w,s)
+    assert pool(w,s).last.cash_paid==0 and pool(w,s).cash+cash(s,"guild")==total
