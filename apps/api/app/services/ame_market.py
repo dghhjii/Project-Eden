@@ -59,10 +59,11 @@ class CashFlow(DomainModel):
     employment_scaled: StrictBool = False
     entitlement_pool: StrictStr|None=Field(default=None,min_length=1,max_length=64)
     entitlement_right: Literal["ownership","revenue","use"]="revenue"
+    relief_cohort: StrictStr|None=Field(default=None,min_length=1,max_length=32)
 
     @model_validator(mode="after")
     def fixed_or_rate(self):
-        if (self.amount > 0) == (self.rate_bp > 0) or self.amount*self.units > MAX_AMOUNT or (self.rate_bp and self.units != 1) or self.entitlement_pool and (self.direction!="market_to_faction" or not self.amount):
+        if (self.amount > 0) == (self.rate_bp > 0) or self.amount*self.units > MAX_AMOUNT or (self.rate_bp and self.units != 1) or self.entitlement_pool and (self.direction!="market_to_faction" or not self.amount) or self.relief_cohort and self.direction!="market_to_faction":
             raise ValueError("cash flow requires bounded fixed or balance-proportion rule")
         return self
 
@@ -355,12 +356,23 @@ def configurations(world,state=None):
         if tax and tax.relief_cohorts and (not spec.society or not spec.society.ration
                 or not set(tax.relief_cohorts)<={g.id for g in spec.society.cohorts if g.holder_faction}):
             raise ValueError("fiscal relief requires reviewed fractional resource holders")
+        if any(f.relief_cohort for f in spec.cash_flows) and spec.society is None:
+            raise ValueError("collective relief requires reviewed society")
         if spec.society:
             for m in spec.society.social_mandates:
                 if m.faction not in orgs or any(a not in people or m.faction not in people[a].faction_ids
                         or people[a].simulation_tier=="background" or m.goal_id and not any(g.id==m.goal_id for g in people[a].goals)
                         for a in m.observers):
                     raise ValueError("unbound collective representative or strategic goal")
+            for f in spec.cash_flows:
+                if f.relief_cohort and (not any(g.id==f.relief_cohort and g.income_faction==f.faction for g in spec.society.cohorts)
+                        or not any(m.cohort==f.relief_cohort and m.faction==f.faction and m.response=="relief" and f.actor in m.observers for m in spec.society.social_mandates)):
+                    raise ValueError("relief needs reviewed group income and observed mandate")
+            for p in spec.society.projects:
+                if p.strategic_goal and (p.actor not in people or not any(g.id==p.strategic_goal for g in people[p.actor].goals)):
+                    raise ValueError("research strategic goal is not authored for representative")
+                if p.social_cohort and not any(m.cohort==p.social_cohort and m.faction==p.faction and m.response=="research" and p.actor in m.observers for m in spec.society.social_mandates):
+                    raise ValueError("research initiative requires reviewed social mandate")
             income_factions={f.faction for f in spec.cash_flows if f.direction=="market_to_faction"}
             if any(g.income_faction and g.income_faction not in income_factions for g in spec.society.cohorts):
                 raise ValueError("cohort income requires actual reviewed market payment")
@@ -1483,6 +1495,10 @@ def _settle(world,previous,state,e,spec,account,fp,*,emit,prior,imports,exports,
                     continue
                 paid_project=0
                 if project.faction:
+                    if project.strategic_goal and not any(g.character_id==project.actor and g.goal_id==project.strategic_goal and g.status=="active" for g in state.npc_goals):
+                        continue
+                    if project.social_cohort and not any(o["market"]==e.ref.id and o["cohort"]==project.social_cohort and o["benefit"] for o in social_observations(world,previous,project.actor,project.faction,"research")):
+                        continue
                     balance=_cash(state,project.faction,spec,account)
                     if not (balance-project.cash_reserve>=project.cash_per_period
                             and spec.cash_capacity-p.cash>=project.cash_per_period
@@ -1613,6 +1629,8 @@ def _settle(world,previous,state,e,spec,account,fp,*,emit,prior,imports,exports,
             policy=property_entries[f.entitlement_pool][1]
             units=sum(h.units for h in policy.holders if h.holder.storage_key=="faction:"+f.faction)
             r.entitlements[f.faction]=EntitlementBasis(units=units,issued=policy.issued_units)
+        if f.relief_cohort and not any(o["market"]==e.ref.id and o["cohort"]==f.relief_cohort and o["benefit"] for o in social_observations(world,previous,f.actor,f.faction,"relief")):
+            continue
         if not _eligible(world,previous,state,e,f,{}):
             continue
         balance=_cash(state,f.faction,spec,account)
