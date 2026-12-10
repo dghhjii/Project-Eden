@@ -190,3 +190,59 @@ def test_regional_migration_uses_previous_shortage_and_paired_receipts():
 def test_migration_requires_actual_map_connection():
     with pytest.raises(ValueError):
         regional_world(connected=False)
+
+
+def test_reviewed_knowledge_transfer_requires_source_mastery_and_real_materials():
+    from app.schemas import WorldLocation
+    from app.services.state_engine import create_initial_world_state
+    from test_ame_market import definition
+    source=society(household_need_bp=1000,knowledge={"key":"craft","material_per_period":4,
+                   "materials_required":4,"yield_bonus_bp":5000})
+    w,_=case(base(demand=0,background={"production":30},society=source))
+    w.world_bible.locations.append(WorldLocation(id="uwe-remote",name="远方地区",description="Synthetic research target"))
+    next(l for l in w.world_bible.locations if l.id==source["region_id"]).connections=["uwe-remote"]
+    dest=society(region_id="uwe-remote",household_need_bp=1000,knowledge={
+        "key":"craft","source_market":"local","material_per_period":2,"materials_required":2,"yield_bonus_bp":5000})
+    w.world_bible.entities.append(definition(base(demand=0,background={"production":30},society=dest),"remote"))
+    s=create_initial_world_state(w,OPENING)
+    e,m,_,fp=ame.configurations(w)["remote"]
+    s=advance(w,s)
+    assert pool(w,s).society.research_materials==4
+    p=ame._pool(s,e,m,fp)
+    assert p.society.research_materials==0 and not p.last.evolution.source_ready
+    s=advance(w,s)
+    p=ame._pool(s,e,m,fp)
+    assert p.society.research_materials==2 and p.last.evolution.source_ready and p.last.harvest==30
+    s=advance(w,s)
+    assert ame._pool(s,e,m,fp).last.harvest==45
+
+
+def test_disclosed_debt_blocks_second_loan_until_paid():
+    from app.services.state_engine import create_initial_world_state
+    from test_ame_market import definition
+    w,_=case(base(demand=0,credit=credit()))
+    w.world_bible.entities.append(definition(base(demand=0,credit=credit(
+        draw_below_cash=100,disclosed_sources=["local"])),"remote"))
+    s=create_initial_world_state(w,OPENING)
+    e,m,_,fp=ame.configurations(w)["remote"]
+    total=pool(w,s).cash+ame._pool(s,e,m,fp).cash+cash(s,"guild")
+    s=advance(w,s)
+    assert pool(w,s).credit.balance==12 and ame._pool(s,e,m,fp).credit.draw_period is None
+    s=advance(w,s)
+    assert ame._pool(s,e,m,fp).credit.draw_period is None
+    s=advance(w,s)
+    assert pool(w,s).credit.balance==0 and ame._pool(s,e,m,fp).credit.draw_period is None
+    s=advance(w,s)
+    p=ame._pool(s,e,m,fp)
+    assert p.credit.balance==12 and p.last.credit.draw==10
+    assert p.cash+pool(w,s).cash+cash(s,"guild")==total
+
+
+def test_wrong_credit_disclosure_is_rejected():
+    from app.services.state_engine import create_initial_world_state
+    from test_ame_market import definition
+    w,_=case(base(demand=0,credit=credit()))
+    w.world_bible.entities.append(definition(base(demand=0,credit=credit(
+        faction="buyer",actor="mira",disclosed_sources=["local"])),"remote"))
+    with pytest.raises(ValueError):
+        create_initial_world_state(w,OPENING)
