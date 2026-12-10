@@ -333,11 +333,9 @@ def validate_expr(expr, package, world, *, member_reads=(), depth=0, nodes=None)
         from app.services.npl31_bridge import validate_right_metric
         validate_right_metric(world, expr.scope, expr.key)
     elif expr.op == "market_metric":
-        from app.services.ame_market import METRICS,configurations as markets
-        from app.services.uwe_evolution import knowledge_definition
+        from app.services.ame_market import metric_keys,configurations as markets
         entry=markets(world).get(expr.scope)
-        project=expr.key.removeprefix("knowledge:") if expr.key and expr.key.startswith("knowledge:") else None
-        if entry is None or expr.key not in METRICS and (project is None or knowledge_definition(entry[1].society,project) is None):
+        if entry is None or expr.key not in metric_keys(entry[1]):
             raise ValueError("unknown reviewed market metric")
     elif expr.op == "relationship":
         if sum(c.id == expr.key for c in world.world_bible.characters) != 1:
