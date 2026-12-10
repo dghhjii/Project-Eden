@@ -1,0 +1,43 @@
+name: F10 ancient dynasty single-save 150-turn simulation
+on:
+  push:
+    branches: ["f10/real-provider-acceptance-20261210"]
+    paths: [".github/workflows/f10-dynasty-150.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: eden-f10-dynasty-150
+  cancel-in-progress: false
+jobs:
+  dynasty:
+    if: github.ref == 'refs/heads/f10/real-provider-acceptance-20261210'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: apps/api/requirements.txt
+      - run: pip install -r apps/api/requirements.txt
+      - name: Offline actual review and saved turn preflight
+        working-directory: apps/api
+        run: |
+          python -m py_compile scripts/f10_dynasty_150.py scripts/f10_enterprise_300.py scripts/f10_real_player.py
+          python -m pytest -q tests/test_f10_dynasty_preflight.py
+      - name: Real WCS and 150 accepted dynasty turns
+        working-directory: apps/api
+        env:
+          LLM_API_KEY: ${{ secrets.EDEN_TEST_API_KEY }}
+          EDEN_F10_REPORT: ${{ github.workspace }}/f10-dynasty-150.json
+        run: python scripts/f10_dynasty_150.py
+      - name: Sanitized dynasty report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: f10-dynasty-150-report
+          path: f10-dynasty-150.json
+          retention-days: 7
+          if-no-files-found: warn
