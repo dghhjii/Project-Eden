@@ -121,3 +121,35 @@ def test_saved_world_evolution_checkpoint_backup_and_replay(offline):
     assert all_pools(w,replay)==all_pools(w,expected)
     assert replay.entity_attributes==expected.entity_attributes
     assert restore_database_backup(create_database_backup())==1
+
+
+@pytest.mark.parametrize("periods",[30,100,500])
+def test_long_horizon_aggregate_math_retains_only_bounded_state(periods):
+    # Pure annual-equivalent policy periods, not accepted game-time turns.
+    # This supplements, never replaces, the real WSI/F3 long run.
+    from app.services import uwe_evolution as u
+    policy=u.Society.model_validate({
+        "region_id":"region","carrying_capacity":1000,"household_need_bp":1000,
+        "demographic_carry":True,
+        "cohorts":[{"id":"people","initial":100,"births_bp":200,"deaths_bp":100}],
+        "natural":{"capacity":5000,"initial_stock":1000,"regeneration":30},
+        "knowledge":{"key":"tools","material_per_period":4,"materials_required":8,"yield_bonus_bp":5000}})
+    cursor=u.initial(policy)
+    total_births=total_deaths=0
+    for period in range(1,periods+1):
+        potential=30*u.productivity(policy,cursor)//10000
+        harvested,regenerated,extracted=u.extraction(policy,cursor,potential)
+        consumed=min(harvested,u.need(policy,cursor))
+        research=u.research_budget(policy,cursor,harvested-consumed)
+        after,receipt=u.evolve(policy,cursor,consumed=consumed,research_used=research,
+            harvest_potential=potential,turn_index=period)
+        assert consumed+research<=harvested
+        assert after.natural_stock==cursor.natural_stock+regenerated-extracted
+        total_births+=receipt.births
+        total_deaths+=receipt.deaths
+        assert sum(after.populations.values())==100+total_births-total_deaths
+        assert 0<=after.natural_stock<=5000
+        assert 0<=sum(after.populations.values())<=1000
+        cursor=after
+    assert cursor.mastered_turn==2
+    assert len(cursor.model_dump_json().encode())<2000
