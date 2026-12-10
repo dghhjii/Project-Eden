@@ -459,6 +459,8 @@ def candidate_state(world,previous,state,*,scope):
                     continue
                 from app.services.npl31_incentives import scaled
                 perceived=scaled(world,state,actor,fid,"system.organization.opportunity_gain_bp",expected)
+                from app.services.ame_market import social_benefit
+                perceived+=social_benefit(world,state,actor,fid,rule.action)
                 score=_utility(person,state,p.decision,rule.action,perceived, risk=max(0,rule.failure_weight-ability)//10)
                 from app.services.urs_foundation import delegated_utility
                 score+=delegated_utility(world,state,fid,actor,expected)
