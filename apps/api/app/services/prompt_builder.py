@@ -414,8 +414,18 @@ def build_story_messages(request: GameTurnRequest) -> list[dict[str, str]]:
         ),
     }
     from app.services.director_system_context import (player_known_system_facts,player_known_institution_actions,
-        significant_known_events,stalled_thread_hints)
+        significant_known_events,stalled_thread_hints,lifecycle_report_candidates)
     significant=significant_known_events(request.world,state,semantic_by_id.values())
+    reports=lifecycle_report_candidates(request.world,state,semantic_by_id.values())
+    if reports:
+        dynamic_state["director_voluntary_report_candidates"]=reports
+        dynamic_state["director_voluntary_report_policy"]=(
+            "这些是仅供导演的、拥有真实历史回执且当前同地的NPC可自愿报告的组织变化。"
+            "不是玩家已知信息，不得直接写进玩家选项、旁白或他人对白。NPC可基于自身利益决定是否报告；"
+            "若确实选择向玩家当面报告，必须把完整候选逐字复制到state_delta.events中，最多一项。"
+            "只叙述这次报告，不宣称新组织成立第二次，不披露账户、秘密表决或其他私有内容。"
+            "报告未经本地接纳不能当作已知事实，不修改原事件知情名单，不授予任何制度权限。"
+        )
     if significant:
         dynamic_state["significant_player_known_events"]=significant
         dynamic_state["significant_event_policy"]=(
