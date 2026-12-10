@@ -1,5 +1,11 @@
 # Project Eden — ACTIVE_WORK
 
+## 2026-12-10 — F10 COMPOSITE 40 PASS / SHORT REAL DIAGNOSTIC RUNNING
+
+- [复合专项 48547021981](https://github.com/dghhjii/Project-Eden/actions/runs/48547021981) 候选 4e21b2ec0039daad9467b8baa1352811a01225e0，已核实 success：复合测试3 passed，跨题材组织权益37 passed（2 deselected），合计40通过。实际审核存档的NPC自主成立、母组织持权、双边交易同意/拒绝、货币守恒和读回均覆盖；不将离线验证冒充真模型。与上一轮300/300连续证据、45项场景专项一并保留。
+- [短真实诊断 48549802467](https://github.com/dghhjii/Project-Eden/actions/runs/48549802467) 运行SHA 5866e3a54217426603d1de3c7bfda3de5cd6db00，已核实 in_progress；只运行新的30接受回合/40尝试上限/60 provider调用硬上限、3美元应用侧会话预算（非真实账单保证），已完成的WCS不重复；真实DeepSeek/JEV仅用于合成审核存档中的游玩，第一回合明确选择审核股权交易、后续独立NPC结算及自主成立，保存警告分类和实际母组织权益/交易/货币守恒。原300模式仍默认300，严格 findings 判定未取消。不启动300重测或正式全量。
+- 下一动作：核实短诊断产物和实际错误类别，必要时仅修复实证缺陷。失败回合真实费用与游戏内原子记账契约仍需单独审查，不能声称解决；旧58条警告无法事后还原。未正式退出F10、未合并main。
+
 ## 2026-12-10 — F10 COMPOSITE COVERAGE REPAIR / TARGETED CI RUNNING
 
 - [场景表现修复 48546112203](https://github.com/dghhjii/Project-Eden/actions/runs/48546112203) 45 passed，已核实 success；非法可选 mood 不再导致合法剧情/规则提案整体丢弃，非法 StateDelta 仍拒绝。已保留原真实企业300/300、六备份和回溯证据。
