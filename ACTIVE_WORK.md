@@ -1,5 +1,10 @@
 # Project Eden — ACTIVE_WORK
 
+## 2026-12-10 — F10 REAL PLAYER AUDIT / BLOCKERS FOUND
+
+- 首轮真实 [48494579150](https://github.com/dghhjii/Project-Eden/actions/runs/48494579150)：五题材全部 DeepSeek HTTP 200、WCS 第一阶段结构或来源校验失败，未生成世界、零回合。企业 artifact 实证真实 finish_reason=stop、content_chars=638、287输入/418输出token、$0.0005877用量估算；非网络/密钥/预算故障。精确字段原因原日志未保留，不虚构根因。
+- integration 初轮 fixture ValueError、零真实调用，不能归因于产品；改走实际 F5 审核编辑确认，未生成的测试草稿明确为本地，不假称真实世界生成。evolution 独立首轮保留原运行。修复阶段一真实 schema 与无来源证据提示，不放宽任何校验；新增无输入字段结构诊断及语义行动样本。通过新 workflow 复跑失败的五题材及 integration，仍使用真实 DeepSeek/JEV；不重复已运行 evolution。待真实结果。
+ 
 ## 2026-12-10 — F10 REAL PLAYER AUDIT STARTED
 
 - 用户明确要求直接真实模型长时游玩，不以费用节省为优先，全面检验所有系统与模型对接。已确认 Secret 存在；仅既有 DeepSeek V4.1 Flash + JEV 1.14.0 和 Command Code 固定端点，临时合成 SQLite，无真实玩家存档。首轮直接使用当前生产请求超时，不掩盖真实故障；五题材七阶段 WCS→审核→16回合，另两条本地复杂制度市场/演化样本各30回合，最多140个计划回合，独立失败不阻断其他场景。每个 job 120请求上限、75分钟，保留 WCS 0.50美元与游玩5美元保护，费用非优先但防失控；使用历史费率估算，非账单。

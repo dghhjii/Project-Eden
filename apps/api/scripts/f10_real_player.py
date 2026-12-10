@@ -65,6 +65,30 @@ class Guard:
                         row["finish_reason"]=str(choices[0].get("finish_reason",""))[:24]
                         m=choices[0].get("message",{})
                         row["content_chars"]=len(m.get("content") or "") if isinstance(m,dict) and isinstance(m.get("content"),str) else 0
+                if phase=="wcs" and row.get("content_chars"):
+                    # Diagnostic only: don't alter, retry or replace model output.
+                    from app.services.llm_client import parse_json_content
+                    from app.services.wcs_tasks import IntentProduct
+                    from app.services.compilation_source import build_compilation_source_input
+                    from app.services.entity_extraction import bind_extraction
+                    from pydantic import ValidationError
+                    stage_count=sum(c["phase"]=="wcs" for c in CALLS)
+                    try:
+                        raw=parse_json_content(p["choices"][0]["message"]["content"])
+                        if stage_count==1:
+                            obj=IntentProduct.model_validate(raw)
+                            bind_extraction(build_compilation_source_input(""),obj.extraction)
+                        else:
+                            from app.services.wcs_pipeline import PRODUCTS
+                            PRODUCTS[stage_count].model_validate(raw)
+                        row["shape_validation"]="pass"
+                    except ValidationError as e:
+                        allowed={"genre","intent","protagonist","constraints","extraction","schema_version","reports","unit_index","candidates","locations","characters","factions","rules","choices","id","title","name","role","player_id","speaker_id","present_ids","mechanics","entities","repair","repair_stage"}
+                        row["shape_validation"]="validation_error"
+                        row["validation_issues"]=[{"field":".".join(str(v) if isinstance(v,int) or v in allowed else "other" for v in err["loc"]),"type":err["type"]} for err in e.errors(include_input=False,include_url=False)[:12]]
+                    except Exception as e:
+                        row["shape_validation"]=type(e).__name__
+                    log("WCS shape stage=%d status=%s issues=%s"%(stage_count,row.get("shape_validation"),__import__("json").dumps(row.get("validation_issues",[]))))
                 if not row.get("model_match",False):raise RuntimeError("unexpected response model")
             return response
         except Exception as e:
@@ -126,7 +150,21 @@ def fixture(client,case,result):
         world,_=world_case(base(demand=0,background={"production":40},society=society(knowledge={"material_per_period":4,"materials_required":8,"yield_bonus_bp":5000}),credit=credit()),"古代社会")
         from app.services.oae_organization import CONFIG
         world.world_bible.mechanics[CONFIG]["organizations"]["guild"]["assignments"]["hero"]="manager"
-    # Fixture already checked by local tests; this branch does not claim real WCS generation.
+    # These fixtures require the actual F5 review receipt. Open only this
+    # synthetic draft without a provider, then re-enable the exact real key.
+    # No fake story or social decision is installed for gameplay.
+    if case=="integration":
+        key=os.environ.pop("LLM_API_KEY")
+        try:
+            draft=post(client,"/api/worlds/review/compile",{"prompt":"合成复杂系统审核样本"})
+        finally:
+            os.environ["LLM_API_KEY"]=key
+        world.id=draft["world"]["id"]
+        path="/api/worlds/review/"+draft["draft_id"]
+        edited=post(client,path+"/edit",{"expected_revision_id":draft["revision"]["revision_id"],"world":world.model_dump(mode="json")})
+        saved=post(client,path+"/confirm",{"expected_revision_id":edited["revision"]["revision_id"],"confirmed":True})
+        result["fixture_reviewed"]=True
+        return saved["session_id"]
     return create_session(world,OPENING)["session_id"]
 def play(client,sid,result,target):
     global phase
@@ -146,7 +184,11 @@ def play(client,sid,result,target):
         if n%6==1 and ordinary:
             body["structured_action"]=ordinary[0]["selection"];kind="rule"
         elif n%6==2:
-            body["player_action"]="我向在场人物了解目前的职责与工作进展，询问实际资源和当前困难，不直接改变状态。"
+            if ordinary and n%12==2:
+                label=ordinary[0]["label"]
+                body["player_action"]="我想"+label;kind="semantic"
+            else:
+                body["player_action"]="我向在场人物了解目前的职责与工作进展，询问实际资源和当前困难，不直接改变状态。"
         elif n%6==3:
             body["player_action"]="界面行动 %d 等待 15"%old["turn_index"];kind="wait"
         elif n%6==4:
@@ -177,7 +219,9 @@ def play(client,sid,result,target):
         assert len({e["id"] for e in before["events"]})==len(before["events"])
         assert row["clock_delta"]>=0
         # Preserve failed provider/fallback and unknown actions as findings.
-        row["fallback"]=kind=="story" and not row["model"].startswith("deepseek")
+        row["fallback"]=(kind=="story" and "deepseek" not in row["model"].lower()) or row["model"] in ("local-fallback","budget-fallback")
+        row["provider_success"]=sum(c.get("status")==200 for c in CALLS[first:])
+        row["accepted_system_events"]={k:sum(e["id"].startswith(k) for e in before["events"] if e["id"] not in {x["id"] for x in old["events"]}) for k in ("ame-","oae-","urs-","npl-","turn-","ui-action-","jev-")}
         if kind=="wait":assert row["clock_delta"]==15
         if n%10==0:
             dup=client.post(path+"/turns",json=body)
@@ -211,7 +255,7 @@ def run():
                 play(client,sid,result,16 if case in CASES else 30)
         RESULT["status"]=result["status"]
     except Exception as e:
-        result["status"]="findings";result["failure"]={"phase":phase,"type":type(e).__name__}
+        result["status"]="findings";result["failure"]={"phase":phase,"type":type(e).__name__,"code":str(e) if type(e) is RuntimeError and (str(e).startswith(("GET HTTP ","POST HTTP ","WCS not completed","WCS candidate review rejected"))) else "sanitized"}
         RESULT["status"]="findings";log("AUDIT stopped phase=%s type=%s"%(phase,type(e).__name__))
     finally:
         save()

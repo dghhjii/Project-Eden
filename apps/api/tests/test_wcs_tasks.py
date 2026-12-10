@@ -369,3 +369,14 @@ def test_uwe_construction_candidate_is_detached_and_requires_real_review(fake,in
     assert pool(w,out).last.household_used==10
     assert pool(w,out).last.harvest==30
     assert len(calls)==7
+
+def test_f10_intent_prompt_explicitly_distinguishes_no_source_from_player_intent():
+    from app.schemas import WorldCompileRequest
+    messages,manifest=wcs._intent_messages(WorldCompileRequest(prompt="玩家是县令，从县衙开始"))
+    body=json.loads(messages[-1]["content"])
+    assert not manifest.units
+    assert body["source_input"]["units"]==[]
+    assert body["schema"]["properties"]["extraction"]["properties"]["schema_version"]["const"]==1
+    assert body["example"]["extraction"]=={"schema_version":1,"reports":[]}
+    assert "不是原文证据" in messages[0]["content"]
+    assert "不得输出额外字段" in messages[0]["content"]
