@@ -22,6 +22,8 @@ class Cohort(DomainModel):
     mobility_bp: StrictInt = Field(default=0, ge=0, le=BP)
     holder_faction: StrictStr | None = Field(default=None,min_length=1,max_length=64)
     labor_bp: StrictInt = Field(default=0,ge=0,le=BP)
+    merge_target: StrictStr | None = None
+    merge_below: StrictInt = Field(default=0,ge=0,le=MAX_POPULATION)
 
 
 class Knowledge(DomainModel):
@@ -91,6 +93,7 @@ class Society(DomainModel):
     def bounds(self):
         ids = {g.id for g in self.cohorts}
         holders=[g.holder_faction for g in self.cohorts if g.holder_faction is not None]
+        merging={g.id for g in self.cohorts if g.merge_target is not None}
         if (len(ids) != len(self.cohorts)
                 or not 0 < sum(g.initial for g in self.cohorts) <= self.carrying_capacity
                 or len({(r.destination,r.cohort) for r in self.migrations})!=len(self.migrations)
@@ -98,6 +101,9 @@ class Society(DomainModel):
                 or bool(holders)!=bool(self.ration)
                 or self.workforce_required is not None and not any(g.labor_bp for g in self.cohorts)
                 or any(r.cohort not in ids for r in self.migrations)
+                or any((g.merge_target is None)!=(g.merge_below==0)
+                       or g.merge_target is not None and (g.merge_target not in ids or g.merge_target in merging)
+                       for g in self.cohorts)
                 or any(g.mobility_target is not None and
                        (g.mobility_target not in ids or g.mobility_target == g.id)
                        or g.mobility_bp and g.mobility_target is None for g in self.cohorts)):
@@ -128,6 +134,9 @@ class EvolutionReceipt(DomainModel):
     births: StrictInt = Field(ge=0, le=MAX_POPULATION)
     deaths: StrictInt = Field(ge=0, le=MAX_POPULATION)
     moved: StrictInt = Field(ge=0, le=MAX_POPULATION)
+    activated: list[StrictStr] = Field(default_factory=list,max_length=8)
+    retired: list[StrictStr] = Field(default_factory=list,max_length=8)
+    merged: dict[StrictStr, StrictInt] = Field(default_factory=dict,max_length=8)
     inbound: dict[StrictStr, dict[StrictStr, StrictInt]] = Field(default_factory=dict, max_length=8)
     outbound: dict[StrictStr, dict[StrictStr, StrictInt]] = Field(default_factory=dict, max_length=4)
 
@@ -321,6 +330,17 @@ def evolve(policy, cursor, *, consumed, research_used, inbound=None, outbound=No
             closing[g.id] -= count
             closing[g.mobility_target] += count
             moved += count
+    # Reviewed dormant slots may become active; a tiny cohort can merge
+    # into a stable target. Never allocate unbounded new group identities.
+    merged={}
+    for g in sorted(policy.cohorts,key=lambda g:g.id):
+        n=closing[g.id]
+        if g.merge_target is not None and 0<n<=g.merge_below:
+            closing[g.id]=0
+            closing[g.merge_target]+=n
+            merged[g.id]=n
+    activated=sorted(key for key,n in closing.items() if n and not opening.populations[key])
+    retired=sorted(key for key,n in closing.items() if not n and opening.populations[key])
     progress=cursor.research_materials+research_used
     mastered=cursor.mastered_turn
     if turn_index is not None:
@@ -337,7 +357,8 @@ def evolve(policy, cursor, *, consumed, research_used, inbound=None, outbound=No
         inbound=inbound,outbound=outbound,source_ready=source_ready,
         rights_units=rights_units,rights_issued=rights_issued,rations=rations,
         natural_regenerated=regenerated,natural_extracted=extracted,
-        investment_cash=investment_cash,investment_materials=investment_materials)
+        investment_cash=investment_cash,investment_materials=investment_materials,
+        activated=activated,retired=retired,merged=merged)
     return result, receipt
 
 
