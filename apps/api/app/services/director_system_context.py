@@ -25,8 +25,14 @@ def player_known_system_facts(world,state):
         source=projection.get(key,[])
         groups=[]
         for group in source[:8]:
+            # The UI may place a long list of permissions before actual balances.
+            # Preserve authoritative amounts and stage/status before descriptive
+            # rows; do not change the visibility gate or the value/unit itself.
+            ordered=sorted(enumerate(group["rows"]),key=lambda pair:(
+                0 if str(pair[1]["label"]).startswith(("账户 · ","资源 · ","实际账户变化","状态","阶段","报价","本人表决","权益")) else 1,
+                pair[0]))
             candidate={"id":str(group["id"])[:128],"title":str(group["title"])[:120],
-                "rows":[{"label":str(row["label"])[:100],"value":str(row["value"])[:200]} for row in group["rows"][:12]]}
+                "rows":[{"label":str(row["label"])[:100],"value":str(row["value"])[:200]} for _,row in ordered[:12]]}
             if len(json.dumps(groups+[candidate],ensure_ascii=False,separators=(",",":")))>limit:
                 break
             groups.append(candidate)
@@ -155,6 +161,10 @@ def lifecycle_report_candidates(world,state,semantics):
         occurrences={lifecycle._event_id(r):r for r in lifecycle.records(state)}
     except (ValueError,TypeError,KeyError):
         return []
+    try:
+        roots=lifecycle.configured(world)
+    except (ValueError,TypeError,KeyError):
+        return []
     if not occurrences:
         return []
     evidence={s.event_id:s for s in semantics}
@@ -176,6 +186,13 @@ def lifecycle_report_candidates(world,state,semantics):
                 or record.actor not in row.known_by_character_ids
                 or record.actor not in row.participant_character_ids):
             continue
+        # Reuse the reviewed directional trust threshold from the organization
+        # policy, not the player's own relationship score or a new LLM call.
+        # Zero configured threshold allows neutral actors; explicit hostility
+        # still blocks. The director may decline even if the gate admits.
+        root=roots.get(record.root)
+        if root is None or not report_willing(state,record.actor,player.id,root.min_trust):
+            continue
         # Exact native receipt summary, not the private accounts, resource amounts
         # or ballots. No claim about present-day ownership or authority.
         expected={"create":"成立组织：","split":"组织分立：","merge":"组织合并：",
@@ -190,6 +207,18 @@ def lifecycle_report_candidates(world,state,semantics):
         if len(result)>=MAX_REPORT_CANDIDATES:
             break
     return result
+
+def report_willing(state,actor,recipient,threshold):
+    if actor==recipient:
+        return False
+    matches=[r for r in state.npc_relationships
+             if r.source_character_id==actor and r.target_character_id==recipient]
+    if len(matches)>1:
+        return False
+    if not matches:
+        return threshold==0
+    r=matches[0]
+    return r.trust>=threshold and r.trust+r.respect-r.tension>=threshold
 
 def accepted_report_proposal(proposal,candidates,participants,causes):
     """Only exact, currently co-present candidate; no additional effects."""
@@ -243,3 +272,85 @@ def accepted_visible_receipt_notices(world,before,after,semantics):
             and e.id.startswith(f"turn-{e.turn_index}-{REPORT_PREFIX}")
             and e.event_type=="story_event" and e.id in rows
             and player.id in rows[e.id].known_by_character_ids][:1]
+
+
+# Structured settlement truth: distinguish independently signed/approved,
+# executed, failed and withdrawn states. This is a read-only projection
+# of validated native journals, not an additional state writer.
+def known_settlement_stages(world,state,semantics):
+    from app.services.opportunity_rules import protagonist
+    from app.services import oae2_opportunity as work, oae2_governance as gov, urs_transactions as rights
+    from app.services import urs_investment as investment
+    player=protagonist(world)
+    if player is None:
+        return []
+    known={r.event_id:r for r in semantics if player.id in r.known_by_character_ids}
+    events={e.id:e for e in state.events if e.id in known
+            and e.source_action_id==e.id and 0<=state.turn_index-e.turn_index<=30}
+    result=[]
+    def bind(key,turn,family,stage,fields):
+        event=events.get(key)
+        if event is None or event.turn_index!=turn:
+            return
+        result.append({"event_id":key,"turn":turn,"family":family,"stage":stage,
+            "known_by_character_ids":list(known[key].known_by_character_ids),
+            "facts":fields})
+    try:
+        for r in work.records(state):
+            key=work.identity(r)
+            if key in events and player.id in r.audience:
+                # Changes are abstract reviewed resource units, not fiat money.
+                fields={"organization_id":r.faction,"project_id":r.opportunity,"actor_id":r.actor}
+                if r.stage in {"success","failure"}:
+                    fields.update(resource_changes=dict(r.changes),net_evaluation=r.net,merit_change=r.merit)
+                bind(key,r.turn,"organization_project",r.stage,fields)
+    except (ValueError,TypeError,KeyError,AttributeError,StopIteration):
+        pass
+    try:
+        for r in gov.records(state):
+            # Ballots may be secret. Never copy another actor's individual vote.
+            key=gov.identity(r)
+            if key not in events:
+                continue
+            if r.kind=="motion":
+                bind(key,r.turn,"governance","proposed",{"organization_id":r.faction})
+            elif r.kind=="resolution":
+                bind(key,r.turn,"governance",r.status,{"organization_id":r.faction,"proposal_id":r.proposal})
+            elif r.kind=="ballot" and r.actor==player.id:
+                bind(key,r.turn,"governance","own_ballot",{"organization_id":r.faction,"proposal_id":r.proposal,"vote":r.vote})
+    except (ValueError,TypeError,KeyError,AttributeError,StopIteration):
+        pass
+    try:
+        entries,_,journals=rights._read(world,state)
+        for pool,journal in journals.items():
+            _,spec=entries[pool]
+            for r in journal:
+                key=rights._event_id(pool,r)
+                if key not in events:
+                    continue
+                term=investment.terms(spec,r.quote) if r.quote else spec.terms[r.term]
+                stage=r.reset or ("settled" if r.settled else "signed_pending")
+                fields={"pool_id":pool,"term_id":r.term,"operation":term.operation}
+                if r.settled and not r.reset:
+                    fields.update(units=term.units,cash=term.cash,cash_attribute=spec.cash_attribute)
+                bind(key,r.turn,"rights",stage,fields)
+    except (ValueError,TypeError,KeyError,AttributeError,StopIteration):
+        pass
+    result.sort(key=lambda r:(-r["turn"],r["family"],r["event_id"]))
+    return result[:12]
+
+def current_settlement_notices(world,before,after,semantics):
+    old={e.id for e in before.events}
+    events={e.id:e for e in after.events}
+    notices=[]
+    for row in known_settlement_stages(world,after,semantics):
+        key=row["event_id"]
+        if key in old or row["turn"]!=after.turn_index:
+            continue
+        # Do not synthesize a balance or a payment from a signature.
+        text=events[key].summary
+        facts=row["facts"]
+        if row["family"]=="rights" and row["stage"]=="settled":
+            text+=f"（审核条款：权益单位 {facts['units']}；货款 {facts['cash']}，按存档账户单位。）"
+        notices.append(text)
+    return notices[:4]
