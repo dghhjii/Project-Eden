@@ -189,7 +189,13 @@ def list_sessions(limit: int = 50) -> list[dict[str, Any]]:
     return [dict(row) for row in rows]
 
 
-def get_session(session_id: str, *, read_only: bool = False) -> dict[str, Any] | None:
+def _scene_context(index,action,turn):
+    return {"turn":index,"action":("已确认自定义机制配置" if action.strip().startswith("机制 配置 ") else action[:180]),
+            "chapter":turn.chapter[:100],"speaker":turn.speaker_name[:80],
+            "narration":turn.narration[:600],"dialogue":turn.dialogue[:400]}
+
+
+def get_session(session_id: str, *, read_only: bool = False, include_recent_scene_history: bool = False) -> dict[str, Any] | None:
     with (get_connection(read_only=True) if read_only else get_connection()) as connection:
         # The first read may import or repair a projection. Serialize the
         # snapshot and optional repair against external SQLite writers too.
@@ -290,6 +296,24 @@ def get_session(session_id: str, *, read_only: bool = False) -> dict[str, Any] |
         })
         history = json.loads(row["history_json"])
         turn_count = int(row["turn_count"])
+        recent_scene_history=()
+        if include_recent_scene_history:
+            # Fetch bounded accepted presentation from the exact same SQLite
+            # snapshot as the world. Never restore a prior timeline's deleted rows.
+            rows=connection.execute(
+                "SELECT turn_index,player_action,turn_json FROM session_turns "
+                "WHERE session_id=? AND turn_index<=? ORDER BY turn_index DESC LIMIT 8",
+                (session_id,turn_count)).fetchall()
+            recent=[]
+            for entry in reversed(rows):
+                try:
+                    scene=StoryTurn.model_validate_json(entry["turn_json"])
+                except (ValueError,TypeError):
+                    continue
+                recent.append(_scene_context(int(entry["turn_index"]),entry["player_action"],scene))
+            if not recent or recent[-1]["turn"]!=turn_count:
+                recent=recent[-7:]+[_scene_context(turn_count,"",current_turn)]
+            recent_scene_history=tuple(recent)
         created_at = row["created_at"]
         updated_at = row["updated_at"]
         # The generation and the snapshot are captured in the same lock scope.
@@ -307,6 +331,7 @@ def get_session(session_id: str, *, read_only: bool = False) -> dict[str, Any] |
         "database_generation": database_generation,
         "source_index": source_index,
         "history": history,
+        **({"recent_scene_history":recent_scene_history} if include_recent_scene_history else {}),
         "turn_count": turn_count,
         "created_at": created_at,
         "updated_at": updated_at,
