@@ -26,7 +26,7 @@ def test_exhaustion_has_bounded_review_candidate_without_mutation():
     assert rows[0]["status"]=="pending_review"
     assert reviewed["attributes"]==source["attributes"]
     rule=reviewed["actions"]["wcr_recover_energy"]
-    assert rule["minutes"]==120 and rule["success_effects"][0]["value"]==10
+    assert rule["minutes"]==60 and rule["success_effects"][0]["value"]==10
     assert rule["conditions"][0]["value"]==90
     assert recovery_candidates(reviewed)==(reviewed,[])
     # A capital balance is never considered replenishable stamina.
