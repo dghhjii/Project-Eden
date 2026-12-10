@@ -145,12 +145,30 @@ class ImportRoute(DomainModel):
     max_price: StrictInt = Field(ge=1, le=10**7)
 
 
+class AdaptiveRule(DomainModel):
+    """Reviewed conditional policy; no executable code or free resource grants."""
+    metric: Literal["unmet","price","employment_bp","phase"]
+    comparison: Literal["ge","le"]="ge"
+    threshold: StrictInt=Field(ge=0,le=MAX_AMOUNT)
+    production_bp: StrictInt=Field(default=10000,ge=0,le=20000)
+    fiscal_bp: StrictInt=Field(default=10000,ge=0,le=10000)
+
+    @model_validator(mode="after")
+    def bounded(self):
+        if (self.metric=="employment_bp" and self.threshold>10000
+                or self.metric=="phase" and self.threshold>max(PHASES.values())
+                or self.production_bp==self.fiscal_bp==10000):
+            raise ValueError("invalid adaptive policy")
+        return self
+
+
 class Market(DomainModel):
     market_type: Literal["internal", "external"] = "internal"
     resource: StrictStr = Field(min_length=1, max_length=64)
     cash_attribute: StrictStr | None = Field(default=None, min_length=1, max_length=64)
     period_minutes: StrictInt = Field(default=1440, ge=15, le=5256000)
     catchup_limit: StrictInt=Field(default=1,ge=1,le=4)
+    adaptive: AdaptiveRule|None=None
     initial_cash: StrictInt = Field(default=0, ge=0, le=MAX_AMOUNT)
     cash_capacity: StrictInt = Field(default=MAX_AMOUNT, ge=0, le=MAX_AMOUNT)
     initial_stock: StrictInt = Field(default=0, ge=0, le=MAX_AMOUNT)
@@ -183,6 +201,7 @@ class Market(DomainModel):
                     or self.obligation and self.obligation.unit=="cash" or any(o.unit=="cash" for o in self.obligations.values()) or self.society and (self.society.development
                     or self.society.knowledge and self.society.knowledge.faction
                     or any(p.faction for p in self.society.projects))) and self.cash_attribute is None
+                or self.adaptive and (self.background is None or self.adaptive.fiscal_bp!=10000 and self.background.tax is None)
                 or self.society is not None and (self.background is None or self.background.self_use != 0
                     or self.society.discretionary_need_bp is not None and self.demand!=0)
                 or len({x.faction for x in self.traders}) != len(self.traders)
@@ -273,9 +292,17 @@ class SocialReport(DomainModel):
     location: StrictStr=Field(min_length=1,max_length=64)
 
 
+class AdaptiveReceipt(DomainModel):
+    basis: StrictInt=Field(ge=0,le=MAX_AMOUNT)
+    active: StrictBool
+    production_bp: StrictInt=Field(ge=0,le=20000)
+    fiscal_bp: StrictInt=Field(ge=0,le=10000)
+
+
 class Period(DomainModel):
     period: StrictInt = Field(ge=1)
     catchup_from: StrictInt|None=Field(default=None,ge=1)
+    adaptive: AdaptiveReceipt|None=None
     turn: StrictInt = Field(ge=1)
     opening_cash: StrictInt = Field(ge=0, le=MAX_AMOUNT)
     opening_stock: StrictInt = Field(ge=0, le=MAX_AMOUNT)
@@ -608,7 +635,7 @@ def _store(state, entity, pool):
         for key in ("obligations","entitlements","social_reports"):
             if not data["last"][key]:
                 del data["last"][key]
-        for key in ("evolution","credit","obligation","catchup_from"):
+        for key in ("evolution","credit","obligation","catchup_from","adaptive"):
             if data["last"][key] is None:
                 del data["last"][key]
     row = EntityState(ref=entity.ref, components={STATE:ComponentInstance(type_id=STATE,data=data)})
@@ -655,6 +682,12 @@ def _pool(state,e,spec,fp):
     actual=[(x.cohort,x.faction,x.response,x.source,x.recipient) for x in r.social_reports]
     if len(set(actual))!=len(actual) or not set(actual)<=reviewed:
         raise ValueError("unreviewed social relay")
+    if (r.adaptive is None)!=(spec.adaptive is None):
+        raise ValueError("unbound adaptive policy receipt")
+    if spec.adaptive:
+        if (r.adaptive!=_adaptive(spec,r.adaptive.basis) or r.prior_metrics is None
+                or (r.catchup_from is None or r.catchup_from==r.period) and r.adaptive.basis!=r.prior_metrics[spec.adaptive.metric]):
+            raise ValueError("adaptive policy receipt mismatch")
     research=investment=0
     productivity=10000
     if spec.society:
@@ -676,7 +709,7 @@ def _pool(state,e,spec,fp):
         investment=v.investment_materials
         if investment>uwe.investment_budget(spec.society,v.opening,excess-research-extra):
             raise ValueError("investment exceeds available surplus")
-        potential=_harvest(spec.background,min(r.opening_reserve,spec.background.seed_need),r.macro,productivity)
+        potential=_harvest(spec.background,min(r.opening_reserve,spec.background.seed_need),r.macro,productivity,r.adaptive.production_bp if r.adaptive else 10000)
         expected,receipt=uwe.evolve(spec.society,v.opening,consumed=r.household_used,research_used=research,
             inbound=v.inbound,outbound=v.outbound,source_ready=v.source_ready,
             rights_units=v.rights_units,rights_issued=v.rights_issued,
@@ -755,11 +788,11 @@ def _pool(state,e,spec,fp):
     if spec.background:
         b=spec.background
         expected_seed=min(r.opening_reserve,b.seed_need)
-        expected_harvest=_harvest(b,expected_seed,r.macro,productivity)
+        expected_harvest=_harvest(b,expected_seed,r.macro,productivity,r.adaptive.production_bp if r.adaptive else 10000)
         if spec.society:
             expected_harvest,_,_=uwe.extraction(spec.society,r.evolution.opening,expected_harvest)
         expected_tax=_tax_due(tax,expected_harvest,r.evolution.rights_units if r.evolution else {},
-            r.evolution.rights_issued if r.evolution else 0)
+            r.evolution.rights_issued if r.evolution else 0,r.adaptive.fiscal_bp if r.adaptive else 10000)
         if (r.seed_used!=expected_seed or r.harvest!=expected_harvest
                 or r.household_used+r.household_shortfall!=(r.evolution.household_need if r.evolution else b.self_use) or r.tax_due!=expected_tax):
             raise ValueError("invalid background production or distribution")
@@ -1098,10 +1131,17 @@ def _shock(spec,period):
     return next((s.production_bp for s in spec.macro.shocks if s.start<=period<=s.end),10000)
 
 
-def _tax_due(tax,harvest,units,issued):
+def _adaptive(spec,basis):
+    rule=spec.adaptive
+    active=basis>=rule.threshold if rule.comparison=="ge" else basis<=rule.threshold
+    return AdaptiveReceipt(basis=basis,active=active,production_bp=rule.production_bp if active else 10000,
+                           fiscal_bp=rule.fiscal_bp if active else 10000)
+
+
+def _tax_due(tax,harvest,units,issued,fiscal_bp=10000):
     if tax is None:
         return 0
-    gross=tax.amount or harvest*tax.rate_bp//10000
+    gross=(tax.amount or harvest*tax.rate_bp//10000)*fiscal_bp//10000
     if not tax.relief_cohorts:
         return gross
     if issued<=0 or not set(tax.relief_cohorts)<=set(units):
@@ -1112,9 +1152,9 @@ def _tax_due(tax,harvest,units,issued):
     return gross-gross*exempt*tax.relief_bp//(issued*10000)
 
 
-def _harvest(b,seed,macro,productivity=10000):
+def _harvest(b,seed,macro,productivity=10000,adaptive_bp=10000):
     raw=b.production*seed//b.seed_need if b.seed_need else b.production
-    raw=min(MAX_AMOUNT,raw*productivity//10000)
+    raw=min(MAX_AMOUNT,raw*productivity*adaptive_bp//100000000)
     return min(MAX_AMOUNT,raw*macro.capacity_bp*macro.shock_bp*macro.input_bp//10**12) if macro else raw
 
 
@@ -1596,6 +1636,8 @@ def _settle(world,previous,state,e,spec,account,fp,*,emit,prior,imports,exports,
         return
     r=Period(period=period,catchup_from=catchup_from,turn=state.turn_index,opening_cash=p.cash,opening_stock=p.stock,opening_reserve=p.reserve,
              imports=imports,exports=exports,prior_metrics=_metrics(prior[e.ref.id]) if period_override is not None else _metrics(p))
+    if spec.adaptive:
+        r.adaptive=_adaptive(spec,_metrics(p)[spec.adaptive.metric])
     r.social_reports=_relay_reports(world,previous,e,spec,prior[e.ref.id])
     r.macro=_begin_macro(spec,p,period,prior)
     demand=r.macro.demand if r.macro else _base_demand(spec,p.society)
@@ -1611,7 +1653,7 @@ def _settle(world,previous,state,e,spec,account,fp,*,emit,prior,imports,exports,
     if spec.background:
         b=spec.background
         r.seed_used=min(p.reserve,b.seed_need)
-        potential=_harvest(b,r.seed_used,r.macro,uwe.productivity(spec.society,p.society,r.macro.employment_bp if r.macro else 10000) if spec.society else 10000)
+        potential=_harvest(b,r.seed_used,r.macro,uwe.productivity(spec.society,p.society,r.macro.employment_bp if r.macro else 10000) if spec.society else 10000,r.adaptive.production_bp if r.adaptive else 10000)
         r.harvest=uwe.extraction(spec.society,p.society,potential)[0] if spec.society else potential
         available=p.reserve-r.seed_used+r.harvest
         # Preserve next planting stock first, then self-use, then reviewed
@@ -1624,7 +1666,7 @@ def _settle(world,previous,state,e,spec,account,fp,*,emit,prior,imports,exports,
         available-=r.household_used
         if b.tax:
             t=b.tax
-            r.tax_due=_tax_due(t,r.harvest,rights_units or {},rights_issued)
+            r.tax_due=_tax_due(t,r.harvest,rights_units or {},rights_issued,r.adaptive.fiscal_bp if r.adaptive else 10000)
             if _eligible(world,previous,state,e,t,{}):
                 r.tax_paid=min(r.tax_due,available-seed_hold,100-_goods(state,t.faction,spec))
                 if r.tax_paid:
@@ -1902,7 +1944,7 @@ def _settle(world,previous,state,e,spec,account,fp,*,emit,prior,imports,exports,
         actors=_audience(spec,p)
         append_receipt(state,WorldEventRecord(id=eid,turn_index=state.turn_index,event_type="story_event",
             summary=(f"{e.name}：参考价{p.price}，市场购入{r.bought}、售出{r.sold}、消费缺口{r.unmet}，"
-                     f"自用缺口{r.household_shortfall}。" + (f"本次补算周期{r.catchup_from}–{r.period}，待结算{_period(spec,state)-r.period}期。" if r.catchup_from is not None else "") + (f"经济状态：{p.macro.phase}，就业指数{p.macro.employment_bp/100:.0f}%。" if p.macro else ""))[:500],
+                     f"自用缺口{r.household_shortfall}。" + (f"条件政策：{'启用' if r.adaptive.active else '常态'}，生产系数{r.adaptive.production_bp/100:.0f}%，税费系数{r.adaptive.fiscal_bp/100:.0f}%。" if r.adaptive else "") + (f"本次补算周期{r.catchup_from}–{r.period}，待结算{_period(spec,state)-r.period}期。" if r.catchup_from is not None else "") + (f"经济状态：{p.macro.phase}，就业指数{p.macro.employment_bp/100:.0f}%。" if p.macro else ""))[:500],
             actor_ref=e.ref,source_action_id=eid,known_by_character_ids=actors,
             day_index=state.day_index,minute_of_day=state.minute_of_day,world_time=state.world_time))
         for report in r.social_reports:
