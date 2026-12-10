@@ -13,7 +13,7 @@
 - 可选 ration 引用真实已审核 URS 份额池及 ownership/revenue/use，群体只关联已有组织身份。实际已消费口粮在各群体间分配；群体分别承担缺粮压力。权属只从现有 URS 读取，不建立第二权属表；动态合法转让后下一周期读取新权益。
 - 可选 knowledge 每期以实际扣减的背景剩余物资推进、达到材料要求后下一周期增产。优先保留种子/口粮/税/储备；研发支出纳入库存守恒。审核同一知识标识和连接可依赖已掌握的来源市场，滞后获得且本地仍需实耗材料，拒绝循环依赖。
 - 可选 credit 单一审核常设一次性借款，市场实际出资、组织原现金账户收款、真实分期偿付与一次性审核利息、部分/失败时保留余额及漏期记录；授权、现金容量、D09扣减限额沿用原 AME。可绑定最多4个同借款方同代表已披露债务来源，历史欠款/漏期超限阻止新提款，同一接受回合每组织至多一笔新提款。并非自由合同、自动担保处分、完整金融系统。
-- 首轮测试候选 `b7d09b683493e3e329d7d8413f887d592cc1bd18`，CI 48436001032：38 passed/0 failed/1 warning，5.93s。迁移候选 `0fc82431cd2da69beba819bfdf300b6bccc1688a`，CI 48436353086 success。知识传播及信用门槛候选 `d099656ae90a3d886db23c21386cd364f06e8cef`，CI 48436604597 success。最新候选 `cc460664209b0f53bc778ebf829c6529eef60577`，CI 48437026811 尚需核实实际结果。不同候选证据不累加。
+- 首轮测试候选 `b7d09b683493e3e329d7d8413f887d592cc1bd18`，CI 48436001032：38 passed/0 failed/1 warning，5.93s。迁移候选 `0fc82431cd2da69beba819bfdf300b6bccc1688a`，CI 48436353086 success。知识传播及信用门槛候选 `d099656ae90a3d886db23c21386cd364f06e8cef`，CI 48436604597 success。最新候选 `cc460664209b0f53bc778ebf829c6529eef60577`，[CI 48437026811](https://github.com/dghhjii/Project-Eden/actions/runs/48437026811)，job 148778423080 实际 checkout 精确匹配，118 passed / 0 failed / 1 warning，21.41s。命令 python -m pytest tests/test_uwe_evolution.py tests/test_ame_market.py tests/test_ame_dynamics.py tests/test_npl3_orders.py tests/test_urs_rights.py tests/test_urs_integration.py tests/test_urs_capital.py -q -ra --durations=10。包含真实 saved/ephemeral HTTP、动态人口/迁移/技术/资金守恒、实际 URS 同意和权益转让后的口粮变化。不同候选证据不累加。
 
 ## 未交付范围与边界
 1. UWE01 尚需重要NPC自然生育/衰老/继任与人口转换、群体创建合并退出、群体与就业/收入/资产反馈、区域建设与资源再生。现有人口承载上限是审核参数；不等同于完整社会人口经济。
