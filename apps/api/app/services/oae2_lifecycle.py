@@ -768,7 +768,11 @@ def autonomous_candidate(world,previous,state):
                      and _willing(world,state,x,actor,spec,explicit_actor=None)]
             # Positive support, personal goal/personality and current social
             # opportunity, not a preauthored NPC or future occurrence ID.
-            score=len(support)*10+_personal(c,state,"internal_reform")
+            from app.services.ame_market import social_benefit,social_configured
+            pressure=social_benefit(world,state,actor,root,"formation")
+            if social_configured(world,actor,root,"formation") and not pressure:
+                continue
+            score=len(support)*10+_personal(c,state,"internal_reform")+pressure
             if support and score>0:
                 name=c.name+("的新组织-" if spec.formation_rights else "的派系-")+str(state.turn_index)
                 candidates.append((-score,root,actor,name,kind))
