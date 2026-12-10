@@ -356,6 +356,64 @@ def current_settlement_notices(world,before,after,semantics):
     return notices[:4]
 
 
+# Explicit monetary assertions in ordinary prose are not settlement receipts.
+# Preserve negotiation, prices, historical reports and intentions. This is a
+# conservative surface-language guard, not a Chinese semantic payment parser.
+def monetary_attributes(world):
+    from app.services.world_profile import resolve_world_profile
+    package=resolve_world_profile(world.world_bible).rule_package
+    if package is None:
+        return {}
+    units={"cny","rmb","yuan","usd","dollar","us-dollar","silver","gold","coin","currency","cash"}
+    return {key:spec for key,spec in package.attributes.items()
+            if spec.kind=="integer" and
+            (key.lower() in {"money","cash","funds","currency","capital"}
+             or spec.label in {"资金","启动资金","现金","货币","货款","银两","金币"}
+             or str(spec.unit or "").lower() in units)}
+
+
+_AMOUNT=r"[0-9０-９零〇一二两三四五六七八九十百千万亿点,，.]+"
+_CURRENCY=r"(?:元(?!器件|素|件)|块钱|人民币|美元|银两|金币|USD|CNY|RMB)"
+_MONEY_WORD=r"(?:现金|现钱|钞票|货款|退款|定金|款项|资金|尾款|钱款)"
+_PAYMENT=r"(?:已(?:经)?(?:实际)?(?:支付|收到|收取|扣除|转账|退还|退回|到账|结算|拨付)|(?:支付|收到|收回|退回|退还|扣除|拨付|汇入|转账|收取)了?|(?:货款|退款|定金|尾款|现金|现钱|钱款)[^。！？；\n]{0,32}(?:到账|点清|两清|放进|收进|付清|结清|退回|退还|交付)|(?:推出|推到|递过|交给)[^。！？；\n]{0,24}(?:现金|现钱|钞票|元(?!器件|素|件))|当场(?:点清|付清|结清|交割))"
+
+
+def unsettled_completed_finance(world,text):
+    """A claimed completed monetary transfer requiring a typed local receipt."""
+    import re
+    if not monetary_attributes(world):
+        return False
+    for sentence in re.split(r"[。！？；\n]",text or ""):
+        if not (re.search(_AMOUNT+r"\s*"+_CURRENCY,sentence,re.I)
+                or (re.search(_AMOUNT,sentence) and re.search(_MONEY_WORD,sentence))):
+            continue
+        # Character statements and conditional terms are not asserted settlements.
+        if re.search(r"计划|拟议|拟将|建议|预算|如果|预计|尚未|未能|未支付|未到账|等待|希望|要求|承诺|申请|报价|估算|声称|据称|待确认|条件是",sentence):
+            continue
+        if re.search(_PAYMENT,sentence):
+            return True
+    return False
+
+
+def annotate_unsettled_finance(world,turn):
+    """Do not turn even a correctly denominated fictional payment into a receipt.
+
+    Verified local receipts are rendered separately by the coordinator. Character
+    dialogue stays subjective. No amount, account or state is changed here.
+    """
+    import re
+    parts=re.split(r"([。！？；\n])",turn.narration)
+    changed=False
+    for i in range(0,len(parts),2):
+        if unsettled_completed_finance(world,parts[i]):
+            parts[i]="该笔款项尚须通过本地交易或规则结算确认"
+            changed=True
+    if not changed and not unsettled_completed_finance(world,turn.dialogue):
+        return turn
+    note="（人物说法和剧情中的付款描述不等于已结算资金；实际金额以本地回执与账户为准。）"
+    return turn.model_copy(update={"narration":("".join(parts)+"\n\n"+note).strip()})
+
+
 # Narrow diagnostic for invented fiat denominations in a world whose reviewed
 # integer accounts have no such unit. Never interpret arbitrary prose as a
 # financial transaction, and never infer a conversion from matching numbers.
