@@ -80,3 +80,26 @@ def test_external_governance_is_playable_without_management(offline,genre,root):
     assert result.status_code==200,result.text
     after=WorldState.model_validate(result.json()["world_state"])
     assert gov.records(after)[-1].motion.electorate=={"hero":1 if root else 100}
+
+
+def test_paged_rules_preserve_shortcut_limit_and_exact_selection(offline):
+    from test_structured_actions import world_fixture,saved_fixture,saved_turn
+    world=world_fixture()
+    for i in range(24):
+        world.world_bible.mechanics["actions"][f"ui{i:02d}"]={"label":f"审核行动{i:02d}","minutes":1}
+    sid,before=saved_fixture(world)
+    assert offline.get(f"/api/sessions/{sid}/action-options").json()["options"]==[]
+    first=offline.get(f"/api/sessions/{sid}/action-options?page=0").json()
+    second=offline.get(f"/api/sessions/{sid}/action-options?page=1").json()
+    assert first["next_page"]==1 and len(first["options"])<=16
+    assert len(second["options"])>0
+    search=offline.get(f"/api/sessions/{sid}/action-options?page=0&q=ui23").json()
+    assert len(search["options"])==1
+    selected=search["options"][0]["selection"]
+    assert selected["action_id"]=="ui23"
+    assert offline.get(f"/api/sessions/{sid}").json()["world_state"]["turn_index"]==before["turn_index"]
+    result=saved_turn(offline,sid,selected,request_id="ui-catalogue")
+    assert result.status_code==200,result.text
+    assert result.json()["world_state"]["turn_index"]==before["turn_index"]+1
+    stale=saved_turn(offline,sid,selected,request_id="ui-stale")
+    assert stale.status_code==409
