@@ -448,8 +448,12 @@ def _check(world,state,key,term,principal,actor,*,autonomous):
         or not actor or autonomous!=(actor!=_player(world))
         or _signer(world,state,s,t,principal)!=actor):
         raise ValueError("current independent rights consent required")
-    if autonomous and (not investment.interest(world,state,s,t,principal,actor,quote) or next(c for c in world.world_bible.characters if c.id==actor).simulation_tier=="background"):
-        raise ValueError("NPC has no positive reviewed interest")
+    if autonomous:
+        from app.services.ame_market import institution_interest
+        social= institution_interest(world,state,actor,key,term) if quote is None else None
+        willing=(social>0 and t.npc_values.get(actor,0)+social>0) if social is not None else investment.interest(world,state,s,t,principal,actor,quote)
+        if not willing or next(c for c in world.world_bible.characters if c.id==actor).simulation_tier=="background":
+            raise ValueError("NPC has no positive reviewed interest")
     if t.operation=="inherit" and not dead(world,state,t.source.id):
         raise ValueError("succession requires actual death")
     if any(r.principal.storage_key not in required or _signer(world,state,s,t,r.principal)!=r.actor for r in old):
