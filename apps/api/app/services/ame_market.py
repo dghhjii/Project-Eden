@@ -683,7 +683,7 @@ def _pool(state,e,spec,fp):
     actual=[(x.cohort,x.faction,x.response,x.source,x.recipient) for x in r.social_reports]
     if len(set(actual))!=len(actual) or not set(actual)<=reviewed:
         raise ValueError("unreviewed social relay")
-    if r.evolution_before and (set(r.evolution_before)!=set(_evolution_metrics(spec,p)) or any(not 0<=v<=MAX_AMOUNT for v in r.evolution_before.values())):
+    if r.evolution_before and (set(r.evolution_before)!=set(_evolution_metrics(spec,p)) or any(not 0<=v<=(12*10**8 if key=="arrears" else MAX_AMOUNT) for key,v in r.evolution_before.items())):
         raise ValueError("invalid prior evolution facts")
     if (r.adaptive is None)!=(spec.adaptive is None):
         raise ValueError("unbound adaptive policy receipt")
@@ -1035,6 +1035,10 @@ def evolution_keys(spec):
     return keys
 
 
+def evolution_changed(spec,p):
+    return bool(p.last and p.last.evolution_before and _evolution_metrics(spec,p)!=p.last.evolution_before)
+
+
 def metric_keys(spec):
     keys=METRICS|evolution_keys(spec)
     if spec.society:
@@ -1069,13 +1073,16 @@ def metric(world,state,owner,market,key,*,before=False):
         raise ValueError("unknown market metric")
     fids={x.faction for x in [*s.traders,*s.cash_flows,
                 *([s.background.tax] if s.background and s.background.tax else [])]}
-    if key in evolution_keys(s):
-        if s.credit:
-            fids.add(s.credit.faction)
-        if s.obligation:
-            fids.add(s.obligation.faction)
-        if s.society:
-            fids.update(m.faction for m in s.society.social_mandates if owner in m.observers and not m.routes)
+    if key=="credit_balance":
+        fids={s.credit.faction}
+    elif key=="arrears":
+        fids={s.obligation.faction}
+    elif key.startswith("pressure:"):
+        fids={m.faction for m in s.society.social_mandates if m.cohort==key.removeprefix("pressure:")
+              and owner in m.observers and owner not in {route.recipient for route in m.routes}}
+    elif key in evolution_keys(s) and s.society:
+        fids.update(m.faction for m in s.society.social_mandates if owner in m.observers
+                    and owner not in {route.recipient for route in m.routes})
     if project is not None and s.society:
         fids.update(k.faction for k in [*([s.society.knowledge] if s.society.knowledge else []),*s.society.projects] if k.faction)
     if not any(owner in organization_roster(world,state,fid)[0]
