@@ -597,6 +597,10 @@ def validate_snapshot(world,state):
     from app.services.oae_organization import policies
     from app.services.npl3_spawn import project_world
     orgs=policies(project_world(world,state)) if any(s.formation_traders for _,s,_,_ in entries.values()) else (policies(world) if entries else {})
+    life_entries={}
+    if any(s.society and s.society.named_members for _,s,_,_ in entries.values()):
+        from app.services.npl3_life import policies as life_policies
+        life_entries=life_policies(world)
     for key,(e,spec,_,fp) in entries.items():
         p=pools[key]
         if p.last is not None:
@@ -612,6 +616,9 @@ def validate_snapshot(world,state):
                         raise ValueError("market credit missing from cumulative total")
             if p.last.evolution:
                 v=p.last.evolution
+                if (spec.society.named_members and p.last.turn==state.turn_index
+                        and v.named_stages!=_named_stages(world,state,spec.society,life_entries)):
+                    raise ValueError("named population does not match authoritative life state")
                 k=spec.society.knowledge
                 if k and k.source_market and v.source_ready:
                     source=entries[k.source_market][1].society.knowledge
