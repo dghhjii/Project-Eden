@@ -1,5 +1,11 @@
 # Project Eden — ACTIVE_WORK
 
+## 2026-12-10 — UWE01/02 REQUESTED FOUR CAPABILITIES TARGETED_PASS
+- 用户明确一次性完成跨区多知识、更多数学消费者、通用财产权担保、更广义务及权益分配；四项有界实现已交付，保持跨题材通用。唯一分支 `uwe/world-evolution-20261210`；main 基线 `c1fd0fc4356a28b9ce698b9618dc8c6da1925cb7` 未改、不合并。
+- 生产/测试候选 `7be0ae490d9cefd21ffc2bf5b412219608455783`，[CI 48446256186](https://github.com/dghhjii/Project-Eden/actions/runs/48446256186)，job 148810549679 精确 checkout，257 passed / 0 failed / 1 warning，45.31s。前序254不累加；之后仅交接文档 [skip ci]。非全量。
+- 交付多项真实跨区技术依赖/传播、独立知识权益与类型化 NPL 事实接入既有进度及生产求解器；实际 URS 权属份额担保锁定/真实同意处置/评估抵偿；多个命名现金及实物义务、真实权益比例付款。见 [UWE](docs/UWE_ARCHITECTURE.md) 第五批。现有四项有界范围不继续重复扩张；财产权处置遵循原权属交易与同意，不支持任意强制拍卖或无限合同 DSL。
+- 下一动作：根据用户后续指令推进既定 UWE03/04，先核对 UWE01/02 既有有界成果及跨包依赖，不擅自扩大范围。UWE 全功能尚未整体验收，WCS/UI、跨多年完整调度未完成。禁真实 provider/真实玩家存档；全量只在整体收尾执行。
+
 ## 2026-12-10 — UWE01/02 FOURTH SLICES TARGETED_PASS / IN_PROGRESS
 - 用户明确跨题材通用开发约束，已写本分支 DEVELOPMENT_ENTRY.md §3；所有新增能力以审核配置表达、不按题材硬编码。唯一分支 `uwe/world-evolution-20261210`，main 基线 `c1fd0fc4356a28b9ce698b9618dc8c6da1925cb7`。main 未改、不合并。
 - 生产/测试候选 `f14d3676fb550f867e71a32a94ce0c31da24b9f2`，[CI 48444542864](https://github.com/dghhjii/Project-Eden/actions/runs/48444542864)，job 148804643414，实际 checkout 精确匹配，196 passed / 0 failed / 1 warning，29.05s。前序194等结果不累加，之后仅文档 [skip ci]。非全量。
