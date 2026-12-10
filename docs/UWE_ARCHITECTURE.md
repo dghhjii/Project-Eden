@@ -1,5 +1,5 @@
 # UWE — 通用世界演化扩展（2026-12-10）
-用户 20 轮均选 C，批准开始 UWE01/02。独立分支 `uwe/world-evolution-20261210`，main 基线 `c1fd0fc4356a28b9ce698b9618dc8c6da1925cb7`。现为开发中，不能称 UWE01/02 全范围完成。保持 F2/F3/F4、AME、URS、NPL、OAE、WSI 单一权威；无新数据库/时钟/模型。四包总估算185（U05=100，非实际工时）。不得提前 UWE03/04、UI2、F10 或全量验收。
+用户 20 轮均选 C，批准开始 UWE01/02。独立分支 `uwe/world-evolution-20261210`，main 基线 `c1fd0fc4356a28b9ce698b9618dc8c6da1925cb7`。以下为历史实施记录；UWE01–04 有界范围已正式验收退出，以末节最终证据为准。保持 F2/F3/F4、AME、URS、NPL、OAE、WSI 单一权威；无新数据库/时钟/模型。四包总估算185（U05=100，非实际工时）。原开发顺序和门槛为历史约束；当前 UI2 READY，F10 仍在最后。
 
 ## 冻结的20项设计（不是已实现列表）
 01 个人/组织/社会联动；02 重要NPC与聚合群体；03 阶层流动及有限群体演化；04 资源分配反馈；05 知识生命周期及自主创新；06 人口与代际；07 制度改革反馈；08 履约义务和信用；09 组织兴衰；10 有限认知；11 长期战略；12 集体行动；13 区域迁移及发展；14 承载力；15 分层调度；16 动态机会；17 有界规则；18 剧情与介入；19 因果联动；20 四包增量方案。全部选择 C。
@@ -120,3 +120,6 @@
 - 最终实际候选 `b6c4525877875eb0957695f0854d97a5da5b1fe8`，[CI 48466013670](https://github.com/dghhjii/Project-Eden/actions/runs/48466013670)，精确 checkout。API job 148878112774：**365 passed / 0 failed / 1 warning，43.30s**；Web typecheck job 148878112440 success；真实 browser job 148878112916：**1 passed / 0 failed**。修正浏览器 runner 到 Ubuntu 24.04 后实际执行测试，非仅安装通过。前序362通过不累加。
 - 在真实 WSI/F3 多地区、多市场72/24/24接受回合及实际 SQLite 回溯重放基础上，额外30/100/500个聚合数学周期验证人口、资源、技术进度与有界状态；这不是500年完整游戏时钟（720分钟/回合上限未修改）。全部测试仅临时世界、fake/mock/本地 fallback。当前四包按已交付有界范围收尾；不声称实现无限组织/人口、任意合约与代码、全世界任意跨多年逐期补算，或全部 UI2 功能。原20项设计及早期未实现清单是历史计划，后续各纵切及本条才是实际交付证据。
 - 下一唯一动作：在冻结候选上统一全量 API/Web/Windows 验收，依据实际 CI 结果修复缺陷，正式退出 UWE 后进入 UI2，最后 F10。当前未全量、未合并 main。之后仅交接/路线文档 [skip ci]。
+
+## 正式退出：GITHUB_ACCEPTED / COMPLETED（2026-12-10）
+- UWE01–04 正式有界退出：[PR #328](https://github.com/dghhjii/Project-Eden/pull/328) 已合并，实际合并 `ef4c9b4a28758793fddda383530744d6d123b530`；冻结生产/测试 `b6c4525877875eb0957695f0854d97a5da5b1fe8`，最终 PR head `5b7203df3a8f6830ba9c8eb22053fafddded4ab6`，原 main `c1fd0fc4356a28b9ce698b9618dc8c6da1925cb7`，实际测试树 `a22bae429cfd9e9cd356affa585b2746ae5171db`。compare 核实冻结生产候选→PR head 仅三份文档，head→测试树及 head→实际合并均无文件差异。[CI 48472533024](https://github.com/dghhjii/Project-Eden/actions/runs/48472533024) 三项 success 且日志 checkout 一致：API job 148900050170，5525 passed / 0 failed / 3 skipped / 81 warnings，732.11s（既有 U05 opt-in 1、未声明 effect flag 2）；Web job 148900049651，43 passed / 0 failed、类型检查和生产构建通过；Windows job 148900050052，启动与存档恢复通过。独立专项 CI 48466013670：365 passed、UWE 实际浏览器 1 passed，不累加；首次开 PR 因 head 含跳过标记未触发，纯文档提交修复，另有自动触发专项不计入全量。边界：审核配置、有限人口/组织/规则、真实72/24/24回合及500聚合数学周期而非500年游戏；非任意历史补算、非完整UI2、无真实 provider/真实玩家存档。合并及纯文档更新 [skip ci]，不冒充重复 main CI。下一唯一阶段 UI2，尚未开始。
