@@ -188,16 +188,22 @@ def select_local_organization_actions(world, state, *, local_actions=(),
         row = rows[faction_id]
         policy = configured[faction_id].decision
         for actor, office, sources in eligible:
+            from app.services.ame_market import social_observations
             for action, benefit, influence, cohesion in (
                 ("internal_reform", policy.cohesion_target - row.cohesion, 0, 2),
                 ("mobilization", policy.influence_target - row.influence, 1, 1),
             ):
+                concerns=[o for o in social_observations(world,state,actor.id,faction_id,action)
+                          if o["benefit"] and any(s.id==o["event_id"] for s in sources)]
+                social=min(100,sum(o["benefit"] for o in concerns))
+                benefit+=social
                 if benefit <= 0 or action not in office.actions:
                     continue
+                source=next((s for s in sources if any(o["event_id"]==s.id for o in concerns)),sources[0])
                 label = "调整内部分工" if action == "internal_reform" else "动员并加强准备"
                 from app.services.urs_foundation import delegated_utility
                 add(_utility(actor, state, policy, action, benefit)+delegated_utility(world,state,faction_id,actor.id,benefit), faction_id,
-                    actor, sources[0], action, f"{names[faction_id]}由{actor.name}发起{label}。",
+                    actor, source, action, f"{names[faction_id]}由{actor.name}发起{label}。",
                     influence_delta=influence, cohesion_delta=cohesion)
             if "trade" not in office.actions:
                 continue
