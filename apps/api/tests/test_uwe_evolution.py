@@ -409,3 +409,40 @@ def test_market_to_faction_contract_uses_finite_cash_and_reserve():
     assert cash(s,"guild")==27 and cash(s,"guild")+p.cash==total
     s=advance(w,s)
     assert pool(w,s).obligation.arrears==9
+
+
+def test_population_loss_reduces_real_workforce_harvest_and_discretionary_demand():
+    policy=society(household_need_bp=1000,workforce_required=100,discretionary_need_bp=2000,
+        cohorts=[{"id":"workers","initial":100,"labor_bp":10000,"deaths_bp":2000}])
+    w,s=case(base(demand=0,background={"production":100},society=policy))
+    s=advance(w,s)
+    p=pool(w,s)
+    assert p.last.harvest==100 and p.last.consumed==20
+    assert p.society.populations["workers"]==80
+    s=advance(w,s)
+    p=pool(w,s)
+    assert p.last.harvest==80 and p.last.consumed==16
+    assert p.last.household_used==8 and p.society.populations["workers"]==64
+
+
+def test_real_payroll_shortfall_reduces_next_workforce_output_and_demand():
+    policy=society(household_need_bp=1000,workforce_required=100,discretionary_need_bp=2000,
+        cohorts=[{"id":"workers","initial":100,"labor_bp":10000}])
+    w,s=case(base(demand=0,background={"production":100},society=policy,
+        macro={"min_capacity_bp":0,"demand_floor_bp":0,"employment_step_bp":2000},
+        cash_flows=[{"faction":"guild","actor":"worker","direction":"faction_to_market",
+                     "amount":100,"employment_scaled":True}]))
+    s=advance(w,s)
+    p=pool(w,s)
+    assert p.last.macro.payroll_due==100 and p.last.macro.payroll_paid==20
+    assert p.last.harvest==100 and p.last.macro.demand==20
+    s=advance(w,s)
+    p=pool(w,s)
+    assert p.last.macro.employment_bp==8000 and p.last.macro.demand==16
+    assert p.last.harvest<=80
+
+
+def test_demographic_demand_requires_exclusive_consumer():
+    policy=society(discretionary_need_bp=2000)
+    with pytest.raises(ValueError):
+        case(base(demand=10,background={"production":100},society=policy))
