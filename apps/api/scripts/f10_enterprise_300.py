@@ -250,7 +250,7 @@ def play(client,sid,result,db):
         assert len({e.id for e in current.events})==len(current.events)
         delta=(before["day_index"]-old["day_index"])*1440+before["minute_of_day"]-old["minute_of_day"]
         assert delta>=0
-        if mode=="wait":assert delta==15
+        if mode=="wait":assert delta==int(body["player_action"].split()[-1])
         fresh=[e for e in before["events"] if e["id"] not in {x["id"] for x in old["events"]}]
         for e in fresh:event_types[e.get("event_type","unknown")]+=1
         market=pool(world,current)
@@ -289,7 +289,7 @@ def play(client,sid,result,db):
         audit.log("TURN %d/%d attempt=%d kind=%s model=%s bytes=%d warnings=%d"%(committed,TARGET,attempts,mode,row["model"],row["state_bytes"],row["warnings"]))
     assert before["turn_index"]==start_revision+committed
     result["not_exercised_ui_groups"]=sorted(set(offered)-set(groups))
-    result["real_story_turns"]=sum(x.get("kind")=="story" and x.get("committed") and not x.get("fallback") for x in result["turns"])
+    result["real_story_turns"]=sum(1 for x in result["turns"] if x.get("kind")=="story" and x.get("committed") and not x.get("fallback"))
     result["real_jev_calls"]=sum(x.get("status")==200 and x["requested_model"].startswith("typesafe") for x in audit.CALLS)
     result["endurance_complete"]=committed==TARGET
     # Keep the 300-turn snapshot evidence before trying intentional rewind.
