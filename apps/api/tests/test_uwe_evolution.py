@@ -875,3 +875,110 @@ def test_named_death_and_existing_autonomous_urs_inheritance_are_linked():
     assert ame.regional_population(w,s)["total"]==100
     from app.services.state_transition import migrate_world_state
     assert migrate_world_state(w,s.model_dump(mode="json"))[0]==s
+
+
+def project(key,**updates):
+    p=dict(key=key,material_per_period=4,materials_required=8,yield_bonus_bp=0)
+    p.update(updates)
+    return p
+
+
+@pytest.mark.parametrize("genre",["古代王朝","现代企业","修仙宗门","科幻"])
+def test_parallel_research_shared_real_budget_and_lagged_prerequisites(genre):
+    policy=society(household_need_bp=1000,projects=[
+        project("a",yield_bonus_bp=5000,faction="guild",actor="worker",cash_per_period=3),
+        project("b",materials_required=4),
+        project("c",materials_required=4,prerequisites=["a"],yield_bonus_bp=2500)])
+    w,s=case(base(demand=0,background={"production":20},society=policy),genre)
+    total=pool(w,s).cash+cash(s,"guild")
+    s=advance(w,s)
+    p=pool(w,s)
+    assert p.society.projects["a"].materials==4
+    assert p.society.projects["b"].mastered_turn==s.turn_index
+    assert p.society.projects["c"].materials==0
+    assert p.last.surplus==2 and cash(s,"guild")==17
+    s=advance(w,s)
+    p=pool(w,s)
+    assert p.society.projects["a"].mastered_turn==s.turn_index
+    assert p.society.projects["c"].materials==0 and p.last.harvest==20
+    s=advance(w,s)
+    p=pool(w,s)
+    assert p.society.projects["c"].mastered_turn==s.turn_index and p.last.harvest==30
+    s=advance(w,s)
+    p=pool(w,s)
+    assert p.last.harvest==35 and not p.last.evolution.project_spending
+    assert p.cash+cash(s,"guild")==total and cash(s,"guild")==14
+
+
+def test_parallel_research_cannot_spend_same_material_twice():
+    policy=society(household_need_bp=1000,projects=[project("a"),project("b")])
+    w,s=case(base(demand=0,background={"production":15},society=policy))
+    s=advance(w,s)
+    p=pool(w,s)
+    assert p.society.projects["a"].materials==4 and p.society.projects["b"].materials==1
+    assert p.last.surplus==0 and sum(x.materials for x in p.last.evolution.project_spending.values())==5
+    forged=s.model_copy(deep=True)
+    row=next(r for r in forged.entity_states if r.ref.kind==ame.KIND)
+    row.components[ame.STATE].data["last"]["evolution"]["project_spending"]["b"]["materials"]=4
+    with pytest.raises(ValueError):
+        ame.validate_snapshot(w,forged)
+
+
+def test_research_prerequisite_cycles_rejected():
+    policy=society(projects=[project("a",prerequisites=["b"]),project("b",prerequisites=["a"])])
+    with pytest.raises(ValueError):
+        case(base(demand=0,background={"production":20},society=policy))
+
+
+def test_additional_knowledge_unlocks_existing_real_production():
+    from app.services.state_engine import create_initial_world_state
+    from test_oae2_opportunity import stocks,SCOPE
+    from test_oae_operations import primary
+    from app.services.oae2_opportunity import records
+    w,old=technology_work_world()
+    cfg=next(e for e in w.world_bible.entities if e.ref.kind==ame.KIND).components[ame.CONFIG].data
+    cfg["society"]["projects"]=[project("other",materials_required=4)]
+    rule=w.world_bible.mechanics[CONFIG]["organizations"]["guild"]["opportunities"]["local"]
+    rule["technology"]["key"]="other"
+    s=create_initial_world_state(w,OPENING)
+    s.faction_states=old.faction_states
+    s.entity_attributes=old.entity_attributes
+    s.npc_relationships=old.npc_relationships
+    for i in range(4):
+        before=s
+        candidate=primary(w,s,15)
+        candidate,event=F3.apply_oae2_opportunity(w,s,candidate,scope=SCOPE)
+        s=F3.apply_ame_market_periods(w,before,candidate)
+        if i==0:
+            assert not records(s) and pool(w,s).society.projects["other"].mastered_turn==s.turn_index
+    assert records(s)[-1].stage=="success" and stocks(s)=={"原料":48,"成果":25}
+
+
+@pytest.mark.parametrize("genre",["古代王朝","现代企业","修仙宗门"])
+def test_actual_entitlement_transfer_changes_real_fiscal_collection(genre):
+    from app.services.state_engine import create_initial_world_state
+    from test_urs_integration import consent,G,B
+    from test_npl3_orders import stock
+    w,_=ration_world()
+    w.world_bible.genre=genre
+    cfg=w.world_bible.entities[0].components[ame.CONFIG].data
+    cfg["society"]["household_need_bp"]=1000
+    cfg["background"]={"production":200,"tax":{"faction":"buyer","actor":"mira",
+        "rate_bp":2000,"relief_cohorts":["owners"],"relief_bp":10000}}
+    s=create_initial_world_state(w,OPENING)
+    initial=stock(s,"buyer")
+    s=advance(w,s)
+    p=pool(w,s)
+    assert p.last.tax_due==4 and p.last.tax_paid==4 and stock(s,"buyer")==initial+4
+    s=consent(w,s,"land","reform",G,"worker")
+    s=consent(w,s,"land","reform",B,"mira")
+    s=advance(w,s)
+    p=pool(w,s)
+    assert p.last.tax_due==20 and p.last.tax_paid==20 and stock(s,"buyer")==initial+24
+
+
+def test_fiscal_relief_requires_actual_rights_binding():
+    with pytest.raises(ValueError):
+        case(base(demand=0,background={"production":100,"tax":{
+            "faction":"buyer","actor":"mira","rate_bp":2000,"relief_cohorts":["owners"],"relief_bp":10000}},
+            society=society()))
