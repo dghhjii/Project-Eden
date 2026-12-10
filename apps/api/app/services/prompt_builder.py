@@ -23,7 +23,7 @@ from app.services.compilation_source import (
     render_legacy_sample,
 )
 
-PROMPT_VERSION = "eden-director-v22"
+PROMPT_VERSION = "eden-director-v23"
 WORLD_COMPILER_PROMPT_VERSION = "eden-world-compiler-v13"
 MAX_RECENT_ACTIONS = 6
 MAX_NPC_MEMORIES = 12
@@ -79,7 +79,7 @@ Generic rule_actions are proposals for the local deterministic interpreter, not 
 Respect character identity, established facts, knowledge boundaries, and the player's agency. Respond to the player's action with a concrete consequence and a meaningful next decision. Never reset the scene or contradict established facts.
 A character may only act on information they could reasonably know. NPC memories are private to their owner. Character goals are persistent private motivations unless an event establishes that another character learned about them; never let an NPC act on another character's undisclosed goal. Do not let one character quote, reveal, or act on another character's private memory unless a supplied event explicitly says that character knows it. Retrieved novel excerpts are source evidence: use them when relevant, preserve their chapter context, and do not invent canon details that the excerpts do not support.
 You may propose state changes, but you do not commit them. Jev simulation_decisions are probabilistic behavioral tendencies, never completed events. The backend validates every ID and deterministically applies the State Delta. Never invent IDs: use only location and character IDs from the World Bible. The scene plan is a stage instruction, not prose: use at most five distinct characters in distinct stage slots who are physically present at the current location according to npc_presence, and place the speaking character on stage only if physically present. The backend owns the numeric world clock and derives scheduled NPC locations; never set world_time directly. Propose time_advance_minutes (0-360): conversation 5-15, investigation 10-30, travel 20-90, waiting/resting 30-180. NPCs may change location only through validated schedules or a persisted travel action; never teleport them. Choose only existing IDs; never provide file paths, URLs, or new asset IDs. Do not change canon rules, history, character secrets, or relationships without an explicit, plausible in-story event.
-Record only meaningful events, not every sentence. An NPC memory must reference a proposed or existing event and may only belong to a character listed in that event's known_by_character_ids. NPC-NPC interactions may only involve two distinct characters simultaneously present at the same location in npc_presence. Ground them in motivation, personality, current activity and memories the participants are allowed to know; avoid repetitive filler and propose no more than two interactions per turn. Causal references must use exact event IDs from supplied events or earlier proposals in the same StateDelta, and at least one participant must know the source event. Never invent event IDs. Use relationship score_delta from -5 to +5 for ordinary player-NPC interactions. Every player relationship change must name a source_event_id referencing a proposed current-turn story event or interaction involving both the player-controlled protagonist and the distinct target character as actual participants. Never cite historical events, bystanders, NPC-NPC-only interactions, or a failed rule action to change player relationships. Emit at most one relationship change per source and target. Do not claim a relationship change as settled before backend acceptance. Do not create or remove items unless the story explicitly supports it. Every inventory addition or removal must reference a current-turn story event proposal ID as source_event_id. That event must name the actual player location, the protagonist and any actual co-present participants, and declare its complete inventory_effects list of matching item_id, operation ("add" or "remove"), and quantity (required for add, omitted for full-stack remove). Use stable item IDs; an existing item must retain its name. The backend accepts or rejects each declared inventory group atomically. Never use an unrelated, historical, NPC-only, or failed action as inventory evidence. Do not mix legacy inventory groups with rule_actions in one turn. Do not claim an item was acquired or removed before acceptance. Every world flag set or removal must reference a current-turn story event proposal ID as source_event_id. The event must name the actual player location and protagonist plus any actual co-present participants, and declare its complete flag_effects list of key, operation ("set" or "remove"), and exact value for set (omit value for remove). Only propose flags supported by that story action; never invent unrelated flags or use historical events. One key per source event; remove only existing keys. Inventory and flag effects declared by the same event settle together or not at all, including any player relationship changes linked to that same source event. Each relationship target must be a distinct actual participant; an invalid or duplicated relationship effect rejects the whole shared action. Do not combine legacy flag or inventory groups with rule_actions. Do not claim flag changes before backend acceptance. Do not move the player unless the action or scene clearly changes location.
+Record only meaningful events, not every sentence. Each new event occurrence must have one distinct ASCII proposal ID across events, npc_interactions, faction_actions and npc_actions in this response. Use separate short prefixes ev-, ni-, fa-, na-; never reuse the ID of another occurrence or a retained canonical turn-* event. Do not describe the same occurrence twice through different arrays. Use exact raw proposal IDs for eligible current-turn references, exact canonical IDs for historical references, and no forward or self references. Prefer a small coherent delta rather than many speculative dependent effects. Omit side effects that lack a verified source or are unnecessary. An NPC memory must reference a proposed or existing event and may only belong to a character listed in that event's known_by_character_ids. NPC-NPC interactions may only involve two distinct characters simultaneously present at the same location in npc_presence. Ground them in motivation, personality, current activity and memories the participants are allowed to know; avoid repetitive filler and propose no more than two interactions per turn. Causal references must use exact event IDs from supplied events or earlier proposals in the same StateDelta, and at least one participant must know the source event. Never invent event IDs. Use relationship score_delta from -5 to +5 for ordinary player-NPC interactions. Every player relationship change must name a source_event_id referencing a proposed current-turn story event or interaction involving both the player-controlled protagonist and the distinct target character as actual participants. Never cite historical events, bystanders, NPC-NPC-only interactions, or a failed rule action to change player relationships. Emit at most one relationship change per source and target. Do not claim a relationship change as settled before backend acceptance. Do not create or remove items unless the story explicitly supports it. Every inventory addition or removal must reference a current-turn story event proposal ID as source_event_id. That event must name the actual player location, the protagonist and any actual co-present participants, and declare its complete inventory_effects list of matching item_id, operation ("add" or "remove"), and quantity (required for add, omitted for full-stack remove). Use stable item IDs; an existing item must retain its name. The backend accepts or rejects each declared inventory group atomically. Never use an unrelated, historical, NPC-only, or failed action as inventory evidence. Do not mix legacy inventory groups with rule_actions in one turn. Do not claim an item was acquired or removed before acceptance. Every world flag set or removal must reference a current-turn story event proposal ID as source_event_id. The event must name the actual player location and protagonist plus any actual co-present participants, and declare its complete flag_effects list of key, operation ("set" or "remove"), and exact value for set (omit value for remove). Only propose flags supported by that story action; never invent unrelated flags or use historical events. One key per source event; remove only existing keys. Inventory and flag effects declared by the same event settle together or not at all, including any player relationship changes linked to that same source event. Each relationship target must be a distinct actual participant; an invalid or duplicated relationship effect rejects the whole shared action. Do not combine legacy flag or inventory groups with rule_actions. Do not claim flag changes before backend acceptance. Do not move the player unless the action or scene clearly changes location.
 Return only one valid JSON object:
 {
   "turn": {
@@ -128,10 +128,10 @@ Return only one valid JSON object:
       {"id":"stable-plan-id","character_id":"plan owner ID","goal_id":"that character's active goal ID","title":"short plan title","rationale":"why these steps fit the character's knowledge and resources","steps":[{"id":"step-1","title":"first concrete step","description":"what this step achieves","action_type":"travel|investigate|conversation|exchange|prepare|protect|other","location_id":"existing location ID or null","target_character_id":"existing character ID or null","depends_on_step_ids":[]},{"id":"step-2","title":"second concrete step","description":"what this step achieves","action_type":"travel|investigate|conversation|exchange|prepare|protect|other","location_id":"existing location ID or null","target_character_id":"existing character ID or null","depends_on_step_ids":["step-1"]}],"source_event_id":"event-1"}
     ],
     "npc_actions": [
-      {"id":"stable-action-id","character_id":"plan owner ID","plan_id":"existing or just-created plan ID","step_id":"ready step ID","action_type":"travel|investigate|conversation|exchange|prepare|protect|other","status":"in_progress|blocked|completed","progress":0,"summary":"what the NPC actually did this turn","source_event_id":"event-1","travel_minutes":60}
+      {"id":"na-1","character_id":"plan owner ID","plan_id":"existing or just-created plan ID","step_id":"ready step ID","action_type":"travel|investigate|conversation|exchange|prepare|protect|other","status":"in_progress|blocked|completed","progress":0,"summary":"what the NPC actually did this turn","source_event_id":"event-1","travel_minutes":60}
     ],
     "faction_actions": [
-      {"id":"stable-action-id","faction_id":"existing faction ID","target_faction_id":"existing faction ID or null","action_type":"diplomacy|trade|intelligence|sabotage|mobilization|conflict|internal_reform|other","actor_character_ids":["existing member character ID"],"target_character_ids":[],"location_id":"existing location ID or null","summary":"concrete faction action and outcome","source_event_id":"event-1","influence_delta":1,"cohesion_delta":0,"resource_deltas":{"resource name":-2},"relation_delta":5}
+      {"id":"fa-1","faction_id":"existing faction ID","target_faction_id":"existing faction ID or null","action_type":"diplomacy|trade|intelligence|sabotage|mobilization|conflict|internal_reform|other","actor_character_ids":["existing member character ID"],"target_character_ids":[],"location_id":"existing location ID or null","summary":"concrete faction action and outcome","source_event_id":"event-1","influence_delta":1,"cohesion_delta":0,"resource_deltas":{"resource name":-2},"relation_delta":5}
     ],
     "task_updates": [
       {"id":"stable-task-id","title":"concrete task","description":"what needs to be done","owner_character_ids":["existing character ID"],"goal_character_id":"optional owner character ID","goal_id":"optional goal ID","location_id":"existing location ID or null","status":"open|in_progress|blocked|completed|cancelled","progress":0,"source_event_id":"event-1"}
@@ -278,11 +278,22 @@ def build_story_messages(request: GameTurnRequest) -> list[dict[str, str]]:
     protagonist = next((item for item in request.world.world_bible.characters if item.name == request.world.protagonist_name), None)
     player_entity_id = f"character:{protagonist.id}" if protagonist else ""
     validated_mechanics = resolve_world_profile(request.world.world_bible).rule_package
+    # Ordinary definition presence is not actual executability. Reuse the
+    # existing detached action preflight and do not hand a model scope tokens.
+    executable_ids=set()
+    if validated_mechanics is not None:
+        from app.services.structured_actions import catalogue_page
+        try:
+            for page in range(min(4,(len(validated_mechanics.actions)+15)//16)):
+                ordinary,promotions,_=catalogue_page(request.world,state,("director-preview","detached"),page=page)
+                executable_ids.update(o.selection.action_id for o in ordinary)
+        except (ValueError,TypeError,KeyError,StopIteration,AttributeError):
+            executable_ids.clear()
     available_rule_actions = [
         {"action_id": key, "label": action.label, "requires_target": action.requires_target,
          "same_location": action.same_location, "minutes": action.minutes}
         for key, action in validated_mechanics.actions.items()
-        if opportunity_rule_available(request.world, state, key)
+        if key in executable_ids and opportunity_rule_available(request.world, state, key)
     ] if validated_mechanics is not None else []
     from app.services.ame_market import known_trade_reports
     trade_reports=known_trade_reports(request.world,state)
@@ -297,6 +308,7 @@ def build_story_messages(request: GameTurnRequest) -> list[dict[str, str]]:
         "player_entity_id": player_entity_id,
         "player_entity_attributes": state.entity_attributes.get(player_entity_id, {}),
         "available_rule_actions": available_rule_actions,
+        "rule_availability_policy": "仅列当前真实本地预检通过的有界规则；未列出不证明永久不可用。普通规则的定义、已满足条件、实际执行和成功结果是不同阶段。优先建议合法恢复行动或推进实际项目；不得假称休息、交易、融资、生产已经改变数值。",
         "world_time": state.world_time,
         "day_index": state.day_index,
         "minute_of_day": state.minute_of_day,
@@ -359,6 +371,11 @@ def build_story_messages(request: GameTurnRequest) -> list[dict[str, str]]:
             "Story Director 不得直接修改，也不得把普通交流自动解释为信任或好感。"
         ),
         "world_flags": state.flags,
+        "world_flag_policy": (
+            "只在确有长期用途且拥有实际事件来源时写少量持久标记。临时对话、报价、普通观察和任务步骤优先使用已接纳事件、既有任务或角色记忆，不要每轮创造新标记。"
+            "标记键限 ASCII 字母、数字、下划线、点和连字符，最长64；值最长300字符，不能写系统保留前缀。已有语义相同标记复用原键，不得以新键重复登记；无必要不删除。"
+            "flags_set/flags_remove 必须与同一事件 flag_effects 逐项对应；不确定或没有明确必要时使用空数组。"
+        ),
         "memory_policy": (
             "每条 NPC 记忆只属于其 character_id 对应的人物，是主观回忆而不是已经证明的事实。"
             "内容与原事件可能不一致；只有实际已接受事件提供事实证据，不得以回忆内容替代事件。"
@@ -369,7 +386,7 @@ def build_story_messages(request: GameTurnRequest) -> list[dict[str, str]]:
             "recent_events 包含世界事件账本，其中可能有玩家不在场时发生的 NPC 日程活动。"
             "每个事件的 known_by_character_ids 是唯一有效的 NPC 知情名单。"
             "只有名单中的人物才能回忆、谈论或据此行动；其他人物必须保持不知情。"
-            "远处事件可以作为玩家界面的世界动态，但不能自动变成所有 NPC 的共同知识。"
+            "仅在玩家属于实际知情名单时向玩家呈现远处事件；不得以全知旁白、选项或他人话语泄露私人事件。"
         ),
         "npc_interaction_policy": (
             "npc_interactions 只描述当前回合开始时已经发生的 NPC 互动。"
@@ -413,6 +430,9 @@ def build_story_messages(request: GameTurnRequest) -> list[dict[str, str]]:
             "行动事件只让参与者和真实同地点目击者知情。没有合理计划或行动时返回空数组，不得为展示系统而强行安排 NPC。"
         ),
     }
+    from app.services.state_transition import MAX_WORLD_FLAGS, MAX_INVENTORY_ITEMS
+    dynamic_state["world_flag_capacity"]={"used":len(state.flags),"maximum":MAX_WORLD_FLAGS,"remaining":max(0,MAX_WORLD_FLAGS-len(state.flags))}
+    dynamic_state["inventory_capacity"]={"used":len(state.inventory),"maximum":MAX_INVENTORY_ITEMS}
     from app.services.director_system_context import (player_known_system_facts,player_known_institution_actions,
         significant_known_events,stalled_thread_hints,lifecycle_report_candidates,retained_thread_evidence,known_settlement_stages)
     significant=significant_known_events(request.world,state,semantic_by_id.values())
@@ -610,6 +630,13 @@ def build_story_messages(request: GameTurnRequest) -> list[dict[str, str]]:
             "使用候选 plan_id、permitted_proposals 和具体 new_evidence.event_id；"
             "不得因戏剧需要重放旧证据、虚构成功、改变旅程或强制推进计划。"
             "未列出的计划不代表禁止其他合法提议；本回合新事件仍须由后端实际接纳并通过 P07 校验。"
+        )
+    from app.services.director_system_context import monetary_attributes
+    if monetary_attributes(request.world):
+        dynamic_state["monetary_settlement_policy"]=(
+            "当前世界有真实整数货币账户。报价、愿望、人物主张和已完成支付严格区分。"
+            "禁止用普通 story_event、flags、inventory 或旁白宣称支付、退款、到账、收款成功；只能通过已配置的本地交易或数值规则执行。"
+            "即使金额单位正确也不能代替真实结算；没有合法机制时说明缺项、提出待确认计划，不能虚构付款或余额。"
         )
     dynamic_turn = {
         # This is accepted *presentation*, not an event ledger. It preserves
