@@ -1,5 +1,12 @@
 # Project Eden — ACTIVE_WORK
 
+## 2026-12-11 — user-authorized WCR fresh 150-turn real acceptance
+
+- User explicitly requested a comprehensive 150-round retest after WCR-01–05 repairs. [Run 48689079516](https://github.com/dghhjii/Project-Eden/actions/runs/48689079516), exact run SHA 94fd56695672874ef34721d3a577d05f5b8f63e6, verified queued. No accepted turns or WCS completion confirmed at launch.
+- Reuses original 1992 economics PhD prompt verbatim, real seven-stage WCS, normal review with explicit synthetic-player selection of generated mechanics/entities/valid memberships/validated initial accounts. No archived world reused, no fixture substitution, no invented starting capital or name, no real user save. Missing capability coverage and candidate issues preserved even if review succeeds; WCS/review failure stops with evidence.
+- Existing segmented runner supports fresh 150 mode; 50/100/150 cumulative accepted targets in one verified synthetic save, optional bounded catch-up only if previous segment succeeds but falls short. Checkpoint every 10, chapters every 25, restored state verification at segment boundaries, actual accepted narrative and events/errors/timing/coverage/cost evidence. Allowlist only deepseek/deepseek-v4.1-flash and typesafe/jev-1.14.0; conservative estimated total cap USD10, max900 provider calls, max240 attempts. These are configured test limits, not provider invoice or guaranteed full coverage. Existing WCS budget unchanged.
+- New mode itself is not yet verified live; previous 157-test offline acceptance is evidence for repair code, not the new paid run. No other paid run or main merge. Next inspect actual completed artifact(s) and separate gameplay acceptance, WCS coverage, warnings, narrative review and native receipts. Preserve all original 700-turn evidence. No automatic additional paid rerun.
+
 ## 2026-12-11 — WCR-02/03 verified; WCR-04/05 consolidated offline PASS
 
 - WCR-02/03 previous run 48685399883 completed success: 86 passed, 1 warning, 10.12s, frontend typecheck success. Tested SHA 902d351f83fcc0817f08f388fb9c71cf764c1314. Explicit ordinary action aliases, exact reviewed rights transfer/formation intents, canonical occurrence identities including URE v2 composition, conservative syntax-only director event reference repair and actual phase-order guidance. No arbitrary inferred transaction parameters or authority.
