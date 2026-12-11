@@ -149,3 +149,24 @@ def effective_decisions(decisions, effective_product):
                 key=(row["template_id"],row["target_id"],row["choice"])
                 row["effective_status"]="retained" if key in keys else "superseded"
     return out
+
+
+def review_diagnostics(task,effective_product,coverage):
+    """Bounded, review-only summary; never equate inventory with active rules."""
+    from collections import Counter
+    from app.services.urc_catalogue import capability_catalogue,template_catalogue,catalogue_digest
+    inventory=capability_catalogue()
+    design=effective_product.get("design") or {}
+    decisions=effective_decisions(getattr(task,"urc_decisions",[]),effective_product)
+    counts=Counter(r["status"] for report in decisions for r in report.get("rows",[]))
+    effective=Counter(r["effective_status"] for report in decisions for r in report.get("rows",[])
+                      if "effective_status" in r)
+    calls=[c for c in task.charges if c.purpose in {"urc_capabilities","urc_templates"}]
+    return {"catalogue_version":CATALOGUE_VERSION,"catalogue_digest":catalogue_digest(),
+        "inventory_count":len(inventory),"inventory_modes":dict(Counter(r["authoring"] for r in inventory)),
+        "template_count":len(template_catalogue()),"selected_templates":len(design.get("template_selections",[])),
+        "decision_counts":dict(counts),"effective_counts":dict(effective),
+        "calls":len(calls),"elapsed_ms":sum(c.elapsed_ms or 0 for c in calls),
+        "reported_usage_calls":sum(c.source=="reported_usage" for c in calls),
+        "missing_capabilities":[r["capability"] for r in coverage if r["status"]!="candidate_present"],
+        "status":"pending_review"}
