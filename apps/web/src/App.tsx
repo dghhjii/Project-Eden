@@ -1418,6 +1418,10 @@ function WorldPreview({ world, review, busy, error, onBack, onEdit, onAbandon, o
   const evolution=proposals?.world_evolution as {status:string;issue:string|null;markets:{id:string;name:string;region?:string|null;cohorts?:number;technologies?:number;credit?:boolean;obligations?:number;adaptive?:boolean;catchup_limit?:number;invalid?:boolean}[]}|undefined;
   const [selectedEdges,setSelectedEdges]=useState<number[]>([]);
   const [includeMechanics,setIncludeMechanics]=useState(false);
+  const [urcAlternative,setUrcAlternative]=useState("");
+  const urcAlternatives=(Array.isArray(proposals?.urc_review_alternatives)?proposals.urc_review_alternatives:[]) as {template_id:string;target_id:string;option_id:string;label:string;confidence:number;mechanics:Record<string,unknown>;entities:{ref:{kind:string;id:string}}[]}[];
+  const alternativeKey=(a:typeof urcAlternatives[number])=>JSON.stringify([a.template_id,a.target_id,a.option_id]);
+  const chosenAlternative=urcAlternatives.find(a=>alternativeKey(a)===urcAlternative);
   const [selectedAccounts,setSelectedAccounts]=useState<number[]>([]);
   const accounts=(Array.isArray(proposals?.initial_accounts)?proposals.initial_accounts:[]) as NonNullable<WorldDefinition["initial_accounts"]>;
   const capabilityRows=(Array.isArray(proposals?.capability_coverage)?proposals.capability_coverage:[]) as {capability:string;status:string;authority:string}[];
@@ -1431,7 +1435,20 @@ function WorldPreview({ world, review, busy, error, onBack, onEdit, onAbandon, o
   const openingRulePreview=proposals?.opening_rule_preview as {status:string;count:number}|undefined;
   const prepareRevision=()=>{
     const next=structuredClone(world);
-    if(includeMechanics&&proposals){const target=next.world_bible as typeof next.world_bible & {entities?:unknown[]};target.mechanics={...target.mechanics,...(proposals.mechanics as Record<string,unknown>||{})};target.entities=[...(target.entities||[]),...(Array.isArray(proposals.entities)?proposals.entities:[])];}
+    if(includeMechanics&&proposals){
+      const target=next.world_bible as typeof next.world_bible & {entities?:unknown[]};
+      target.mechanics={...target.mechanics,...(proposals.mechanics as Record<string,unknown>||{}),...(chosenAlternative?.mechanics||{})};
+      // Replace matching declared identities rather than duplicating them.
+      // The selected alternative is only imported into the draft editor.
+      const entities=new Map<string,unknown>();
+      const add=(value:unknown)=>{
+        const ref=(value as {ref?:{kind?:string;id?:string}})?.ref;
+        if(!ref?.kind||!ref.id)throw new Error("候选实体缺少有效标识");
+        entities.set(JSON.stringify([ref.kind,ref.id]),value);
+      };
+      for(const value of [...(target.entities||[]),...(Array.isArray(proposals.entities)?proposals.entities:[]),...(chosenAlternative?.entities||[])])add(value);
+      target.entities=[...entities.values()] as typeof target.entities;
+    }
     if(canImportAccounts&&selectedAccounts.length){
       next.initial_accounts=[...(next.initial_accounts||[])];
       for(const i of selectedAccounts){const row=accounts[i];if(!row)continue;
@@ -1476,7 +1493,7 @@ function WorldPreview({ world, review, busy, error, onBack, onEdit, onAbandon, o
         </div>
       </section>
 
-      {urc&&<section className="preview-card" aria-label="通用规则配置诊断"><h2>通用规则配置 · 待审核</h2><p>目录版本 {urc.catalogue_version} · {urc.inventory_count} 项既有能力记录 · {urc.template_count} 个有限配置维度。目录不是已启用的玩法。</p><p>最终构筑候选选中 {urc.selected_templates} 项；JEV 调用 {urc.calls} 次（报告用量 {urc.reported_usage_calls} 次），耗时 {(urc.elapsed_ms/1000).toFixed(2)} 秒。候选仍需载入修订及最终确认。</p>{urc.missing_capabilities.length>0&&<p className="form-error">仍缺合法候选：{urc.missing_capabilities.map(k=>capabilityNames[k]||k).join("、")}</p>}<p>选择 {urc.decision_counts.selected??0} · 放弃 {urc.decision_counts.abstained??0} · 低置信度 {urc.decision_counts.low_confidence??0} · 无效或编译拒绝 {(urc.decision_counts.invalid??0)+(urc.decision_counts.rejected_by_compiler??0)} · 审核替换 {urc.effective_counts.superseded??0}</p>{urcSelections.length>0&&<details><summary>查看最终审核候选档位</summary>{urcSelections.map((row,i)=><p key={i}>{row.target_id} · {row.template_id} → {row.option_id}</p>)}</details>}</section>}
+      {urc&&<section className="preview-card" aria-label="通用规则配置诊断"><h2>通用规则配置 · 待审核</h2><p>目录版本 {urc.catalogue_version} · {urc.inventory_count} 项既有能力记录 · {urc.template_count} 个有限配置维度。目录不是已启用的玩法。</p><p>最终构筑候选选中 {urc.selected_templates} 项；JEV 调用 {urc.calls} 次（报告用量 {urc.reported_usage_calls} 次），耗时 {(urc.elapsed_ms/1000).toFixed(2)} 秒。候选仍需载入修订及最终确认。</p>{urc.missing_capabilities.length>0&&<p className="form-error">仍缺合法候选：{urc.missing_capabilities.map(k=>capabilityNames[k]||k).join("、")}</p>}<p>选择 {urc.decision_counts.selected??0} · 放弃 {urc.decision_counts.abstained??0} · 低置信度 {urc.decision_counts.low_confidence??0} · 可手动复核 {urc.decision_counts.review_required??0} · 对象未绑定 {urc.decision_counts.target_unbound??0} · 无效或编译拒绝 {(urc.decision_counts.invalid??0)+(urc.decision_counts.rejected_by_compiler??0)} · 审核替换 {urc.effective_counts.superseded??0}</p>{urcAlternatives.length>0&&<div><h3>低置信度配置 · 独立备选</h3><p>以下档位没有自动采用。每次只能选择一个独立备选；请核对目标和原始设定，再随制度候选载入修订编辑器。</p><label>审核备选 <select value={urcAlternative} disabled={busy||editing} onChange={e=>{setUrcAlternative(e.target.value);if(e.target.value)setIncludeMechanics(true);}}><option value="">保留当前候选，不采用备选</option>{urcAlternatives.map(a=><option key={alternativeKey(a)} value={alternativeKey(a)}>{a.target_id} · {a.label}（{Math.round(a.confidence*100)}%）</option>)}</select></label>{chosenAlternative&&<p>已选备选尚未生效，须点击下方“将选中建议载入修订”，保存修订并最终确认。</p>}</div>}{urcSelections.length>0&&<details><summary>查看最终审核候选档位</summary>{urcSelections.map((row,i)=><p key={i}>{row.target_id} · {row.template_id} → {row.option_id}</p>)}</details>}</section>}
       {evolution&&Array.isArray(evolution.markets)&&<section className="preview-card" aria-label="世界演化配置候选">
         <h2>世界演化配置 · 待审核</h2>
         <p>{evolution.status==="needs_revision"?"配置需要修订，尚未通过引用校验。":"候选已通过基础配置检查，仍需主动载入修订并确认。"} 不会自动启用。</p>
