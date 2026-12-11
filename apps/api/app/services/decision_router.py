@@ -181,6 +181,20 @@ async def route_player_action(
 
     from app.services.jse_semantics import enabled as jse_enabled, action_record, INTENT_CRITERIA
     jse_ordinary = bool(semantic_options) and jse_enabled()
+    jse_registered = bool(actions) and not semantic_options and jse_enabled()
+    registered_options = ()
+    if jse_registered:
+        # An old prefix match is not an exemption from JSE admission. The
+        # same bounded F8 detached probe checks the exact named rule only;
+        # neither a failed probe nor a refusal authorizes another action.
+        from app.services.structured_actions import _action_options
+        registered_options = _action_options(request.world,request.world_state,
+            ("semantic_intent",),include_cohort_promotions=False,
+            rule_keys={candidate.action_id})
+        if not any(o.selection.action_id==candidate.action_id and o.target is None
+                   for o in registered_options):
+            return ActionRoute(mode="deepseek",reason="no_unambiguous_local_rule",**metadata)
+    jse_strict = jse_ordinary or jse_registered
     protagonist = next(
         (item for item in request.world.world_bible.characters
          if item.name == request.world.protagonist_name),
@@ -250,7 +264,7 @@ async def route_player_action(
             "criteria": criteria,
         }
     jse_requested_map = {}
-    if jse_ordinary:
+    if jse_strict:
         # One batch, two independent typed answers: current execution intent
         # and exact reviewed action. Neither grants any additional authority.
         records = {key: action_record(package, action[0]) for key, action in action_map.items()}
@@ -284,7 +298,7 @@ async def route_player_action(
         # action as its substitute. Include only the existing bounded actor-
         # only structural pool, never dedicated targets or protected rules.
         from app.services.structured_actions import _semantic_rule_keys
-        full_keys = sorted(_semantic_rule_keys(request, package))
+        full_keys = sorted(_semantic_rule_keys(request, package)) if jse_ordinary else sorted(a[0] for a in action_map.values())
         if len(full_keys) > 17:
             return ActionRoute(mode="deepseek", reason="no_unambiguous_local_rule", **metadata)
         if set(full_keys) != {a[0] for a in action_map.values()}:
@@ -333,7 +347,7 @@ async def route_player_action(
         else budget_metadata_from_legacy_state(request.world_state),
         "jev",
         json.dumps({"state": state, "questions": questions}, ensure_ascii=False, separators=(",", ":")),
-        (120 * len(questions) if jse_ordinary else 24) + (2400 if recipe_capabilities else 0),
+        (120 * len(questions) if jse_strict else 24) + (2400 if recipe_capabilities else 0),
     )
     if not budget_decision.allowed:
         record("route_port", "budget_denied")
@@ -379,9 +393,9 @@ async def route_player_action(
             recipe_proposal["revision"] = request.world_state.turn_index
     if "route" in questions:
         answer = result.answers.get("route", {})
-        if semantic_options:
+        if semantic_options or jse_registered:
             selected, confidence = _strict_semantic_answer(answer, criteria)
-            if jse_ordinary:
+            if jse_strict:
                 intent, intent_confidence = _strict_semantic_answer(
                     result.answers.get("intent"), INTENT_CRITERIA)
                 if intent != "execute" or intent_confidence < MIN_LOCAL_ROUTE_CONFIDENCE:
@@ -398,8 +412,11 @@ async def route_player_action(
                         confidence = min(confidence, wanted_confidence)
             if selected in action_map and jse_duration is not None and action_map[selected][2] != jse_duration[1]:
                 selected, confidence = None, 0.0
-            if (selected in action_map and
-                    (request.player_action != semantic_text or semantic_intent_options(request) != semantic_options)):
+            if (selected in action_map and (request.player_action != semantic_text or
+                    (jse_registered and (_action_options(request.world,request.world_state,
+                        ("semantic_intent",),include_cohort_promotions=False,
+                        rule_keys={candidate.action_id}) != registered_options or classify_player_task(request)!=eligibility)) or
+                    (not jse_registered and semantic_intent_options(request) != semantic_options))):
                 selected, confidence = None, 0.0
         else:
             selected, confidence, _ = read_choice_answer(answer)
