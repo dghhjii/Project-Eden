@@ -443,3 +443,104 @@ def test_jse_bound_invitation_uses_exact_visible_person_and_native_option(review
     base["institution_targets"]["people"].append({"id":"other","name":"周长老"})
     assert binding.resolve(world,state,action) is None
     assert calls==[("organization:sect","mentor")]
+
+
+@pytest.mark.parametrize("payload,expected",[
+    ('{"prose":"片刻静默，时光缓缓流过。"}',"片刻静默，时光缓缓流过。"),
+    ('{"prose":"无","state_delta":{"time_advance_minutes":999}}',None),
+    ('{"prose":123}',None),("not json",None)])
+def test_jse_literary_presentation_cannot_change_accepted_candidate(reviewed,monkeypatch,payload,expected):
+    from app.services import jse_literary as literary
+    from app.services.completion_port import ModelResult
+    from app.services.ure_dynamic_recipe import RUNTIME_FIELDS
+    from app.compat.legacy_runtime import runtime_metadata_from_legacy_state
+    monkeypatch.setenv("EDEN_JSE_ENABLED","true")
+    monkeypatch.setenv("EDEN_JSE_LITERARY_ENABLED","true")
+    monkeypatch.setattr(literary,"check_runtime_budget",lambda *a,**kw:
+                        SimpleNamespace(allowed=True,estimated_cost_usd=.00001))
+    async def forbidden(*a,**kw):
+        pytest.fail("primary decision port forbidden")
+    async def social(world,before,after,turn_index,**kw):
+        return after,[]
+    req=reviewed.model_copy(update={"player_action":"我想等待半小时"})
+    accepted=asyncio.run(coordinate_turn(req,direct_story=forbidden,run_social=social))
+    before=accepted.world_state.model_dump(mode="json")
+    prior=runtime_metadata_from_legacy_state(accepted.world_state)
+    calls=[]
+    class Port:
+        configured=True
+        model="deepseek-test"
+        async def complete(self,messages,*,max_tokens=None):
+            import json
+            calls.append(messages)
+            assert max_tokens<=256
+            assert set(json.loads(messages[-1]["content"]))=={"narration","dialogue"}
+            return ModelResult(payload,self.model,{"input_tokens":80,"output_tokens":20})
+    result,prose=asyncio.run(literary.render(accepted,req.world_state,completion_client=Port()))
+    assert prose==expected
+    assert result.turn==accepted.turn and result.final_route=="local"
+    assert result.world_state.model_dump(mode="json",exclude=RUNTIME_FIELDS)==accepted.world_state.model_dump(mode="json",exclude=RUNTIME_FIELDS)
+    assert accepted.world_state.model_dump(mode="json")==before
+    assert runtime_metadata_from_legacy_state(result.world_state).total_calls==prior.total_calls+1
+    assert len(calls)==1
+    monkeypatch.setenv("EDEN_JSE_LITERARY_ENABLED","false")
+    same,text=asyncio.run(literary.render(accepted,req.world_state,completion_client=Port()))
+    assert same is accepted and text is None and len(calls)==1
+
+
+def test_jse_literary_saved_response_not_persisted_or_used_for_rules(institution,monkeypatch):
+    from app.services import jse_literary as literary
+    from app.services.completion_port import ModelResult
+    from app.repositories.sessions import get_session
+    import app.main as main
+    monkeypatch.setenv("EDEN_JSE_ENABLED","true")
+    monkeypatch.setenv("EDEN_JSE_LITERARY_ENABLED","true")
+    monkeypatch.setattr(literary,"check_runtime_budget",lambda *a,**kw:
+                        SimpleNamespace(allowed=True,estimated_cost_usd=.00001))
+    calls=[]
+    class Port:
+        configured=True
+        model="deepseek-test"
+        async def complete(self,messages,*,max_tokens=None):
+            calls.append(messages)
+            return ModelResult('{"prose":"虚构润色标记"}',self.model,{"input_tokens":80,"output_tokens":20})
+    monkeypatch.setattr(literary,"OpenAICompatibleClient",Port)
+    async def forbidden(*a,**kw):
+        pytest.fail("native meeting cannot use model decision")
+    monkeypatch.setattr(main,"route_player_action",forbidden)
+    monkeypatch.setattr(main,"direct_story_turn",forbidden)
+    monkeypatch.setattr(main,"run_jev_social_simulation",forbidden)
+    client,sid=institution
+    before=get_session(sid)
+    response=client.post("/api/sessions/"+sid+"/turns",
+        json={"player_action":"我准备在「青山宗」召开会议","request_id":"jse-literary-saved"})
+    assert response.status_code==200,response.text
+    data=response.json()
+    assert data["literary_text"]=="虚构润色标记"
+    saved=get_session(sid)
+    assert saved["turn_count"]==before["turn_count"]+1
+    assert saved["runtime_metadata"].total_calls==before["runtime_metadata"].total_calls+1
+    assert "虚构润色标记" not in saved["current_turn"].model_dump_json()
+    assert not any("虚构润色标记" in e.summary for e in saved["world_state"].events)
+    assert len(calls)==1
+
+
+def test_jse_literary_unmatched_and_budget_refusal_do_not_call_port(reviewed,monkeypatch):
+    from app.services import jse_literary as literary
+    monkeypatch.setenv("EDEN_JSE_ENABLED","true")
+    monkeypatch.setenv("EDEN_JSE_LITERARY_ENABLED","true")
+    async def forbidden(*a,**kw):
+        pytest.fail("nonaccepted turn must not call provider")
+    result=asyncio.run(coordinate_turn(reviewed,direct_story=forbidden,run_social=forbidden))
+    assert result.semantic_read_only
+    same,text=asyncio.run(literary.render(result,reviewed.world_state,
+        completion_client=SimpleNamespace(configured=True,model="deepseek-test",complete=forbidden)))
+    assert same is result and text is None
+    async def social(world,before,after,turn_index,**kw):
+        return after,[]
+    accepted=asyncio.run(coordinate_turn(reviewed.model_copy(update={"player_action":"等待半小时"}),
+        direct_story=forbidden,run_social=social))
+    monkeypatch.setattr(literary,"check_runtime_budget",lambda *a,**kw:SimpleNamespace(allowed=False))
+    same,text=asyncio.run(literary.render(accepted,reviewed.world_state,
+        completion_client=SimpleNamespace(configured=True,model="deepseek-test",complete=forbidden)))
+    assert same is accepted and text is None
