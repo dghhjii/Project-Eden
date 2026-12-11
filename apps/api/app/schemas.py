@@ -266,6 +266,16 @@ class ReviewedInitialRelation(BaseModel):
     note: str = Field(default="",max_length=240)
 
 
+class ReviewedInitialAccount(BaseModel):
+    """Explicitly reviewed opening balance; never an in-turn transfer."""
+    model_config = ConfigDict(extra="forbid")
+    entity_kind: Literal["character","faction"]
+    entity_id: str = Field(min_length=1,max_length=64)
+    attribute_id: str = Field(min_length=1,max_length=64)
+    value: StrictInt
+    note: str = Field(default="",max_length=240)
+
+
 class WorldDefinition(BaseModel):
     id: str
     title: str
@@ -280,6 +290,7 @@ class WorldDefinition(BaseModel):
     opening_speaker_id: str | None = Field(default=None,max_length=64)
     opening_present_ids: list[str] = Field(default_factory=list,max_length=5)
     initial_relations: list[ReviewedInitialRelation] = Field(default_factory=list,max_length=128)
+    initial_accounts: list[ReviewedInitialAccount] = Field(default_factory=list,max_length=256)
     choices: list[Choice] = Field(default_factory=list)
     # Default keeps saves created before World Bible support readable.
     world_bible: WorldBible = Field(default_factory=WorldBible)
@@ -289,7 +300,7 @@ class WorldDefinition(BaseModel):
         data = handler(self)
         # Neutral WCS additions must not change confirmed legacy world hashes
         # or invalidate archived URE proofs. Meaningful new values stay bound.
-        for key in ("opening_location_id", "opening_speaker_id", "opening_present_ids", "initial_relations"):
+        for key in ("opening_location_id", "opening_speaker_id", "opening_present_ids", "initial_relations", "initial_accounts"):
             if data.get(key) is None or data.get(key) == []:
                 data.pop(key, None)
         return data
