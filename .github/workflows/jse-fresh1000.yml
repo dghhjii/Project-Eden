@@ -1,0 +1,45 @@
+name: JSE fresh 1000 real JEV benchmark
+on:
+  push:
+    branches: [jse/independent-semantic-engine-20261211]
+    paths: ['.github/workflows/jse-fresh1000.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  fresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      max-parallel: 5
+      matrix:
+        shard: [0,1,2,3,4]
+    env:
+      EDEN_JSE_FRESH1000: '1'
+      EDEN_JSE_SHARD: ${{ matrix.shard }}
+      EDEN_JSE_ENABLED: 'false'
+      EDEN_RUNTIME_MODE: legacy
+      EDEN_JSE_LITERARY_ENABLED: 'false'
+      JEV_ENABLED: 'false'
+      JEV_MODEL: typesafe/jev
+      JEV_API_KEY: ${{ secrets.EDEN_TEST_API_KEY }}
+      LLM_API_KEY: ''
+      LLM_BASE_URL: ''
+      EDEN_BUDGET_ENABLED: 'false'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: apps/api/requirements.txt
+      - run: python -m pip install -r apps/api/requirements.txt
+      - run: python -m pytest -q -s tests/test_jse_fresh1000.py
+        working-directory: apps/api
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: jse-fresh1000-${{ matrix.shard }}
+          path: apps/api/jse-fresh1000-*.json
+          if-no-files-found: warn
