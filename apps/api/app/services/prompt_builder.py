@@ -23,7 +23,7 @@ from app.services.compilation_source import (
     render_legacy_sample,
 )
 
-PROMPT_VERSION = "eden-director-v24"
+PROMPT_VERSION = "eden-director-v25"
 WORLD_COMPILER_PROMPT_VERSION = "eden-world-compiler-v13"
 MAX_RECENT_ACTIONS = 6
 MAX_NPC_MEMORIES = 12
@@ -465,6 +465,21 @@ def build_story_messages(request: GameTurnRequest) -> list[dict[str, str]]:
             "严格引用具体事件与真实存档单位；不得把评价分当作现金或把无货币单位的资源值转换成现实货币。"
             "不同项目、议案或条款的回执不能互相替代。只按实际知情名单向人物呈现。"
         )
+    from app.services.director_system_context import ordinary_intent_candidates,formation_intent_context
+    ordinary_candidates=ordinary_intent_candidates(request.world,state,preflight_ids=executable_ids)
+    if ordinary_candidates:
+        dynamic_state["local_ordinary_action_candidates"]=ordinary_candidates
+        dynamic_state["local_ordinary_action_policy"]=(
+            "若玩家意图需要现有规则，优先提出相符的实际行动选择，id:ordinary-proposal-1，"
+            "label逐字复制候选label，intent:action，最多三项。仅为下一轮玩家选择，不代表已执行。"
+            "不得把规则候选作为资金已支付、生产已完成或授权成立的证据。")
+    forms=formation_intent_context(request.world,state,request.player_action)
+    if forms:
+        dynamic_state["local_formation_forms"]=forms
+        dynamic_state["local_formation_policy"]=(
+            "这些是玩家有资格提出的创建表单，不是已经成立的组织，也不保证创建成功。"
+            "只有玩家明确提供根组织、类型和名称，才可按对应格式提出请求。"
+            "提示玩家填写缺失字段，不猜测名称、共同创办人、出资、持股或权限。")
     native_actions=player_known_institution_actions(request.world,state)
     if native_actions:
         dynamic_state["local_institution_action_candidates"]=native_actions
