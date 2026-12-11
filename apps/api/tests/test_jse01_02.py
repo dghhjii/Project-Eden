@@ -741,3 +741,33 @@ def test_r4_degree_idioms_and_complete_duration_prefix(reviewed,monkeypatch,text
 def test_r4_exact_quantity_target_and_wrong_duration_remain_fenced(reviewed,monkeypatch,text):
     monkeypatch.setenv("EDEN_JSE_ENABLED","true")
     assert not semantic_intent_options(reviewed.model_copy(update={"player_action":text}))
+
+
+@pytest.mark.parametrize("choice,available,wanted",[
+    ("formation",False,None),("formation",True,"organization.formation_interval"),
+    ("governance",True,"organization.governance_interval"),
+    ("multiple",True,None),("unspecified",True,None)])
+def test_r4_joint_urc_field_binding(monkeypatch,choice,available,wanted):
+    from app.services import urc_selection as urc
+    from app.services.urc_catalogue import choice_records
+    monkeypatch.setenv("EDEN_JSE_ENABLED","true")
+    design={"organizations":[{"faction_id":"org","governance":{},"formation":{"kinds":["organization"]}}]}
+    records=[deepcopy(r) for r in choice_records(design) if r["template_id"] in (
+        "organization.governance_interval","organization.formation_interval")]
+    assert len(records)==2
+    if not available:
+        next(r for r in records if r["template_id"]=="organization.formation_interval")["options"].pop("hour")
+    task=SimpleNamespace(request=SimpleNamespace(prompt="组织每小时检查自主演化条件"),
+        products={"1":{"intent":"组织演化","genre":"现代","constraints":[],"protagonist":"玩家"},
+                  "4":{"design":design,"factions":[{"id":"org","name":"测试组织","goal":"经营"}]}})
+    monkeypatch.setattr(urc,"choice_records",lambda *a,**kw:records)
+    batch,mapping=urc.template_batch(task)
+    assert len(batch.questions)==1
+    key=next(iter(mapping))
+    if choice in ("formation","governance"):
+        choice=next(k for k,o in mapping[key]["group_options"].items() if
+            o["template_id"]==f"organization.{choice}_interval" and o["option_id"]=="hour")
+    result,_=urc.admit(task,"urc_templates",batch,mapping,{key:{"type":"choice","choice":choice,"confidence":.99}})
+    selections=result["design"].get("template_selections",[])
+    assert selections==([] if wanted is None else [{"template_id":wanted,"target_id":"org","option_id":"hour"}])
+    assert "template_selections" not in task.products["4"]["design"]
