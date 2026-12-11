@@ -1,4 +1,4 @@
-name: URC final offline full acceptance
+name: URC final offline full acceptance — regression repaired
 
 on:
   push:
@@ -8,6 +8,12 @@ on:
 
 permissions:
   contents: read
+
+# Explicitly disable live providers for every acceptance job.
+env:
+  LLM_API_KEY: ""
+  JEV_API_KEY: ""
+  JEV_ENABLED: "false"
 
 concurrency:
   group: eden-urc-final-${{ github.ref }}
