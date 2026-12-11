@@ -94,3 +94,51 @@ def confirmed_proposal(request,after,command):
     if current is None or current.fingerprint!=before.fingerprint:
         return None
     return current
+
+
+# Reuse the U11 scope/revision discipline. The bounded registry is transient;
+# no saved permission, state mutation or cross-session capability.
+CONFIRM_PREFIX="制度确认"
+_OFFERS={}
+MAX_OFFERS=64
+
+
+def _snapshot(world,state):
+    from app.services.ure_dynamic_recipe import RUNTIME_FIELDS
+    return sha256(json.dumps([world.model_dump(mode="json"),
+        state.model_dump(mode="json",exclude=RUNTIME_FIELDS)],sort_keys=True,
+        ensure_ascii=False,separators=(",",":")).encode()).hexdigest()
+
+
+def issue_offer(request,option,*,scope):
+    from secrets import token_hex
+    if option is None:
+        return None
+    token=token_hex(32)
+    if len(_OFFERS)>=MAX_OFFERS:
+        _OFFERS.pop(next(iter(_OFFERS)))
+    _OFFERS[token]=(scope,_snapshot(request.world,request.world_state),
+                    request.player_action,option)
+    return CONFIRM_PREFIX+" "+token
+
+
+def is_confirmation(text):
+    return text.strip().split(maxsplit=1)[:1]==[CONFIRM_PREFIX]
+
+
+def resolve_offer(world,state,text,*,scope):
+    from app.schemas import GameTurnRequest
+    parts=text.strip().split()
+    if len(parts)!=2 or parts[0]!=CONFIRM_PREFIX:
+        return None
+    token=parts[1]
+    item=_OFFERS.get(token)
+    if item is None or item[0]!=scope or item[1]!=_snapshot(world,state):
+        return None
+    request=GameTurnRequest(world=world,world_state=state,player_action=item[2])
+    option=confirmed_proposal(request,state,item[3].command)
+    if option!=item[3]:
+        return None
+    if _OFFERS.pop(token,None)!=item:
+        return None
+    return option.command
