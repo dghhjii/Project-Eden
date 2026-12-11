@@ -211,3 +211,13 @@ test("JSE clarification is an explicit read-only preview without a confirmation 
   assert.throws(()=>parseRecipeTurnMetadata({recipe_usage:{pending_calls:0,semantic_read_only:"true"}},4));
   assert.throws(()=>parseRecipeTurnMetadata({recipe_proposal:recipeOffer,recipe_usage:{pending_calls:1,semantic_read_only:true}},4));
 });
+
+
+test("JSE literary aside is transient presentation only and ignored for previews", () => {
+  assert.deepEqual(parseRecipeTurnMetadata({literary_text:"文学描写"},4),
+    {recipeOffer:null,recipePreview:false,recipePendingCalls:0,literaryText:"文学描写"});
+  for (const literary_text of [null,123," ","a".repeat(181),"bad\ntext"]) {
+    assert.equal(parseRecipeTurnMetadata({literary_text},4).literaryText,undefined);
+  }
+  assert.equal(parseRecipeTurnMetadata({literary_text:"不应显示",recipe_usage:{pending_calls:0,semantic_read_only:true}},4).literaryText,undefined);
+});
