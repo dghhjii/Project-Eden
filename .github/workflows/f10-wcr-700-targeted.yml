@@ -16,7 +16,7 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install -r apps/api/requirements.txt
-      - name: Offline WCR-04 and WCR-05 consolidated verification
+      - name: Offline WCR-04 and WCR-05 consolidated verification (context-specific accounting)
         working-directory: apps/api
         env:
           LLM_API_KEY: ""
