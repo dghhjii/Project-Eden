@@ -1,4 +1,4 @@
-name: JSE01-03 targeted offline
+name: JSE01-04 targeted offline
 on:
   push:
     branches: [jse/independent-semantic-engine-20261211]
@@ -23,5 +23,5 @@ jobs:
           LLM_API_KEY: ''
           JEV_API_KEY: ''
         run: |
-          python -m py_compile app/services/jse_semantics.py app/services/decision_router.py app/services/structured_actions.py app/services/urc_selection.py app/services/urc_institution.py
+          python -m py_compile app/services/jse_semantics.py app/services/decision_router.py app/services/structured_actions.py app/services/urc_selection.py app/services/urc_institution.py app/services/turn_coordinator.py app/main.py
           python -m pytest -q tests/test_jse01_02.py tests/test_urc01.py tests/test_urc02.py tests/test_urc03.py
