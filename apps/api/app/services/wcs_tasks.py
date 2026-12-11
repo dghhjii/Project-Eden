@@ -92,6 +92,8 @@ class Task(BaseModel):
             raise ValueError("missing WCS request")
         if self.request is not None and _digest(self.request)!=self.digest:
             raise ValueError("WCS request digest mismatch")
+        if any(sum(c.stage==stage for c in self.charges)>MAX_ATTEMPTS_PER_STAGE for stage in range(1,8)):
+            raise ValueError("WCS stage attempt capacity")
         if any(c.source=="reserved" for c in self.charges[:-1]):
             raise ValueError("unsettled historical reservation")
         if sum(c.charged for c in self.charges if c.source!="reserved")>LIMIT and self.status not in {"budget_stopped","discarded"}:
@@ -169,6 +171,7 @@ def _recover(db,t):
             if c.source=="reserved":
                 c.charged=c.reserved
                 c.source="conservative_reserve"
+                c.failure_code="interrupted"
         for i,s in enumerate(t.stages):
             if s=="running":
                 t.stages[i]="interrupted"
@@ -214,6 +217,9 @@ def resume(task_id):
                 bind_extraction(manifest,t.products["1"]["extraction"])
             except (ValueError,TypeError,KeyError):
                 raise TaskConflict("已保存来源绑定无法通过校验。") from None
+        existing=[_recover(db,_decode(r[0])) for r in db.execute("SELECT payload_json FROM wcs_tasks WHERE id<>?",(task_id,)).fetchall()]
+        if sum(row.status in {"queued","running","stage_ready","completed"} for row in existing)>=MAX_ACTIVE:
+            raise TaskConflict("待处理构筑任务过多。")
         generation=get_database_generation()
         t.owner=INSTANCE
         t.generation=generation
@@ -507,6 +513,7 @@ async def run_stage(task_id,generation,stage,*,_repair=False):
             c.source="reported_usage"
         _log(t,"settled",stage)
         if counts is None or c.charged>c.reserved or (counts and (counts[0]>c.input_ceiling or counts[1]>c.output_ceiling)) or spent+c.charged+audit_reserve>LIMIT:
+            c.failure_code=c.failure_code or ("missing_usage" if counts is None else "reservation_exceeded")
             t.status="budget_stopped"
             t.error="用量缺失或超出安全预留；保留成本记录并停止后续调用。"
         elif error:
