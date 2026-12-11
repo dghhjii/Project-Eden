@@ -1,3 +1,4 @@
+import asyncio
 import json
 import os
 from typing import Any
@@ -44,24 +45,27 @@ class OpenAICompatibleClient:
 
         request = prepare_completion(messages, max_tokens)
         path = self.chat_path if self.chat_path.startswith("/") else "/" + self.chat_path
-        async with httpx.AsyncClient(timeout=httpx.Timeout(self.timeout_seconds)) as client:
-            request_body: dict[str, Any] = {
-                "model": self.model,
-                "messages": request.messages,
-                "temperature": 0.65,
-            }
-            if request.max_tokens is not None:
-                request_body["max_tokens"] = request.max_tokens
-            response = await client.post(
-                self.base_url + path,
-                headers={
-                    "Authorization": "Bearer " + self.api_key,
-                    "Content-Type": "application/json",
-                },
-                json=request_body,
-            )
-            response.raise_for_status()
-            payload = response.json()
+        # httpx limits individual I/O phases. Bound the complete transport
+        # operation too, so a trickling response cannot extend the turn forever.
+        async with asyncio.timeout(self.timeout_seconds):
+            async with httpx.AsyncClient(timeout=httpx.Timeout(self.timeout_seconds)) as client:
+                request_body: dict[str, Any] = {
+                    "model": self.model,
+                    "messages": request.messages,
+                    "temperature": 0.65,
+                }
+                if request.max_tokens is not None:
+                    request_body["max_tokens"] = request.max_tokens
+                response = await client.post(
+                    self.base_url + path,
+                    headers={
+                        "Authorization": "Bearer " + self.api_key,
+                        "Content-Type": "application/json",
+                    },
+                    json=request_body,
+                )
+                response.raise_for_status()
+                payload = response.json()
 
         return parse_completion_response(payload, self.model)
 
