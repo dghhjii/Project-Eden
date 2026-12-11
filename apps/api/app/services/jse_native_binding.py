@@ -12,7 +12,8 @@ from app.services.jse_semantics import enabled, _integer
 from app.services.native_intent import _norm, UNSAFE, _panel
 
 _PREFIX = re.compile(r"^(?:我想|我要|我准备|我打算|我决定|请帮我|请)")
-_MOVE = ("前往", "去往", "移动到", "走到", "去")
+_MOVE = ("前往", "去往", "移动到", "走到")
+# Bare 去 can also introduce a normal action (去修炼); do not fence it.
 _NAME = r"[「“]([^」”\n\r]{1,80})[」”]"
 _NUM = r"([0-9]{1,9}|[零一二两三四五六七八九十]{1,3})"
 _TRADE = re.compile(
@@ -36,7 +37,7 @@ def reserved_input(action):
     if not enabled():
         return False
     body=_body(action)
-    return (body.startswith(_MOVE)
+    return (body.startswith(_MOVE) or body.startswith(("去「","去“"))
             or body.startswith(("以「","以“","邀请「","邀请“"))
             or (body.startswith(("在「","在“")) and any(x in body for x in ("召开会议","提名"))))
 
@@ -74,13 +75,19 @@ def resolve(world,state,action):
     if package and any(_norm(r.label) in {_norm(action),_norm(body)} for r in package.actions.values()):
         return None
     try:
-        if body.startswith(_MOVE):
-            from app.services.ui_actions import catalogue,local_turn
-            locations=catalogue(world,state,all_information=False)["locations"]
-            matches=[x for x in locations if any(body==p+x["name"] for p in _MOVE)]
-            if len(matches)!=1 or not matches[0].get("move"):
+        if body.startswith(_MOVE) or body.startswith(("去「","去“")):
+            from app.services.ui_actions import _player,_known_locations,_destinations,local_turn
+            actor=_player(world)
+            if actor is None:
                 return None
-            command=matches[0]["move"]
+            known=_known_locations(world,state,actor)
+            matches=[x for x in world.world_bible.locations if x.id in known and
+                     (any(body==p+x.name for p in _MOVE) or
+                      any(body==p+q+x.name+end for p in (*_MOVE,"去")
+                          for q,end in (("「","」"),("“","”"))))]
+            if len(matches)!=1 or matches[0].id not in _destinations(world,state,actor):
+                return None
+            command=f"界面行动 {state.turn_index} 移动 {matches[0].id}"
             local_turn(world,state,command)
             return command
         base=_panel(world,state)
