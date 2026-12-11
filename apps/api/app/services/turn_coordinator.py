@@ -44,6 +44,7 @@ from app.services.creative_pair_proposals import resolve_creative_pair
 from app.services.task_routing import RouteMode, classify_player_task
 from app.services.rule_engine import GradedActionRule, DirectedContestActionRule
 from app.services.structured_actions import semantic_intent_options
+from app.services.urc_institution import planning_request as institution_planning_request
 from app.services.routing_telemetry import record
 from app.services.usage_tracking import append_model_usage, append_runtime_usage
 
@@ -571,7 +572,8 @@ async def coordinate_turn(
         current_state = project_runtime_metadata_to_legacy_state(current_state, runtime)
         request.world_state = current_state
     elif ephemeral_semantic_route is not None and (
-            _explicit_graded_intent(request) or semantic_intent_options(request)
+            institution_planning_request(request)
+            or _explicit_graded_intent(request) or semantic_intent_options(request)
             or _explicit_recipe_request(request.player_action)):
         # Explicit opt-in graded actions and the admitted paraphrase pool only.
         # The exact local rule route does not require a provider, even when
@@ -604,9 +606,17 @@ async def coordinate_turn(
         record("initial_route", "direct_story")
         record("selected_route", "deepseek")
 
-    planning_only = route is not None and route.recipe_planning_only
+    institution_planning = route is not None and route.institution_planning_only
+    planning_only = route is not None and (route.recipe_planning_only or institution_planning)
     dynamic_execution = route is not None and route.dynamic_recipe is not None
-    if planning_only:
+    if institution_planning:
+        turn = StoryTurn(chapter="组织行动建议", narration="已检查当前可见的制度行动，尚未执行。",
+                         speaker_name=request.world.protagonist_name,
+                         speaker_role=request.world.protagonist_role,
+                         dialogue="请核对建议；需要你另行确认才会执行。", choices=[])
+        delta = StateDelta(time_advance_minutes=0)
+        model, cache = "local-fallback", CacheMetrics()
+    elif planning_only:
         turn = StoryTurn(chapter="组合方案", narration="已检查可用规则，尚未执行任何组合。",
                          speaker_name=request.world.protagonist_name,
                          speaker_role=request.world.protagonist_role,
@@ -1399,6 +1409,19 @@ async def coordinate_turn(
     for candidate in recovery_choices(request.world,next_state,stagnant=stagnant):
         choices=[c for c in choices if c.label!=candidate.label]
         choices.append(candidate)
+    if institution_planning:
+        from app.services.urc_institution import confirmed_proposal
+        suggestion=confirmed_proposal(request.model_copy(update={"world_state":current_state}),
+            next_state,route.institution_proposal)
+        if suggestion is not None:
+            # Display all terms but keep the existing exact explicit command as
+            # the next separate player choice. Never submit on their behalf.
+            turn=turn.model_copy(update={"narration":turn.narration+"\n\n建议："+suggestion.description})
+            choices=[c for c in choices if c.label!=suggestion.command]
+            choices.insert(0,Choice(id="urc-institution-"+suggestion.fingerprint[:20],
+                label=suggestion.command,intent="organization"))
+        else:
+            turn=turn.model_copy(update={"dialogue":"没有仍然有效的明确建议，未执行任何制度行动。"})
     if choices != turn.choices:
         turn = turn.model_copy(update={"choices": choices})
     final_route: RouteMode = (
