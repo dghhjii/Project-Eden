@@ -46,7 +46,7 @@ def prepare_completion(
     # Preserve exact message order/content for stable prompt prefix caching.
     return CompletionRequest(
         deepcopy(messages),
-        None if max_tokens is None else max(1, min(8192, int(max_tokens))),
+        None if max_tokens is None else max(1, min(24576, int(max_tokens))),
     )
 
 
@@ -67,6 +67,8 @@ def parse_completion_response(payload: object, configured_model: str) -> ModelRe
     choices = payload.get("choices")
     if not isinstance(choices, list) or not choices or not isinstance(choices[0], dict):
         raise invalid("Model gateway returned no choices")
+    if choices[0].get("finish_reason") == "length":
+        raise invalid("Model gateway truncated output at token limit")
     message = choices[0].get("message")
     if not isinstance(message, dict):
         raise invalid("Model gateway returned invalid message")

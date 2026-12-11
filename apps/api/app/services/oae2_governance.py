@@ -352,6 +352,28 @@ def _motion(world,state,actor,op,args):
     return m
 
 
+def admissible_motion(world,state,actor,op,args,*,journal=None,history_view=None):
+    """Shared pending/capacity/authority gate for proposals and actual settlement.
+
+    A read-only catalogue is at the current revision, while settlement is at the
+    next accepted revision. Do not reject a menu merely for a receipt already
+    settled in the current turn; the actual settlement still checks its slot.
+    """
+    from app.services.npl3_life import dead
+    if actor is None or dead(world,state,actor):
+        raise ValueError("governance motion requires living actor")
+    journal=records(state) if journal is None else journal
+    motions,ballots,closed=history(state) if history_view is None else history_view
+    fid=args[0]
+    if any(k not in closed and o.faction==fid for k,o in motions.items()) or len(motions)-len(closed)>=MAX_PENDING:
+        raise ValueError("governance already pending")
+    m=_motion(world,state,actor,op,args)
+    needed=sum(len(responders(o.motion)-set(ballots[k]))+1 for k,o in motions.items() if k not in closed)
+    if len(journal)+needed+len(responders(m))+2>MAX_RECEIPTS:
+        raise ValueError("governance receipt capacity")
+    return m
+
+
 def _refs(original):
     m=original.motion
     return [EntityRef(kind="faction",id=original.faction),
@@ -405,14 +427,9 @@ def settle(world,state,actor,command,*,scope,autonomous=False):
         if actor is None:
             raise ValueError("governance motion requires actor")
         fid=args[0]
-        m=_motion(world,state,actor,op,args)
+        m=admissible_motion(world,state,actor,op,args,journal=journal,history_view=(motions,ballots,closed))
         if autonomous and not _config(world,fid).autonomous:
             raise ValueError("autonomous motions disabled")
-        if any(k not in closed and o.faction==fid for k,o in motions.items()) or len(motions)-len(closed)>=MAX_PENDING:
-            raise ValueError("governance already pending")
-        needed=sum(len(responders(o.motion)-set(ballots[k]))+1 for k,o in motions.items() if k not in closed)
-        if len(journal)+needed+len(responders(m))+2>MAX_RECEIPTS:
-            raise ValueError("governance receipt capacity")
         r=Receipt(turn=state.turn_index,minute=now,faction=fid,actor=actor,kind="motion",motion=m,
             location=_location(world,state,actor))
         original=r

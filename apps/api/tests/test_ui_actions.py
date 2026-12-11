@@ -85,6 +85,16 @@ def test_external_governance_is_playable_without_management(offline,genre,root):
     motion=next(row for row in snapshot["organizations"] if "治理议案" in row["title"])
     assert any(row["label"]=="本人表决权重" for row in motion["rows"])
     assert not any(row["label"].startswith("表决 · ") for row in motion["rows"])
+    # The same pending motion must not leave other new-motion commands
+    # visible. Voting stays available; raw stale submission remains rejected.
+    pending=catalogue(world,after,institutions=True,focus="organization:guild")
+    commands={x["command"] for x in pending["actions"]}
+    assert not any(x.startswith(("组织治理 罢免 guild ","组织治理 交接 guild ","组织治理 任命 guild ")) for x in commands)
+    assert any(x.startswith("组织治理 表决 ") for x in commands)
+    denied=offline.post("/api/game/turn",json={"world":world.model_dump(mode="json"),
+        "world_state":after.model_dump(mode="json"),"player_action":"组织治理 罢免 guild worker",
+        "director_preference":"no_intervention"})
+    assert denied.status_code==409
 
 
 def test_paged_rules_preserve_shortcut_limit_and_exact_selection(offline):
@@ -180,3 +190,47 @@ def test_signable_rights_terms_use_current_reviewed_terms_and_real_signatures(of
     probe=signed.model_copy(update={"turn_index":signed.turn_index+1},deep=True)
     after,_=settle(world,probe,"hero",parse_command(withdrawal["command"]))
     assert current_entries(world,after)["equity"][1].holders==current_entries(world,state)["equity"][1].holders
+
+
+def test_f10_model_institution_suggestion_is_player_known_and_revalidated():
+    import json
+    from app.schemas import Choice,GameTurnRequest
+    from app.services.director_system_context import player_known_institution_actions,confirmed_suggestions
+    from app.services.prompt_builder import build_story_messages
+    from test_urs_integration import governance_world
+    world,state=governance_world()
+    before=state.model_dump(mode="json")
+    allowed="组织治理 罢免 guild worker"
+    forbidden="组织治理 罢免 guild mira"
+    rows=player_known_institution_actions(world,state)
+    assert allowed in {r["command"] for r in rows}
+    assert forbidden not in {r["command"] for r in rows}
+    messages=build_story_messages(GameTurnRequest(world=world,world_state=state,player_action="我希望更换董事，先给我方案"))
+    dynamic=json.loads(messages[2]["content"].split("\n",1)[1])
+    assert dynamic["local_institution_action_candidates"]==rows
+    assert "明确选择" in dynamic["local_institution_action_policy"]
+    requested=[Choice(id="native-proposal-1",label=allowed),Choice(id="native-proposal-2",label=forbidden),
+               Choice(id="native-proposal-3",label=allowed)]
+    assert [c.label for c in confirmed_suggestions(world,state,state,requested)]==[allowed]
+    assert confirmed_suggestions(world,state,state,[Choice(id="native-proposal-4",label="权益 同意 invented forged character:hero")])==[]
+    assert state.model_dump(mode="json")==before
+
+def test_f10_director_receives_actual_rights_terms_without_npc_utility():
+    from app.services.director_system_context import player_known_institution_actions,confirmed_suggestions
+    from app.schemas import Choice
+    from test_urs_rights import world_case,pool,ref
+    world=world_case()
+    hero,mira,guild=ref("character","hero"),ref("character","mira"),ref("faction","guild")
+    world.world_bible.entities=[pool("equity",guild,[(hero,40),(mira,60)],["ownership"],transfer_rule="consent",
+        terms={"grant":{"operation":"grant","source":hero.model_dump(mode="json"),"recipient":mira.model_dump(mode="json"),"units":5,"npc_values":{"mira":100}}})]
+    state=create_initial_world_state(world)
+    before=state.model_dump(mode="json")
+    command="权益 同意 equity grant character:hero"
+    item=next(r for r in player_known_institution_actions(world,state) if r["command"]==command)
+    term=item["rights_term"]
+    assert term["operation"]=="授予" and term["units"]==5 and term["cash"]==0
+    assert term["source"]==world.protagonist_name
+    assert term["recipient"]==next(c.name for c in world.world_bible.characters if c.id=="mira")
+    assert "npc_values" not in str(item)
+    assert [c.label for c in confirmed_suggestions(world,state,state,[Choice(id="native-proposal-1",label=command)])]==[command]
+    assert state.model_dump(mode="json")==before

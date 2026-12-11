@@ -36,6 +36,13 @@ def fake(tmp_path,monkeypatch):
                 7:{"player_id":"hero","location_id":"hall","speaker_id":"mentor","present_ids":["hero","mentor"],"narration":"林远抵达山门议事厅。","dialogue":"周长老请你选择修行方向。","choices":[{"id":"train","label":"练功"},{"id":"work","label":"领取任务"},{"id":"ask","label":"询问规章"}]}}
             if stage in products:
                 body=products[stage]
+            if stage==4 and options.get("organization"):
+                from app.services.oae_organization import CONFIG
+                body["mechanics"]={CONFIG:{"organizations":{"sect":{
+                    "offices":{"manager":{"title":"管理者","rank":60,"actions":["internal_reform"]}},
+                    "assignments":{"hero":"manager","mentor":"manager"}}}}}
+            if stage==5 and options.get("organization"):
+                body["characters"][1]["faction_ids"]=["sect"]
             if stage==4 and options.get("evolution"):
                 from app.services import ame_market as ame
                 from test_ame_market import definition
@@ -78,6 +85,8 @@ def test_stage_one_real_persisted_task_and_repeated_start(fake):
     assert t["budget"]["charged_usd"]==0.0014
     assert t["budget"]["reserved_usd"]==0
     assert len(calls)==7
+    assert [limit for _,limit in calls]==list(wcs.STAGE_OUTPUT_TOKENS)
+    assert [c["output_ceiling"] for c in t["budget"]["charges"]]==list(wcs.STAGE_OUTPUT_TOKENS)
     from app.services.ame_market import CONFIG as AME
     from app.services.oae2_lifecycle import CONFIG as LIFE
     contracts=json.loads(calls[3][0][1]["content"])["review_candidate_contracts"]
@@ -369,3 +378,122 @@ def test_uwe_construction_candidate_is_detached_and_requires_real_review(fake,in
     assert pool(w,out).last.household_used==10
     assert pool(w,out).last.harvest==30
     assert len(calls)==7
+
+def test_f10_intent_prompt_explicitly_distinguishes_no_source_from_player_intent():
+    from app.schemas import WorldCompileRequest
+    messages,manifest=wcs._intent_messages(WorldCompileRequest(prompt="玩家是县令，从县衙开始"))
+    body=json.loads(messages[-1]["content"])
+    assert not manifest.units
+    assert body["source_input"]["units"]==[]
+    assert body["schema"]["properties"]["extraction"]["properties"]["schema_version"]["const"]==1
+    assert body["example"]["extraction"]=={"schema_version":1,"reports":[]}
+    assert "不是原文证据" in messages[0]["content"]
+    assert "不得输出额外字段" in messages[0]["content"]
+
+
+def test_f10_truncated_completion_keeps_reported_usage_without_accepting_product(fake,monkeypatch):
+    from app.services.completion_port import CompletionResponseError,parse_completion_response
+    client,calls,_=fake
+    with pytest.raises(CompletionResponseError) as caught:
+        parse_completion_response({"choices":[{"finish_reason":"length","message":{"content":"partial"}}],
+            "usage":{"prompt_tokens":80,"completion_tokens":8192}},"synthetic-wcs")
+    assert caught.value.usage["completion_tokens"]==8192
+    class Port:
+        configured=True
+        model="synthetic-wcs"
+        async def complete(self,messages,*,max_tokens):
+            assert max_tokens==8192
+            raise CompletionResponseError("truncated",model=self.model,usage={"prompt_tokens":80,"completion_tokens":8192})
+    monkeypatch.setattr(wcs,"OpenAICompatibleClient",Port)
+    result=start(client)
+    charge=result["budget"]["charges"][0]
+    assert result["status"]=="failed"
+    assert result["stages"][0]["product"] is None
+    assert charge["source"]=="reported_usage" and charge["output_tokens"]==8192
+    assert charge["output_ceiling"]==8192
+    assert result["budget"]["reserved_usd"]==0
+    assert result["budget"]["charged_usd"]>0
+
+
+def test_f10_audit_sees_legacy_entity_collision_and_corrected_candidate():
+    from app.services.wcs_pipeline import institution_candidate_issues
+    products={"3":{"locations":[{"id":"port","name":"港口","description":"测试"}]},
+              "4":{"factions":[{"id":"guild","name":"商会","goal":"经营"}],
+                   "entities":[{"ref":{"kind":"faction","id":"guild"},"name":"重复商会"}]},
+              "5":{"characters":[{"id":"hero","name":"玩家","role":"成员"}]}}
+    assert any("legacy kind" in issue for issue in institution_candidate_issues(products))
+    products["4"]["entities"]=[]
+    assert not institution_candidate_issues(products)
+
+
+def test_f10_review_rejects_invalid_selected_mechanics_without_silent_disable(fake):
+    client,calls,_=fake
+    t=start(client)
+    draft=client.post("/api/worlds/construction/"+t["task_id"]+"/review",json={}).json()
+    did=draft["draft_id"]
+    revision=draft["revision"]["revision_id"]
+    world=draft["world"]
+    world["world_bible"]["mechanics"]["not_a_rule_field"]=True
+    response=client.post("/api/worlds/review/"+did+"/edit",json={"expected_revision_id":revision,"world":world})
+    assert response.status_code==409
+    # Candidate remains detached; no save is created and no mutation accepted.
+    with get_connection() as db:
+        assert db.execute("SELECT COUNT(*) FROM game_sessions").fetchone()[0]==0
+    assert client.post("/api/worlds/construction/"+t["task_id"]+"/review",json={}).json()["revision"]["revision_id"]==revision
+
+def test_f10_candidate_diagnostics_identify_invalid_rule_keys():
+    from app.services.wcs_pipeline import institution_candidate_issues
+    products={"3":{"locations":[{"id":"room","name":"房间","description":"测试"}]},
+              "4":{"mechanics":{"version":1,"unknown_extra":True}},
+              "5":{"characters":[{"id":"hero","name":"玩家"}]}}
+    assert any("unknown_extra" in issue and "extra_forbidden" in issue for issue in institution_candidate_issues(products))
+    products["4"]["mechanics"]={"version":1,"attributes":{"energy":{"label":"精力","kind":"integer","default":50,"minimum":0,"maximum":100}},"actions":{"practice":{"label":"练习","minutes":15,"costs":[{"role":"actor","attribute":"energy","op":"add","value":-1}]}}}
+    assert not institution_candidate_issues(products)
+
+def test_f10_wcs_membership_candidates_complete_explicit_review_without_automatic_grant(fake):
+    from app.services.oae_organization import CONFIG
+    client,calls,options=fake
+    options["organization"]=True
+    # A fresh task identity prevents a pending workspace draft from another
+    # isolated SQLite fixture being reused by this test.
+    task=start(client,req(id="f10"+("9"*29)))
+    assert task["status"]=="completed"
+    assert CONFIG in task["stages"][3]["product"]["mechanics"]
+    draft=client.post("/api/worlds/construction/"+task["task_id"]+"/review",json={}).json()
+    proposals=draft["candidates"]["wcs_proposals"]
+    assert not proposals["local_candidate_issues"]
+    assert all(not c["faction_ids"] for c in draft["world"]["world_bible"]["characters"])
+    world=draft["world"]
+    world["world_bible"]["mechanics"].update(proposals["mechanics"])
+    path="/api/worlds/review/"+draft["draft_id"]
+    revision=draft["revision"]["revision_id"]
+    payload={"world":world,"expected_revision_id":revision}
+    assert client.post(path+"/edit",json=payload).status_code==409
+    accepted={(e["source_id"],e["target_id"]) for e in proposals["relationships"]
+        if e["source_kind"]=="character" and e["target_kind"]=="faction"
+        and e["status"]=="pending_review" and e["relation_type"]=="成员"}
+    assert accepted=={("hero","sect"),("mentor","sect")}
+    for c in world["world_bible"]["characters"]:
+        c["faction_ids"]=[fid for cid,fid in sorted(accepted) if cid==c["id"]]
+    edited=client.post(path+"/edit",json=payload)
+    assert edited.status_code==200,edited.text
+    assert CONFIG in edited.json()["world"]["world_bible"]["mechanics"]
+    result=client.post(path+"/confirm",json={"expected_revision_id":edited.json()["revision"]["revision_id"],"confirmed":True})
+    assert result.status_code==200,result.text
+    assert set(result.json()["world_state"]["faction_states"][0]["member_character_ids"])=={"hero","mentor"}
+    assert len(calls)==7
+
+def test_f10_opening_rule_probe_reuses_real_action_gate():
+    from app.services.wcs_pipeline import prospective_rule_preview
+    products={"3":{"locations":[{"id":"room","name":"房间","description":"测试"}]},
+        "4":{"mechanics":{"version":1,"attributes":{"energy":{"kind":"integer","label":"精力","default":50,"minimum":0,"maximum":100}},
+            "actions":{"blocked":{"label":"耗尽精力","minutes":15,"conditions":[{"role":"actor","attribute":"energy","op":"gte","value":99}],
+                "costs":[{"role":"actor","attribute":"energy","op":"add","value":-1}]}}}},
+        "5":{"characters":[{"id":"hero","name":"玩家"}]}}
+    before=json.dumps(products,ensure_ascii=False,sort_keys=True)
+    assert prospective_rule_preview(products)["status"]=="no_initial_action"
+    assert json.dumps(products,ensure_ascii=False,sort_keys=True)==before
+    products["4"]["mechanics"]["actions"]["work"]={"label":"处理文书","minutes":15,
+        "costs":[{"role":"actor","attribute":"energy","op":"add","value":-1}]}
+    got=prospective_rule_preview(products)
+    assert got=={"status":"available","count":1,"ids":["work"]}

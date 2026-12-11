@@ -87,7 +87,7 @@ def test_adapter_and_mock_share_response_contract(monkeypatch, payload, valid):
     calls = []
     class FakeHTTP:
         def __init__(self, timeout):
-            assert timeout.read == 60.0
+            assert timeout.read == 240.0
         async def __aenter__(self):
             return self
         async def __aexit__(self, *args):
@@ -123,8 +123,8 @@ def test_adapter_and_mock_share_response_contract(monkeypatch, payload, valid):
     assert url == "https://fixture.invalid/v1/custom/completions"
     assert headers["Authorization"] == "Bearer fixture-only"
     assert body == {"model": "explicit-configured-model", "messages": MESSAGES,
-                    "temperature": 0.65, "max_tokens": 8192}
-    assert mock.calls[0].messages == MESSAGES and mock.calls[0].max_tokens == 8192
+                    "temperature": 0.65, "max_tokens": 9999}
+    assert mock.calls[0].messages == MESSAGES and mock.calls[0].max_tokens == 9999
 
 
 def test_deterministic_mock_and_stable_story_prefix():
@@ -359,3 +359,48 @@ def test_real_sql_rollback_then_same_request_retry(monkeypatch, case):
     assert client.post(url, json=request).status_code == 409
     assert_trace(traces[2], "saved", "aborted", 0)
     assert len(mock.calls) == 2
+
+
+def test_f10_expanded_completion_transport_ceiling_and_timeout(monkeypatch):
+    from app.services.completion_port import prepare_completion
+    from app.services.llm_client import primary_timeout_seconds
+    assert prepare_completion(MESSAGES,24576).max_tokens==24576
+    assert prepare_completion(MESSAGES,99999).max_tokens==24576
+    assert prepare_completion(MESSAGES,8192).max_tokens==8192
+    for raw,expected in (("60",60),("240",240),("600",600),("0",240),("bad",240)):
+        monkeypatch.setenv("LLM_TIMEOUT_SECONDS",raw)
+        assert primary_timeout_seconds()==expected
+
+
+def test_f10_fallback_is_grounded_in_current_world_without_inventing_plot():
+    from app.services.story_director import build_fallback_turn
+    world,state=fixture()
+    world.title="合成校园世界"
+    for action in ("询问详情","观察附近","帮助他","前往会议室"):
+        turn=build_fallback_turn(GameTurnRequest(world=world,world_state=state,player_action=action))
+        assert turn.chapter==world.title
+        assert turn.speaker_name==world.protagonist_name
+        assert turn.scene.background_location_id==state.current_location_id
+        assert "未能生成" in turn.narration
+        assert "档案馆苏醒" not in turn.chapter
+        assert "莉雅" not in turn.narration+turn.dialogue
+        assert len(turn.choices)==3
+
+
+@pytest.mark.parametrize("flat", [False, True])
+def test_f10_unknown_cosmetic_mood_preserves_story_and_rule_proposal(flat):
+    world, state = fixture()
+    request = GameTurnRequest(world=world, world_state=state, player_action="练习")
+    payload = json.loads(story_payload(flat=flat))
+    turn_payload = payload if flat else payload["turn"]
+    turn_payload["scene"]["mood"] = "unsupported-cosmetic-mood"
+    bad_delta = json.loads(json.dumps(payload))
+    bad_delta["state_delta"]["time_advance_minutes"] = -1
+    mock = MockDeepSeekClient([envelope(json.dumps(payload)), envelope(json.dumps(bad_delta))])
+    turn, delta, model, metrics = run(direct_story_turn(request, completion_client=mock))
+    assert model == "mock-deepseek"
+    assert turn.narration == "练习已经完成。"
+    assert turn.scene.mood == "mystery"
+    assert delta.rule_actions[0].action_id == "practice"
+    assert metrics.attempt.usage == USAGE
+    assert run(direct_story_turn(request, completion_client=mock))[2] == "local-fallback"

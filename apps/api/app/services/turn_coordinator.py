@@ -1236,7 +1236,10 @@ async def coordinate_turn(
     # Present only actually claimable, player-scoped configured choices.
     # Never expose private goal/pattern IDs or replace ordinary player choices.
     opportunity_entities = definitions(request.world)
-    choices = [choice for choice in turn.choices if not choice.label.strip().startswith("权益 ")]
+    from app.services.director_system_context import INSTITUTION_PREFIXES,PROPOSAL_PREFIX,confirmed_suggestions
+    native_suggestions=confirmed_suggestions(request.world,current_state,next_state,turn.choices)
+    choices = [choice for choice in turn.choices if not choice.label.strip().startswith(INSTITUTION_PREFIXES)
+               and not choice.id.startswith(PROPOSAL_PREFIX)]
     from app.services.urs_transactions import player_choices as rights_choices
     choices.extend(rights_choices(request.world,next_state))
     if opportunity_entities:
@@ -1296,6 +1299,12 @@ async def coordinate_turn(
             choices.insert(0,Choice(id="npl3-auto-continue",label="机制 "+automation_key+" 使用",intent="continue"))
         except (ValueError,TypeError,KeyError,StopIteration):
             pass
+    for suggestion in native_suggestions:
+        # Preserve the validated suggestion's identity even when the ordinary
+        # rights menu already contains this identical command. Deduplicate the
+        # command, not the evidence that the model selected it.
+        choices=[c for c in choices if c.label!=suggestion.label]
+        choices.append(suggestion)
     if choices != turn.choices:
         turn = turn.model_copy(update={"choices": choices})
     final_route: RouteMode = (

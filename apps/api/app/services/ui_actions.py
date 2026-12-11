@@ -181,7 +181,7 @@ def catalogue(world,state,*,all_information=False,include_opportunities=False,in
             return
         remaining-=1
         try:
-            gov._motion(world,state,actor,op,args)
+            gov.admissible_motion(world,state,actor,op,args)
         except (ValueError,TypeError,KeyError,AttributeError,StopIteration):
             return
         add("治理与表决",label,command)
@@ -241,7 +241,7 @@ def catalogue(world,state,*,all_information=False,include_opportunities=False,in
                 op="恢复" if view["paused"] else "暂停"
                 if policy.governance and policy.governance.operating_decisions:
                     try:
-                        gov._motion(world,state,actor,"resume" if view["paused"] else "pause",(fid,))
+                        gov.admissible_motion(world,state,actor,"resume" if view["paused"] else "pause",(fid,))
                     except (ValueError,TypeError,KeyError,AttributeError,StopIteration):
                         pass
                     else:

@@ -1149,13 +1149,19 @@ def test_jev_evaluates_directional_npc_relationship_from_shared_interaction(monk
             assert relation_key == "npc_rel_mira_worker"
             assert payload["entities"]["npc:mira"]["relationship_states"] == []
             assert "信任 0" in questions[relation_key]["instructions"]
+            assert len(questions[relation_key]["criteria"]) == 10
+            # Real JEV returns all probabilities, not just its selected option.
+            probabilities = {key: 0.08 for key in questions[relation_key]["criteria"]}
+            probabilities["trust_increase"] = 0.01
+            probabilities["unrequested_option"] = 1.0
             return JevResult(
                 answers={
                     "faction_guild": {
                         "type": "choice", "choice": "maintain_status_quo", "confidence": 0.9
                     },
                     relation_key: {
-                        "type": "choice", "choice": "trust_increase", "confidence": 0.94
+                        "type": "choice", "choice": "trust_increase", "confidence": 0.94,
+                        "probabilities": probabilities
                     },
                 },
                 model="typesafe/jev",
@@ -1178,6 +1184,12 @@ def test_jev_evaluates_directional_npc_relationship_from_shared_interaction(monk
         if item.decision_type == "npc_relationship"
     )
     assert decision.selected_option == "trust_increase"
+    assert decision.confidence == 0.94
+    assert len(decision.probabilities) == 8
+    assert decision.probabilities["trust_increase"] == 0.01
+    assert "unrequested_option" not in decision.probabilities
+    assert all(value in (0.01, 0.08) for value in decision.probabilities.values())
+    assert WorldState.model_validate(result.model_dump(mode="json")) == result
     usage = next(item for item in result.model_usage if item.task_type == "social_simulation")
     assert usage.provider == "jev"
     assert usage.model == "typesafe/jev"

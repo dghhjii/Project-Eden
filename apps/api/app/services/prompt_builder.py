@@ -413,6 +413,27 @@ def build_story_messages(request: GameTurnRequest) -> list[dict[str, str]]:
             "行动事件只让参与者和真实同地点目击者知情。没有合理计划或行动时返回空数组，不得为展示系统而强行安排 NPC。"
         ),
     }
+    from app.services.director_system_context import player_known_system_facts,player_known_institution_actions
+    native_actions=player_known_institution_actions(request.world,state)
+    if native_actions:
+        dynamic_state["local_institution_action_candidates"]=native_actions
+        dynamic_state["local_institution_action_policy"]=(
+            "这些是本地服务器依据当前玩家权限列出的待确认操作，不是已执行结果。"
+            "若玩家用自然语言询问或希望开展组织、治理、权益操作，可在 turn.choices 中建议最符合意图的候选。"
+            "格式为 id:native-proposal-1，label 必须逐字复制候选 command，intent:organization。"
+            "权益候选的 rights_term 指明操作、权利人、接收方、份数、现金和是否撤回；按这些已核验条款匹配意图，不根据内部ID猜测。"
+            "不得自行拼装命令、选择未知对象或假称已罢免、已转账、已表决。只有玩家下回合明确选择并通过本地审核才可能结算。其他权利人的独立签署不等于玩家已同意。"
+            "最多建议三项，不得以 StateDelta 或自由叙事代替玩家确认。"
+        )
+    system_facts=player_known_system_facts(request.world,state)
+    if system_facts is not None:
+        dynamic_state["player_known_local_system_facts"]=system_facts
+        dynamic_state["local_system_facts_policy"]=(
+            "这些是当前已接受存档的只读事实，限玩家本人可知或获授权查询；不是新的行动、事件、权限或其他NPC的知识。"
+            "组织制度、经营、权益、资产、生命、技术及经济演化由本地系统结算。不要根据叙事自行修改账户、持股、人口、债务、技术或机制状态。"
+            "仅可依据已有合法规则提出候选；未经本地接受，不得描述为成功。缺失、截断或不可用的信息不代表数值为零。"
+            "NPC必须基于自己的已知事件，不得自动知道玩家的私人账目。"
+        )
     if any(e.components[CONFIG].schema_version in {3, 4} for e in definitions(request.world)):
         dynamic_state["shared_opportunity_results"] = recent_shared_claim_context(
             shared_claims, {e.id for e in recent_events})

@@ -1,0 +1,42 @@
+name: F10 short real-provider diagnostic
+on:
+  push:
+    branches: ["f10/real-provider-acceptance-20261210"]
+    paths: [".github/workflows/f10-short-diagnostic.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: eden-f10-short-diagnostic
+  cancel-in-progress: false
+jobs:
+  diagnostic:
+    if: github.ref == 'refs/heads/f10/real-provider-acceptance-20261210'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: apps/api/requirements.txt
+      - run: pip install -r apps/api/requirements.txt
+      - name: Syntax preflight
+        working-directory: apps/api
+        run: python -m py_compile scripts/f10_enterprise_300.py scripts/f10_real_player.py
+      - name: Real story and JEV, 30 accepted turns, reviewed composite
+        working-directory: apps/api
+        env:
+          LLM_API_KEY: ${{ secrets.EDEN_TEST_API_KEY }}
+          EDEN_F10_REPORT: ${{ github.workspace }}/f10-short-diagnostic.json
+          EDEN_F10_SHORT_DIAGNOSTIC: "1"
+        run: python scripts/f10_enterprise_300.py
+      - name: Sanitized diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: f10-short-diagnostic
+          path: f10-short-diagnostic.json
+          retention-days: 7
+          if-no-files-found: warn
