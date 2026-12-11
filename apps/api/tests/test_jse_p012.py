@@ -123,3 +123,46 @@ def test_p2_exact_duration_native_preflight(reviewed,monkeypatch):
     assert resolve_exact_reviewed_duration(reviewed.world,reviewed.world_state,"研习技艺5分钟")=="研习技艺"
     assert resolve_exact_reviewed_duration(reviewed.world,reviewed.world_state,"研习技艺6分钟") is None
     assert resolve_exact_reviewed_duration(reviewed.world,reviewed.world_state,"我不想研习技艺5分钟") is None
+
+
+def test_p1_review_choice_reaches_actual_http_revision_and_native_market(fake,monkeypatch):
+    from test_wcs_tasks import start
+    from test_urc02 import ports
+    from app.services import wcs_tasks as wcs,ame_market
+    from app.repositories.sessions import get_session
+    # Explicit independent runtime with a synthetic provider. Only the
+    # confidence of the existing market candidate changes.
+    monkeypatch.setenv("EDEN_RUNTIME_MODE","jev")
+    client,_,_=ports(fake,monkeypatch)
+    original=wcs.JevClient
+    class Medium(original):
+        async def evaluate(self,state,questions):
+            result=await super().evaluate(state,questions)
+            for key,q in questions.items():
+                if "市场周期结算频率" in q["instructions"] and "hour" in q["criteria"]:
+                    result.answers[key]={"type":"choice","choice":"hour","confidence":.72}
+            return result
+    monkeypatch.setattr(wcs,"JevClient",Medium)
+    t=start(client)
+    assert t["status"]=="completed",t["error"]
+    draft=client.post("/api/worlds/construction/"+t["task_id"]+"/review",json={}).json()
+    proposal=draft["candidates"]["wcs_proposals"]
+    assert not proposal["urc_template_selections"]
+    alt=next(a for a in proposal["urc_review_alternatives"] if a["template_id"]=="market.cadence")
+    assert alt["option_id"]=="hour" and alt["confidence"]==.72
+    assert not draft["world"]["world_bible"]["entities"]
+    world=deepcopy(draft["world"])
+    world["world_bible"]["mechanics"]={**proposal["mechanics"],**alt["mechanics"]}
+    entities={(e["ref"]["kind"],e["ref"]["id"]):e for e in [*proposal["entities"],*alt["entities"]]}
+    world["world_bible"]["entities"]=list(entities.values())
+    world["initial_accounts"]=proposal["initial_accounts"]
+    for c in world["world_bible"]["characters"]:
+        c["faction_ids"]=["faction_sect"]
+    url="/api/worlds/review/"+draft["draft_id"]
+    edit=client.post(url+"/edit",json={"world":world,"expected_revision_id":draft["revision"]["revision_id"]})
+    assert edit.status_code==200,edit.text
+    confirm=client.post(url+"/confirm",json={"expected_revision_id":edit.json()["revision"]["revision_id"],"confirmed":True})
+    assert confirm.status_code==200,confirm.text
+    saved=get_session(confirm.json()["session_id"])
+    _,spec,_,_=ame_market.configurations(saved["world"])["market_port"]
+    assert spec.period_minutes==60
