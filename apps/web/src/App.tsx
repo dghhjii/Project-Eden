@@ -58,6 +58,7 @@ export default function App() {
   const reviewBusyRef = useRef(false);
   const [reviewBusy, setReviewBusy] = useState(false);
   const [turn, setTurn] = useState<StoryTurn | null>(null);
+  const [literary,setLiterary]=useState<{turn:StoryTurn;text:string}|null>(null);
   const [worldState, setWorldState] = useState<WorldState | null>(null);
   const [sourceIndex, setSourceIndex] = useState<SourceIndexSummary | null>(null);
   const [history, setHistory] = useState<string[]>([]);
@@ -451,6 +452,7 @@ export default function App() {
       if (rewindHistory!==null){setHistory(rewindHistory);setDialogueHistory([]);}
       else {setHistory((current) => [...current, action].slice(-6));if(!sessionId)setDialogueHistory(old=>[...old,{turn_index:receivedState?.turn_index??(worldState?.turn_index??0)+1,action,turn:nextTurn}].slice(-50));}
       setTurn(nextTurn);
+      setLiterary(metadata.literaryText ? {turn:nextTurn,text:metadata.literaryText} : null);
       setPlayerInput("");
       setError("");
       if (sessionId) void refreshSavedSessions();
@@ -631,6 +633,7 @@ export default function App() {
         worldState={worldState}
         sourceIndex={sourceIndex}
         turn={turn}
+        literaryText={literary?.turn===turn ? literary.text : undefined}
         dialogueHistory={dialogueHistory}
         waitSequence={waitSequence} waitNotice={waitNotice} onStartSequence={startSequence} onStartRuleSequence={startRuleSequence} onStopSequence={()=>stopSequence()}
         saveTitle={savedSessions.find(s=>s.session_id===sessionId)?.title??world.title}
@@ -1687,6 +1690,7 @@ interface GameViewProps {
   worldState: WorldState | null;
   sourceIndex: SourceIndexSummary | null;
   turn: StoryTurn;
+  literaryText?: string;
   dialogueHistory:DialogueHistoryEntry[];
   waitSequence:SequencePlan|null;waitNotice:string;onStartSequence:(minutes:number,count:number)=>void;onStartRuleSequence:(option:StructuredActionOption,count:number)=>void;onStopSequence:()=>void;
   saveTitle:string;
@@ -1874,6 +1878,7 @@ function GameView(props: GameViewProps) {
             <div className="ui-story-buttons"><button type="button" onClick={()=>selectTab("map")}>移动</button><button type="button" onClick={()=>selectTab("actions")}>行动与等待</button><button type="button" onClick={()=>{setTab("history");setPanelOpen(true)}}>查看对白历史</button><button type="button" onClick={()=>{setTab("interactions");setPanelOpen(true)}}>在场人物（{present.length}）</button></div>
             <div className="narration-label"><span /> 旁白</div>
             <p className="narration-text"><RevealText text={props.turn.narration} speed={props.preferences.textSpeed}/></p>
+            {props.literaryText && <p className="narration-text"><small>文学润色（非结算事实）</small> <RevealText text={props.literaryText} speed={props.preferences.textSpeed}/></p>}
             <div className="speaker-line"><strong>{props.turn.speaker_name}</strong><span>{props.turn.speaker_role}</span></div>
             <p className="character-dialogue"><RevealText text={props.turn.dialogue} speed={props.preferences.textSpeed}/></p>
           </div>
