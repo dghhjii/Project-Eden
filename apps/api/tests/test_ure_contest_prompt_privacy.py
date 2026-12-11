@@ -26,7 +26,7 @@ from test_world_review_lifecycle import confirm, ok
 
 SECRET = "SYNTHETIC_U05_ARCHIVED_TELEMETRY_SECRET_82C1"
 PUBLIC_EVENT = "双方在港口确认下一次会面安排。"
-CONTINUE = "我想整理观察记录"
+CONTINUE = "我想讨论观察记录"
 PRIVATE_KEYS = (
     "contest_audit_json", "contest_audit_action_id", "contest_audit_commitment",
     "contest_audits", "replay_inputs", "original_state", "before_attributes",
@@ -65,7 +65,8 @@ class CapturingJev:
         self.calls.append((deepcopy(state), deepcopy(questions), batch))
         if self.route:
             assert set(questions) == {"route"}
-            answers = {"route": {"type": "choice", "choice": "none", "confidence": 1.0}}
+            assert "story" in questions["route"]["criteria"]
+            answers = {"route": {"type": "choice", "choice": "story", "confidence": 1.0}}
         else:
             assert "npc_rival" in questions
             answers = {"npc_rival": {"type": "choice", "choice": "continue_routine",
@@ -144,8 +145,8 @@ def test_actual_post_contest_provider_prompts_and_logs_exclude_private_evidence(
     assert event["summary"].endswith("【URE Contest-v2；对抗仍在进行；minutes=2】")
     assert_private_absent(caplog.text, audit)
 
-    # Continue with a genuinely routed ordinary narrative request. JEV
-    # routing declines mapping; primary emits a lawful important public event
+    # Continue with a genuinely routed ordinary conversation. JEV selects
+    # the explicit bounded story lane; primary proposes a lawful public event
     # so the actual F6 social consumer builds a second JEV batch.
     router = CapturingJev(route=True)
     social = CapturingJev(route=False)
@@ -183,10 +184,11 @@ def test_actual_post_contest_provider_prompts_and_logs_exclude_private_evidence(
     assert_private_absent(json.dumps(route_wire.questions, ensure_ascii=False), audit)
 
     messages, kwargs = primary.calls[0]
-    assert len(messages) == 5
+    assert len(messages) == 6
+    assert "普通对话或商量" in messages[-2]["content"]
     world = json.loads(messages[1]["content"].split("\n", 1)[1])
     dynamic = json.loads(messages[2]["content"].split("\n", 1)[1])
-    user = json.loads(messages[4]["content"])
+    user = json.loads(messages[-1]["content"])
     assert world["id"] == initial["world"]["id"]
     assert dynamic["turn_index"] == 2
     assert dynamic["world_time"] == stage["world_time"]

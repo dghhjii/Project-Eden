@@ -1,5 +1,10 @@
 # Project Eden — ACTIVE_WORK
 
+## 2026-12-11 — P6/P7 candidate
+
+- V4 48813136977: 817/1000 semantic, 5686 offline passed / 11 failed / 3 skipped, Web/Windows passed, 60/60 commits but 40 fallbacks and 0/5 real runtime acceptance. All five cross-system evidence sets present. Artifact shows no story_port on fallback turns; prior shape diagnostic mislabeled clarification.
+- P6/P7: legacy eligibility seam and strict revalidation, separate validated conversation/presentation and stop routes, compact story response, bounded narrative-only proposal projection, fix live diagnostics. Preserve privacy assertions and exact authority. Targeted offline checks then five ×12 live flows; no full regression, no merge. P8/P9 deferred.
+
 ## 2026-12-11 — V4 new full-gameplay 1000-question diagnostic
 
 - User asked for 1000 new questions across F0-current. Branch test/jev-gameplay-v4-20261211 based on a6a4603fe47ab49ee8b237db1805de28884c6818. 1000 distinct authored questions, 50 groups, 45 linked existing tests, all F0–F11 plus URE/NPL/OAE/AME/URS/WCS/WSI/UWE/UI2/URC. Bank is isolated semantic evidence, not 1000 real game settlements.

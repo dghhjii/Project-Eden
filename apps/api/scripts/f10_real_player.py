@@ -133,6 +133,12 @@ class Guard:
                         row["shape_validation"]=type(e).__name__
                     log("WCS shape stage=%d status=%s issues=%s"%(stage_count,row.get("shape_validation"),__import__("json").dumps(row.get("validation_issues",[]))))
                 if phase.startswith("turn-") and url.endswith("chat/completions"):
+                    from app.services.semantic_repair import SEMANTIC_REPAIR_SYSTEM
+                    clarification = any(
+                        m.get("role") == "system" and m.get("content") == SEMANTIC_REPAIR_SYSTEM
+                        for m in json.get("messages", []) if isinstance(m, dict))
+                    row["task_type"] = "semantic_repair" if clarification else "story_turn"
+                if phase.startswith("turn-") and url.endswith("chat/completions") and not clarification:
                     from app.services.llm_client import parse_json_content
                     from app.schemas import StoryDirectorOutput,StoryTurn,StateDelta
                     from pydantic import ValidationError

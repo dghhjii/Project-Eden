@@ -75,6 +75,7 @@ async def direct_story_turn(
     runtime_metadata: SessionRuntimeMetadata | None = None,
     completion_client: CompletionPort | None = None,
     narrative_only: bool = False,
+    interaction_only: bool = False,
 ) -> tuple[StoryTurn, StateDelta, str, CacheMetrics]:
     """One bounded retry only for a received, priced, unusable completion.
 
@@ -87,8 +88,17 @@ async def direct_story_turn(
     if narrative_only and messages is not None:
         messages = list(messages)
         messages.insert(-1, {"role": "system", "content":
-            "本轮仅允许依据已知事实进行文学描述或回顾，不得声称新行动、新关系、新事件、资源或时间变化发生。"
-            "state_delta 必须为空且 time_advance_minutes 为0；不得提出新执行方案。"})
+            "本轮仅回答观察、查询、描述或回顾。依据玩家已经知道的事实，不泄露秘密，不声称新行动、新关系、新事件、资源或时间变化发生。"
+            "只输出JSON：{\"turn\":{\"chapter\":\"当前场景\",\"narration\":\"简短旁白\","
+            "\"speaker_name\":\"实际说话人\",\"speaker_role\":\"身份\",\"dialogue\":\"简短回答\",\"choices\":[]},"
+            "\"state_delta\":{\"time_advance_minutes\":0}}。不填无关字段，不提出规则执行。"})
+    elif interaction_only and messages is not None:
+        messages = list(messages)
+        messages.insert(-1, {"role": "system", "content":
+            "本轮是普通对话或商量，不授权机械动作。返回正常 turn 和 state_delta JSON；"
+            "state_delta 仅可含0至15分钟和至多2条玩家实际在场的普通对话事件。"
+            "保留真实角色、地点和知情范围；不要输出规则动作、库存、旗标、移动、任务、属性、"
+            "组织、权益、财务变化或创造性机制提案。仅描述交流本身，不声称未结算结果。"})
     first=await _direct_story_attempt(request,runtime_metadata=runtime_metadata,completion_client=client,_messages=messages)
     cache=first[3]
     if (not isinstance(cache,StoryCompletionMetrics) or not cache._retryable_response

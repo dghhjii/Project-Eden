@@ -184,3 +184,43 @@ def test_benchmark_calibration_does_not_read_gold():
     assert _needs_repair(row,"delay",.74,"UNRESOLVED")
     row["group"]="dialogue_ambiguity"
     assert _admit(row,"delay",.60)=="delay"
+
+
+@pytest.mark.parametrize("text,selected,expected", [
+    ("观察当前情况","none","narrative"),
+    ("我向在场人物了解目前的职责，不直接改变状态。","none","narrative"),
+    ("我想讨论观察记录","story","story"),
+    ("我想练习","none","unresolved"),
+    ("我希望有人送我一把钥匙","story","unresolved"),
+    ("我想讨论并转账","story","unresolved"),
+])
+def test_distinct_narrative_and_stop_routes(text,selected,expected,monkeypatch):
+    monkeypatch.setenv("EDEN_BUDGET_ENABLED","false")
+    world,state=fixture()
+    request=GameTurnRequest(world=world,world_state=state,player_action=text)
+    jev=MockJevClient([choice(selected,.99)])
+    primary=MockDeepSeekClient([_reply("无法明确")])
+    route=asyncio.run(route_with_semantic_repair(request,jev_client=jev,completion_client=primary))
+    actual=("story" if route.semantic_story_interaction else
+            "narrative" if route.semantic_narrative_only else
+            "unresolved" if route.semantic_unresolved else "other")
+    assert actual==expected
+    assert not route.action_id
+    if expected in {"story","narrative"}:
+        assert len(jev.calls)==1 and not primary.calls
+
+
+def test_interaction_projection_never_grants_mechanical_authority():
+    from app.schemas import StateDelta, WorldEventProposal, RuleActionProposal
+    from app.services.turn_coordinator import _interaction_only_delta
+    world,state=fixture()
+    request=GameTurnRequest(world=world,world_state=state,player_action="我想讨论记录")
+    actor=next(c.id for c in world.world_bible.characters if c.name==world.protagonist_name)
+    event=WorldEventProposal(id="ev-conversation",summary="谈论已知的事情",
+        location_id=state.current_location_id,participant_character_ids=[actor],
+        known_by_character_ids=[actor])
+    proposed=StateDelta(time_advance_minutes=120,current_location_id="other",
+        events=[event],rule_actions=[RuleActionProposal(action_id="practice",summary="练习")])
+    result=_interaction_only_delta(request,proposed)
+    assert result==StateDelta(time_advance_minutes=15,events=[event])
+    assert proposed.time_advance_minutes==120 and proposed.rule_actions

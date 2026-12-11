@@ -488,8 +488,9 @@ def semantic_intent_options(request, *, extended=False):
         request.world, request.world_state, ("semantic_intent",),
         include_cohort_promotions=False, rule_keys=keys)
         if option.target is None and option.selection.action_id in keys)
-    # JEV permits at most 20 criteria, including three explicit non-local choices.
-    return options if len(options) <= 17 else ()
+    # JEV permits at most 20 criteria. Reserve four slots in the extended
+    # route for stop, semantic repair, presentation and bounded interaction.
+    return options if len(options) <= (16 if extended else 17) else ()
 
 
 def _semantic_rule_keys(request, package):

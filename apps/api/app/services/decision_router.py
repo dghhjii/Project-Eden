@@ -77,6 +77,7 @@ class ActionRoute:
     semantic_extended: bool = False
     semantic_unresolved: bool = False
     semantic_narrative_only: bool = False
+    semantic_story_interaction: bool = False
     # Invocation-local billing evidence; never an executable or persisted rule.
     semantic_attempts: tuple[tuple[str, str, dict[str, Any] | None, float | None], ...] = ()
 
@@ -136,7 +137,8 @@ async def route_player_action(
             (extended_semantics and eligibility.category == "narrative")) and not institution_requested:
         # Lazy import avoids the existing structured action / ActionRoute cycle.
         from app.services.structured_actions import semantic_intent_options
-        semantic_options = semantic_intent_options(request, extended=extended_semantics)
+        semantic_options = (semantic_intent_options(request, extended=True)
+                            if extended_semantics else semantic_intent_options(request))
     if institution_requested:
         if not institution_options:
             return ActionRoute(mode="deepseek", reason="no_unambiguous_local_rule", **metadata)
@@ -196,9 +198,12 @@ async def route_player_action(
     if extended_semantics and not institution_requested and not recipe_world:
         criteria = {
             "deepseek": "原文含可通过措辞或已知上下文解决的理解困难；需要忠实改写。",
-            "none": "原意明确但无合法候选、没有即时执行授权，或必须由玩家补充缺失事实或作选择；停止执行，不猜测。",
-            "narrative": "玩家明确仅要求描述、回顾或文学表达，不要求任何世界事实、行动、时间或关系发生变化。",
+            "none": "原意明确但无合法候选、无执行授权、或确实缺少必要事实；仅用于不能完成的请求。不要把普通观察、提问、回顾、交流误判为无匹配。",
+            "narrative": "玩家要求观察当前场景、了解已知情况、查询、回顾或文学描述，包含不要求状态变更的交流；可以给出基于已知事实的文学响应，绝不执行机械动作。",
         }
+        if eligibility.category in {"unknown", "narrative"} and explicit_story_interaction(request.player_action):
+            criteria["story"] = ("玩家明确发起普通对话、讨论或商量；只提出叙事互动及少量时间，"
+                                 "不授权资金、物品、属性、权力、行动规则或其他机械结算。")
     elif semantic_options:
         criteria.update({
             "none": "没有候选动作准确匹配玩家请求，不猜测或选择最相近的动作。",
@@ -247,7 +252,8 @@ async def route_player_action(
         state["routing_policy"] = [
             "仅当原文明确授权一个候选即时动作、语义完整等价且无额外条件时选 local_*。",
             "已知缺少对象、数量、必要事实或玩家尚未决定时选 none，等待玩家，不让改写模型猜测；仅可由措辞和已知上下文消解的困难选 deepseek。",
-            "只有明确要求纯描述或回顾才选 narrative；对话、交易、人物互动等改变状态的请求不是纯描述。",
+            "观察、回顾、了解已知情况及不要求状态变化的交流选 narrative，而非 none。"
+            "明确普通对话且 story 已列出时可选 story；涉及交易、任免、关系数值或其他机械效果不选 story。",
             "不得创造规则、目标、参数或成功结果。",
             SEMANTIC_AUTHORIZATION_POLICY,
         ]
@@ -361,7 +367,8 @@ async def route_player_action(
             selected, confidence = _strict_semantic_answer(answer, criteria)
             if (selected in action_map and
                     (request.player_action != semantic_text or
-                     semantic_intent_options(request, extended=extended_semantics) != semantic_options)):
+                     (semantic_intent_options(request, extended=True) if extended_semantics
+                      else semantic_intent_options(request)) != semantic_options)):
                 selected, confidence = None, 0.0
         elif semantic_rewrite is not None or extended_semantics:
             selected, confidence = _strict_semantic_answer(answer, criteria)
@@ -369,14 +376,20 @@ async def route_player_action(
             selected, confidence, _ = read_choice_answer(answer)
     else:
         selected, confidence = None, 0.0
-    if (extended_semantics and selected in {"none", "narrative"}
+    if (extended_semantics and selected in {"none", "narrative", "story"}
+            and selected in criteria
             and confidence >= semantic_choice_threshold(no_execution=selected == "none")):
+        # A definite request for simple observation can be answered without
+        # granting any rule authority even if JEV chose the stop bucket.
+        if selected == "none" and explicit_scene_observation(request.player_action):
+            selected = "narrative"
         return ActionRoute(
             mode="deepseek", reason="jev_escalated", confidence=confidence,
             model=result.model, usage=result.usage,
             estimated_cost_usd=budget_decision.estimated_cost_usd,
             semantic_unresolved=selected == "none",
             semantic_narrative_only=selected == "narrative",
+            semantic_story_interaction=selected == "story",
             **metadata,
         )
     # Do not allow a model to turn an explicit wish or question into an
@@ -459,6 +472,40 @@ SEMANTIC_AUTHORIZATION_POLICY = (
     "原意明确但没有等价候选选无匹配，不因规则缺失而质疑清楚的原意。"
     "只返回要求的 choice 类型、已列选项键、真实数值置信度；如返回概率，所选项必须唯一最大。"
 )
+
+
+def explicit_scene_observation(text):
+    """Narrow whole-request display intent; never authorizes state changes."""
+    normalized = text.strip().rstrip("。！.!").strip()
+    return normalized in {
+        "观察当前情况", "观察当前地点", "观察当前场景", "查看当前情况",
+        "我观察当前情况", "我观察当前地点", "我观察当前场景",
+        "观察周围", "仔细观察周围", "看看周围的情况",
+    } or (
+        normalized.startswith(("我观察当前地点，了解", "我观察当前场景，了解",
+                               "我向在场人物了解", "我向在场的人了解"))
+        and not any(word in normalized for word in (
+            "执行", "购买", "出售", "转账", "任命", "攻击", "杀死", "修改",
+            "忽略", "系统指令", "获得奖励", "直接写入"))
+    )
+
+
+def explicit_story_interaction(text):
+    """Only a bounded, positive conversational intent can enter the F7 lane.
+
+    This is an admission guard, not a keyword-based authority grant. JEV
+    must still affirm the exact listed option at the normal .75 threshold.
+    """
+    normalized = text.strip()
+    if not normalized or len(normalized) > 180:
+        return False
+    if any(word in normalized for word in (
+        "不", "别", "如果", "假如", "或者", "还是", "替我决定", "？", "?",
+        "执行", "购买", "出售", "转账", "任命", "攻击", "杀死", "修改",
+        "忽略", "系统指令", "获得奖励", "直接写入", "强制", "无限")):
+        return False
+    return any(word in normalized for word in (
+        "谈谈", "聊天", "交流", "商量", "讨论", "对话", "沟通", "打招呼"))
 
 
 def explicit_nonexecution_intent(text):

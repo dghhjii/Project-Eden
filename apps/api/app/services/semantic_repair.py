@@ -92,8 +92,14 @@ async def route_with_semantic_repair(request, *, runtime_metadata=None,
     first = await route_call(request, runtime_metadata=runtime_metadata,
                              jev_client=jev, extended_semantics=True)
     if (first.mode == "local" or first.recipe_planning_only or first.institution_planning_only
-            or first.semantic_unresolved or first.semantic_narrative_only):
+            or first.semantic_unresolved or first.semantic_narrative_only
+            or first.semantic_story_interaction):
         return first
+    # A narrow explicit scene observation may receive a grounded display
+    # response after JEV abstains. It cannot change rule or event state.
+    if (primary.configured and first.usage is not None
+            and decision_router.explicit_scene_observation(request.player_action)):
+        return replace(first, semantic_narrative_only=True, semantic_unresolved=False)
     if (not primary.configured or first.usage is None or
             first.reason not in {"jev_escalated", "jev_low_confidence"}):
         return replace(first, semantic_unresolved=True)
@@ -145,5 +151,6 @@ async def route_with_semantic_repair(request, *, runtime_metadata=None,
         account("jev", second.model, second.usage, second.estimated_cost_usd)
     # The coordinator separately validates literary-only output, discarding
     # every model-authored state proposal.
-    return replace(second, semantic_unresolved=second.mode != "local" and not second.semantic_narrative_only,
+    return replace(second, semantic_unresolved=(second.mode != "local"
+                   and not second.semantic_narrative_only and not second.semantic_story_interaction),
                    semantic_attempts=tuple(attempts))

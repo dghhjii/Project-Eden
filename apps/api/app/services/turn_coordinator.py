@@ -196,6 +196,24 @@ def _story_director_request(request: GameTurnRequest, promotion_rule_id: str | N
     return projection
 
 
+def _interaction_only_delta(request: GameTurnRequest, proposed: StateDelta) -> StateDelta:
+    """Conversation proposals have no authority over mechanical actions.
+
+    Reuse F3 for location, participants, knowledge and event validation.
+    Retain only ordinary player-present events without inventory/flag claims;
+    never copy a model's rule action, movement, assets, plans or attributes.
+    """
+    actor = next((c for c in request.world.world_bible.characters
+                  if c.name == request.world.protagonist_name), None)
+    events = []
+    if actor is not None:
+        events = [e for e in proposed.events
+                  if actor.id in e.participant_character_ids
+                  and e.location_id == request.world_state.current_location_id
+                  and not e.inventory_effects and not e.flag_effects][:2]
+    return StateDelta(time_advance_minutes=min(15, proposed.time_advance_minutes), events=events)
+
+
 async def coordinate_turn(
     request: GameTurnRequest,
     *,
@@ -668,6 +686,7 @@ async def coordinate_turn(
         return CandidateTurn(turn, state, list(outcome.warnings), model,
                              cache, runtime, route_decision=route, final_route=final_route)
 
+    narrative_proposed_delta = None
     institution_planning = route is not None and route.institution_planning_only
     planning_only = route is not None and (route.recipe_planning_only or institution_planning)
     dynamic_execution = route is not None and route.dynamic_recipe is not None
@@ -695,12 +714,21 @@ async def coordinate_turn(
         # promotion rule removed; its accepted F3 write still uses the canonical
         # request.world below.
         director_request = _story_director_request(request, cohort_promotion_rule_id)
+        interaction_only = route is not None and route.semantic_story_interaction
+        story_kwargs = {"interaction_only": True} if interaction_only else {}
         if runtime is None:
-            turn, delta, model, cache = await direct_story(director_request)
+            turn, delta, model, cache = await direct_story(director_request, **story_kwargs)
         else:
             turn, delta, model, cache = await direct_story(
-                director_request, runtime_metadata=runtime,
+                director_request, runtime_metadata=runtime, **story_kwargs,
             )
+        if interaction_only:
+            # Keep the rejected proposal for narrative reconciliation, but
+            # only the bounded narrative projection may reach F3.
+            narrative_proposed_delta = delta
+            delta = _interaction_only_delta(request, delta)
+            if isinstance(cache, StoryCompletionMetrics):
+                cache._creative_pair = None
 
     # N08 player-owned transfer is never inferred from prose or a model delta.
     # The existing F8 selection is the only authority for the entire reviewed
@@ -756,8 +784,9 @@ async def coordinate_turn(
         rule = package.actions.get(route.action_id) if package else None
         if rule is not None and rule.objective_work is not None:
             probe_request = request.model_copy(update={"world_state": current_state})
-            matches = [o for o in semantic_intent_options(
-                       probe_request, extended=route.semantic_extended)
+            fresh_options = (semantic_intent_options(probe_request, extended=True)
+                             if route.semantic_extended else semantic_intent_options(probe_request))
+            matches = [o for o in fresh_options
                        if o.selection.action_id == route.action_id and o.label == route.action_label
                        and o.target is None]
             if (len(matches) != 1 or not 0.75 <= route.confidence <= 1
@@ -1250,7 +1279,7 @@ async def coordinate_turn(
     context = AcceptedNarrativeContext(
         world=request.world,
         current_state=current_state,
-        proposed_delta=delta,
+        proposed_delta=narrative_proposed_delta if narrative_proposed_delta is not None else delta,
         accepted_state=next_state,
         accepted_proposal_event_ids=accepted_proposal_event_ids,
         proposal_receipts=outcome.receipts,
