@@ -312,7 +312,9 @@ async def coordinate_turn(
     reviewed_alias_route = None
     if structured_route is None:
         from app.services.native_intent import resolve_native_intent, resolve_reviewed_ordinary_intent, resolve_explicit_wait
+        from app.services.jse_native_binding import resolve as resolve_jse_binding
         command_alias=(resolve_explicit_wait(request.world,current_state,request.player_action)
+                       or resolve_jse_binding(request.world,current_state,request.player_action)
                        or resolve_native_intent(request.world,current_state,request.player_action))
         if command_alias is not None:
             request=request.model_copy(update={"player_action":command_alias})
