@@ -687,7 +687,6 @@ async def coordinate_turn(
         package = resolve_world_profile(request.world.world_bible).rule_package
         rule = package.actions.get(route.action_id) if package else None
         if rule is not None and rule.objective_work is not None:
-            from app.services.structured_actions import semantic_intent_options
             probe_request = request.model_copy(update={"world_state": current_state})
             matches = [o for o in semantic_intent_options(probe_request)
                        if o.selection.action_id == route.action_id and o.label == route.action_label
