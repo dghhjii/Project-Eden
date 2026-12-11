@@ -1,5 +1,10 @@
 # Project Eden — ACTIVE_WORK
 
+## 2026-12-11 — JSE-C live smoke (user-authorized)
+
+- Exact test candidate `351ae9bc4a22e515c9a4c5092b28efb83b15d6c0`; [real JEV smoke run 48751734809](https://github.com/dghhjii/Project-Eden/actions/runs/48751734809). Test code `6fd1ab67bf6e2737b04104a2d59d0950458e2baa` uses existing reviewed synthetic world fixtures and temporary SQLite. WCS fixture is synthetic; only real runtime provider is typesafe/jev, primary credentials blank, literary disabled. Actual JEV requests/answers (choice/confidence/field names only), timings and reported usage captured; no credentials or prompt payloads logged.
+- 35 runtime cases: exact old 12 sequence, 8 independent new positive cases, 12 refusal cases and 3 unavailable-work cases. 10 saved consumer cases: actual JEV recommendation, absent-candidate recommendation refusals, and existing exact native rights/nomination/mechanism settlement. Native steps are not necessarily JEV calls. No full regression or 300-turn acceptance. Result pending; do not infer success from workflow launch.
+
 ## 2026-12-11 — JSE A/B integrated bounded coverage and independent runtime mode
 
 - Branch `jse/independent-semantic-engine-20261211`. Seventh slice retest confirmed 101 backend / 16 web, zero failures. A/B implementation adds scope/revision-bound F8 discovery and JEV match+fit recommendation with explicit player confirmation, native math-family semantic projections, deterministic owned NPL3 name binding, formal `EDEN_RUNTIME_MODE=jev|legacy` (default legacy), and defense-in-depth rejection at direct StoryDirector runtime port. Existing native permissions, U11/F3, NPC scheduling, AME/UWE interval settlement, save journal and UI choices remain authoritative. No new engine or rule authority.
