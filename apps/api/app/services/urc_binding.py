@@ -45,11 +45,21 @@ def target_binding(task):
     # Discard an overlapping shorter alias, never resolve equal-span collisions.
     resolved={(s,k) for a,b,s,k in hits if not any(
         c<=a and b<=d and d-c>b-a for c,d,_,_ in hits)}
-    return by_scope,frozenset(resolved)
+    # A literal target in an explicit scope clause that has no registered
+    # match is never inferred from singleton availability. Scope clause grammar
+    # deliberately excludes free-form anaphora or model-generated aliases.
+    unresolved=False
+    for match in re.finditer(r"(?:仅|只)?(?:适用于|针对|关于)([^，。；;：:\n]{1,80})[：:]",text):
+        a,b=match.span(1)
+        if not any(a<=c and d<=b for c,d,_,_ in hits):
+            unresolved=True
+    return by_scope,frozenset(resolved),unresolved
 
 
 def permitted(binding,scope,target):
-    by_scope,mentioned=binding
+    by_scope,mentioned,unresolved=binding
+    if unresolved:
+        return False
     matches=by_scope.get(scope,[])
     if sum(key==target for key,_ in matches)!=1:
         return False
