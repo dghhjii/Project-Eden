@@ -203,7 +203,9 @@ async def _direct_story_attempt(
             if narrative_refs and isinstance(payload.get("turn"), dict):
                 metrics._creative_pair = bind_narrative_program(
                     payload.get("narrative_program"), creative_turn, creative_digest, narrative_refs)
-            return normalized_turn, output.state_delta, result.model, metrics
+            from app.services.director_event_binding import normalize_director_event_ids
+            delta=normalize_director_event_ids(output.state_delta,request.world_state)
+            return normalized_turn, delta, result.model, metrics
         except Exception as error:
             record_port_error("story_port", error)
             record_port_error("story_fallback", error)
