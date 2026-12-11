@@ -1,4 +1,4 @@
-name: WCS R1 R2 targeted offline
+name: WCS R1-R4 targeted offline
 on:
   push:
     branches: ["f10/wcr-700-repair-20261211"]
@@ -16,11 +16,24 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install -r apps/api/requirements.txt
-      - name: Offline R1 R2 syntax and focused construction tests (canonical detached package)
+      - name: Offline R1-R4 construction repair and compiler tests
         working-directory: apps/api
         env:
           LLM_API_KEY: ""
           JEV_API_KEY: ""
         run: |
-          python -m py_compile app/services/wcs_reference_binding.py app/services/wcs_design_compiler.py app/services/wcs_pipeline.py
-          python -m pytest -q tests/test_wcs_r12.py tests/test_wcs_tasks.py
+          python -m py_compile app/services/wcs_reference_binding.py app/services/wcs_design_compiler.py app/services/wcs_pipeline.py app/services/wcs_tasks.py app/main.py
+          python -m pytest -q tests/test_wcs_r12.py tests/test_wcs_r34.py tests/test_wcs_tasks.py
+  frontend:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    defaults:
+      run:
+        working-directory: apps/web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --no-audit --no-fund
+      - run: npm run typecheck
