@@ -11,11 +11,12 @@ from types import SimpleNamespace
 import f10_real_player as audit
 import f10_story_150 as story
 
-TARGET=1000
+FRESH_RETEST=os.environ.get("EDEN_WCR_RETEST")=="1"
+TARGET=150 if FRESH_RETEST else 1000
 SEGMENT=int(os.environ.get("EDEN_SEGMENT","1"))
-LIMIT=30.0 # conservative estimated total for all new provider calls, not invoice
-CALL_LIMIT=6000
-MAX_ATTEMPTS=1600
+LIMIT=10.0 if FRESH_RETEST else 30.0 # estimated all new calls, not invoice
+CALL_LIMIT=900 if FRESH_RETEST else 6000
+MAX_ATTEMPTS=240 if FRESH_RETEST else 1600
 OUT=Path(os.environ.get("EDEN_F10_OUT","longrun"))
 OUT.mkdir(parents=True,exist_ok=True)
 CHECK=OUT/"checkpoint.zip"
@@ -23,6 +24,9 @@ SOURCE_SHA="60834fd15f61d6cad3f462744be522eb7d1ecea8ce63fdf1c91332cdce315681"
 PROMPT="我是一个 2026 年的经济学博士，因为意外穿越回了 1992 年的中国，准备利用超前的知识来建立商业帝国。"
 FOCUS=("市场交易","资金融资","技术知识","创业组织","治理股权","人际关系","NPC自治","长期项目","探索移动","时间等待","规则自由行动","存档恢复")
 GOAL="你是林越，2026年的经济学博士穿越到1992年中国；从实际5000元启动资金和市场处境出发，合理利用超前知识，建立可持续的商业帝国。尊重时代约束和NPC自主意愿。"
+if FRESH_RETEST:
+    SOURCE_SHA=hashlib.sha256(("fresh-wcr-150-v1:"+PROMPT).encode()).hexdigest()
+    GOAL="你是2026年经济学博士穿越到1992年中国。依据新审核世界的实际身份、初始资金、规则及市场处境，利用超前知识建立可持续商业帝国；不假定姓名、金额、公司或权限。尊重NPC独立意愿。"
 KEY=os.environ.get("LLM_API_KEY","").strip()
 def safe(value):
     return story.scrub(value)
@@ -84,6 +88,22 @@ def opening(client,result):
     from app.services.compilation_source import build_compilation_source_input
     from app.services.entity_extraction import bind_extraction
     from app.database import get_connection,get_database_generation
+    if FRESH_RETEST:
+        audit.phase="wcs"
+        tid=uuid.uuid4().hex
+        path="/api/worlds/construction"
+        response=client.post(path,json={"task_id":tid,"prompt":PROMPT,"source_text":"","source_name":""})
+        if response.status_code!=200:
+            result["construction_start_error"]=response_error(response)
+            raise RuntimeError("fresh WCS start rejected")
+        c=audit.get(client,path+"/"+tid)
+        result["source"]={"mode":"fresh_real_wcs","prompt":PROMPT,
+                          "construction":safe(c),"input_identity_sha256":SOURCE_SHA}
+        report(result)
+        if c["status"]!="completed" or any(x["status"]!="completed" for x in c["stages"]):
+            raise RuntimeError("fresh WCS did not complete; no substitute world")
+        result["source"]["products_sha256"]=digest([x.get("product") for x in c["stages"]])
+        return review_opening(client,result,tid)
     raw=Path(os.environ["EDEN_WCS_SOURCE"]).read_bytes()
     if hashlib.sha256(raw).hexdigest()!=SOURCE_SHA:
         raise ValueError("archived WCS source digest mismatch")
@@ -110,6 +130,10 @@ def opening(client,result):
         wcs._write(db,task)
     result["source"]={"original_run":48567148783,"artifact":16415188401,"sha256":SOURCE_SHA,
         "construction":c,"world_title":original["world"]["title"],"original_estimated_usd":c["budget"]["charged_usd"]}
+    return review_opening(client,result,tid)
+
+
+def review_opening(client,result,tid):
     audit.phase="review"
     path="/api/worlds/construction/"+tid+"/review"
     response=client.post(path,json={})
@@ -122,6 +146,14 @@ def opening(client,result):
     result["wcs_candidates"]=safe(org)
     world["world_bible"]["mechanics"].update(org.get("mechanics",{}))
     world["world_bible"]["entities"].extend(org.get("entities",[]))
+    if FRESH_RETEST:
+        result["review_candidate_issues"]=safe(org.get("local_candidate_issues",[]))
+        result["capability_coverage"]=safe(org.get("capability_coverage",[]))
+        result["review_policy"]="explicit test-player selection of generated mechanics, entities, valid memberships and validated opening accounts; no invented replacement configuration"
+        if org.get("initial_accounts_status")=="pending_review" and org.get("initial_accounts"):
+            world["initial_accounts"]=org["initial_accounts"]
+        elif org.get("initial_accounts"):
+            result["unselected_initial_accounts"]=safe(org["initial_accounts"])
     pairs={(e["source_id"],e["target_id"]) for e in org.get("relationships",[])
         if e["status"]=="pending_review" and e["source_kind"]=="character"
         and e["target_kind"]=="faction" and e["relation_type"].strip().casefold() in {"成员","member","membership"}}
@@ -138,7 +170,7 @@ def opening(client,result):
         "actions":b["mechanics"].get("actions",{}),"mechanics_keys":list(b["mechanics"]),
         "entity_kinds":dict(Counter(e["ref"]["kind"] for e in b["entities"])),
         "characters":len(b["characters"]),"factions":len(b["factions"]),"locations":len(b["locations"]),
-        "memberships":len(pairs)}
+        "memberships":len(pairs),"initial_accounts":world.get("initial_accounts",[])}
     audit.phase="confirm"
     response=client.post(review+"/confirm",json={"expected_revision_id":draft["revision"]["revision_id"],"confirmed":True})
     if response.status_code!=200:
@@ -229,7 +261,7 @@ def summarize(result,start,end):
             "summary_source":"extractive_fallback","evidence":{"turns":[r["turn"] for r in rows],
                 "last_scene":compact(rows[-1]) if rows else None,
                 "known_event_samples":[{"turn":r["turn"],"events":r["known_events"][:3]} for r in rows[-8:]],
-                "warning_totals":dict(Counter(code for r in rows for code in r["warning_codes"]))}})
+                "warning_totals":dict(sum((Counter(r["warning_codes"]) for r in rows),Counter()))}})
     report(result)
 
 def play(client,sid,result):
@@ -240,7 +272,7 @@ def play(client,sid,result):
     player=protagonist(WorldDefinition.model_validate(result["initial_world"]))
     assert player is not None
     limit=min(TARGET,SEGMENT*50)
-    if SEGMENT>20:limit=TARGET
+    if SEGMENT>(3 if FRESH_RETEST else 20):limit=TARGET
     deadline=time.monotonic()+4.7*3600
     failures=0; previous=None
     result["status"]="running"
@@ -347,19 +379,19 @@ def play(client,sid,result):
         report(result)
         audit.phase="final-review"
         try:
-            result["final_review"]=story.ask("根据实际已保存的章节证据和最终指标，输出中文JSON：剧情梗概、重大转折、人物发展、实际商业结果、机制覆盖不足、重复/矛盾、长期稳定性、错误与修复优先级。列明回合号，区分观察事实与待验证判断。1000轮不代表所有机制均通过。",{"chapters":result["chapters"],"opening":result["opening"],"accepted_config":result["accepted_config"],"initial_attributes":result["initial_state"].get("entity_attributes"),"final_attributes":old.get("entity_attributes"),"warning_totals":result.get("warning_totals"),"focus_attempts":dict(Counter(a["focus"] for a in result["attempts"]))},16384)
+            result["final_review"]=story.ask("根据实际已保存的章节证据和最终指标，输出中文JSON：剧情梗概、重大转折、人物发展、实际商业结果、机制覆盖不足、重复/矛盾、长期稳定性、错误与修复优先级。列明回合号，区分观察事实与待验证判断。实际接受回合数不代表所有机制均通过。",{"chapters":result["chapters"],"opening":result["opening"],"accepted_config":result["accepted_config"],"initial_attributes":result["initial_state"].get("entity_attributes"),"final_attributes":old.get("entity_attributes"),"warning_totals":result.get("warning_totals"),"focus_attempts":dict(Counter(a["focus"] for a in result["attempts"]))},16384)
         except Exception as e:result["final_review_error"]=failure(audit.phase,e)
     checkpoint(client,sid,result,verify=True)
 
 def main():
-    result={"case":"1992-story-1000","target":TARGET,"status":"running","committed":0,"turns":[],"attempts":[],
+    result={"case":"1992-wcr-fresh-150" if FRESH_RETEST else "1992-story-1000","target":TARGET,"status":"running","committed":0,"turns":[],"attempts":[],
             "chapters":[],"snapshots":[],"restore_checks":[],"resume_checks":[],"segment_notes":[]}
     sid=None
     try:
         if not KEY:raise RuntimeError("missing configured provider secret")
         with tempfile.TemporaryDirectory(prefix="eden-1992-longrun-") as tmp:
             audit.configure(Path(tmp)/"audit.sqlite3",KEY)
-            os.environ["EDEN_SESSION_BUDGET_USD"]="30"
+            os.environ["EDEN_SESSION_BUDGET_USD"]=str(LIMIT)
             os.environ["EDEN_F10_CALL_LIMIT"]=str(CALL_LIMIT)
             from app.main import app
             from app.services import llm_client,jev_client
