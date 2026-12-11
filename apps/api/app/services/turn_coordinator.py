@@ -316,7 +316,7 @@ async def coordinate_turn(
     # history; only this detached execution request uses the canonical command.
     reviewed_alias_route = None
     if structured_route is None:
-        from app.services.native_intent import resolve_native_intent, resolve_reviewed_ordinary_intent, resolve_explicit_wait
+        from app.services.native_intent import resolve_native_intent, resolve_reviewed_ordinary_intent, resolve_explicit_wait, resolve_exact_reviewed_duration
         from app.services.jse_native_binding import resolve as resolve_jse_binding
         command_alias=(resolve_explicit_wait(request.world,current_state,request.player_action)
                        or resolve_jse_binding(request.world,current_state,request.player_action)
@@ -325,7 +325,8 @@ async def coordinate_turn(
             request=request.model_copy(update={"player_action":command_alias})
             record("native_intent","bound")
         else:
-            label=resolve_reviewed_ordinary_intent(request.world,current_state,request.player_action)
+            label=(resolve_exact_reviewed_duration(request.world,current_state,request.player_action)
+                   or resolve_reviewed_ordinary_intent(request.world,current_state,request.player_action))
             if label is not None:
                 from app.services.task_routing import classify_player_task
                 canonical=request.model_copy(update={"player_action":label})
