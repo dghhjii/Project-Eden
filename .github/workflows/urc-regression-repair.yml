@@ -1,0 +1,35 @@
+name: URC regression repair offline
+on:
+  push:
+    branches: [f10/wcr-700-repair-20261211]
+    paths: [.github/workflows/urc-regression-repair.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  regression:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - part: 1
+            tests: tests/test_accepted_effects.py tests/test_api.py tests/test_completion_port.py tests/test_director_competition.py tests/test_director_decline.py tests/test_director_obstruction.py tests/test_director_opportunities.py tests/test_external_composer.py tests/test_external_pair.py tests/test_external_resource_grant.py tests/test_f6_exit_matrix.py tests/test_f7_e11_multi_npc.py tests/test_goal_obstruction.py tests/test_npl2_capability_registry.py
+          - part: 2
+            tests: tests/test_npl2_entity_lifecycle.py tests/test_npl2_n02_consumers.py tests/test_npl2_n03_social_information.py tests/test_npl2_n04_environment_task.py tests/test_npl2_n05_constraints_scheduling.py tests/test_npl2_n08_composition.py tests/test_npl2_n10_scheduler.py tests/test_npl2_n12_director.py tests/test_npl2_n14_director_recipe_http.py tests/test_npl2_n15_05_primitive_consumers.py tests/test_npl2_n15_07_cross_genre_consumers.py tests/test_npl2_n15_09_ancient_world_integration.py tests/test_npl2_n15_10_remaining_genres_integration.py tests/test_npl2_n15_historical_court.py
+          - part: 3
+            tests: tests/test_npl3_effects.py tests/test_npl_narrative_program.py tests/test_npl_resource_debit.py tests/test_opportunity_mechanism_dedup.py tests/test_opportunity_opening_presentation.py tests/test_prompt_builder.py tests/test_shared_opportunity_expiry.py tests/test_shared_opportunity_presentation.py tests/test_shared_opportunity_waiver.py tests/test_story_patterns.py tests/test_story_threads.py tests/test_structured_actions.py tests/test_task_routing.py tests/test_ure2_npl_compatibility.py
+          - part: 4
+            tests: tests/test_urc01.py tests/test_urc02.py tests/test_urc03.py tests/test_wcr_700_repair.py
+    defaults:
+      run:
+        working-directory: apps/api
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: apps/api/requirements.txt
+      - run: python -m pip install -r requirements.txt
+      - run: python -m pytest -q -ra ${{ matrix.tests }}
