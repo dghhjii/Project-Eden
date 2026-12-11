@@ -172,7 +172,9 @@ def build_recipe_dependencies(world, state, *, actor_key, scope, capabilities):
                    for key, item in capabilities.items())
             or scope[0] not in {"saved", "ephemeral"}):
         raise ValueError("live recipe context required")
+    from app.services.urc_catalogue import CATALOGUE_VERSION
     schema_digest = _context_digest({
+        "urc_catalogue_version": CATALOGUE_VERSION,
         "dependency_version": DEPENDENCY_VERSION,
         "proposal_version": PROPOSAL_VERSION,
         "composition_version": COMPOSITION_VERSION,
