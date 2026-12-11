@@ -9,6 +9,13 @@ from hashlib import sha256
 
 PREFIXES=("推荐组织行动","请推荐组织行动","推荐权益行动","请推荐权益行动")
 MAX_OPTIONS=17
+JSE_PREFIXES=("请帮我推荐组织行动","帮我推荐组织行动","帮我找一个组织行动",
+              "请帮我推荐权益行动","帮我推荐权益行动","帮我找一个权益行动")
+
+
+def _prefixes():
+    from app.services.jse_semantics import enabled
+    return PREFIXES+JSE_PREFIXES if enabled() else PREFIXES
 
 
 def planning_text(value):
@@ -16,7 +23,7 @@ def planning_text(value):
     if len(text)>180:
         return False
     return any(text==p or any(text.startswith(p+sep) and text[len(p+sep):].strip()
-        for sep in ("：",":"," ")) for p in PREFIXES)
+        for sep in ("：",":"," ")) for p in _prefixes())
 
 
 def planning_request(request):
@@ -29,9 +36,13 @@ class InstitutionOption:
     command: str
     description: str
     fingerprint: str
+    semantic_json: str=""
 
     def prompt_record(self):
-        return {"option":self.option,"description":self.description}
+        record={"option":self.option,"description":self.description}
+        if self.semantic_json:
+            record["native"]=json.loads(self.semantic_json)
+        return record
 
 
 def candidate_options(request):
@@ -48,7 +59,9 @@ def candidate_options(request):
         return ()
     base=_panel(world,state)
     text=_norm(request.player_action)
-    rights_only=request.player_action.strip().startswith(("推荐权益行动","请推荐权益行动"))
+    from app.services.jse_semantics import enabled
+    enriched=enabled()
+    rights_only=any("权益" in p and request.player_action.strip().startswith(p) for p in _prefixes())
     named=[]
     for field,prefix in (("organizations","organization:"),("pools","rights:")):
         for item in base.get("institution_targets",{}).get(field,[]):
@@ -72,10 +85,20 @@ def candidate_options(request):
         if financial and (command not in terms or terms[command].get("withdraw")):
             continue
         description=row["alias"]
+        semantic=""
+        if enriched:
+            term=terms.get(command) if financial else None
+            native={"group":row["group"],"scope":named[0][1] if named else "current_visible_menu",
+                    "aliases":row["aliases"],"confirmation_required":True}
+            if term:
+                native["terms"]={k:term[k] for k in
+                    ("name","operation","principal","target","source","recipient","units","cash","cash_unit")
+                    if k in term}
+            semantic=json.dumps(native,ensure_ascii=False,sort_keys=True,separators=(",",":"))
         fingerprint=sha256(json.dumps({"row":row,"term":terms.get(command)},
             ensure_ascii=False,sort_keys=True,separators=(",",":")).encode()).hexdigest()
         candidates.append(InstitutionOption("option_"+str(len(candidates)),command,
-                                          description,fingerprint))
+                                          description,fingerprint,semantic))
         seen.add(command)
         if len(candidates)>MAX_OPTIONS:
             return ()
