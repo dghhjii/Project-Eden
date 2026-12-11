@@ -1,5 +1,10 @@
 # Project Eden — ACTIVE_WORK
 
+## 2026-12-11 — URC-03 work and focused institution routing targeted PASS
+
+- Candidate SHA `8fc050be0e6641f34b59db226fd83cc16c2e4c1d`, [run 48725524917](https://github.com/dghhjii/Project-Eden/actions/runs/48725524917), job 149781980632: **67 passed / 0 failed / 1 warning (7.15s)**, syntax checks success. Previous URC03 run 48724850010 found the explicit Work-v1 label gate; run 48725148277 found a local import shadowing bug (both 64/1). Both corrected without weakening the F3 gate. Actual reviewed synthetic WCS save -> JEV mock -> coordinator -> accepted Work-v1 resource/progress arithmetic, original text retained; raw F3 delta without exact intent does not settle. Exact affirmative reviewed work aliases bypass JEV. Focused native lookup reuses current visible UI2 catalogues for up to three explicitly named unique institutions/pools; no guessed amounts/targets/consent. Focused lookup tests use mocked catalogue pages, not a new live institutional settlement test.
+- Next: continue URC03 reviewed URE/NPL composition/recipe integration and bounded model-selected institutional proposals (explicit player confirmation before financial or authority actions), then URC04 coverage, cost/latency and final integrated validation. No broad JEV institutional auto-execution, paid tests, main merge or full regression. Existing verified URC02 57-test evidence retained, not added to 67.
+
 ## 2026-12-11 — URC-02 targeted PASS; URC-03 first runtime slice
 
 - URC-02 tested exact SHA `2e7a4c2322795d23c5a1e4668153892394064793`, [run 48724347036](https://github.com/dghhjii/Project-Eden/actions/runs/48724347036), job 149778111628, 57 passed / 0 failed / 1 warning (6.61s). Prior 48716032474 54/2: fake answer selected two distinct hourly policies; temporary DB fixture reused previous in-memory review draft. Fixed test targeting and generation isolation without weakening runtime assertions. Review also exposes retained versus superseded historical JEV selections; raw decision audit preserved.
