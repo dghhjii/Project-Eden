@@ -1,4 +1,4 @@
-name: JSE P0 P1 P2 combined targeted regression
+name: JSE P0 P1 P2 fixture corrected combined regression
 on:
   push:
     branches: [jse/independent-semantic-engine-20261211]
