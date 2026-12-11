@@ -304,3 +304,42 @@ def test_native_clock_settles_reviewed_market_and_knowledge_without_primary(revi
     assert settled.last is not None and settled.last.turn==after["turn_count"]
     assert settled.society.research_materials>initial.society.research_materials
     assert after["runtime_metadata"].total_calls==before["runtime_metadata"].total_calls
+
+
+def test_r2_saved_ordinary_confirmation_usage_and_stale_tokens(reviewed_institution,monkeypatch):
+    import app.main as main
+    from app.repositories.sessions import get_session
+    from app.services import decision_router as router
+    from test_jse01_02 import IntentPort
+    opt_in(monkeypatch)
+    forbid_models(monkeypatch)
+    port=IntentPort(confidence=.68)
+    monkeypatch.setattr(router,"check_runtime_budget",lambda *a,**kw:
+        SimpleNamespace(allowed=True,estimated_cost_usd=.00001))
+    async def route(req,**kw):
+        return await router.route_player_action(req,jev_client=port,**kw)
+    monkeypatch.setattr(main,"route_player_action",route)
+    client,sid=reviewed_institution
+    before=get_session(sid)
+    url="/api/sessions/"+sid+"/turns"
+    payload={"player_action":"我准备磨炼自己的技艺","request_id":"r2-preview"}
+    res=client.post(url,json=payload)
+    assert res.status_code==200,res.text
+    d=res.json()
+    assert d["turn"]["chapter"]=="行动待确认"
+    assert d["recipe_usage"]["semantic_read_only"] and d["recipe_usage"]["pending_calls"]==1
+    option,=d["semantic_options"]
+    assert option["selection"]["action_id"]=="practice"
+    assert get_session(sid)["world_state"]==before["world_state"]
+    assert client.post(url,json=payload).status_code==409
+    async def social(world,before,after,turn_index,**kw):
+        return after,[]
+    monkeypatch.setattr(main,"run_jev_social_simulation",social)
+    response=client.post(url,json={"structured_action":option["selection"],"request_id":"r2-confirm"})
+    assert response.status_code==200,response.text
+    after=get_session(sid)
+    assert after["world_state"].entity_attributes["character:hero"]["skill"]==5
+    assert after["turn_count"]==before["turn_count"]+1
+    assert after["runtime_metadata"].total_calls==before["runtime_metadata"].total_calls+1
+    assert len(port.calls)==1
+    assert client.post(url,json={"structured_action":option["selection"],"request_id":"r2-stale"}).status_code==409
