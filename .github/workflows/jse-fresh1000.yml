@@ -1,4 +1,4 @@
-name: JSE fresh 1000 real JEV benchmark
+name: JSE P012 real JEV frozen 1000-case retest
 on:
   push:
     branches: [jse/independent-semantic-engine-20261211]
