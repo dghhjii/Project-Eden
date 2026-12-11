@@ -587,7 +587,12 @@ def test_jse_explicit_composition_uses_real_ure_capabilities_and_requires_confir
     assert result.world_state.turn_index==state.turn_index+1
     assert result.world_state.entity_attributes["character:hero"]["skill"]==5
     assert result.world_state.entity_attributes["character:hero"]["energy"]==55
-    assert result.composition_audits
+    # Ephemeral composition retains the authoritative parent receipt, but
+    # the private replay audit bundle is captured only for saved scope.
+    from app.services.ure_composition_receipts import composition_parent_event_id
+    parent=composition_parent_event_id(world.id,binding.rule_id,result.world_state.turn_index,binding.actor_key)
+    assert any(e.id==parent and "行动成功" in e.summary for e in result.world_state.events)
+    assert not result.composition_audits
     assert state.model_dump(mode="json")==before
     for text in ("组合方案：先「技能演化」，再「未知规则」","组合方案：先「技能演化」，再「精力演化」三次",
                  "组合方案：先「技能演化」"):
