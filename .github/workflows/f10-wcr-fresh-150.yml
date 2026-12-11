@@ -1,0 +1,50 @@
+name: WCR fresh 1992 world and 150-turn real audit
+on:
+  push:
+    branches: ["f10/wcr-700-repair-20261211"]
+    paths: [".github/workflows/f10-wcr-fresh-150.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: eden-wcr-fresh-150
+  cancel-in-progress: false
+jobs:
+  segment01:
+    uses: ./.github/workflows/f10-story-1000-segment.yml
+    with:
+      segment: 1
+      fresh_retest: true
+    secrets:
+      EDEN_TEST_API_KEY: ${{ secrets.EDEN_TEST_API_KEY }}
+  segment02:
+    needs: segment01
+    if: needs.segment01.outputs.complete != 'true'
+    uses: ./.github/workflows/f10-story-1000-segment.yml
+    with:
+      segment: 2
+      fresh_retest: true
+      previous_artifact: wcr-150-segment-1
+    secrets:
+      EDEN_TEST_API_KEY: ${{ secrets.EDEN_TEST_API_KEY }}
+  segment03:
+    needs: segment02
+    if: needs.segment02.outputs.complete != 'true'
+    uses: ./.github/workflows/f10-story-1000-segment.yml
+    with:
+      segment: 3
+      fresh_retest: true
+      previous_artifact: wcr-150-segment-2
+    secrets:
+      EDEN_TEST_API_KEY: ${{ secrets.EDEN_TEST_API_KEY }}
+  catchup:
+    needs: segment03
+    if: needs.segment03.outputs.complete != 'true'
+    uses: ./.github/workflows/f10-story-1000-segment.yml
+    with:
+      segment: 4
+      fresh_retest: true
+      previous_artifact: wcr-150-segment-3
+    secrets:
+      EDEN_TEST_API_KEY: ${{ secrets.EDEN_TEST_API_KEY }}
