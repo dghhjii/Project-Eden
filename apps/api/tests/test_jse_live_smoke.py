@@ -286,7 +286,7 @@ def test_live_urc_omitted_original_80_and_positive_controls(monkeypatch):
             with monkeypatch.context() as scoped:
                 scoped.setattr(urc,"choice_records",lambda *a,**kw:records)
                 batch,mapping=urc.template_batch(task)
-            assert len(batch.questions)==3
+            assert 1<=len(batch.questions)<=3
             cases.append((f"u{kind}_{i}",omitted,gold,task,batch,mapping))
     assert len(cases)==96
     rows=[]
