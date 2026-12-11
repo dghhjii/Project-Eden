@@ -299,3 +299,51 @@ def test_jse_unmatched_no_port_does_not_enter_f3(reviewed,monkeypatch):
     assert result.semantic_read_only and result.final_route=="fallback"
     assert result.world_state.turn_index==reviewed.world_state.turn_index
     assert reviewed.world_state.model_dump(mode="json")==before
+
+
+@pytest.mark.parametrize("text,minutes",[
+    ("半小时",30),("半个小时",30),("两小时半",150),("二个小时十五分钟",135),
+    ("十五分钟",15),("5分钟",5),("十二小时",720),("0分钟",None),
+    ("十三小时",None),("一小时六十分钟",None),("大约十分钟",None),("一百分钟",None)])
+def test_jse_exact_duration_parser(text,minutes):
+    from app.services.jse_semantics import duration_minutes
+    assert duration_minutes(text)==minutes
+
+
+@pytest.mark.parametrize("text",["我准备磨炼本领五分钟","我想钻研本领5分钟","研习技艺五分钟"])
+def test_jse_duration_binds_reviewed_rule_and_jev_cannot_change_it(reviewed,monkeypatch,text):
+    monkeypatch.setenv("EDEN_JSE_ENABLED","true")
+    req=reviewed.model_copy(update={"player_action":text})
+    assert {x.selection.action_id for x in semantic_intent_options(req)}=={"practice"}
+    class DurationPort:
+        configured=True
+        model="synthetic-jev"
+        async def evaluate(self,state,questions):
+            assert state["explicit_duration_minutes"]==5
+            k=next(k for k,v in questions["route"]["criteria"].items() if "研习技艺" in v)
+            wanted=next(k for k,v in questions["requested_action"]["criteria"].items() if "研习技艺" in v)
+            return JevResult({"route":{"type":"choice","choice":k,"confidence":.99},
+                "intent":{"type":"choice","choice":"execute","confidence":.99},
+                "requested_action":{"type":"choice","choice":wanted,"confidence":.99}},
+                self.model,{"input_tokens":20,"output_tokens":1})
+    selected=select(req,DurationPort(),monkeypatch)
+    assert selected.mode=="local" and selected.action_id=="practice"
+
+
+@pytest.mark.parametrize("text",["研习技艺十五分钟","磨炼本领三小时","研习技艺一百二十分钟",
+    "我想修炼五分钟再休息","我想磨炼本领5分钟10分钟","我不想研习技艺五分钟"])
+def test_jse_wrong_or_ambiguous_duration_never_rewrites_rule(reviewed,monkeypatch,text):
+    monkeypatch.setenv("EDEN_JSE_ENABLED","true")
+    req=reviewed.model_copy(update={"player_action":text})
+    assert not semantic_intent_options(req)
+
+
+def test_jse_chinese_wait_uses_native_clock(reviewed,monkeypatch):
+    from app.services.native_intent import resolve_explicit_wait
+    monkeypatch.setenv("EDEN_JSE_ENABLED","true")
+    world,state=reviewed.world,reviewed.world_state
+    command=resolve_explicit_wait(world,state,"我想等待半小时")
+    assert command==f"界面行动 {state.turn_index} 等待 30"
+    assert resolve_explicit_wait(world,state,"等待两小时半").endswith("等待 150")
+    assert resolve_explicit_wait(world,state,"等待一百二十分钟") is None
+    assert resolve_explicit_wait(world,state,"我不想等待半小时") is None
