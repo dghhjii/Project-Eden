@@ -135,6 +135,16 @@ def opening_turn(world):
         scene=ScenePlan(background_location_id=world.opening_location_id,
             characters=[SceneCharacterPlan(character_id=k,slot=slot,emphasis=k==speaker.id) for k,slot in zip(ordered,slots)]))
 
+def _dump_product(product):
+    data=product.model_dump(mode="json")
+    # URC distinguishes authored values from omitted fields. Persist the compact
+    # design without filling defaults so retries, audit repair and restart
+    # cannot turn a valid template choice into a conflict.
+    if isinstance(product,Institutions) and product.design is not None:
+        data["design"]=product.design.model_dump(mode="json",exclude_unset=True)
+    return data
+
+
 def _effective_raw(products):
     out=dict(products)
     if "6" in out:
@@ -157,7 +167,7 @@ def _effective_raw(products):
             else:
                 replacement=audit.repair
             # Revalidate the complete target and all downstream products.
-            out[key]=model.model_validate(replacement).model_dump(mode="json")
+            out[key]=_dump_product(model.model_validate(replacement))
     return out
 
 
@@ -446,7 +456,7 @@ def messages(task,stage):
                  "initial_rule_preview":prospective_rule_preview(prior)} if stage==6 else {})},ensure_ascii=False,separators=(",",":"))}]
 
 def accept(task,stage,payload):
-    p=PRODUCTS[stage].model_validate(payload).model_dump(mode="json")
+    p=_dump_product(PRODUCTS[stage].model_validate(payload))
     # Invalid candidate relation edges are visible issues, not authoritative relationships.
     _validate({**task.products,str(stage):p})
     return p
