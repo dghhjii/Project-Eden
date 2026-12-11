@@ -69,11 +69,24 @@ def test_reviewed_work_paraphrase_reaches_real_f3_without_model_authored_delta(r
     assert request.world_state.model_dump(mode="json")==original
     _,delta=router.build_local_action_turn(request,selected)
     assert len(delta.rule_actions)==1 and delta.rule_actions[0].target_entity_id is None
-    outcome=F3.apply_with_outcome(request.world,request.world_state,delta,request.world_state.turn_index+1)
-    assert outcome.status=="accepted",outcome.warnings
-    assert outcome.state.entity_attributes["character:hero"]["skill"]==5
-    assert outcome.state.entity_attributes["character:hero"]["energy"]==45
-    assert outcome.receipts
+    # Raw F3 deltas cannot bypass the existing explicit-label gate.
+    refused=F3.apply_with_outcome(request.world,request.world_state,delta,
+        request.world_state.turn_index+1,player_action=request.player_action)
+    assert refused.state.entity_attributes["character:hero"]["skill"]==0
+    from app.services.turn_coordinator import coordinate_turn
+    async def forbidden_story(*a,**kw):
+        pytest.fail("semantic local work must not call the story model")
+    async def social(world,before,after,turn_index,**kw):
+        return after,[]
+    async def semantic(req,**kw):
+        return await router.route_player_action(req,jev_client=port)
+    result=asyncio.run(coordinate_turn(request,direct_story=forbidden_story,run_social=social,
+        ephemeral_semantic_route=semantic))
+    assert result.final_route=="local",result.warnings
+    assert result.state.entity_attributes["character:hero"]["skill"]==5
+    assert result.state.entity_attributes["character:hero"]["energy"]==45
+    assert port.calls==2
+    assert request.player_action=="我想钻研本领"
     assert request.world_state.model_dump(mode="json")==original
 
 
