@@ -68,7 +68,7 @@ from app.services.usage_tracking import append_runtime_usage
 from app.compat.legacy_runtime import (runtime_metadata_from_legacy_state,
                                       project_runtime_metadata_to_legacy_state)
 from app.services.ure_dynamic_recipe import issue_recipe_offer, resolve_recipe_offer
-from app.services.urc_institution import planning_request as institution_planning_request, planning_text as institution_planning_text, confirmed_proposal as confirmed_institution_proposal
+from app.services.urc_institution import planning_request as institution_planning_request, planning_text as institution_planning_text, confirmed_proposal as confirmed_institution_proposal, issue_offer as issue_institution_offer, is_confirmation as is_institution_confirmation, resolve_offer as resolve_institution_offer
 from app.services.turn_coordinator import TurnRejected, coordinate_turn
 from app.services.routing_telemetry import record, trace_turn
 from app.services.llm_client import OpenAICompatibleClient, cache_metrics_from_usage
@@ -780,14 +780,15 @@ async def design_saved_mechanism(session_id: str, request: npl3_configuration.De
         raise HTTPException(status_code=409,detail="机制配置预览不可用，存档未提交。") from None
 
 
-def _preview_turn(request, route):
+def _preview_turn(request, route, *, scope=("ephemeral",)):
     if route.institution_planning_only:
         from app.schemas import Choice
         candidate=confirmed_institution_proposal(request,request.world_state,route.institution_proposal)
+        confirmation=issue_institution_offer(request,candidate,scope=scope)
         return StoryTurn(chapter="制度行动建议", narration=("尚未执行。建议："+candidate.description if candidate else "没有仍然有效的明确建议，未执行任何制度行动。"),
             speaker_name=request.world.protagonist_name,speaker_role=request.world.protagonist_role,
             dialogue="核对条款后自行选择执行。" if candidate else "请调整请求或查看当前制度行动。",
-            choices=[Choice(id="urc-institution-"+candidate.fingerprint[:20],label=candidate.command,intent="organization")] if candidate else [])
+            choices=[Choice(id="urc-institution-"+candidate.fingerprint[:20],label=confirmation,intent="organization")] if confirmation else [])
     return StoryTurn(chapter="组合方案", narration="已检查可用规则，尚未执行任何组合。",
                      speaker_name=request.world.protagonist_name,
                      speaker_role=request.world.protagonist_role,
@@ -831,6 +832,11 @@ async def game_turn_endpoint(request: GameTurnRequest) -> GameTurnResponse:
             model=route.model, cache=CacheMetrics(), recipe_usage=usage_summary(runtime, prior),
             recipe_proposal=issue_recipe_offer(request.world, current_state, route.recipe_proposal,
                                                scope=("ephemeral",)))
+    if request.structured_action is None and is_institution_confirmation(request.player_action):
+        command=resolve_institution_offer(request.world,current_state,request.player_action,scope=("ephemeral",))
+        if command is None:
+            raise HTTPException(status_code=409,detail="制度建议已失效，请重新预览。")
+        request=request.model_copy(update={"player_action":command})
     structured_route = _structured_route_or_conflict(
         request.world, current_state, request.structured_action, ("ephemeral",))
     request = request.model_copy(update={"world_state": current_state, "structured_action": None,
@@ -1065,7 +1071,7 @@ async def _create_session_turn(session_id, request):
                     or fresh["runtime_metadata"] != session["runtime_metadata"]
                     or fresh["turn_count"] != session["turn_count"]):
                 raise HTTPException(status_code=409, detail="规划期间存档已更新。")
-            return SessionTurnResponse(turn=_preview_turn(preview, route), world_state=session["world_state"],
+            return SessionTurnResponse(turn=_preview_turn(preview, route, scope=_saved_option_scope(session_id, session)), world_state=session["world_state"],
                 model=route.model, cache=CacheMetrics(), recipe_usage=usage_summary(runtime, session["runtime_metadata"]),
                 recipe_proposal=issue_recipe_offer(session["world"], session["world_state"], route.recipe_proposal,
                                                    scope=_saved_option_scope(session_id, session)),
@@ -1098,6 +1104,12 @@ async def _create_session_turn(session_id, request):
         session["world"], session["world_state"], request.structured_action,
         _saved_option_scope(session_id, session), contest_review=session["world_review"])
     player_action = structured_route.action_label if structured_route else request.player_action
+    execution_action=player_action
+    if structured_route is None and is_institution_confirmation(player_action):
+        execution_action=resolve_institution_offer(session["world"],session["world_state"],player_action,
+            scope=_saved_option_scope(session_id,session))
+        if execution_action is None:
+            raise HTTPException(status_code=409,detail="制度建议已失效，请重新预览。")
     current_location = next(
         (
             location.name
@@ -1124,7 +1136,7 @@ async def _create_session_turn(session_id, request):
         world_state=session["world_state"],
         source_context=source_context,
         history=session["history"],
-        player_action=player_action,
+        player_action=execution_action,
         director_preference=request.director_preference,
         director_style=request.director_style,
     )
