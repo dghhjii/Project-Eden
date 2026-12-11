@@ -86,6 +86,12 @@ def test_jev_batches_reach_actual_review_and_native_market_consumer(fake,monkeyp
     draft=client.post("/api/worlds/construction/"+t["task_id"]+"/review",json={}).json()
     proposal=draft["candidates"]["wcs_proposals"]
     assert proposal["urc_decisions"]==decisions
+    diagnostic=proposal["urc_diagnostics"]
+    assert diagnostic["catalogue_version"]==2 and diagnostic["template_count"]==15
+    assert diagnostic["calls"]==diagnostic["reported_usage_calls"]==2
+    assert diagnostic["selected_templates"]==1 and diagnostic["effective_counts"]=={"retained":1}
+    assert diagnostic["status"]=="pending_review" and diagnostic["elapsed_ms"]>=0
+    assert len(diagnostic["catalogue_digest"])==64
     assert proposal["urc_template_selections"]==[{"template_id":"market.cadence","target_id":"market_port","option_id":"hour"}]
     assert not proposal["local_candidate_issues"],proposal["local_candidate_issues"]
     world=draft["world"]
@@ -146,6 +152,8 @@ def test_unknown_jev_cost_stops_without_replay(fake,monkeypatch,fail):
     {"choice":"invented","confidence":.99},
     {"choice":"required","confidence":"0.99"},
     {"type":"score","choice":"required","confidence":.99},
+    {"type":"choice","choice":"required","confidence":.99,"invented_amount":100},
+    {"type":"choice","choice":"required","confidence":.99,"probabilities":{"required":.2,"unspecified":.8}},
 ])
 def test_invalid_choice_never_authorizes(answer):
     assert _strict_answer(answer,{"required":"need","unspecified":"unknown"})==(None,0.0)
