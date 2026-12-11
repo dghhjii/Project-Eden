@@ -1,5 +1,12 @@
 # Project Eden — ACTIVE_WORK
 
+## 2026-12-11 — JSE fresh 1000-case benchmark (user-authorized)
+
+- Frozen test candidate `ef8ed0e33f5fa125c4c3aa3fdcca765bac81b54a`, [run 48760396876](https://github.com/dghhjii/Project-Eden/actions/runs/48760396876). New test `c94c3dd960857f46a93df770a6f393201bc74d5e` only; no product/threshold changes since prior L3/long300 acceptance. 
+- 400 runtime cases across five genre-specific reviewed four-action catalogues (20 action archetypes ×20 cases: 200 positive, 200 missing/quantity/negation/question/future/conditional/multiple/wrong-target/duration/blocked). Capture actual F4 questions, batch independent cases through real JEV, replay unchanged provider answers through actual production router and record automatic/confirmation/refusal; for local-fenced cases ask an independent diagnostic raw JEV question without bypassing the fence. Runtime benchmark measures admission, not 400 persisted turns. 
+- 600 URC cases across 15 actual catalogue dimensions ×5 genres ×8 cases: 300 valid, 150 deliberately omitted exact values, 75 unsupported values, 75 unrelated. Use actual production template_batch/admit and compiler validation; gold-present configurations preflight before model scoring. Distinct case identities, authored scenario variations (not 1000 independent underlying mechanisms). Store frozen manifest SHA256, model answers, per-case raw correctness and consumer outcomes, wrong automatic/offer/config counts, provider usage/latency and group breakdown as artifacts. Only real JEV permitted, no real player save or primary completion; temporary reviewed fixture. 
+- Status: workflow launched; actual manifest/preflight and result not yet verified. Preserve prior acceptance state (L3 PASS, long300 PASS, semantic C FAIL); do not declare success until logs/results checked. No merge or repeated full offline matrix.
+
 ## 2026-12-11 — JSE L3 offline PASS / long300 PASS / C semantic gate FAIL
 
 - Exact offline acceptance candidate `af63836980f80ad0b6508080ff9eb5708308cca2`, [48756144600](https://github.com/dghhjii/Project-Eden/actions/runs/48756144600): all three jobs completed success. API 5766 passed, 0 failed, 6 skipped, 81 warnings in 925.32s. Skips: 3 opt-in paid JEV smoke tests (separate live run below), 1 opt-in U05 measurement, 2 undeclared-effect parameter cases. Web typecheck, 41 request/unit tests, 4 review-page tests, five one-test browser flow suites (F8/WCS/UWE/URE2/NPL2), production build all passed. Windows launcher/SQLite backup-restore/restart/idempotency/shutdown passed.
