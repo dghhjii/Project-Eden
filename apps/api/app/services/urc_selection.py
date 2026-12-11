@@ -78,6 +78,16 @@ def template_batch(task):
             options={k:f'{label}（审核固定值：{values[k]}）' for k,label in options.items()}
         questions[key]={"type":"choice","instructions":instruction,
                         "criteria":{**options,ABSTAIN:"信息不足或没有完全匹配档位，保留原有默认值，不新增配置" if enriched else "信息不足，保留原有默认值，不新增配置"}}
+        if enriched:
+            # Ask for the intended value over the complete reviewed domain,
+            # not just the currently admitted options. Missing exact options
+            # cannot be replaced by a different legal value.
+            verify_key="intent_"+key
+            mapping[key]={**r,"verify_key":verify_key}
+            questions[verify_key]={"type":"choice",
+                "instructions":f'独立判断玩家对目标 {r["target_id"]} 的 {r["description"]}（字段 {dimension["field_path"]}）明确要求的原始值。不要根据当前可用档位推测；即使该值暂时不可用，也按原意选择。没有明确要求或不属于下列值时选 {ABSTAIN}。',
+                "criteria":{**{o["id"]:f'{o["label"]}（固定值：{o["value"]}）' for o in dimension["options"]},
+                            ABSTAIN:"没有明确原值，或要求不属于此字段的预设范围"}}
     return prepare_jev_batch(state,questions),mapping
 
 
@@ -116,6 +126,8 @@ def admit(task,kind,batch,mapping,answers):
     if not isinstance(answers,dict):
         answers={}
     for key,question in batch.questions.items():
+        if kind=="urc_templates" and key not in mapping:
+            continue  # companion intent answers are evidence, never selections
         selected,confidence=_strict_answer(answers.get(key),question["criteria"])
         row={"question_id":key,"choice":selected,"confidence":confidence,"status":"invalid"}
         if kind=="urc_templates":
@@ -131,6 +143,17 @@ def admit(task,kind,batch,mapping,answers):
             product["capabilities"]=list(dict.fromkeys([*product.get("capabilities",[]),key]))
             row["status"]="selected"
         elif kind=="urc_templates":
+            verify_key=r.get("verify_key")
+            if verify_key is not None:
+                verify=batch.questions.get(verify_key)
+                original,original_confidence=_strict_answer(
+                    answers.get(verify_key),verify["criteria"] if verify else {})
+                # Do not accept an admissible substitute for a missing value,
+                # disagreement, or an unbound/malformed companion answer.
+                if original!=selected or original_confidence<MIN_CONFIDENCE:
+                    row["status"]="abstained"
+                    report["rows"].append(row)
+                    continue
             candidate=deepcopy(product)
             candidate["design"].setdefault("template_selections",[]).append(
                 {"template_id":r["template_id"],"target_id":r["target_id"],"option_id":selected})
