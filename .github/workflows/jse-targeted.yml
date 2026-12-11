@@ -1,0 +1,27 @@
+name: JSE01-02 targeted offline
+on:
+  push:
+    branches: [jse/independent-semantic-engine-20261211]
+    paths: ['.github/workflows/jse-targeted.yml']
+permissions:
+  contents: read
+jobs:
+  jse:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r apps/api/requirements.txt
+      - name: JSE focused and existing URC consumer regression
+        working-directory: apps/api
+        env:
+          EDEN_JSE_ENABLED: 'false'
+          JEV_ENABLED: 'false'
+          LLM_API_KEY: ''
+          JEV_API_KEY: ''
+        run: |
+          python -m py_compile app/services/jse_semantics.py app/services/decision_router.py app/services/structured_actions.py app/services/urc_selection.py
+          python -m pytest -q tests/test_jse01_02.py tests/test_urc01.py tests/test_urc02.py tests/test_urc03.py
