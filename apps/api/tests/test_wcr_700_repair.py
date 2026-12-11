@@ -224,7 +224,8 @@ def test_explicit_formation_intent_real_saved_http(offline,genre):
     assert record.name=="新组织" and record.source=="guild" and record.actor=="hero"
     assert total(final["world_state"])==total(s)
     assert final["history"][-1]==text
-    assert offline.post(endpoint,json=body).status_code==200
+    duplicate=offline.post(endpoint,json=body)
+    assert duplicate.status_code==409 and duplicate.json()['detail']['code']=='request_already_committed'
     assert get_session(sid)["world_state"]==final["world_state"]
     assert len(records(get_session(sid)["world_state"]))==1
 
@@ -345,5 +346,6 @@ def test_saved_story_retry_commits_two_distinct_usage_rows(offline,monkeypatch):
     assert [e.output_tokens for e in entries]==[8192,40]
     assert meta.budget.spent_usd==pytest.approx(0.016684)
     assert after["turn_count"]==before["turn_count"]+1
-    assert offline.post(endpoint,json=body).status_code==200
+    duplicate=offline.post(endpoint,json=body)
+    assert duplicate.status_code==409 and duplicate.json()['detail']['code']=='request_already_committed'
     assert len(calls)==2 and get_session(sid)["runtime_metadata"]==meta
