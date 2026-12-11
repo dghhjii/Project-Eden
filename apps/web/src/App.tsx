@@ -1918,8 +1918,8 @@ function GameView(props: GameViewProps) {
                 ? ordinaryRetry && <button type="button" className="choice-button" disabled={props.busy} onClick={() => void props.onStructuredAction(ordinaryRetry)}><span>重试：{ordinaryRetry.label}{optionTarget(ordinaryRetry)}</span><small>{optionDuration(ordinaryRetry)}</small></button>
                 : props.options.map(option => <button type="button" className="choice-button" key={option.selection.option_id} disabled={props.busy} onClick={() => void props.onStructuredAction(option)}><span>{option.label}{optionTarget(option)}</span><small>{optionDuration(option)}</small></button>)}
             </div>
-            {props.recipePanel && !props.structuredRetry && <div className="choice-list" aria-label={props.recipePanel.metadata.semanticOptions?"行动检索":props.recipePanel.metadata.semanticPreview?"行动待明确":"组合提议"}>
-              <div className="choice-heading"><span>{props.recipePanel.metadata.semanticOptions?"行动检索":props.recipePanel.metadata.semanticPreview?"行动待明确":props.recipePanel.institutionConfirmation?"制度行动建议":"组合提议"} · 尚未执行</span></div>
+            {props.recipePanel && !props.structuredRetry && <div className="choice-list" aria-label={props.recipePanel.metadata.semanticOptions?"候选行动待确认":props.recipePanel.metadata.semanticPreview?"行动待明确":"组合提议"}>
+              <div className="choice-heading"><span>{props.recipePanel.metadata.semanticOptions?"候选行动待确认":props.recipePanel.metadata.semanticPreview?"行动待明确":props.recipePanel.institutionConfirmation?"制度行动建议":"组合提议"} · 尚未执行</span></div>
               {props.recipePanel.notice && <p role="status">{props.recipePanel.notice}</p>}
               {props.recipePanel.metadata.recipePreview && <small>预览未推进剧情回合；本次及待入账判断用量（模型调用）：{props.recipePanel.metadata.recipePendingCalls}</small>}
               {props.recipePanel.metadata.recipeOffer && <>
