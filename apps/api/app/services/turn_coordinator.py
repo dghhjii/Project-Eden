@@ -1279,8 +1279,10 @@ async def coordinate_turn(
     opportunity_entities = definitions(request.world)
     from app.services.director_system_context import INSTITUTION_PREFIXES,PROPOSAL_PREFIX,confirmed_suggestions
     native_suggestions=confirmed_suggestions(request.world,current_state,next_state,turn.choices)
+    from app.services.director_system_context import confirmed_ordinary_suggestions
+    ordinary_suggestions=confirmed_ordinary_suggestions(request.world,current_state,next_state,turn.choices)
     choices = [choice for choice in turn.choices if not choice.label.strip().startswith(INSTITUTION_PREFIXES)
-               and not choice.id.startswith(PROPOSAL_PREFIX)]
+               and not choice.id.startswith((PROPOSAL_PREFIX,"ordinary-proposal-"))]
     from app.services.urs_transactions import player_choices as rights_choices
     choices.extend(rights_choices(request.world,next_state))
     if opportunity_entities:
@@ -1340,7 +1342,7 @@ async def coordinate_turn(
             choices.insert(0,Choice(id="npl3-auto-continue",label="机制 "+automation_key+" 使用",intent="continue"))
         except (ValueError,TypeError,KeyError,StopIteration):
             pass
-    for suggestion in native_suggestions:
+    for suggestion in [*native_suggestions,*ordinary_suggestions]:
         # Preserve the validated suggestion's identity even when the ordinary
         # rights menu already contains this identical command. Deduplicate the
         # command, not the evidence that the model selected it.
