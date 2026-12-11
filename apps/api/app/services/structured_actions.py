@@ -450,6 +450,9 @@ def semantic_intent_options(request):
     """
     from app.services.jse_semantics import enabled as jse_enabled, split_duration
     experimental = jse_enabled()
+    from app.services.jse_native_binding import reserved_input
+    if experimental and reserved_input(request.player_action):
+        return ()  # failed exact object/term binding cannot become ordinary action
     bound = split_duration(request.player_action) if experimental else None
     policy = classify_player_task(request)
     bound_rule = None
