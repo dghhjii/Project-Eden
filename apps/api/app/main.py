@@ -70,6 +70,7 @@ from app.compat.legacy_runtime import (runtime_metadata_from_legacy_state,
 from app.services.ure_dynamic_recipe import issue_recipe_offer, resolve_recipe_offer
 from app.services.urc_institution import planning_request as institution_planning_request, planning_text as institution_planning_text, confirmed_proposal as confirmed_institution_proposal, issue_offer as issue_institution_offer, is_confirmation as is_institution_confirmation, resolve_offer as resolve_institution_offer
 from app.services.turn_coordinator import TurnRejected, coordinate_turn
+from app.services.jse_semantics import enabled as jse_enabled
 from app.services.routing_telemetry import record, trace_turn
 from app.services.llm_client import OpenAICompatibleClient, cache_metrics_from_usage
 from app.services.budget_manager import load_budget_config
@@ -851,6 +852,12 @@ async def game_turn_endpoint(request: GameTurnRequest) -> GameTurnResponse:
         )
     except TurnRejected as error:
         raise _turn_rejected_http_error(error) from None
+    if candidate.semantic_read_only:
+        prior=runtime_metadata_from_legacy_state(current_state)
+        after=runtime_metadata_from_legacy_state(candidate.world_state)
+        return GameTurnResponse(turn=candidate.turn, world_state=candidate.world_state,
+            model=candidate.model, cache=candidate.cache,
+            recipe_usage=usage_summary(after,prior))
     response = GameTurnResponse(
         turn=candidate.turn,
         world_state=candidate.world_state,
@@ -1030,7 +1037,7 @@ async def create_session_turn_endpoint(
     from app.repositories.npl3_checkpoints import parse_command as parse_rewind, execute as execute_rewind
     rewind=parse_rewind(request.player_action) if request.structured_action is None else None
     try:
-        with saved_turn_lease(session_id, exclusive=(rewind is not None or (request.structured_action is None
+        with saved_turn_lease(session_id, exclusive=(jse_enabled() or rewind is not None or (request.structured_action is None
                 and (_explicit_recipe_request(request.player_action) or institution_planning_text(request.player_action))))):
             if rewind is not None:
                 session=execute_rewind(session_id,*rewind,request_id=request.request_id)
@@ -1141,12 +1148,19 @@ async def _create_session_turn(session_id, request):
         director_style=request.director_style,
     )
     game_request._accepted_scene_history = tuple(session.get("recent_scene_history", ()))
+    async def semantic_route(req, **kwargs):
+        # Reserve journal capacity before any potentially paid decision.
+        # An exact local action can still commit and drain a full journal.
+        from app.services.task_routing import classify_player_task
+        if classify_player_task(req).route != "local":
+            check_preview_capacity(session,pending_runtime,pending_journal,request.request_id)
+        return await route_player_action(req,**kwargs)
     try:
         candidate = await coordinate_turn(
             game_request,
             direct_story=direct_story_turn,
             run_social=run_jev_social_simulation,
-            route_player=route_player_action,
+            route_player=semantic_route if jse_enabled() else route_player_action,
             runtime_metadata=pending_runtime,
             recipe_port=_configured_npl_recipe_port(),
             replay_scope=("saved", session_id),
@@ -1156,6 +1170,22 @@ async def _create_session_turn(session_id, request):
         )
     except TurnRejected as error:
         raise _turn_rejected_http_error(error) from None
+    if candidate.semantic_read_only:
+        # No turn, history, time, resource or authoritative snapshot write.
+        # A paid JEV decision still belongs to the existing pending ledger.
+        route=candidate.route_decision
+        runtime=(store_preview_usage(session_id,session,pending_runtime,pending_journal,
+                                     request.request_id,route)
+                 if route is not None else pending_runtime)
+        fresh=get_session(session_id,read_only=True)
+        if (fresh is None or fresh["database_generation"]!=session["database_generation"]
+                or fresh["world_state"]!=session["world_state"] or fresh["world"]!=session["world"]
+                or fresh["runtime_metadata"]!=session["runtime_metadata"]
+                or fresh["turn_count"]!=session["turn_count"]):
+            raise HTTPException(status_code=409,detail="语义判断期间存档已更新。")
+        return SessionTurnResponse(turn=candidate.turn,world_state=session["world_state"],
+            model=candidate.model,cache=candidate.cache,session_id=session_id,
+            turn_index=session["turn_count"],recipe_usage=usage_summary(runtime,session["runtime_metadata"]))
     # Only the saved-turn caller commits. Never fall back to legacy runtime
     # metadata here: the captured typed authority must survive the candidate.
     if candidate.route_decision is not None and (candidate.route_decision.recipe_planning_only or candidate.route_decision.institution_planning_only):
