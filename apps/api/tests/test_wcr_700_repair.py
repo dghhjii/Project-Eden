@@ -196,3 +196,154 @@ def test_story_repair_does_not_retry_unpriced_or_disabled_budget(monkeypatch):
     result=asyncio.run(direct_story_turn(GameTurnRequest(world=w,world_state=s,player_action="观察"),completion_client=Port()))
     assert len(calls)==1 and result[2]=="local-fallback"
     assert len(result[3].attempts)==1
+
+
+from test_local_npc_behavior import offline
+
+
+@pytest.mark.parametrize("genre",["现代企业","古代朝堂"])
+def test_explicit_formation_intent_real_saved_http(offline,genre):
+    from app.repositories.sessions import create_session,get_session
+    from app.services.native_intent import resolve_native_intent
+    from app.services.oae2_lifecycle import records
+    from test_oae2_lifecycle import total
+    w,_=case(genre,autonomous=False)
+    sid=create_session(w,OPENING)["session_id"]
+    s=get_session(sid)["world_state"]
+    name=next(f.name for f in w.world_bible.factions if f.id=="guild")
+    text=f'我要在{name}创建组织“新组织”'
+    assert resolve_native_intent(w,s,text)=="组织演化 创建 guild organization 新组织"
+    for bad in ("不要"+text,text+"？",text+"然后支付500元",text+"\n继续",text.replace(name,"不存在的机构")):
+        assert resolve_native_intent(w,s,bad) is None
+    endpoint="/api/sessions/"+sid+"/turns"
+    body={"player_action":text,"request_id":"native-intent-creation","director_preference":"no_intervention"}
+    first=offline.post(endpoint,json=body)
+    assert first.status_code==200,first.text
+    final=get_session(sid)
+    record,=records(final["world_state"])
+    assert record.name=="新组织" and record.source=="guild" and record.actor=="hero"
+    assert total(final["world_state"])==total(s)
+    assert final["history"][-1]==text
+    assert offline.post(endpoint,json=body).status_code==200
+    assert get_session(sid)["world_state"]==final["world_state"]
+    assert len(records(get_session(sid)["world_state"]))==1
+
+
+def test_known_rights_alias_preserves_exact_terms_and_independent_consent(offline):
+    from app.repositories.sessions import create_session,get_session
+    from app.services.native_intent import visible_intent_menu,resolve_native_intent
+    from app.services.urs_rights import direct_fraction
+    from app.services.director_system_context import known_settlement_stages
+    from app.services.event_semantics import retained_event_semantics
+    from test_urs_rights import ref,pool,world_case
+    w=world_case()
+    next(c for c in w.world_bible.characters if c.id=="mira").simulation_tier="core"
+    hero,mira,guild=ref("character","hero"),ref("character","mira"),ref("faction","guild")
+    w.world_bible.entities=[pool("equity",guild,[(hero,40),(mira,60)],
+        ["ownership","vote"],transfer_rule="consent",cash_attribute="money",
+        terms={"purchase-five":{"operation":"transfer","source":hero.model_dump(mode="json"),
+            "recipient":mira.model_dump(mode="json"),"units":5,"cash":3,"npc_values":{"mira":100}}})]
+    sid=create_session(w,OPENING)["session_id"]
+    s=get_session(sid)["world_state"]
+    command="权益 同意 equity purchase-five character:hero"
+    rows,_=visible_intent_menu(w,s)
+    alias=next(r["alias"] for r in rows if r["command"]==command)
+    assert resolve_native_intent(w,s,alias)==command
+    assert resolve_native_intent(w,s,alias.replace("金额3","金额300")) is None
+    assert resolve_native_intent(w,s,"我想买股权") is None
+    r=offline.post("/api/sessions/"+sid+"/turns",json={"player_action":alias,"request_id":"native-rights-intent"})
+    assert r.status_code==200,r.text
+    after=get_session(sid)["world_state"]
+    assert direct_fraction(w,s,hero,guild,"ownership")==direct_fraction(w,after,hero,guild,"ownership")
+    stages=known_settlement_stages(w,after,retained_event_semantics(w,after))
+    assert any(row["stage"]=="signed_pending" for row in stages)
+    assert resolve_native_intent(w,after,alias) is None
+
+
+def test_ordinary_suggestion_cannot_survive_depleted_resource():
+    from app.schemas import Choice
+    from app.services.state_engine import create_initial_world_state
+    from app.services.director_system_context import ordinary_intent_candidates,confirmed_ordinary_suggestions
+    w,_=case(autonomous=False)
+    w.world_bible.mechanics=recovery_candidates(stamina_mechanics())[0]
+    w.world_bible.entities=[]
+    s=create_initial_world_state(w,OPENING)
+    assert any(r["label"]=="工作" for r in ordinary_intent_candidates(w,s))
+    choice=Choice(id="ordinary-proposal-1",label="工作",intent="action")
+    forged=Choice(id="ordinary-proposal-2",label="直接获得100万",intent="action")
+    assert [c.label for c in confirmed_ordinary_suggestions(w,s,s,[choice,forged])]==["工作"]
+    after=s.model_copy(deep=True)
+    after.entity_attributes["character:hero"]["energy"]=1
+    assert confirmed_ordinary_suggestions(w,s,after,[choice])==[]
+
+
+def test_native_examples_bind_actual_configurations_and_invalid_refs_are_missing():
+    from app.services.wcr_construction import native_examples
+    from app.services.oae2_lifecycle import CONFIG as LIFE
+    from app.services.oae_organization import CONFIG as OAE
+    from app.domain.entities import EntityDefinition
+    from app.services import ame_market as ame,urs_rights as urs
+    w,_=case(autonomous=False)
+    examples=native_examples()
+    # Replace all illustrative IDs with this synthetic reviewed world's IDs.
+    import json
+    def bind(value):
+        return json.loads(json.dumps(value,ensure_ascii=False).replace("org_a","guild").replace("person_a","mira").replace("region_a","port").replace("goods","资金"))
+    w.world_bible.mechanics[OAE]=bind(examples["organization"]["data"])
+    w.world_bible.mechanics[LIFE]=bind(examples["formation"]["data"])
+    w.world_bible.entities=[EntityDefinition.model_validate(bind(examples["market"])),EntityDefinition.model_validate(bind(examples["rights"]))]
+    # Full native consumers, not merely Pydantic's shape parser.
+    from app.services.oae2_lifecycle import configured
+    assert configured(w)
+    assert ame.configurations(w)
+    assert urs.configurations(w)
+    rows=capability_coverage(["organization","market","rights"],w)
+    assert all(row["status"]=="candidate_present" for row in rows)
+    bad=w.model_copy(deep=True)
+    bad.world_bible.mechanics.pop(LIFE)
+    bad.world_bible.entities[0].components[ame.CONFIG].data["traders"][0]["actor"]="missing"
+    bad.world_bible.entities[1].components[urs.CONFIG].data["holders"][0]["holder"]["id"]="missing"
+    assert all(row["status"]=="missing" for row in capability_coverage(["organization","market","rights"],bad))
+
+
+def test_saved_story_retry_commits_two_distinct_usage_rows(offline,monkeypatch):
+    import json
+    from app import main as api
+    from app.services.story_director import direct_story_turn
+    from app.services.completion_port import CompletionResponseError,ModelResult
+    from app.repositories.sessions import create_session,get_session
+    monkeypatch.setenv("EDEN_BUDGET_ENABLED","true")
+    monkeypatch.setenv("EDEN_SESSION_BUDGET_USD","1")
+    monkeypatch.setenv("EDEN_PRIMARY_INPUT_USD_PER_MILLION","1")
+    monkeypatch.setenv("EDEN_PRIMARY_OUTPUT_USD_PER_MILLION","2")
+    monkeypatch.setenv("EDEN_PRIMARY_MAX_OUTPUT_TOKENS","8192")
+    calls=[]
+    class Port:
+        configured=True
+        model="synthetic"
+        async def complete(self,messages,*,max_tokens=None):
+            calls.append(1)
+            if len(calls)==1:
+                raise CompletionResponseError("truncated",model=self.model,usage={"prompt_tokens":120,"completion_tokens":8192})
+            return ModelResult(json.dumps({"turn":OPENING.model_dump(mode="json"),"state_delta":{"time_advance_minutes":15}}),
+                               self.model,{"prompt_tokens":100,"completion_tokens":40})
+    async def story(request,**kwargs):
+        return await direct_story_turn(request,completion_client=Port(),**kwargs)
+    monkeypatch.setattr(api,"direct_story_turn",story)
+    w,_=case(autonomous=False)
+    sid=create_session(w,OPENING)["session_id"]
+    before=get_session(sid)
+    endpoint="/api/sessions/"+sid+"/turns"
+    body={"player_action":"检查目前的情况","request_id":"dual-retry-ledger","director_preference":"no_intervention"}
+    r=offline.post(endpoint,json=body)
+    assert r.status_code==200,r.text
+    after=get_session(sid)
+    meta=after["runtime_metadata"]
+    entries=[e for e in meta.usage_ledger if e.task_type=="story_turn"]
+    assert len(calls)==len(entries)==2
+    assert entries[0].id!=entries[1].id
+    assert [e.output_tokens for e in entries]==[8192,40]
+    assert meta.budget.spent_usd==pytest.approx(0.016684)
+    assert after["turn_count"]==before["turn_count"]+1
+    assert offline.post(endpoint,json=body).status_code==200
+    assert len(calls)==2 and get_session(sid)["runtime_metadata"]==meta
