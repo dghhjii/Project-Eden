@@ -221,3 +221,17 @@ test("JSE literary aside is transient presentation only and ignored for previews
   }
   assert.equal(parseRecipeTurnMetadata({literary_text:"不应显示",recipe_usage:{pending_calls:0,semantic_read_only:true}},4).literaryText,undefined);
 });
+
+
+test("JSE discovery uses original F8 selection envelope and refuses inconsistent preview", () => {
+  const option={label:"研习技艺",minutes:5,target:null,minutes_are_limit:null,
+    selection:{action_id:"practice",revision:4,option_id:"a".repeat(64)}};
+  const payload={semantic_options:[option],recipe_usage:{pending_calls:1,semantic_read_only:true}};
+  const result=parseRecipeTurnMetadata(payload,4);
+  assert.equal(result.semanticPreview,true);
+  assert.equal(result.recipePreview,true);
+  assert.deepEqual(result.semanticOptions,[{label:option.label,minutes:5,selection:option.selection}]);
+  assert.throws(()=>parseRecipeTurnMetadata({semantic_options:[option]},4));
+  assert.throws(()=>parseRecipeTurnMetadata(payload,5));
+  assert.throws(()=>parseRecipeTurnMetadata({...payload,semantic_options:[option,option]},4));
+});
