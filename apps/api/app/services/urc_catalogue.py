@@ -15,7 +15,7 @@ from types import MappingProxyType
 from pydantic import Field, StrictStr
 from app.domain.entities import DomainModel
 
-CATALOGUE_VERSION=1
+CATALOGUE_VERSION=2
 MAX_SELECTIONS=64
 
 
@@ -62,6 +62,14 @@ _TEMPLATES=(
         (("hour","每小时",60),("quarter_day","每六小时",360),("day","每日",1440)),("organization.governance",)),
     _template("organization.ballot_visibility","organization","表决内容公开方式","organizations","faction_id","governance.secret_ballot",
         (("secret","秘密投票",True),("open","公开投票",False)),("organization.governance",)),
+    _template("organization.voting_duration","organization","治理投票期限","organizations","faction_id","governance.voting_minutes",
+        (("hour","一小时",60),("six_hours","六小时",360),("day","一天",1440)),("organization.governance",)),
+    _template("organization.approval_threshold","organization","治理表决通过比例","organizations","faction_id","governance.approval_bp",
+        (("majority","过半",5001),("two_thirds","至少三分之二",6667),("unanimous","全票",10000)),("organization.governance",)),
+    _template("organization.quorum","organization","治理表决参与门槛","organizations","faction_id","governance.quorum_bp",
+        (("half","至少一半",5000),("two_thirds","至少三分之二",6667),("all","全体",10000)),("organization.governance",)),
+    _template("organization.formation_capacity","organization","每个根组织的直接子组织上限","organizations","faction_id","formation.max_children",
+        (("one","一个",1),("four","四个",4),("eight","八个",8)),("organization.formation",)),
     _template("organization.formation_autonomy","organization","已有生命周期根组织是否允许自主演化","organizations","faction_id","formation.autonomous",
         (("manual","显式创建请求",False),("autonomous","允许自主演化",True)),("organization.formation",)),
     _template("organization.formation_interval","organization","生命周期自主检查周期","organizations","faction_id","formation.interval_minutes",
