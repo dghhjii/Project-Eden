@@ -26,7 +26,10 @@ def fake(tmp_path,monkeypatch):
             calls.append((messages,max_tokens))
             body={"genre":"修仙","intent":"宗门资源竞争","protagonist":"外门弟子","constraints":["从山门开始"],
                   "extraction":{"schema_version":1,"reports":[]}}
-            stage=len(calls)
+            # Stage identity comes from the actual schema, not call count;
+            # automatic repairs and explicit resumes repeat the same stage.
+            props=json.loads(messages[-1]["content"])["schema"]["properties"]
+            stage=next(i for i,key in enumerate(("intent","title","locations","factions","characters","issues","player_id"),1) if key in props)
             products={
                 2:{"title":"青山宗","tagline":"资源竞争","premise":"宗门弟子成长","setting":"山门内外","genre":"修仙","era":"古代","tone":"严肃","rules":[{"id":"r1","title":"宗门规章","description":"弟子按功绩分配资源"}]},
                 3:{"locations":[{"id":"world","name":"天下","description":"山川","location_level":"world"},{"id":"mount","name":"青山","description":"群峰","location_level":"region","parent_location_id":"world"},{"id":"hall","name":"山门","description":"议事厅","location_level":"building","parent_location_id":"mount"}]},
@@ -94,9 +97,12 @@ def test_stage_one_real_persisted_task_and_repeated_start(fake):
     assert [c["output_ceiling"] for c in t["budget"]["charges"]]==list(wcs.STAGE_OUTPUT_TOKENS)
     from app.services.ame_market import CONFIG as AME
     from app.services.oae2_lifecycle import CONFIG as LIFE
-    contracts=json.loads(calls[3][0][1]["content"])["review_candidate_contracts"]
-    assert "formation_traders" in contracts[AME]["properties"]
-    assert "roots" in contracts[LIFE]["properties"]
+    stage4=json.loads(calls[3][0][1]["content"])
+    contracts=stage4["review_candidate_contracts"]
+    # Compact schema already provides these fields, no duplicated native schemas.
+    assert AME not in contracts and LIFE not in contracts
+    assert "formation_traders" in stage4["schema"]["$defs"]["MarketDesign"]["properties"]
+    assert "formation" in stage4["schema"]["$defs"]["OrganizationDesign"]["properties"]
     assert start(client)==t
     assert len(calls)==7
     assert client.post("/api/worlds/construction",json=req(prompt="不同世界")).status_code==409
@@ -219,7 +225,8 @@ def test_stage_failure_keeps_completed_products_and_blocks_review(fake):
     assert t["status"]=="failed"
     assert [s["status"] for s in t["stages"]]==["completed","completed","failed","pending","pending","pending","pending"]
     assert client.post("/api/worlds/construction/"+t["task_id"]+"/review",json={}).status_code==409
-    assert len(calls)==3
+    assert len(calls)==4
+    assert [c["stage"] for c in t["budget"]["charges"]]==[1,2,3,3]
 
 
 def test_v13_backup_migrates_without_losing_existing_session(fake,tmp_path):
@@ -304,8 +311,8 @@ def test_final_candidate_failure_never_marks_stage_seven_complete(fake,monkeypat
     assert t["status"]=="failed"
     assert t["stages"][-1]["status"]=="failed"
     assert t["stages"][-1]["product"] is None
-    assert len(calls)==7
-    assert t["budget"]["charged_usd"]==0.0014
+    assert len(calls)==8
+    assert t["budget"]["charged_usd"]==0.0016
     assert client.post("/api/worlds/construction/"+t["task_id"]+"/review",json={}).status_code==409
 
 
