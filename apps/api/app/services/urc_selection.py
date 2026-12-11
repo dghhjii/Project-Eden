@@ -3,7 +3,7 @@ from __future__ import annotations
 from copy import deepcopy
 import math
 from app.services.jev_port import prepare_jev_batch, read_choice_answer
-from app.services.urc_catalogue import choice_records, MAX_SELECTIONS
+from app.services.urc_catalogue import choice_records, MAX_SELECTIONS, CATALOGUE_VERSION
 
 MIN_CONFIDENCE=0.85
 ABSTAIN="unspecified"
@@ -74,7 +74,8 @@ def template_batch(task):
 def _strict_answer(answer,criteria):
     # Existing port parser clamps malformed probabilities; this admission
     # boundary instead rejects out-of-range/non-finite confidence before use.
-    if not isinstance(answer,dict) or ("type" in answer and answer["type"]!="choice"):
+    if (not isinstance(answer,dict) or set(answer)-{"type","choice","confidence","probabilities"}
+            or ("type" in answer and answer["type"]!="choice")):
         return None,0.0
     raw=answer.get("confidence")
     if raw is None and isinstance(answer.get("probabilities"),dict):
@@ -82,6 +83,11 @@ def _strict_answer(answer,criteria):
     if type(raw) not in (int,float) or not 0<=raw<=1 or not math.isfinite(raw):
         return None,0.0
     selected,confidence,_=read_choice_answer(answer)
+    probabilities=answer.get("probabilities")
+    if probabilities is not None and (not isinstance(probabilities,dict) or selected not in probabilities
+            or any(k not in criteria or type(v) not in (int,float) or not 0<=v<=1 for k,v in probabilities.items())
+            or any(k!=selected and v>=probabilities[selected] for k,v in probabilities.items())):
+        return None,0.0
     if selected not in criteria:
         return None,0.0
     return selected,confidence
@@ -96,7 +102,7 @@ def admit(task,kind,batch,mapping,answers):
     from app.services import wcs_pipeline as pipeline
     stage="1" if kind=="urc_capabilities" else "4"
     product=deepcopy(task.products[stage])
-    report={"kind":kind,"status":"completed","rows":[]}
+    report={"kind":kind,"status":"completed","catalogue_version":CATALOGUE_VERSION,"rows":[]}
     if not isinstance(answers,dict):
         answers={}
     for key,question in batch.questions.items():
