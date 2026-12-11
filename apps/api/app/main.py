@@ -820,13 +820,28 @@ def _configured_npl_recipe_port():
 async def game_turn_endpoint(request: GameTurnRequest) -> GameTurnResponse:
     current_state = _ephemeral_snapshot(request.world, request.world_state)
     preview_request = request.model_copy(update={"world_state": current_state})
-    from app.services.jse_discovery import requested as discovery_requested, discover, preview as discovery_preview
+    from app.services.jse_discovery import (requested as discovery_requested, discover, preview as discovery_preview,
+        recommendation_requested, recommend, rebind_recommendation)
     if request.structured_action is None and discovery_requested(request.player_action):
-        options=discover(request.world,current_state,request.player_action,scope=("ephemeral",))
-        runtime=runtime_metadata_from_legacy_state(current_state)
+        prior=runtime_metadata_from_legacy_state(current_state)
+        runtime=prior
+        model="local-rule-engine"
+        if recommendation_requested(request.player_action):
+            runtime=prepare_runtime_budget(prior,current_state.turn_index)
+            options,route=await recommend(request.world,current_state,request.player_action,
+                scope=("ephemeral",),runtime=runtime)
+            model=route.model
+            if route.usage is not None or route.estimated_cost_usd is not None:
+                append_runtime_usage(runtime,turn_index=current_state.turn_index+1,
+                    provider="jev",task_type="action_routing",model=route.model,
+                    usage=route.usage,estimated_cost_usd=route.estimated_cost_usd)
+            current_state=project_runtime_metadata_to_legacy_state(current_state,runtime)
+            options=rebind_recommendation(request.world,current_state,options,scope=("ephemeral",))
+        else:
+            options=discover(request.world,current_state,request.player_action,scope=("ephemeral",))
         return GameTurnResponse(turn=discovery_preview(request.world,options),world_state=current_state,
-            model="local-rule-engine",cache=CacheMetrics(),semantic_options=list(options),
-            recipe_usage={**usage_summary(runtime,runtime),"semantic_read_only":True})
+            model=model,cache=CacheMetrics(),semantic_options=list(options),
+            recipe_usage={**usage_summary(runtime,prior),"semantic_read_only":True})
     if request.structured_action is None and not request.player_action.strip().startswith("机制 ") and (is_recipe_planning_request(preview_request) or institution_planning_request(preview_request)):
         prior = runtime_metadata_from_legacy_state(current_state)
         route = await _read_only_recipe_route(preview_request, prior, saved_scope=False)
@@ -1062,7 +1077,8 @@ async def create_session_turn_endpoint(
 
 
 async def _create_session_turn(session_id, request):
-    from app.services.jse_discovery import requested as discovery_requested, discover, preview as discovery_preview
+    from app.services.jse_discovery import (requested as discovery_requested, discover, preview as discovery_preview,
+        recommendation_requested, recommend, rebind_recommendation)
     discovery_only=request.structured_action is None and discovery_requested(request.player_action)
     potential_preview = (request.structured_action is None and not request.player_action.strip().startswith("机制 ")
                          and (_explicit_recipe_request(request.player_action) or institution_planning_text(request.player_action)))
@@ -1072,11 +1088,32 @@ async def _create_session_turn(session_id, request):
     if discovery_only:
         if session["world_state"].turn_index!=session["turn_count"]:
             raise HTTPException(status_code=409,detail="存档回合编号不一致。")
-        pending,_=load_pending(session_id,session)
-        options=discover(session["world"],session["world_state"],request.player_action,
-            scope=_saved_option_scope(session_id,session),contest_review=session["world_review"])
+        if request.request_id is not None and not check_turn_request(
+                session_id,request.request_id,request.player_action,
+                director_preference=request.director_preference,director_style=request.director_style,
+                expected_database_generation=session["database_generation"],read_only=True):
+            raise HTTPException(status_code=409,detail="存档已更新。")
+        pending,journal=load_pending(session_id,session)
+        scope=_saved_option_scope(session_id,session)
+        model="local-rule-engine"
+        if recommendation_requested(request.player_action):
+            check_preview_capacity(session,pending,journal,request.request_id)
+            runtime=prepare_runtime_budget(pending,session["turn_count"])
+            options,route=await recommend(session["world"],session["world_state"],request.player_action,
+                scope=scope,runtime=runtime,contest_review=session["world_review"])
+            pending=store_preview_usage(session_id,session,pending,journal,request.request_id,route)
+            model=route.model
+        else:
+            options=discover(session["world"],session["world_state"],request.player_action,
+                scope=scope,contest_review=session["world_review"])
+        fresh=get_session(session_id,read_only=True)
+        if (fresh is None or fresh["database_generation"]!=session["database_generation"]
+                or fresh["world_state"]!=session["world_state"] or fresh["world"]!=session["world"]
+                or fresh["runtime_metadata"]!=session["runtime_metadata"]
+                or fresh["turn_count"]!=session["turn_count"]):
+            raise HTTPException(status_code=409,detail="行动检索期间存档已更新。")
         return SessionTurnResponse(turn=discovery_preview(session["world"],options),
-            world_state=session["world_state"],model="local-rule-engine",cache=CacheMetrics(),
+            world_state=session["world_state"],model=model,cache=CacheMetrics(),
             session_id=session_id,turn_index=session["turn_count"],semantic_options=list(options),
             recipe_usage={**usage_summary(pending,session["runtime_metadata"]),"semantic_read_only":True})
     if potential_preview:
