@@ -1,4 +1,4 @@
-name: URC01-02 targeted offline
+name: URC01-02 targeted offline recheck
 on:
   push:
     branches: ["f10/wcr-700-repair-20261211"]
