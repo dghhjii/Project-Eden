@@ -1,5 +1,10 @@
 # Project Eden — ACTIVE_WORK
 
+## 2026-12-11 — V4 new full-gameplay 1000-question diagnostic
+
+- User asked for 1000 new questions across F0-current. Branch test/jev-gameplay-v4-20261211 based on a6a4603fe47ab49ee8b237db1805de28884c6818. 1000 distinct authored questions, 50 groups, 45 linked existing tests, all F0–F11 plus URE/NPL/OAE/AME/URS/WCS/WSI/UWE/UI2/URC. Bank is isolated semantic evidence, not 1000 real game settlements.
+- Run once: 1000 real JEV + max 120 DeepSeek repairs, offline API/Web/Windows regression, five real-provider reviewed temporary-save genre flows × 12 attempted turns. Real WCS construction excluded; synthetic WCS browser evidence only. No real saves, no production change, no merge. Inspect exact results and per-stage failures before any more development.
+
 ## 2026-12-11 — JEV V3 P3/P4/P5 candidate
 
 - P0–P2 targeted run 48802186860: 122 offline passed, 66/118 first correct, 73/118 final, all 24 clarifications reached recheck.

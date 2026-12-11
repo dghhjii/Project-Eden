@@ -1,0 +1,284 @@
+name: Eden V4 1000 gameplay questions and product coverage
+on:
+  push:
+    branches: ['test/jev-gameplay-v4-20261211']
+    paths: ['.github/workflows/jev-gameplay-v4.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: eden-gameplay-v4-${{ github.ref }}
+  cancel-in-progress: false
+env:
+  LLM_API_KEY: ''
+  JEV_API_KEY: ''
+  JEV_ENABLED: 'false'
+
+jobs:
+  frontend:
+    name: Web typecheck and production build
+    # Playwright 1.56.1 supports Ubuntu 24.04, not ubuntu-latest (26.04).
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: apps/web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+      - name: Typecheck
+        run: npm run typecheck
+      - name: Request identity tests
+        run: npm test
+      - name: Install review browser
+        run: npx playwright install chromium --with-deps
+      - name: Review page interaction tests
+        run: npm run test:review-page
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: apps/api/requirements.txt
+      - name: Install isolated browser backend dependencies
+        run: python -m pip install -r ../api/requirements.txt
+      - name: F8 live browser product flow (synthetic model ports)
+        run: npm run test:product-flow
+      - name: WCS five-genre live browser construction (synthetic model port)
+        run: node --test tests/wcsFlow.browser.mjs
+      - name: UWE live browser evolution flow
+        run: node --test tests/uweEvolutionFlow.browser.mjs
+      - name: URE2 live recipe flow
+        run: npm run test:ure2-flow
+      - name: NPL2 actual browser bridge
+        run: npm run test:n14-browser
+      - name: Build
+        run: npm run build
+
+  backend:
+    name: API tests
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/api
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: apps/api/requirements.txt
+      - name: Install dependencies
+        run: python -m pip install --upgrade pip && pip install -r requirements.txt
+      # All prior named regression files are collected by pytest.ini testpaths.
+      # Run once to avoid duplicating the full suite; report slow tests and skips.
+      - name: Run tests
+        run: |
+          python jev_gameplay_v4_benchmark.py
+          python -m pytest -q -ra --durations=20 --ignore=tests/test_jev_live_runtime_stress.py
+
+  windows-launcher:
+    name: Windows launcher and save persistence
+    runs-on: windows-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Verify Windows PowerShell 5.1 compatibility and safe process identity
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          & powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File .\start-eden.ps1 -CheckOnly
+          . .\scripts\Eden.Processes.ps1
+          $foreignExecutable = (Get-Process -Id $PID).Path
+          $foreign = Start-Process -FilePath $foreignExecutable -ArgumentList '-NoLogo -NoProfile -Command "Start-Sleep -Seconds 30"' -PassThru
+          try {
+            Start-Sleep -Milliseconds 250
+            $foreignProcess = Get-Process -Id $foreign.Id
+            $foreignStatePath = Join-Path (Join-Path $PWD ".eden") "foreign-process-test.json"
+            $foreignState = @{
+              schemaVersion = 1
+              projectRoot = (Get-Location).Path
+              processes = @(@{
+                service = "foreign-test"
+                processId = $foreign.Id
+                executablePath = $foreignProcess.Path
+                startedAtUtc = $foreignProcess.StartTime.ToUniversalTime().ToString("o")
+                startedAtFileTimeUtc = $foreignProcess.StartTime.ToUniversalTime().ToFileTimeUtc()
+                commandFragments = @("this-fragment-is-not-part-of-the-foreign-command")
+              })
+            }
+            $foreignState | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $foreignStatePath -Encoding UTF8
+            if (-not (Stop-EdenProcessState -StatePath $foreignStatePath -Quiet)) { throw "Foreign process identity check failed." }
+            if (-not (Get-Process -Id $foreign.Id -ErrorAction SilentlyContinue)) { throw "Stop helper terminated a foreign process." }
+          }
+          finally {
+            Stop-Process -Id $foreign.Id -Force -ErrorAction SilentlyContinue
+            Remove-Item -LiteralPath $foreignStatePath -Force -ErrorAction SilentlyContinue
+          }
+      - name: Verify local startup, SQLite autosave, restart recovery, and shutdown
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          try {
+            & .\start-eden.ps1 -NoBrowser
+            $health = Invoke-RestMethod -Uri "http://127.0.0.1:8000/api/health" -TimeoutSec 10
+            if ($health.status -ne "ok") { throw "Local API health check failed." }
+            $page = Invoke-WebRequest -Uri "http://127.0.0.1:5173/" -UseBasicParsing -TimeoutSec 10
+            if ($page.StatusCode -ne 200) { throw "Local web page check failed." }
+
+            $world = @{
+              id = "windows-ci-world"
+              title = "Windows 持久化测试世界"
+              tagline = "测试本地存档。"
+              premise = "用于验证 SQLite 存档。"
+              setting = "本机测试环境。"
+              protagonist_name = "莉雅"
+              protagonist_role = "引路人"
+              opening_narration = "测试开始。"
+              opening_line = "你准备好了吗？"
+              choices = @(@{ id = "observe"; label = "观察"; intent = "observe" })
+            }
+            $opening = @{
+              chapter = "测试序章"
+              narration = "测试场景。"
+              speaker_name = "莉雅"
+              speaker_role = "引路人"
+              dialogue = "开始测试。"
+              choices = @(@{ id = "look"; label = "查看"; intent = "observe" })
+            }
+            $created = Invoke-RestMethod -Uri "http://127.0.0.1:8000/api/sessions" -Method Post -ContentType "application/json" -Body (@{ world = $world; opening_turn = $opening; title = "Windows 存档测试" } | ConvertTo-Json -Depth 10)
+            $sessionId = $created.session_id
+            if (-not $sessionId) { throw "Session creation did not return an ID." }
+
+            $turn = Invoke-RestMethod -Uri ("http://127.0.0.1:8000/api/sessions/" + $sessionId + "/turns") -Method Post -ContentType "application/json" -Body (@{ player_action = "仔细观察周围"; request_id = "windows-ci-turn-1" } | ConvertTo-Json)
+            if ($turn.turn_index -ne 1) { throw "Session turn was not persisted." }
+
+            $backupPath = Join-Path $env:TEMP "project-eden-windows-ci-backup.sqlite3"
+            Invoke-WebRequest -Uri "http://127.0.0.1:8000/api/system/backup" -OutFile $backupPath -TimeoutSec 20
+            if ((Get-Item $backupPath).Length -le 0) { throw "Database backup was empty." }
+            Invoke-RestMethod -Uri ("http://127.0.0.1:8000/api/sessions/" + $sessionId) -Method Delete | Out-Null
+            if ((Invoke-RestMethod -Uri "http://127.0.0.1:8000/api/sessions").sessions.Count -ne 0) { throw "Save deletion before restore failed." }
+            $restoredBackup = Invoke-RestMethod -Uri "http://127.0.0.1:8000/api/system/restore" -Method Post -ContentType "application/vnd.sqlite3" -InFile $backupPath -TimeoutSec 20
+            if (-not $restoredBackup.restored -or $restoredBackup.session_count -ne 1) { throw "Database backup restore did not restore the save." }
+            Remove-Item -LiteralPath $backupPath -Force
+
+            & .\stop-eden.ps1
+            & .\start-eden.ps1 -NoBrowser
+
+            $restored = Invoke-RestMethod -Uri ("http://127.0.0.1:8000/api/sessions/" + $sessionId) -TimeoutSec 10
+            if ($restored.turn_count -ne 1) { throw "Saved turn count was not restored after restart." }
+            if ($restored.history.Count -ne 1) { throw "Saved action history was not restored after restart." }
+            if ($restored.world.title -ne "Windows 持久化测试世界") { throw "Saved world data was not restored after restart." }
+
+            $turnUri = "http://127.0.0.1:8000/api/sessions/" + $sessionId + "/turns"
+            $duplicate = Invoke-WebRequest -Uri $turnUri -Method Post -ContentType "application/json" -Body (@{ player_action = "仔细观察周围"; request_id = "windows-ci-turn-1" } | ConvertTo-Json) -SkipHttpErrorCheck -TimeoutSec 20
+            if ($duplicate.StatusCode -ne 409) { throw "Committed request was not deduplicated after restore and restart." }
+            $duplicateDetail = ($duplicate.Content | ConvertFrom-Json).detail
+            if ($duplicateDetail.code -ne "request_already_committed" -or $duplicateDetail.turn_index -ne 1 -or -not $duplicateDetail.reload_required) { throw "Duplicate request response contract changed." }
+            $conflict = Invoke-WebRequest -Uri $turnUri -Method Post -ContentType "application/json" -Body (@{ player_action = "不同的行动"; request_id = "windows-ci-turn-1" } | ConvertTo-Json) -SkipHttpErrorCheck -TimeoutSec 20
+            if ($conflict.StatusCode -ne 409 -or ($conflict.Content | ConvertFrom-Json).detail.code -ne "idempotency_conflict") { throw "Conflicting request identity was not rejected." }
+            $afterRetry = Invoke-RestMethod -Uri ("http://127.0.0.1:8000/api/sessions/" + $sessionId) -TimeoutSec 10
+            if ($afterRetry.turn_count -ne 1 -or $afterRetry.history.Count -ne 1) { throw "Duplicate or conflict changed the restored save." }
+            $next = Invoke-RestMethod -Uri $turnUri -Method Post -ContentType "application/json" -Body (@{ player_action = "继续探索"; request_id = "windows-ci-turn-2" } | ConvertTo-Json) -TimeoutSec 20
+            if ($next.turn_index -ne 2) { throw "A new request could not continue the restored game." }
+            $continued = Invoke-RestMethod -Uri ("http://127.0.0.1:8000/api/sessions/" + $sessionId) -TimeoutSec 10
+            if ($continued.turn_count -ne 2 -or $continued.history.Count -ne 2) { throw "Continued save history is inconsistent." }
+          }
+          finally {
+            & .\stop-eden.ps1
+          }
+
+          function Test-EdenPortOpen([int]$Port) {
+            $client = New-Object System.Net.Sockets.TcpClient
+            try {
+              $client.Connect("127.0.0.1", $Port)
+              return $true
+            }
+            catch [System.Net.Sockets.SocketException] {
+              return $false
+            }
+            finally {
+              $client.Close()
+            }
+          }
+
+          if (Test-EdenPortOpen 8000) { throw "API port 8000 is still listening after stop-eden.ps1." }
+          if (Test-EdenPortOpen 5173) { throw "Web port 5173 is still listening after stop-eden.ps1." }
+
+  semantic-v4:
+    if: github.ref == 'refs/heads/test/jev-gameplay-v4-20261211'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: apps/api/requirements.txt
+      - run: python -m pip install -r apps/api/requirements.txt
+      - name: Validate complete bank offline
+        working-directory: apps/api
+        run: |
+          python -m py_compile jev_gameplay_v4_benchmark.py
+          python jev_gameplay_v4_benchmark.py
+      - name: Real JEV plus bounded DeepSeek semantic repair
+        working-directory: apps/api
+        env:
+          JEV_ENABLED: 'true'
+          JEV_MODEL: typesafe/jev-1.14.0
+          JEV_API_KEY: ${{ secrets.EDEN_TEST_API_KEY }}
+          LLM_BASE_URL: https://api.commandcode.ai/provider/v1
+          LLM_CHAT_COMPLETIONS_PATH: /chat/completions
+          LLM_MODEL: deepseek/deepseek-v4.1-flash
+          LLM_API_KEY: ${{ secrets.EDEN_TEST_API_KEY }}
+          LLM_TIMEOUT_SECONDS: '60'
+        run: python jev_gameplay_v4_benchmark.py --live --batch-size 20 --repair-limit 120
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: jev-gameplay-v4-result
+          path: apps/api/jev-gameplay-v4-result.json
+          retention-days: 7
+          if-no-files-found: warn
+  runtime-v4:
+    if: github.ref == 'refs/heads/test/jev-gameplay-v4-20261211'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        genre: [integration-enterprise, integration-historical, integration-cultivation, integration-campus, integration-scifi]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: apps/api/requirements.txt
+      - run: python -m pip install -r apps/api/requirements.txt
+      - name: Actual saved API gameplay with approved providers
+        working-directory: apps/api
+        env:
+          LLM_API_KEY: ${{ secrets.EDEN_TEST_API_KEY }}
+          JEV_ENABLED: 'true'
+          EDEN_F10_BROAD_AUDIT: '1'
+          EDEN_F10_TARGET_TURNS: '12'
+          EDEN_F10_REPORT: f10-v4-runtime.json
+        run: python scripts/f10_real_player.py ${{ matrix.genre }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: v4-runtime-${{ matrix.genre }}
+          path: apps/api/f10-v4-runtime.json
+          retention-days: 7
+          if-no-files-found: warn
