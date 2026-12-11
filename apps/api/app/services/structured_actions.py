@@ -463,9 +463,22 @@ def semantic_intent_options(request):
             return ()
         stripped = request.model_copy(update={"player_action":bound[0]})
         stripped_policy = classify_player_task(stripped)
-        if stripped_policy.category not in {"unknown","deterministic_rule","structured_intent"}:
+        if stripped_policy.category == "narrative":
+            # Recognize a complete affirmative prefix + exact label before
+            # applying duration. Never grant a narrative substring match.
+            package = resolve_world_profile(request.world.world_bible).rule_package
+            if package is None:
+                return ()
+            stem = bound[0].strip().casefold()
+            prefixes = ("我决定","我准备","我打算","我希望","请让我","让我","我想","我要","我选择")
+            labels = {stem, *(stem[len(p):].strip() for p in prefixes if stem.startswith(p))}
+            matches = [k for k,r in package.actions.items() if r.label.strip().casefold() in labels]
+            if len(matches)!=1 or matches[0] not in _semantic_rule_keys(request, package):
+                return ()
+            bound_rule=matches[0]
+        elif stripped_policy.category not in {"unknown","deterministic_rule","structured_intent"}:
             return ()
-        if stripped_policy.candidate is not None:
+        elif stripped_policy.candidate is not None:
             bound_rule = stripped_policy.candidate.action_id
     elif policy.category != "unknown":
         return ()
@@ -497,7 +510,18 @@ def semantic_intent_options(request):
     padded = " " + phrase + " "
     if any(marker in padded for marker in _SEMANTIC_UNSAFE):
         return ()
-    if experimental and (re.search(r"[零一二两三四五六七八九十百千万亿]+(?:点|元|块|成|倍|级|枚|件|把|斤|米|年|月|秒|%|％)",phrase)
+    # "一点" can express degree or a small indefinite interval, rather
+    # than an exact numeric effect. Keep the original phrase for JEV.
+    # Only these grammatically bounded positions may bypass the quantity fence;
+    # "增加一点技能", "一点资金", etc. remain explicit unbound quantities.
+    quantity_text=phrase
+    if experimental:
+        quantity_text=re.sub(r"一点(?:儿)?(?=休养的时间|休息的时间|休整的时间|$)","些",quantity_text)
+        # Final degree adverbs require no specific amount only when preceded
+        # by a result adjective; other terminal quantities stay fenced.
+        if phrase.endswith(("一点","一点儿")) and not re.search(r"(?:熟|好|稳|快|慢|久|强|轻松|舒服|清楚|扎实)一点(?:儿)?$",phrase):
+            quantity_text=phrase
+    if experimental and (re.search(r"[零一二两三四五六七八九十百千万亿]+(?:点|元|块|成|倍|级|枚|件|把|斤|米|年|月|秒|%|％)",quantity_text)
             or any(marker in phrase for marker in ("百分之","千分之","万分之","全部","立刻获得"))):
         return ()
     entities=(*request.world.world_bible.characters,*request.world.world_bible.factions) if experimental else request.world.world_bible.characters
