@@ -1,5 +1,11 @@
 # Project Eden — ACTIVE_WORK
 
+## 2026-12-11 — Fresh 1000-case real JEV benchmark (user requested new questions)
+
+- Frozen candidate `3bc6cd1f2a86f73c4ba1968d191b8471eff79950`, [run 48760916466](https://github.com/dghhjii/Project-Eden/actions/runs/48760916466). Corpus `b851ba474820211d6770f683f63bfce57c5198a9`, runner `12e2d70a8b72c21ae10cc3cd437b7e9397e1f7d7`. Product code unchanged since accepted L3/long300 candidate; only new opt-in benchmark and workflow files. No main write/merge.
+- Five isolated shards (modern company, historical court, cultivation sect, school club, sci-fi colony), 200 cases each: 100 actual ephemeral API attempts and 100 URC candidate configurations. Runtime 50 distinct reviewed actor-only action definitions across five synthetic profiles, 200 positive, 50 blocked, 50 absent goal, 50 wrong duration, 50 conditional/nonexecution, 50 wrong target, 50 unbound quantity. URC 25 authored field/value stems covering all 15 native templates, two positive paraphrases and absent-value/absent-target variants per genre: 250 positives and 250 negatives. Total 450 positives and 550 negatives. Stratified parameterized cases, not 1000 independent native mechanisms. Gold never transmitted as answer keys. Configuration cases use actual catalogue records with controlled omission and production template_batch/admit/compile_design; transport batches questions with independent context in instructions, not full WCS end-to-end construction. Synthetic WCS fixture only; real JEV only. No real DeepSeek, real saves, or runtime state changes beyond isolated test snapshots.
+- Report raw semantic outcomes separately from full admission/confirmation/settlement, wrong offers and wrong state/config writes, provider errors, request and token use, category and genre counts. Each shard writes per-case JSON artifacts. Actual result pending; no claim of PASS. Existing ACCEPTANCE_FAILED status remains until evidence supports exit.
+
 ## 2026-12-11 — JSE fresh 1000-case benchmark (user-authorized)
 
 - Frozen test candidate `ef8ed0e33f5fa125c4c3aa3fdcca765bac81b54a`, [run 48760396876](https://github.com/dghhjii/Project-Eden/actions/runs/48760396876). New test `c94c3dd960857f46a93df770a6f393201bc74d5e` only; no product/threshold changes since prior L3/long300 acceptance. 
