@@ -4,7 +4,7 @@ from copy import deepcopy
 from dataclasses import dataclass
 from typing import Any, get_args
 
-from pydantic import PrivateAttr
+from pydantic import PrivateAttr, ValidationError
 
 from app.schemas import (
     CacheMetrics, Choice, GameTurnRequest, SceneMood, ScenePlan, StateDelta, StoryTurn,
@@ -81,7 +81,9 @@ async def direct_story_turn(
     The coordinator records each actual invocation independently.
     """
     client=completion_client if completion_client is not None else OpenAICompatibleClient()
-    first=await _direct_story_attempt(request,runtime_metadata=runtime_metadata,completion_client=client)
+    # Construct the expensive stable/dynamic context only once for this turn.
+    messages=build_story_messages(request) if client.configured else None
+    first=await _direct_story_attempt(request,runtime_metadata=runtime_metadata,completion_client=client,_messages=messages)
     cache=first[3]
     if (not isinstance(cache,StoryCompletionMetrics) or not cache._retryable_response
             or cache.attempt is None):
@@ -95,7 +97,7 @@ async def direct_story_turn(
         return first
     retry_budget=budget.model_copy(update={"spent_usd":round(float(budget.spent_usd)+cost,8)})
     second=await _direct_story_attempt(request,runtime_metadata=runtime_metadata,completion_client=client,
-                                      _repair=True,_budget_override=retry_budget)
+                                      _repair=True,_budget_override=retry_budget,_messages=messages)
     repaired=second[3]
     if not isinstance(repaired,StoryCompletionMetrics) or repaired.attempt is None:
         return first
@@ -113,16 +115,17 @@ async def _direct_story_attempt(
     completion_client: CompletionPort | None = None,
     _repair: bool = False,
     _budget_override=None,
+    _messages=None,
 ) -> tuple[StoryTurn, StateDelta, str, CacheMetrics]:
     client = completion_client if completion_client is not None else OpenAICompatibleClient()
     fallback_cache: CacheMetrics = CacheMetrics()
     if client.configured:
-        messages = build_story_messages(request)
+        messages = list(_messages) if _messages is not None else build_story_messages(request)
         if _repair:
             # Keep all authority/context. Reduce redundant prose and optional
             # effects, not required validation, and never echo the failed output.
             messages.insert(-1,{"role":"system","content":
-                "上次模型响应未完整闭合。仅输出一个合法JSON对象，保持当前行动与真实世界状态。"
+                "上次模型响应未完整闭合或结构不合法。仅输出一个合法JSON对象，保持当前行动与真实世界状态。"
                 "旁白与对白简短，优先完成当前行动；仅提交必要且有证据的少量状态提案，"
                 "无依据的可选数组留空，不输出分析、代码块或额外解释。"})
         creative_refs = authorized_creative_pairs(request.world)
@@ -147,7 +150,7 @@ async def _direct_story_attempt(
             )
             return (
                 fallback_turn,
-                build_fallback_state_delta(request),
+                StateDelta(time_advance_minutes=15),
                 "budget-fallback",
                 CacheMetrics(
                     budget_blocked=True,
@@ -156,6 +159,7 @@ async def _direct_story_attempt(
             )
         result: ModelResult | None = None
         parsing_json=False
+        validating_output=False
         record("story_port", "attempted", 1)
         try:
             if request.world_state.budget_enabled or _repair:
@@ -172,6 +176,7 @@ async def _direct_story_attempt(
             # A provider synonym must not discard valid narration or rule
             # proposals. Omit only the invalid mood; all other fields retain
             # their existing strict validation and authoritative settlement.
+            validating_output=True
             raw_turn = payload.get("turn") if isinstance(payload.get("turn"), dict) else payload
             raw_scene = raw_turn.get("scene")
             if isinstance(raw_scene, dict) and "mood" in raw_scene and raw_scene["mood"] not in get_args(SceneMood):
@@ -187,6 +192,7 @@ async def _direct_story_attempt(
                     turn=StoryTurn.model_validate({k: v for k, v in payload.items() if k != "story_result"}),
                     state_delta=StateDelta.model_validate(payload.get("state_delta") or {}),
                 )
+            validating_output=False
             normalized_turn = normalize_scene_plan(
                 request.world,
                 request.world_state,
@@ -219,7 +225,8 @@ async def _direct_story_attempt(
                 model, usage = error.model, error.usage
             fallback_cache = _attempt_metrics(model, usage, budget_decision.estimated_cost_usd)
             fallback_cache._retryable_response=(isinstance(error,CompletionResponseError)
-                or (parsing_json and isinstance(error,ValueError)))
+                or (parsing_json and isinstance(error,ValueError))
+                or (validating_output and result is not None and isinstance(error,ValidationError)))
             # Raw validation errors can embed provider output or private state.
             logger.warning("Story direction fell back to local turn (%s)",type(error).__name__)
     else:
@@ -233,7 +240,11 @@ async def _direct_story_attempt(
     )
     return (
         fallback_turn,
-        build_fallback_state_delta(request),
+        # An unavailable remote provider does not make a speculative
+        # player action or NPC conversation true. Keep a neutral elapsed
+        # interval for existing local schedulers; offline mode retains its
+        # established deterministic simulation contract.
+        StateDelta(time_advance_minutes=15) if client.configured else build_fallback_state_delta(request),
         "local-fallback",
         fallback_cache,
     )
