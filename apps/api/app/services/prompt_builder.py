@@ -23,7 +23,7 @@ from app.services.compilation_source import (
     render_legacy_sample,
 )
 
-PROMPT_VERSION = "eden-director-v23"
+PROMPT_VERSION = "eden-director-v24"
 WORLD_COMPILER_PROMPT_VERSION = "eden-world-compiler-v13"
 MAX_RECENT_ACTIONS = 6
 MAX_NPC_MEMORIES = 12
@@ -638,6 +638,21 @@ def build_story_messages(request: GameTurnRequest) -> list[dict[str, str]]:
             "禁止用普通 story_event、flags、inventory 或旁白宣称支付、退款、到账、收款成功；只能通过已配置的本地交易或数值规则执行。"
             "即使金额单位正确也不能代替真实结算；没有合法机制时说明缺项、提出待确认计划，不能虚构付款或余额。"
         )
+    from app.services.director_system_context import pacing_hints, recovery_choices
+    pace=pacing_hints(request.world,state,request._accepted_scene_history)
+    if pace["stagnation_hint"]:
+        dynamic_state["player_pacing_hints"]=pace
+        dynamic_state["player_pacing_policy"]=(
+            "最近存在相似行动、重复场景、未确认提案或玩家任务停滞。仅作为提示，不强迫改变玩家目标。"
+            "对当前任务优先明确已经完成的步骤、真正缺少的前置条件、可执行的下一步或现有日程。"
+            "不要每次重复让玩家核对同一材料；没有合法进展时，说明具体阻碍并给出不同的合法选择。"
+            "长期目标拆成可验证里程碑，NPC按已有目标和自身利益推进，不要求每步由玩家督促。"
+            "如需等待，由玩家主动选择；不得自动推进时钟或伪造完成、付款、授权。"
+        )
+    recovery=recovery_choices(request.world,state)
+    if recovery:
+        dynamic_state["local_recovery_action_candidates"]=[{"label":c.label,"intent":c.intent} for c in recovery]
+        dynamic_state["local_recovery_policy"]="当前低精力且存在实际可执行恢复规则；可建议其准确名称，不直接宣称恢复成功。"
     dynamic_turn = {
         # This is accepted *presentation*, not an event ledger. It preserves
         # promises and conversational continuity without inventing settlement.
