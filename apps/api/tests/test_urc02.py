@@ -56,7 +56,7 @@ def ports(fake,monkeypatch,*,usage=None,priced=True,enabled=True,fail=False):
                 elif k=="market":
                     opt="required"
                     confidence=.3
-                elif "hour" in q["criteria"]:
+                elif "hour" in q["criteria"] and "市场周期结算频率" in q["instructions"]:
                     opt="hour"
                 elif "three" in q["criteria"]:
                     opt="invented"
