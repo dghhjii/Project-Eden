@@ -1,5 +1,11 @@
 # Project Eden — ACTIVE_WORK
 
+## 2026-12-11 — JEV V3 real semantic diagnostic
+- User requested 1000 fresh questions. Test branch test/jev-semantic-v3-20261211, source c6aafd1b4c3e56c2350c15069496fdd24d80b731; no merge.
+- 25 groups × 40, fixed gold; 20 initial JEV batches then at most 100 uncertain-case DeepSeek clarifications and one JEV recheck each. Explicit cost cap; report unattempted repairs separately.
+- Approved models only: typesafe/jev-1.14.0 and deepseek/deepseek-v4.1-flash. Existing secret binding; synthetic question contexts; no real saves, no automatic retries.
+- Next: inspect exact workflow and result artifact. Compare first/final accuracy, high-confidence errors, unresolved cases, actual usage. Launch is not acceptance; isolated semantic benchmark does not establish F3 settlement.
+
 ## 2026-12-11 — URC full offline acceptance FAILED; regression repair required
 
 - Exact tested SHA `f98137ff927cffcef6b96623fe4df16ab203b9e3`, [run 48728472028](https://github.com/dghhjii/Project-Eden/actions/runs/48728472028). API job 149791725057 completed failure, exit 1: **5113 passed / 547 failed / 3 skipped / 81 warnings in 1145.70s (19:05)**. Web job 149791724692 and Windows job 149791725737 completed success, including Web 38 unit tests, 4 review tests, F8/WCS five genres/UWE/URE/NPL browser flows, build, local launch and SQLite recovery. URC targeted 73/0 evidence retained, not additive.

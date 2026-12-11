@@ -1,0 +1,48 @@
+name: JEV V3 1000 fresh questions
+on:
+  push:
+    branches: ['test/jev-semantic-v3-20261211']
+    paths: ['.github/workflows/jev-semantic-v3.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: eden-jev-semantic-v3
+  cancel-in-progress: false
+jobs:
+  benchmark:
+    if: github.ref == 'refs/heads/test/jev-semantic-v3-20261211'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: apps/api/requirements.txt
+      - run: python -m pip install -r apps/api/requirements.txt
+      - name: Validate fixed bank and benchmark syntax offline
+        working-directory: apps/api
+        run: |
+          python -m py_compile jev_semantic_v3_benchmark.py
+          python jev_semantic_v3_benchmark.py
+      - name: Real JEV 1000 baseline cases and bounded DeepSeek repair
+        working-directory: apps/api
+        env:
+          JEV_ENABLED: 'true'
+          JEV_MODEL: typesafe/jev-1.14.0
+          JEV_API_KEY: ${{ secrets.EDEN_TEST_API_KEY }}
+          LLM_BASE_URL: https://api.commandcode.ai/provider/v1
+          LLM_CHAT_COMPLETIONS_PATH: /chat/completions
+          LLM_MODEL: deepseek/deepseek-v4.1-flash
+          LLM_API_KEY: ${{ secrets.EDEN_TEST_API_KEY }}
+          LLM_TIMEOUT_SECONDS: '45'
+        run: python jev_semantic_v3_benchmark.py --live --repair-limit 100
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: jev-semantic-v3-result
+          path: apps/api/jev-semantic-v3-result.json
+          retention-days: 7
+          if-no-files-found: warn

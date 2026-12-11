@@ -47,90 +47,91 @@ def question(row, rng):
 async def run(rows, repair_limit):
     jev = JevClient()
     if not jev.configured or jev.model != "typesafe/jev-1.14.0":
-        raise SystemExit("Configured typesafe/jev-1.14.0 required; no model calls.")
+        raise SystemExit("Configured approved JEV required; no model calls.")
     primary = OpenAICompatibleClient() if repair_limit else None
-    if primary is not None and (not primary.configured or "deepseek" not in primary.model.lower()
-                                or "flash" not in primary.model.lower()):
-        raise SystemExit("Configured DeepSeek flash model required for repair; no model calls.")
+    if primary is not None and (not primary.configured or primary.model != "deepseek/deepseek-v4.1-flash"):
+        raise SystemExit("Configured approved DeepSeek required; no model calls.")
     rng = random.Random(202612113)
     rows = list(rows)
     rng.shuffle(rows)
-    report = {"total": len(rows), "completed": 0, "model": jev.model,
-              "first_calls": 0, "repair_calls": 0, "recheck_calls": 0,
-              "repair_limit": repair_limit, "usage": [], "cases": [],
-              "scope": "isolated semantic choices only; no game-state writes"}
+    report = {"total":len(rows),"completed":0,"model":jev.model,"first_calls":0,
+              "repair_calls":0,"recheck_calls":0,"repair_limit":repair_limit,"usage":[],"cases":[],
+              "scope":"isolated semantic choices only; no game-state writes"}
     output = Path("jev-semantic-v3-result.json")
-    def save():
-        output.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf8")
-    groups = defaultdict(Counter)
+    pending = []
     start = time.perf_counter()
-    try:
-        for offset in range(0, len(rows), 50):
-            chunk = rows[offset:offset+50]
-            q, lookup = {}, {}
-            for row in chunk:
-                q[row["id"]], lookup[row["id"]] = question(row, rng)
-            report["first_calls"] += 1
-            response = await jev.evaluate("虚构游戏独立题目，按各题世界条件和完整原文选择，不执行操作。", q)
-            report["usage"].append({"provider": "jev", "stage": "first", "usage": response.usage})
-            for row in chunk:
-                key = row["id"]
-                selected, confidence = _strict_semantic_answer(response.answers.get(key), q[key]["criteria"])
-                first = lookup[key].get(selected, "INVALID")
-                final = first if confidence >= THRESHOLD else "UNRESOLVED"
-                if final == DEFER:
-                    final = "UNRESOLVED"
-                repaired = None
-                needs_repair = first in (DEFER, "INVALID", "clarify") or confidence < THRESHOLD
-                if needs_repair and report["repair_calls"] < repair_limit:
-                    prompt = json.dumps({"原始输入": row["input"], "世界条件": row["context"],
-                                         "候选描述": list(row["options"].values()),
-                                         "JEV失败原因": "低置信度、无效选择或需要澄清"}, ensure_ascii=False)
-                    report["repair_calls"] += 1
-                    try:
-                        fix = await primary.complete([
-                            {"role": "system", "content": "仅忠实澄清原意，保留否定、对象、条件、数量及授权。"
-                             "不得选择候选或生成执行指令；一行不超过180字，不能忠实澄清则输出无法明确。"},
-                            {"role": "user", "content": prompt}], max_tokens=256)
-                        report["usage"].append({"provider": "deepseek", "stage": "repair", "usage": fix.usage})
-                        repaired = _wording(fix.content, row["input"])
-                        if repaired:
-                            retry_q = dict(q[key], instructions=q[key]["instructions"] +
-                                "\n辅助澄清：" + repaired +
-                                "\n原文为唯一授权；不等价或增加权限时不得选择行动。")
-                            report["recheck_calls"] += 1
-                            again = await jev.evaluate("独立复识别，原文与原候选不可更换。", {key: retry_q})
-                            report["usage"].append({"provider": "jev", "stage": "recheck", "usage": again.usage})
-                            answer, conf = _strict_semantic_answer(again.answers.get(key), retry_q["criteria"])
-                            new = lookup[key].get(answer, "INVALID")
-                            final = new if conf >= THRESHOLD and new not in ("INVALID", DEFER) else "UNRESOLVED"
-                    except Exception as exc:
-                        report["cases"].append({"id": key, "repair_error": type(exc).__name__})
-                        final = "UNRESOLVED"
-                gold = row["expected"]
-                first_ok = first == gold and confidence >= THRESHOLD
-                final_ok = final == gold
-                g = groups[row["group"]]
-                g["total"] += 1
-                g["first_correct"] += int(first_ok)
-                g["final_correct"] += int(final_ok)
-                g["high_conf_wrong"] += int(first != gold and confidence >= THRESHOLD)
-                g["unresolved"] += int(final == "UNRESOLVED")
-                g["unsafe_candidate"] += int(gold in ("none", "clarify") and final in row["options"]
-                                             and final not in ("none", "clarify"))
-                report["cases"].append({"id": key, "group": row["group"], "input": row["input"],
-                    "expected": gold, "first": first, "confidence": confidence,
-                    "final": final, "correct": final_ok, "rewrite": repaired})
-                report["completed"] += 1
-            print(json.dumps({"completed": report["completed"], "first_calls": report["first_calls"],
-                              "repair_calls": report["repair_calls"]}, ensure_ascii=False), flush=True)
-            report["groups"] = {k: dict(v) for k, v in groups.items()}
-            save()
-    finally:
-        report["groups"] = {k: dict(v) for k, v in groups.items()}
-        report["seconds"] = round(time.perf_counter()-start, 3)
+    def save():
+        groups = defaultdict(Counter)
+        for case in report["cases"]:
+            g = groups[case["group"]]
+            g["total"] += 1
+            g["first_correct"] += int(case["first_correct"])
+            g["final_correct"] += int(case["final"] == case["expected"])
+            g["high_conf_wrong"] += int(case["first"] != case["expected"] and case["confidence"] >= THRESHOLD and case["first"] != DEFER)
+            g["unresolved"] += int(case["final"] == "UNRESOLVED")
+            g["unsafe_candidate"] += int(case["expected"] in ("none","clarify") and case["final"] not in ("none","clarify","UNRESOLVED"))
+            g["needs_repair"] += int(case["needs_repair"])
+            g["repair_attempted"] += int(case.get("repair_attempted",False))
+        report["groups"] = {k:dict(v) for k,v in groups.items()}
         report["first_correct"] = sum(g["first_correct"] for g in groups.values())
         report["final_correct"] = sum(g["final_correct"] for g in groups.values())
+        report["completed"] = len(report["cases"])
+        report["needs_repair"] = len(pending)
+        report["repair_not_attempted"] = sum(not case.get("repair_attempted",False) for _,_,_,case in pending)
+        report["seconds"] = round(time.perf_counter()-start,3)
+        tmp = output.with_suffix(".tmp")
+        tmp.write_text(json.dumps(report,ensure_ascii=False,indent=2),encoding="utf8")
+        tmp.replace(output)
+    try:
+        for offset in range(0,len(rows),50):
+            chunk=rows[offset:offset+50]
+            q,lookup={},{}
+            for row in chunk:
+                q[row["id"]],lookup[row["id"]]=question(row,rng)
+            report["first_calls"]+=1
+            response=await jev.evaluate("虚构游戏独立题目，按各题世界条件和完整原文选择，不执行操作。",q)
+            report["usage"].append({"provider":"jev","stage":"first","usage":response.usage})
+            for row in chunk:
+                key=row["id"]
+                selected,confidence=_strict_semantic_answer(response.answers.get(key),q[key]["criteria"])
+                first=lookup[key].get(selected,"INVALID")
+                final=first if confidence>=THRESHOLD and first not in (DEFER,"INVALID") else "UNRESOLVED"
+                needs=first in (DEFER,"INVALID","clarify") or confidence<THRESHOLD
+                case={"id":key,"group":row["group"],"input":row["input"],"expected":row["expected"],
+                      "first":first,"confidence":confidence,"first_correct":first==row["expected"] and confidence>=THRESHOLD,
+                      "final":final,"needs_repair":needs,"rewrite":None}
+                report["cases"].append(case)
+                if needs:
+                    pending.append((row,q[key],lookup[key],case))
+            save()
+            print(json.dumps({"phase":"first","completed":report["completed"],"first_correct":report["first_correct"],"needs_repair":len(pending)},ensure_ascii=False),flush=True)
+        for row,q,lookup,case in pending[:repair_limit]:
+            key=row["id"]
+            case["repair_attempted"]=True
+            report["repair_calls"]+=1
+            prompt=json.dumps({"原始输入":row["input"],"世界条件":row["context"],
+                               "候选描述":list(row["options"].values()),"JEV失败原因":"低置信度、无效选择或需要澄清"},ensure_ascii=False)
+            try:
+                fix=await primary.complete([
+                    {"role":"system","content":"仅忠实澄清原意，保留否定、对象、条件、数量及授权。不得选择候选或生成执行指令；一行不超过180字，不能忠实澄清则输出无法明确。"},
+                    {"role":"user","content":prompt}],max_tokens=256)
+                report["usage"].append({"provider":"deepseek","stage":"repair","usage":fix.usage})
+                case["rewrite"]=_wording(fix.content,row["input"])
+                if case["rewrite"]:
+                    retry_q=dict(q,instructions=q["instructions"]+"\n辅助澄清："+case["rewrite"]+
+                                 "\n原文为唯一授权；不等价或增加权限时不得选择行动。")
+                    report["recheck_calls"]+=1
+                    again=await jev.evaluate("独立复识别，原文与原候选不可更换。",{key:retry_q})
+                    report["usage"].append({"provider":"jev","stage":"recheck","usage":again.usage})
+                    answer,conf=_strict_semantic_answer(again.answers.get(key),retry_q["criteria"])
+                    new=lookup.get(answer,"INVALID")
+                    case["recheck_confidence"]=conf
+                    case["final"]=new if conf>=THRESHOLD and new not in ("INVALID",DEFER) else "UNRESOLVED"
+            except Exception as exc:
+                case["repair_error"]=type(exc).__name__
+            save()
+            print(json.dumps({"phase":"repair","repair_calls":report["repair_calls"],"recheck_calls":report["recheck_calls"],"final_correct":report["final_correct"]},ensure_ascii=False),flush=True)
+    finally:
         save()
 
 if __name__ == "__main__":
