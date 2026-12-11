@@ -86,10 +86,10 @@ class OrganizationDesign(DomainModel):
 class ResearchDesign(DomainModel):
     region_id: StrictStr
     carrying_capacity: StrictInt=Field(ge=1,le=10**9)
-    household_need_bp: StrictInt=Field(ge=0,le=10000)
+    household_need_bp: StrictInt=Field(ge=1,le=10000)
     cohorts: list[uwe.Cohort]=Field(min_length=1,max_length=8)
     knowledge: uwe.Knowledge|None=None
-    projects: list[uwe.ResearchProject]=Field(default_factory=list,max_length=8)
+    projects: list[uwe.ResearchProject]=Field(default_factory=list,max_length=4)
 
 
 class MarketDesign(DomainModel):
