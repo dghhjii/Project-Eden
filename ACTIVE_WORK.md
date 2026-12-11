@@ -1,5 +1,11 @@
 # Project Eden — ACTIVE_WORK
 
+## 2026-12-11 — URC01–04 final offline full acceptance PASS
+
+- Tested SHA `fd6c5d384d0aad195df5731bb9e350e23c6030de`, [run 48733984344](https://github.com/dghhjii/Project-Eden/actions/runs/48733984344). All three jobs completed success: API 149809798508 **5660 passed / 0 failed / 3 skipped / 81 warnings in 1260.74s (21:00)**; frontend 149809798370 typecheck, 38 unit tests, 4 review tests, F8, five-genre WCS, UWE, URE2, NPL2 browser flows and production build; Windows 149809798116 launcher, safe process identity, SQLite backup/restore, restart and request deduplication passed. No live provider or real player saves used.
+- [Targeted run 48733375176](https://github.com/dghhjii/Project-Eden/actions/runs/48733375176), tested SHA `f9e4b431155375c6d5db7189f88cc9db22dc39fb`, **1351 passed / 0 failed** (416 + 211 + 664 + 60). The previous 547 full-suite failures are resolved. These targeted tests overlap the full suite, not additive.
+- URC bounded implementation and offline acceptance complete. Three skipped tests and 81 warnings are not failures and are not claimed as executed passes. Real model accuracy/cost/long-run gameplay not established by offline tests. No main merge or release tag; divergent branch stays isolated pending user-directed integration/exit and subsequent real gameplay acceptance.
+
 ## 2026-12-11 — URC regression repair 545/547 prior failures cleared; final two corrected, verification pending
 
 - [Run 48732321588](https://github.com/dghhjii/Project-Eden/actions/runs/48732321588), exact SHA `56336d9193cec6ae352a73ccc96c257a7b186d51`: four targeted shards, **1349 passed / 2 failed**, 4 warnings. Part 1 416/0, part 2 211/0, part 3 662/2, part 4 60/0. Only failures are `test_story_prompt_exposes_validated_player_actions_and_mechanics_state` and `test_f5_cohort_promotion_uses_dedicated_public_route_and_keeps_ledger_authority`. All other previous failure test identities passed in this targeted rerun. Original full 5113/547 evidence remains historical, not a full PASS on repaired SHA.
