@@ -461,3 +461,95 @@ def annotate_unbound_finance(world,turn):
     if note not in narration:
         narration=(narration+"\n\n"+note).strip()
     return turn.model_copy(update={"narration":narration})
+
+
+def pacing_hints(world,state,history):
+    """Bounded diagnostics from accepted presentation and player-owned tasks.
+
+    Repetition is a planning signal, not proof of failure or permission to
+    force progress. No private NPC goals, new events or clock writes.
+    """
+    import re
+    from collections import Counter
+    from app.services.opportunity_rules import protagonist
+    from difflib import SequenceMatcher
+    rows=[r for r in history[-8:] if isinstance(r,dict)
+          and type(r.get("turn_index")) is int and 0<=r["turn_index"]<=state.turn_index]
+    def norm(value):
+        return re.sub(r"[^\w\u4e00-\u9fff]","",str(value or ""))[:280]
+    narratives=[norm(r.get("narration")) for r in rows]
+    actions=[norm(r.get("player_action")) for r in rows]
+    actions=[a for a in actions if a]
+    repeated_actions=max(Counter(actions).values(),default=0)
+    recent=[s for s in narratives[-5:] if len(s)>=20]
+    similar=sum(SequenceMatcher(None,recent[-1],s,autojunk=False).ratio()>=0.82
+                for s in recent[:-1]) if recent else 0
+    unconfirmed=sum("尚未得到确认" in str(r.get("narration",""))
+                    or "本轮模型叙事未能生成" in str(r.get("narration",""))
+                    for r in rows[-5:])
+    player=protagonist(world)
+    stalled=[]
+    if player is not None:
+        for task in state.tasks:
+            if (player.id in task.owner_character_ids and task.status in {"open","in_progress","blocked"}
+                    and state.turn_index-max(task.created_turn,task.updated_turn)>=5):
+                stalled.append({"task_id":task.id,"title":task.title[:100],"status":task.status,
+                    "progress":task.progress,"turns_since_update":state.turn_index-max(task.created_turn,task.updated_turn)})
+    stalled.sort(key=lambda r:(-r["turns_since_update"],r["task_id"]))
+    return {"repeated_action_count":repeated_actions,"similar_recent_scene_count":similar,
+            "unconfirmed_recent_count":unconfirmed,"stalled_player_tasks":stalled[:5],
+            "stagnation_hint":repeated_actions>=3 or similar>=2 or unconfirmed>=3 or bool(stalled)}
+
+
+def recovery_choices(world,state,*,stagnant=False):
+    """Current legal recovery/wait choices; no hidden clock advance or resource grants."""
+    from app.schemas import Choice,GameTurnRequest
+    from app.services.opportunity_rules import protagonist
+    from app.services.npl3_life import dead
+    from app.services.world_profile import resolve_world_profile
+    from app.services.structured_actions import catalogue_page
+    from app.services.task_routing import classify_player_task
+    player=protagonist(world)
+    if player is None or dead(world,state,player.id):
+        return []
+    package=resolve_world_profile(world.world_bible).rule_package
+    choices=[]
+    if package is not None:
+        values=state.entity_attributes.get("character:"+player.id,{})
+        for key in ("energy","stamina","endurance","vigor"):
+            spec=package.attributes.get(key)
+            value=values.get(key)
+            if (spec is None or spec.kind!="integer" or type(value) is not int
+                    or spec.minimum is None or spec.maximum is None or spec.maximum<=spec.minimum
+                    or (value-spec.minimum)*4>spec.maximum-spec.minimum):
+                continue
+            # Reuse reviewed ordinary recovery rules, including user-authored
+            # ones, but never select arbitrary target, money or high-impact rules.
+            for rule_id,rule in package.actions.items():
+                if (rule.requires_target or rule.same_location or not 1<=rule.minutes<=60
+                        or rule.success_percent!=100 or rule.costs or rule.failure_effects
+                        or not rule.success_effects or any(e.attribute!=key or e.role!="actor"
+                        or e.op!="add" or type(e.value) is not int or e.value<=0 for e in rule.success_effects)):
+                    continue
+                try:
+                    options,_,_=catalogue_page(world,state,("recovery-preview","detached"),query=rule_id)
+                    route=classify_player_task(GameTurnRequest(world=world,world_state=state,player_action=rule.label))
+                except (ValueError,TypeError,KeyError,StopIteration,AttributeError):
+                    continue
+                if (route.route=="local" and route.candidate is not None and route.candidate.action_id==rule_id
+                        and any(o.selection.action_id==rule_id for o in options)):
+                    choices.append(Choice(id="wcr-recovery-"+rule_id,label=rule.label,intent="recover"))
+                    break
+            if len(choices)>=2:
+                break
+    if stagnant:
+        from app.services.ui_actions import local_turn
+        # Explicit selectable wait; the actual local route owns the clock.
+        for minutes in (60,360):
+            command=f"界面行动 {state.turn_index} 等待 {minutes}"
+            try:
+                local_turn(world,state,command)
+            except (ValueError,TypeError,KeyError,StopIteration,AttributeError):
+                continue
+            choices.append(Choice(id=f"wcr-wait-{minutes}",label=command,intent="wait"))
+    return choices
