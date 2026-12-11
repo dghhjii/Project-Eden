@@ -1337,6 +1337,17 @@ async def coordinate_turn(
         # command, not the evidence that the model selected it.
         choices=[c for c in choices if c.label!=suggestion.label]
         choices.append(suggestion)
+    # Model-generated revision-bound UI commands are never authority. Only
+    # offer choices recomputed from the final accepted state.
+    from app.services.director_system_context import pacing_hints,recovery_choices
+    pace=pacing_hints(request.world,current_state,request._accepted_scene_history)
+    stagnant=(pace["stagnation_hint"] or "尚未得到确认" in turn.narration
+              or model in {"local-fallback","budget-fallback"})
+    choices=[c for c in choices if not c.id.startswith(("wcr-wait-","wcr-recovery-"))
+             and not c.label.strip().startswith("界面行动 ")]
+    for candidate in recovery_choices(request.world,next_state,stagnant=stagnant):
+        choices=[c for c in choices if c.label!=candidate.label]
+        choices.append(candidate)
     if choices != turn.choices:
         turn = turn.model_copy(update={"choices": choices})
     final_route: RouteMode = (
