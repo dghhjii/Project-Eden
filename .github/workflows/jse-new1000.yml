@@ -1,0 +1,40 @@
+name: JSE new 1000-case independent benchmark
+on:
+  push:
+    branches: [jse/independent-semantic-engine-20261211]
+    paths: ['.github/workflows/jse-new1000.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      EDEN_JSE_NEW1000: '1'
+      EDEN_JSE_ENABLED: 'true'
+      EDEN_RUNTIME_MODE: jev
+      EDEN_JSE_LITERARY_ENABLED: 'false'
+      JEV_ENABLED: 'true'
+      JEV_MODEL: typesafe/jev
+      JEV_API_KEY: ${{ secrets.EDEN_TEST_API_KEY }}
+      LLM_API_KEY: ''
+      LLM_BASE_URL: ''
+      EDEN_BUDGET_ENABLED: 'false'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: apps/api/requirements.txt
+      - run: python -m pip install -r apps/api/requirements.txt
+      - name: Freeze manifest, validate golden cases, run real JEV and exact consumer admission
+        run: python -m pytest -q -s tests/test_jse_new1000.py
+        working-directory: apps/api
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: jse-new1000
+          path: apps/api/jse-new1000-*.json
+          if-no-files-found: warn
