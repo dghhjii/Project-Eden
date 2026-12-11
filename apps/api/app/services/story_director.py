@@ -80,6 +80,11 @@ async def direct_story_turn(
     Retry never submits a partial delta or changes the first turn snapshot.
     The coordinator records each actual invocation independently.
     """
+    from app.services.jse_semantics import enabled as jse_enabled
+    if jse_enabled():
+        # Defense in depth: even an accidental direct caller cannot make
+        # primary-model state proposals in independent runtime mode.
+        raise ValueError("primary runtime decision disabled in JEV mode")
     client=completion_client if completion_client is not None else OpenAICompatibleClient()
     # Construct the expensive stable/dynamic context only once for this turn.
     messages=build_story_messages(request) if client.configured else None
