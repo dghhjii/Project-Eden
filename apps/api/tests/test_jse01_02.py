@@ -188,3 +188,37 @@ def test_urc_missing_exact_value_refuses_high_confidence_substitute(monkeypatch)
     result,report=urc.admit(task,"urc_templates",batch,mapping,{
         "q1":{"type":"choice","choice":wrong,"confidence":.99}})
     assert result==task.products["4"] and report["rows"][0]["status"]=="abstained"
+
+
+from test_urc03 import institution, InstitutionPort, install_institution_port
+
+
+def test_jse_natural_institution_preview_retains_confirm_and_scope(institution,monkeypatch):
+    from app.repositories.sessions import get_session
+    from app.schemas import GameTurnRequest
+    from app.services.urc_institution import candidate_options
+    monkeypatch.setenv("EDEN_JSE_ENABLED","true")
+    client,sid=institution
+    before=get_session(sid)
+    text="帮我找一个组织行动：青山宗召开会议"
+    req=GameTurnRequest(world=before["world"],world_state=before["world_state"],player_action=text)
+    option=next(o for o in candidate_options(req) if o.command=="组织 sect 会议")
+    projected=option.prompt_record()
+    assert projected["native"]["scope"]=="organization:sect"
+    assert projected["native"]["confirmation_required"] is True
+    port=InstitutionPort()
+    install_institution_port(monkeypatch,port)
+    url="/api/sessions/"+sid+"/turns"
+    preview=client.post(url,json={"player_action":text,"request_id":"jse-preview"})
+    assert preview.status_code==200,preview.text
+    data=preview.json()
+    assert data["turn_index"]==before["turn_count"]
+    choice,=data["turn"]["choices"]
+    assert choice["label"].startswith("制度确认 ")
+    assert get_session(sid)["world_state"]==before["world_state"]
+    confirmed=client.post(url,json={"player_action":choice["label"],"request_id":"jse-confirm"})
+    assert confirmed.status_code==200,confirmed.text
+    after=get_session(sid)
+    assert after["turn_count"]==before["turn_count"]+1
+    assert any(e.id.startswith("oae-player-") and "会议" in e.summary for e in after["world_state"].events)
+    assert port.calls==1
