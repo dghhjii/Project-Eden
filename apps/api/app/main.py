@@ -820,6 +820,13 @@ def _configured_npl_recipe_port():
 async def game_turn_endpoint(request: GameTurnRequest) -> GameTurnResponse:
     current_state = _ephemeral_snapshot(request.world, request.world_state)
     preview_request = request.model_copy(update={"world_state": current_state})
+    from app.services.jse_discovery import requested as discovery_requested, discover, preview as discovery_preview
+    if request.structured_action is None and discovery_requested(request.player_action):
+        options=discover(request.world,current_state,request.player_action,scope=("ephemeral",))
+        runtime=runtime_metadata_from_legacy_state(current_state)
+        return GameTurnResponse(turn=discovery_preview(request.world,options),world_state=current_state,
+            model="local-rule-engine",cache=CacheMetrics(),semantic_options=list(options),
+            recipe_usage={**usage_summary(runtime,runtime),"semantic_read_only":True})
     if request.structured_action is None and not request.player_action.strip().startswith("机制 ") and (is_recipe_planning_request(preview_request) or institution_planning_request(preview_request)):
         prior = runtime_metadata_from_legacy_state(current_state)
         route = await _read_only_recipe_route(preview_request, prior, saved_scope=False)
@@ -1055,11 +1062,23 @@ async def create_session_turn_endpoint(
 
 
 async def _create_session_turn(session_id, request):
+    from app.services.jse_discovery import requested as discovery_requested, discover, preview as discovery_preview
+    discovery_only=request.structured_action is None and discovery_requested(request.player_action)
     potential_preview = (request.structured_action is None and not request.player_action.strip().startswith("机制 ")
                          and (_explicit_recipe_request(request.player_action) or institution_planning_text(request.player_action)))
-    session = (get_session(session_id, read_only=True) if potential_preview else _load_session_or_conflict(session_id, recent_scene_history=True))
+    session = (get_session(session_id, read_only=True) if potential_preview or discovery_only else _load_session_or_conflict(session_id, recent_scene_history=True))
     if session is None:
         raise HTTPException(status_code=404, detail="存档不存在或已被删除。")
+    if discovery_only:
+        if session["world_state"].turn_index!=session["turn_count"]:
+            raise HTTPException(status_code=409,detail="存档回合编号不一致。")
+        pending,_=load_pending(session_id,session)
+        options=discover(session["world"],session["world_state"],request.player_action,
+            scope=_saved_option_scope(session_id,session),contest_review=session["world_review"])
+        return SessionTurnResponse(turn=discovery_preview(session["world"],options),
+            world_state=session["world_state"],model="local-rule-engine",cache=CacheMetrics(),
+            session_id=session_id,turn_index=session["turn_count"],semantic_options=list(options),
+            recipe_usage={**usage_summary(pending,session["runtime_metadata"]),"semantic_read_only":True})
     if potential_preview:
         preview = GameTurnRequest(world=session["world"], world_state=session["world_state"],
                                   history=session["history"], player_action=request.player_action,
