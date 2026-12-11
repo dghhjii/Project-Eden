@@ -858,7 +858,10 @@ async def game_turn_endpoint(request: GameTurnRequest) -> GameTurnResponse:
         return GameTurnResponse(turn=candidate.turn, world_state=candidate.world_state,
             model=candidate.model, cache=candidate.cache,
             recipe_usage={**usage_summary(after,prior),"semantic_read_only":True})
+    from app.services.jse_literary import render as render_literary
+    candidate,literary_text=await render_literary(candidate,current_state)
     response = GameTurnResponse(
+        literary_text=literary_text,
         turn=candidate.turn,
         world_state=candidate.world_state,
         state_warnings=candidate.state_warnings,
@@ -1193,6 +1196,8 @@ async def _create_session_turn(session_id, request):
         raise HTTPException(status_code=409, detail="规划必须走只读入口。")
     if candidate.runtime_metadata is None:
         raise RuntimeError("Saved turn candidate has no runtime metadata")
+    from app.services.jse_literary import render as render_literary
+    candidate,literary_text=await render_literary(candidate,session["world_state"])
     compacted_state = []
     next_history = [*session["history"], "已确认自定义机制配置" if player_action.strip().startswith("机制 配置 ") else player_action]
     try:
@@ -1245,6 +1250,7 @@ async def _create_session_turn(session_id, request):
             rewind_history=restored["history"])
     committed_state = compacted_state[0] if compacted_state else candidate.world_state
     return SessionTurnResponse(
+        literary_text=literary_text,
         turn=candidate.turn,
         world_state=committed_state,
         state_warnings=candidate.state_warnings,
