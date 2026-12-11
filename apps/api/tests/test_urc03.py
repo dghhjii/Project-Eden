@@ -1,0 +1,119 @@
+"""URC03 bounded semantic routing through actual reviewed WCS state and F3."""
+import asyncio
+from copy import deepcopy
+from types import SimpleNamespace
+
+import pytest
+
+from app.schemas import GameTurnRequest
+from app.services import decision_router as router
+from app.services.jev_port import JevResult
+from app.services.structured_actions import semantic_intent_options
+from app.services.state_transition import StateTransitionService as F3
+from test_wcs_tasks import fake, start
+
+
+@pytest.fixture
+def reviewed(fake):
+    client,_,_=fake
+    task=start(client)
+    draft=client.post("/api/worlds/construction/"+task["task_id"]+"/review",json={}).json()
+    world=draft["world"]
+    attrs={"energy":{"label":"精力","kind":"integer","default":50,"minimum":0,"maximum":100,"unit":"point"},
+           "skill":{"label":"技能","kind":"integer","default":0,"minimum":0,"maximum":100,"unit":"point"}}
+    work={"kind":"progress","profile_version":"urc03","output_attribute":"skill",
+          "output_unit":"point","base_rate":1,"inputs":[{"attribute":"energy","unit":"point","amount":1}],
+          "parameter_source":"curated_default","source_note":"synthetic reviewed work","public_trace":True}
+    world["world_bible"]["mechanics"]={"version":1,"attributes":attrs,"actions":{
+        "practice":{"label":"研习技艺","minutes":5,"objective_work":work},
+        "rest":{"label":"休整","minutes":15,"success_effects":[{"role":"actor","attribute":"energy","op":"add","value":5}]}}}
+    path="/api/worlds/review/"+draft["draft_id"]
+    edit=client.post(path+"/edit",json={"world":world,"expected_revision_id":draft["revision"]["revision_id"]})
+    assert edit.status_code==200,edit.text
+    confirmation=client.post(path+"/confirm",json={"expected_revision_id":edit.json()["revision"]["revision_id"],"confirmed":True})
+    assert confirmation.status_code==200,confirmation.text
+    from app.repositories.sessions import get_session
+    save=get_session(confirmation.json()["session_id"])
+    return GameTurnRequest(world=save["world"],world_state=save["world_state"],player_action="我想钻研本领")
+
+
+class Port:
+    configured=True
+    model="synthetic-jev"
+    def __init__(self, answer=None, mutate=None):
+        self.calls=0
+        self.answer=answer
+        self.mutate=mutate
+    async def evaluate(self,state,questions):
+        self.calls+=1
+        choice=next(k for k,v in questions["route"]["criteria"].items() if "研习技艺" in v)
+        if self.mutate:
+            self.mutate()
+        return JevResult({"route":self.answer or {"type":"choice","choice":choice,"confidence":.99}},
+                         self.model,{"input_tokens":20,"output_tokens":1})
+
+
+def route(request,port,monkeypatch):
+    monkeypatch.setattr(router,"check_runtime_budget",lambda *a,**kw:SimpleNamespace(allowed=True,estimated_cost_usd=.00001))
+    return asyncio.run(router.route_player_action(request,jev_client=port))
+
+
+def test_reviewed_work_paraphrase_reaches_real_f3_without_model_authored_delta(reviewed,monkeypatch):
+    request=reviewed
+    original=request.world_state.model_dump(mode="json")
+    assert {o.selection.action_id for o in semantic_intent_options(request)}=={"practice","rest"}
+    port=Port()
+    selected=route(request,port,monkeypatch)
+    assert selected.mode=="local" and selected.action_id=="practice" and port.calls==1
+    assert selected.usage=={"input_tokens":20,"output_tokens":1}
+    assert request.world_state.model_dump(mode="json")==original
+    _,delta=router.build_local_action_turn(request,selected)
+    assert len(delta.rule_actions)==1 and delta.rule_actions[0].target_entity_id is None
+    outcome=F3.apply_with_outcome(request.world,request.world_state,delta,request.world_state.turn_index+1)
+    assert outcome.status=="accepted",outcome.warnings
+    assert outcome.state.entity_attributes["character:hero"]["skill"]==5
+    assert outcome.state.entity_attributes["character:hero"]["energy"]==45
+    assert outcome.receipts
+    assert request.world_state.model_dump(mode="json")==original
+
+
+def test_exact_work_and_blocked_work_do_not_require_jev(reviewed,monkeypatch):
+    port=Port()
+    exact=reviewed.model_copy(update={"player_action":"研习技艺"})
+    selected=route(exact,port,monkeypatch)
+    assert selected.mode=="local" and port.calls==0
+    reviewed.world_state.entity_attributes["character:hero"]["energy"]=0
+    assert "practice" not in {o.selection.action_id for o in semantic_intent_options(reviewed)}
+
+
+@pytest.mark.parametrize("answer",[
+    {"type":"choice","choice":"local_999","confidence":.99},
+    {"type":"choice","choice":"local_0","confidence":2},
+    {"type":"choice","choice":"local_0","confidence":.99,"amount":100},
+    {"type":"choice","choice":"ambiguous","confidence":.99},
+])
+def test_invalid_or_abstaining_jev_selection_does_not_execute(reviewed,monkeypatch,answer):
+    port=Port(answer)
+    selected=route(reviewed,port,monkeypatch)
+    assert selected.mode=="deepseek" and not selected.action_id and port.calls==1
+
+
+def test_snapshot_change_invalidates_semantic_choice(reviewed,monkeypatch):
+    port=Port(mutate=lambda:reviewed.world_state.entity_attributes["character:hero"].update(energy=0))
+    selected=route(reviewed,port,monkeypatch)
+    assert selected.mode=="deepseek" and not selected.action_id and port.calls==1
+
+
+def test_unrelated_check_rules_do_not_consume_semantic_pool_capacity(reviewed):
+    actions=reviewed.world.world_bible.mechanics["actions"]
+    check={"profile_version":"urc03","capability_attribute":"energy","unit":"point",
+           "difficulty":1,"efficiency_bp":10000,"compatibility_bp":10000,
+           "parameter_source":"curated_default","source_note":"synthetic check","public_trace":True}
+    for i in range(18):
+        actions["check_"+str(i)]={"label":"检查"+str(i),"minutes":1,"objective_check":deepcopy(check),
+            "success_effects":[{"role":"actor","attribute":"skill","op":"add","value":1}]}
+    assert {o.selection.action_id for o in semantic_intent_options(reviewed)}=={"practice","rest"}
+    for i in range(18):
+        actions["normal_"+str(i)]={"label":"普通动作"+str(i),"minutes":1,
+            "success_effects":[{"role":"actor","attribute":"skill","op":"add","value":1}]}
+    assert semantic_intent_options(reviewed)==()
