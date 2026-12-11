@@ -49,7 +49,7 @@ def test_inventory_reuses_actual_registry_and_has_no_dangling_dependencies():
     for row in [*rows,*template_catalogue()]:
         assert all(x in byid for x in row["dependencies"])
         assert row["review_required"] is True
-    assert len(TEMPLATES)==11
+    assert len(TEMPLATES)==15
     assert len(catalogue_digest())==64 and catalogue_digest()==catalogue_digest()
 
 
@@ -116,7 +116,7 @@ def test_urc_selected_cadence_reaches_real_review_and_market_period(fake,monkeyp
             raw=json.loads(result.content)
             if len(calls)==4:
                 contracts=json.loads(messages[-1]["content"])["review_candidate_contracts"]
-                assert contracts["urc_templates"]["version"]==1
+                assert contracts["urc_templates"]["version"]==2
                 raw["mechanics"]={}
                 raw["factions"][0].update(id="faction_sect",resources=["raw","goods"])
                 raw["design"]=configured_design()
@@ -163,3 +163,18 @@ def test_urc_selected_cadence_reaches_real_review_and_market_period(fake,monkeyp
     settled2=F3.apply_ame_market_periods(world,settled,out2.state)
     assert ame._pool(settled2,entity,spec,fp).last is not None
     assert len(calls)==7
+
+
+def test_governance_and_formation_presets_compile_to_native_policy():
+    d=design()
+    d["organizations"][0]["governance"]={"mode":"vote","offices":["manager"]}
+    d["template_selections"]=[
+        selection("organization.voting_duration","org_sect","six_hours"),
+        selection("organization.approval_threshold","org_sect","two_thirds"),
+        selection("organization.quorum","org_sect","all"),
+        selection("organization.formation_capacity","org_sect","eight")]
+    mechanics,_,_=compile_design(d)
+    from app.services.oae2_governance import GovernancePolicy
+    governance=GovernancePolicy.model_validate(mechanics[OAE]["organizations"]["org_sect"]["governance"])
+    assert (governance.voting_minutes,governance.approval_bp,governance.quorum_bp)==(360,6667,10000)
+    assert mechanics[LIFE]["roots"]["org_sect"]["max_children"]==8
