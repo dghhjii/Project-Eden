@@ -156,6 +156,7 @@ export interface RecipeTurnMetadata {
   recipeOffer: RecipeOffer | null;
   recipePreview: boolean;
   recipePendingCalls: number;
+  semanticPreview?: boolean;
 }
 
 export function parseRecipeTurnMetadata(payload: unknown, revision: number): RecipeTurnMetadata {
@@ -171,7 +172,11 @@ export function parseRecipeTurnMetadata(payload: unknown, revision: number): Rec
     if (typeof calls !== "number" || !Number.isSafeInteger(calls) || calls < 0) return fail();
     pending = calls;
   }
-  if (raw == null) return { recipeOffer: null, recipePreview: usage != null, recipePendingCalls: pending };
+  const semantic = usage != null && (usage as { semantic_read_only?: unknown }).semantic_read_only;
+  if (semantic !== false && semantic !== undefined && semantic !== true) return fail();
+  if (semantic === true && raw != null) return fail();
+  if (raw == null) return { recipeOffer: null, recipePreview: usage != null, recipePendingCalls: pending,
+    ...(semantic === true ? { semanticPreview: true } : {}) };
   if (typeof raw !== "object") return fail();
   const offer = raw as {
     version: number; recipe_id: string; revision: number; structure_digest: string; dependency_commitment: string;
