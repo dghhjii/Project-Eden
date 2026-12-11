@@ -203,3 +203,11 @@ test("director style is part of saved retry identity but balanced preserves lega
     undefined, undefined, "epic");
   assert.notEqual(epic.requestId, daily.requestId);
 });
+
+
+test("JSE clarification is an explicit read-only preview without a confirmation offer", () => {
+  assert.deepEqual(parseRecipeTurnMetadata({recipe_usage:{pending_calls:2,semantic_read_only:true}},4),
+    {recipeOffer:null,recipePreview:true,recipePendingCalls:2,semanticPreview:true});
+  assert.throws(()=>parseRecipeTurnMetadata({recipe_usage:{pending_calls:0,semantic_read_only:"true"}},4));
+  assert.throws(()=>parseRecipeTurnMetadata({recipe_proposal:recipeOffer,recipe_usage:{pending_calls:1,semantic_read_only:true}},4));
+});
