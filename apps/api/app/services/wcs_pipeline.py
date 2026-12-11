@@ -302,7 +302,7 @@ def prospective_rule_preview(products):
     if not people.characters or not org.mechanics.get("actions"):
         return None
     # Stage 7 has not picked the opening. Probe the first authored person
-    # and geography using the shared default attributes; final preview below
+    # and geography using the explicit opening accounts when available; final preview below
     # probes the actual protagonist and opening instead.
     try:
         trial=WorldDefinition(id="wcs-rule-preview",title="candidate",tagline="",premise="",setting="",
@@ -312,6 +312,7 @@ def prospective_rule_preview(products):
                 characters=[c.model_copy(deep=True) for c in people.characters],
                 mechanics=org.mechanics,entities=org.entities))
         _adopt_memberships(trial.world_bible,membership_proposals(people,org.factions))
+        trial.initial_accounts=org.initial_accounts
         return opening_rule_preview(trial)
     except (ValueError,TypeError,KeyError,StopIteration,AttributeError):
         return {"status":"unavailable","count":0,"ids":[]}
