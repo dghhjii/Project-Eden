@@ -435,3 +435,127 @@ def test_foundation_language_requires_exact_named_known_partners():
     after=player(w,s,command)
     assert set(records(after)[-1].members)=={"hero","mira"}
     assert total(after)==total(s)
+
+
+def test_explicit_wait_advances_native_scheduler_without_story_provider(offline,monkeypatch):
+    from app.repositories.sessions import create_session,append_turn,get_session
+    from app.services.native_intent import resolve_explicit_wait
+    from app.services.oae_operations import clock
+    from app.services.oae2_opportunity import records
+    from test_oae2_opportunity import case as work_case
+    from app import main as api
+    w,s=work_case()
+    sid=create_session(w,OPENING)["session_id"]
+    s.turn_index=1
+    assert append_turn(sid,"合成初始状态",OPENING,["合成初始状态"],s,0)==1
+    before=get_session(sid)["world_state"]
+    assert resolve_explicit_wait(w,before,"我要等待6小时")==f"界面行动 {before.turn_index} 等待 360"
+    for invalid in ("等待0分钟","等待13小时","等待1天","等待6小时然后工作","不等待6小时","等待到成功","等待6小时？"):
+        assert resolve_explicit_wait(w,before,invalid) is None
+    async def unexpected(*a,**kw):
+        pytest.fail("explicit wait must not call story")
+    monkeypatch.setattr(api,"direct_story_turn",unexpected)
+    p=f"/api/sessions/{sid}/turns"
+    r=offline.post(p,json={"player_action":"等待15分钟","request_id":"wcr-wait-1","director_preference":"no_intervention"})
+    assert r.status_code==200,r.text
+    a=get_session(sid)["world_state"]
+    assert clock(a)-clock(before)==15
+    assert records(a)[0].stage=="start"
+    r=offline.post(p,json={"player_action":"等待1小时","request_id":"wcr-wait-2","director_preference":"no_intervention"})
+    assert r.status_code==200,r.text
+    b=get_session(sid)["world_state"]
+    assert clock(b)-clock(a)==60
+    assert records(b)[1].stage=="success"
+    assert records(b)[1].proof and records(b)[1].merit>0
+    assert b.model_usage_total_calls==0
+    assert get_session(sid)["history"][-1]=="等待1小时"
+
+
+def test_continuity_milestones_preserve_private_project_and_terminal_task_boundary():
+    from app.schemas import WorldTaskRecord
+    from app.services.director_system_context import continuity_milestones
+    from app.services.event_semantics import retained_event_semantics
+    from test_oae2_opportunity import case as work_case,work
+    w,s=work_case()
+    s,event=work(w,s,15)
+    assert event is not None
+    s.tasks=[WorldTaskRecord(id="done",title="已完成审查",owner_character_ids=["hero"],status="completed",progress=100),
+             WorldTaskRecord(id="secret",title="他人秘密任务",owner_character_ids=["mira"],status="completed",progress=100)]
+    rows=continuity_milestones(w,s,retained_event_semantics(w,s))
+    assert [x["task_id"] for x in rows["completed_player_tasks"]]==["done"]
+    project=rows["active_native_projects"][0]
+    assert project["actor_id"]=="worker" and project["minutes_until_eligible"]==30
+    assert project["player_knows"] is False and project["known_by_character_ids"]==["worker"]
+    assert capability_coverage(["long_projects"],w)[0]["status"]=="candidate_present"
+
+
+def test_schema_repair_reuses_prompt_and_keeps_both_priced_attempts(monkeypatch):
+    import asyncio,json
+    from app.schemas import GameTurnRequest
+    from app.services import story_director as director
+    from app.services.completion_port import ModelResult
+    from app.services.budget_manager import prepare_budget_state
+    w,s=case(autonomous=False)
+    monkeypatch.setenv("EDEN_BUDGET_ENABLED","true")
+    monkeypatch.setenv("EDEN_SESSION_BUDGET_USD","1")
+    monkeypatch.setenv("EDEN_PRIMARY_INPUT_USD_PER_MILLION","1")
+    monkeypatch.setenv("EDEN_PRIMARY_OUTPUT_USD_PER_MILLION","2")
+    monkeypatch.setenv("EDEN_PRIMARY_MAX_OUTPUT_TOKENS","8192")
+    s=prepare_budget_state(s)
+    original=director.build_story_messages
+    builds=[]
+    def build(request):
+        builds.append(1)
+        return original(request)
+    monkeypatch.setattr(director,"build_story_messages",build)
+    calls=[]
+    class Port:
+        configured=True
+        model="synthetic"
+        async def complete(self,messages,*,max_tokens=None):
+            calls.append(messages)
+            return ModelResult(json.dumps({"turn":OPENING.model_dump(mode="json"),
+                "state_delta":{"time_advance_minutes":-1 if len(calls)==1 else 15}}),
+                self.model,{"prompt_tokens":100,"completion_tokens":40})
+    req=GameTurnRequest(world=w,world_state=s,player_action="观察情况")
+    turn,delta,model,cache=asyncio.run(director.direct_story_turn(req,completion_client=Port()))
+    assert len(builds)==1 and len(calls)==len(cache.attempts)==2
+    assert model=="synthetic" and delta.time_advance_minutes==15
+    assert calls[0][:2]==calls[1][:2]
+
+
+def test_provider_failure_never_fabricates_events_or_memories(monkeypatch):
+    import asyncio
+    from app.schemas import GameTurnRequest
+    from app.services.story_director import direct_story_turn
+    monkeypatch.setenv("EDEN_BUDGET_ENABLED","false")
+    w,s=case(autonomous=False)
+    class Port:
+        configured=True
+        model="synthetic"
+        async def complete(self,messages,*,max_tokens=None):
+            raise TimeoutError("synthetic timeout")
+    _,delta,model,cache=asyncio.run(direct_story_turn(GameTurnRequest(world=w,world_state=s,
+        player_action="等待并观察"),completion_client=Port()))
+    assert model=="local-fallback" and len(cache.attempts)==1
+    assert delta==StateDelta(time_advance_minutes=15)
+
+
+def test_http_wall_clock_deadline_without_network(monkeypatch):
+    import asyncio
+    from app.services import llm_client
+    class Slow:
+        def __init__(self,**kwargs):pass
+        async def __aenter__(self):return self
+        async def __aexit__(self,*args):return None
+        async def post(self,*args,**kwargs):
+            await asyncio.sleep(1)
+            pytest.fail("transport deadline did not cancel response")
+    monkeypatch.setattr(llm_client.httpx,"AsyncClient",Slow)
+    client=llm_client.OpenAICompatibleClient()
+    client.base_url="https://invalid.example"
+    client.api_key="synthetic"
+    client.model="synthetic"
+    client.timeout_seconds=.01
+    with pytest.raises(TimeoutError):
+        asyncio.run(client.complete([{"role":"user","content":"synthetic"}]))
