@@ -300,12 +300,26 @@ async def coordinate_turn(
     # Bind only explicit whole-input, current player-visible native aliases.
     # The saved API keeps the original player_action for request identity and
     # history; only this detached execution request uses the canonical command.
+    reviewed_alias_route = None
     if structured_route is None:
-        from app.services.native_intent import resolve_native_intent
+        from app.services.native_intent import resolve_native_intent, resolve_reviewed_ordinary_intent
         command_alias=resolve_native_intent(request.world,current_state,request.player_action)
         if command_alias is not None:
             request=request.model_copy(update={"player_action":command_alias})
             record("native_intent","bound")
+        else:
+            label=resolve_reviewed_ordinary_intent(request.world,current_state,request.player_action)
+            if label is not None:
+                from app.services.task_routing import classify_player_task
+                canonical=request.model_copy(update={"player_action":label})
+                eligibility=classify_player_task(canonical)
+                if eligibility.route=="local" and eligibility.candidate is not None:
+                    reviewed_alias_route=ActionRoute(mode="local",reason="deterministic_rule",
+                        action_id=eligibility.candidate.action_id,action_label=label,confidence=1.0,
+                        model="local-rule-engine",task_category="deterministic_rule",
+                        initial_route="local",eligibility_reason="exact_rule")
+                    request=canonical
+                    record("native_intent","bound")
     from app.services.oae_management import parse_command, render_view, command_choices, visible_shift_notices
     if structured_route is None and (request.player_action.strip()=="组织权限" or request.player_action.strip().startswith("组织权限 ")):
         baseline=StateTransitionService.apply_with_outcome(request.world,current_state,
@@ -535,6 +549,8 @@ async def coordinate_turn(
                             action_label=action_rule.label, confidence=1.0, model="local-rule-engine",
                             task_category="deterministic_rule", initial_route="local",
                             eligibility_reason="exact_rule")
+    elif reviewed_alias_route is not None:
+        route=reviewed_alias_route
     elif route_player is not None and runtime is not None:
         route = await route_player(request, runtime_metadata=runtime)
         if (route.eligibility_reason == "dedicated_authority_required"
