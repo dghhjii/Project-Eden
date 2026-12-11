@@ -177,18 +177,24 @@ def test_urc_missing_exact_value_refuses_high_confidence_substitute(monkeypatch)
         products={"1":{"intent":"市场","genre":"现代","constraints":[],"protagonist":"玩家"},
                   "4":{"design":d,"factions":[]}})
     batch,mapping=urc.template_batch(task)
-    assert "hour" not in batch.questions["q1"]["criteria"]
-    assert "hour" in batch.questions["intent_q1"]["criteria"]
-    wrong=next(k for k in reduced["options"])
+    assert set(batch.questions)=={"q1"}
+    assert "hour" in batch.questions["q1"]["criteria"]
+    assert "hour" not in mapping["q1"]["options"]
     result,report=urc.admit(task,"urc_templates",batch,mapping,{
-        "q1":{"type":"choice","choice":wrong,"confidence":.99},
-        "intent_q1":{"type":"choice","choice":"hour","confidence":.99}})
+        "q1":{"type":"choice","choice":"hour","confidence":.99}})
     assert result==task.products["4"]
     assert len(report["rows"])==1 and report["rows"][0]["status"]=="abstained"
-    # No companion answer must also fail closed.
+    # A real admissible option still compiles; no second correlated vote.
+    monkeypatch.setattr(urc,"choice_records",lambda *a,**kw:[target])
+    batch,mapping=urc.template_batch(task)
     result,report=urc.admit(task,"urc_templates",batch,mapping,{
-        "q1":{"type":"choice","choice":wrong,"confidence":.99}})
-    assert result==task.products["4"] and report["rows"][0]["status"]=="abstained"
+        "q1":{"type":"choice","choice":"hour","confidence":.99}})
+    assert report["rows"][0]["status"]=="selected"
+    assert result["design"]["template_selections"][-1]["option_id"]=="hour"
+    assert "template_selections" not in task.products["4"]["design"] or not task.products["4"]["design"]["template_selections"]
+    refused,report=urc.admit(task,"urc_templates",batch,mapping,{})
+    assert refused==task.products["4"] and report["rows"][0]["status"]=="invalid"
+
 
 
 from test_urc03 import institution, InstitutionPort, install_institution_port
@@ -715,3 +721,23 @@ def test_r2_ephemeral_confirmation_is_real_f8_and_no_execution_until_click(revie
     assert len(port.calls)==1
     body["world_state"]=accepted.json()["world_state"]
     assert client.post("/api/game/turn",json=body).status_code==409
+
+
+@pytest.mark.parametrize("text,wanted",[
+    ("把手头的本领练熟一点",{"practice","rest"}),
+    ("给自己一点休养的时间",{"practice","rest"}),
+    ("我决定休整十五分钟",{"rest"}),
+    ("我准备研习技艺五分钟",{"practice"}),
+    ("把技艺练扎实一点",{"practice","rest"})])
+def test_r4_degree_idioms_and_complete_duration_prefix(reviewed,monkeypatch,text,wanted):
+    monkeypatch.setenv("EDEN_JSE_ENABLED","true")
+    req=reviewed.model_copy(update={"player_action":text})
+    assert {o.selection.action_id for o in semantic_intent_options(req)}==wanted
+
+
+@pytest.mark.parametrize("text",["我想增加一点技能","我想获得一点资金","我想提高技能一点",
+    "我决定休整五分钟","我决定研习技艺十五分钟","我决定先休整再研习技艺五分钟",
+    "我想给周长老一点休养的时间","我想让青山宗恢复一点资金"])
+def test_r4_exact_quantity_target_and_wrong_duration_remain_fenced(reviewed,monkeypatch,text):
+    monkeypatch.setenv("EDEN_JSE_ENABLED","true")
+    assert not semantic_intent_options(reviewed.model_copy(update={"player_action":text}))
