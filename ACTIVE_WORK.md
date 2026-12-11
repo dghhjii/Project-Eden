@@ -1,5 +1,12 @@
 # Project Eden — ACTIVE_WORK
 
+## 2026-12-11 — URC regression repair 545/547 prior failures cleared; final two corrected, verification pending
+
+- [Run 48732321588](https://github.com/dghhjii/Project-Eden/actions/runs/48732321588), exact SHA `56336d9193cec6ae352a73ccc96c257a7b186d51`: four targeted shards, **1349 passed / 2 failed**, 4 warnings. Part 1 416/0, part 2 211/0, part 3 662/2, part 4 60/0. Only failures are `test_story_prompt_exposes_validated_player_actions_and_mechanics_state` and `test_f5_cohort_promotion_uses_dedicated_public_route_and_keeps_ledger_authority`. All other previous failure test identities passed in this targeted rerun. Original full 5113/547 evidence remains historical, not a full PASS on repaired SHA.
+- Fixes verified by the above run: remove history-dependent wait/recovery controls from accepted narrative choice lists while retaining explicit UI/local clock and director hints; preserve legacy ordinary desire-prefixed JEV routing and exact Work-v1 bridge; restore established fallback mood.
+- Remaining fixes committed through `ccf7ab7e61e57e4e5951dee75ecd28924b92095f`: compute canonical bounded action preflight before filtering dedicated F5 promotion definitions, store only private server-derived IDs on the detached director request and intersect with filtered rule definitions; retain canonical settlement and promotion admission. Correct locationless prompt test fixture to valid current location, assert exact available rule ID, then explicitly assert locationless snapshot remains unavailable. No weakening of authority checks or old F5 integration assertions.
+- Candidate `f9e4b431155375c6d5db7189f88cc9db22dc39fb` adds offline environment and launches final targeted regression (same four shards). Verify actual logs before marking green; then final full backend acceptance required. No paid calls, no real saves, no main merge.
+
 ## 2026-12-11 — URC full offline acceptance FAILED; regression repair required
 
 - Exact tested SHA `f98137ff927cffcef6b96623fe4df16ab203b9e3`, [run 48728472028](https://github.com/dghhjii/Project-Eden/actions/runs/48728472028). API job 149791725057 completed failure, exit 1: **5113 passed / 547 failed / 3 skipped / 81 warnings in 1145.70s (19:05)**. Web job 149791724692 and Windows job 149791725737 completed success, including Web 38 unit tests, 4 review tests, F8/WCS five genres/UWE/URE/NPL browser flows, build, local launch and SQLite recovery. URC targeted 73/0 evidence retained, not additive.
