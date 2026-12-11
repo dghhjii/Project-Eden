@@ -544,3 +544,59 @@ def test_jse_literary_unmatched_and_budget_refusal_do_not_call_port(reviewed,mon
     same,text=asyncio.run(literary.render(accepted,reviewed.world_state,
         completion_client=SimpleNamespace(configured=True,model="deepseek-test",complete=forbidden)))
     assert same is accepted and text is None
+
+
+def test_jse_explicit_composition_uses_real_ure_capabilities_and_requires_confirmation(reviewed,monkeypatch):
+    from app.services.jse_composition import plan_view
+    from app.services.ure_dynamic_recipe import issue_recipe_offer,resolve_recipe_offer
+    from app.schemas import StructuredActionSelection
+    monkeypatch.setenv("EDEN_JSE_ENABLED","true")
+    world=reviewed.world.model_copy(deep=True)
+    state=reviewed.world_state.model_copy(deep=True)
+    # Use actual reviewed evolution definitions and existing attributes.
+    for key,attr,label in (("grow","skill","技能演化"),("recover","energy","精力演化")):
+        world.world_bible.mechanics["actions"][key]={"label":label,"minutes":5,
+            "reviewed_evolution":{"version":1,"owner_key":"character:hero","attribute":attr,
+                "unit":"point","lower_ticks":0,"upper_ticks":100,"rate_ticks_per_minute":1,
+                "direction":"increase"}}
+    req=reviewed.model_copy(update={"world":world,"world_state":state,
+        "player_action":"组合方案：先「技能演化」，再「精力演化」"})
+    before=state.model_dump(mode="json")
+    route=asyncio.run(router.route_player_action(req,jev_client=SimpleNamespace(configured=False)))
+    assert route.recipe_planning_only and route.usage is None and route.model=="local-rule-engine"
+    view=route.recipe_proposal
+    assert view is not None
+    assert [n["capability_id"] for n in view["nodes"]]==["grow","recover"]
+    assert view["edges"]==[["step_0","step_1"]]
+    offer=issue_recipe_offer(world,state,view,scope=("ephemeral",))
+    assert offer is not None
+    selection=StructuredActionSelection.model_validate(offer["selection"])
+    binding=resolve_recipe_offer(world,state,selection,scope=("ephemeral",))
+    assert binding is not None
+    assert resolve_recipe_offer(world,state,selection,scope=("ephemeral",)) is None
+    assert state.model_dump(mode="json")==before
+    for text in ("组合方案：先「技能演化」，再「未知规则」","组合方案：先「技能演化」，再「精力演化」三次",
+                 "组合方案：先「技能演化」"):
+        bad=req.model_copy(update={"player_action":text})
+        assert plan_view(bad,saved=False) is None
+        refusal=asyncio.run(router.route_player_action(bad,jev_client=SimpleNamespace(configured=False)))
+        assert refusal.recipe_planning_only and refusal.recipe_proposal is None
+    state.entity_attributes["character:hero"]["skill"]=100
+    assert plan_view(req,saved=False) is None
+
+
+def test_jse_explicit_composition_on_unsupported_world_is_readonly_http(reviewed,monkeypatch):
+    from fastapi.testclient import TestClient
+    import app.main as main
+    monkeypatch.setenv("EDEN_JSE_ENABLED","true")
+    async def forbidden(*a,**kw):
+        pytest.fail("explicit planning may not enter story/social execution")
+    monkeypatch.setattr(main,"direct_story_turn",forbidden)
+    monkeypatch.setattr(main,"run_jev_social_simulation",forbidden)
+    request=reviewed.model_copy(update={"player_action":"组合方案：先「研习技艺」，再「休整」"})
+    response=TestClient(main.app).post("/api/game/turn",json=request.model_dump(mode="json"))
+    assert response.status_code==200,response.text
+    data=response.json()
+    assert data["world_state"]["turn_index"]==request.world_state.turn_index
+    assert data["recipe_proposal"] is None and data["recipe_usage"]["pending_calls"]==0
+    assert data["literary_text"] is None
