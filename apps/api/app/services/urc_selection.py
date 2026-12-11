@@ -97,14 +97,57 @@ def template_batch(task):
             target=names.get(r["target_id"],r["target_id"])
             distinction=contrasts.get(r["template_id"],"只判断该字段，不代替其他制度字段。")
             instruction=(f'从世界设定中识别目标【{target}】（ID {r["target_id"]}）的明确字段要求。'
-                f'字段：【{field}】；{distinction} '
+                f'字段：【{field}】（{dimension["field_path"]}）；{distinction} '
                 '仅当玩家确实明确指定该目标的这个字段时，选择与其原意完全一致的固定值。'
                 f'若指定的是其他目标、其他字段、非预设值，或没有明确设定，选 {ABSTAIN}。'
                 '不推断默认值，不用相同时间单位、相同数字或近义字段替代。所有预设值都用于理解原意，能否实际配置由本地程序检查。')
             options={o["id"]:f'{target} 的 {field} = {o["label"]}（固定值：{o["value"]}）' for o in dimension["options"]}
             mapping[key]={**r,"full_domain":True}
         questions[key]={"type":"choice","instructions":instruction,
-                        "criteria":{**options,ABSTAIN:"未明确指定此目标的此字段，或值不属于预设范围；不新增配置" if enriched else "信息不足，保留原有默认值，不新增配置"}}
+                        "criteria":{**options,ABSTAIN:"未明确指定此目标的此字段，或没有完全匹配的预设值；不新增配置" if enriched else "信息不足，保留原有默认值，不新增配置"}}
+    if enriched:
+        # Compare confusable dimensions within one mutually exclusive semantic
+        # choice. Include unavailable original values and unavailable sibling
+        # fields, so a missing option cannot leak into a nearby legal field.
+        # Multiple explicitly requested settings in a cluster are deferred to
+        # the existing design review, not guessed from independent votes.
+        clusters=(
+            ("organization.governance_interval","organization.formation_interval","organization.voting_duration"),
+            ("organization.approval_threshold","organization.quorum"),
+            ("organization.governance_autonomy","organization.formation_autonomy"),
+        )
+        for cluster in clusters:
+            targets=sorted({r["target_id"] for r in records if r["template_id"] in cluster})
+            for target_id in targets:
+                keys=[key for key,row in mapping.items() if row["target_id"]==target_id and row["template_id"] in cluster]
+                if not keys:
+                    continue
+                target=names.get(target_id,target_id)
+                by_field={mapping[key]["template_id"]:mapping[key] for key in keys}
+                lookup={}
+                options={}
+                for field_id in cluster:
+                    dim=template_record(TEMPLATES[field_id])
+                    record=by_field.get(field_id)
+                    for opt in dim["options"]:
+                        choice=f"field_{len(lookup)+1}"
+                        lookup[choice]={"template_id":field_id,"target_id":target_id,
+                            "option_id":opt["id"],"available":bool(record and opt["id"] in record["options"])}
+                        options[choice]=f'{target}：{dim["description"]}（{dim["field_path"]}） = {opt["label"]}（固定值：{opt["value"]}）'
+                instruction=(f'只判断【{target}】（ID {target_id}）的明确设定。以下是容易混淆、但意义完全不同的字段和值。'
+                    '比较全部选项，选择唯一完全符合原文的【字段+值】组合。'
+                    '不要把同一条要求同时解释为两个字段；相同数值不意味着相同字段。'
+                    + " ".join(contrasts[f] for f in cluster)
+                    + f' 无明确要求、非预设值或其他目标选 {ABSTAIN}；只有原文分别明确指定本组两个或更多不同字段时才选 multiple。')
+                key=keys[0]
+                group_rows=[mapping[k] for k in keys]
+                for k in keys:
+                    del mapping[k]
+                    del questions[k]
+                mapping[key]={"group_options":lookup,"group_rows":group_rows,"target_id":target_id}
+                questions[key]={"type":"choice","instructions":instruction,"criteria":{**options,
+                    ABSTAIN:"没有完全匹配的单一字段和值，或未要求此组设置",
+                    "multiple":"原文分别明确指定本组多个不同字段的值，需要设计审核确认"}}
     return prepare_jev_batch(state,questions),mapping
 
 
@@ -149,6 +192,24 @@ def admit(task,kind,batch,mapping,answers):
         row={"question_id":key,"choice":selected,"confidence":confidence,"status":"invalid"}
         if kind=="urc_templates":
             r=mapping[key]
+            if "group_options" in r:
+                picked=r["group_options"].get(selected)
+                # Report real catalogue identities, never a synthetic field.
+                # Defer ambiguous multiple-field requests without mutation.
+                if picked is None:
+                    status=("invalid" if selected is None else "low_confidence" if confidence<MIN_CONFIDENCE else "abstained")
+                    for member in r["group_rows"]:
+                        report["rows"].append({**row,"template_id":member["template_id"],
+                            "target_id":member["target_id"],"status":status})
+                    continue
+                if confidence<MIN_CONFIDENCE or not picked["available"]:
+                    report["rows"].append({**row,"choice":picked["option_id"],
+                        "template_id":picked["template_id"],"target_id":picked["target_id"],
+                        "status":"low_confidence" if confidence<MIN_CONFIDENCE else "abstained"})
+                    continue
+                r=next(member for member in r["group_rows"] if member["template_id"]==picked["template_id"])
+                selected=picked["option_id"]
+                row["choice"]=selected
             row.update(template_id=r["template_id"],target_id=r["target_id"])
         if selected is None:
             pass
