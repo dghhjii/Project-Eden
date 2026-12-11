@@ -31,9 +31,11 @@ class IntentPort:
         self.calls.append((deepcopy(state),deepcopy(questions)))
         key=next(k for k,v in questions["route"]["criteria"].items()
                  if self.label in v)
-        answers={"route":{"type":"choice","choice":key,"confidence":.99}}
-        if self.intent is not None:
-            answers["intent"]={"type":"choice","choice":self.intent,"confidence":self.confidence}
+        if "nonexecution" in questions["route"]["criteria"]:
+            key={"execute":key,"uncertain":"ambiguous","nonexecution":"nonexecution"}.get(self.intent,"invented")
+            answers={"route":{"type":"choice","choice":key,"confidence":self.confidence}}
+        else:
+            answers={"route":{"type":"choice","choice":key,"confidence":.99}}
         return JevResult(answers,self.model,{"input_tokens":100,"output_tokens":20})
 
 
@@ -45,7 +47,7 @@ def select(req,port,monkeypatch):
 
 @pytest.mark.parametrize("text",["我准备进一步磨炼自身本事","我希望打磨自己的技艺",
                                  "我打算磨炼本领","磨炼本领。"])
-def test_expanded_candidates_with_independent_intent(reviewed,monkeypatch,text):
+def test_expanded_candidates_with_interactive_intent(reviewed,monkeypatch,text):
     monkeypatch.setenv("EDEN_JSE_ENABLED","true")
     req=reviewed.model_copy(update={"player_action":text})
     assert {o.selection.action_id for o in semantic_intent_options(req)}=={"practice","rest"}
@@ -54,7 +56,7 @@ def test_expanded_candidates_with_independent_intent(reviewed,monkeypatch,text):
     assert selected.mode=="local" and selected.action_id=="practice"
     assert len(port.calls)==1
     state,questions=port.calls[0]
-    assert set(questions)=={"route","intent"}
+    assert set(questions)=={"route"}
     assert "deepseek" not in questions["route"]["criteria"]
     assert state["player_action"]==text
     practice=next(r for r in state["candidate_actions"] if r["id"]=="practice")
@@ -148,12 +150,11 @@ def test_blocked_action_cannot_be_replaced_by_available_action(reviewed,monkeypa
         configured=True
         model="synthetic-jev"
         async def evaluate(self,state,questions):
-            assert set(questions)=={"route","intent","requested_action"}
+            assert set(questions)=={"route","requested_action"}
             rest=next(k for k,v in questions["route"]["criteria"].items() if "休整" in v)
             practice=next(k for k,v in questions["requested_action"]["criteria"].items() if "研习技艺" in v)
             return JevResult({
                 "route":{"type":"choice","choice":rest,"confidence":.99},
-                "intent":{"type":"choice","choice":"execute","confidence":.99},
                 "requested_action":{"type":"choice","choice":practice,"confidence":.99}
             },self.model,{"input_tokens":100,"output_tokens":20})
     selected=select(reviewed,Substitution(),monkeypatch)
@@ -630,7 +631,7 @@ def test_jse_legacy_prefixed_exact_intent_uses_same_strict_gate(reviewed,monkeyp
     assert chosen.mode==expected
     assert len(port.calls)==1
     _,questions=port.calls[0]
-    assert set(questions)=={"route","intent"}
+    assert set(questions)=={"route"}
     assert "deepseek" not in questions["route"]["criteria"]
     assert chosen.action_id==("rest" if expected=="local" else "")
 
@@ -650,3 +651,67 @@ def test_jse_legacy_prefix_rejects_coerced_confidence_and_changed_snapshot(revie
             req.world_state.entity_attributes["character:hero"]["energy"]=100
             return result
     assert select(req,Changed(label="休整"),monkeypatch).mode!="local"
+
+
+@pytest.mark.parametrize("confidence,decision",[(.99,"local"),(.75,"local"),(.74,"confirm"),(.5,"confirm"),(.49,"refuse")])
+def test_r1_single_interactive_choice_retains_auto_threshold(reviewed,monkeypatch,confidence,decision):
+    monkeypatch.setenv("EDEN_JSE_ENABLED","true")
+    chosen=select(reviewed,IntentPort(confidence=confidence),monkeypatch)
+    assert (chosen.mode=="local")== (decision=="local")
+    assert bool(chosen.semantic_confirmation)==(decision=="confirm")
+    if chosen.semantic_confirmation:
+        assert chosen.semantic_confirmation[0].selection.action_id=="practice"
+        assert not chosen.action_id
+
+
+def test_r1_relative_effect_risk_requires_confirmation(reviewed,monkeypatch):
+    monkeypatch.setenv("EDEN_JSE_ENABLED","true")
+    req=reviewed.model_copy(deep=True)
+    req.world.world_bible.mechanics["attributes"]["skill"]["maximum"]=30
+    route=select(req,IntentPort(),monkeypatch)
+    assert route.mode!="local" and len(route.semantic_confirmation)==1
+
+
+@pytest.mark.parametrize("text",["我想知道休整效果","我准备下次磨炼本领","我想提升一百点技能",
+    "我想提高两倍技艺","据说他钻研本领","要是明日有空就钻研本领","我想提升青山宗的技能"])
+def test_r1_explicit_nonexecution_quantity_and_entity_fences(reviewed,monkeypatch,text):
+    monkeypatch.setenv("EDEN_JSE_ENABLED","true")
+    assert not semantic_intent_options(reviewed.model_copy(update={"player_action":text}))
+
+
+def test_r2_ephemeral_confirmation_is_real_f8_and_no_execution_until_click(reviewed,monkeypatch):
+    import app.main as main
+    from fastapi.testclient import TestClient
+    from app.services.ure_dynamic_recipe import RUNTIME_FIELDS
+    from app.schemas import WorldState
+    monkeypatch.setenv("EDEN_JSE_ENABLED","true")
+    port=IntentPort(confidence=.68)
+    monkeypatch.setattr(router,"check_runtime_budget",lambda *a,**kw:
+                        SimpleNamespace(allowed=True,estimated_cost_usd=.00001))
+    async def wrapped(req,**kw):
+        return await router.route_player_action(req,jev_client=port,**kw)
+    async def forbidden(*a,**kw):
+        pytest.fail("confirmation preview cannot run primary or social")
+    monkeypatch.setattr(main,"route_player_action",wrapped)
+    monkeypatch.setattr(main,"direct_story_turn",forbidden)
+    monkeypatch.setattr(main,"run_jev_social_simulation",forbidden)
+    client=TestClient(main.app)
+    res=client.post("/api/game/turn",json=reviewed.model_dump(mode="json"))
+    assert res.status_code==200,res.text
+    d=res.json()
+    assert d["turn"]["chapter"]=="行动待确认"
+    assert d["recipe_usage"]["semantic_read_only"] and d["recipe_usage"]["pending_calls"]==1
+    option,=d["semantic_options"]
+    assert option["selection"]["action_id"]=="practice"
+    assert WorldState.model_validate(d["world_state"]).model_dump(mode="json",exclude=RUNTIME_FIELDS)==reviewed.world_state.model_dump(mode="json",exclude=RUNTIME_FIELDS)
+    async def social(world,before,after,turn_index,**kw):
+        return after,[]
+    monkeypatch.setattr(main,"run_jev_social_simulation",social)
+    body={"world":reviewed.world.model_dump(mode="json"),"world_state":d["world_state"],
+          "structured_action":option["selection"]}
+    accepted=client.post("/api/game/turn",json=body)
+    assert accepted.status_code==200,accepted.text
+    assert accepted.json()["world_state"]["entity_attributes"]["character:hero"]["skill"]==5
+    assert len(port.calls)==1
+    body["world_state"]=accepted.json()["world_state"]
+    assert client.post("/api/game/turn",json=body).status_code==409
