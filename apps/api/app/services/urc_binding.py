@@ -1,0 +1,60 @@
+"""P0: deterministic identity binding for URC draft proposals.
+
+Resolve from all declared policy targets, never just the offered subset.
+Names are literal, NFKC-normalized and longest-match, with duplicate names
+or multiple explicit identities withheld from automatic configuration.
+The binding is a restriction, not evidence that a particular value is wanted.
+"""
+from __future__ import annotations
+import re
+import unicodedata
+
+
+def normalized(value):
+    return unicodedata.normalize("NFKC",str(value)).casefold().strip()
+
+
+def target_binding(task):
+    product=task.products["4"]
+    design=product.get("design") or {}
+    factions={r["id"]:r["name"] for r in product.get("factions",[])}
+    by_scope={}
+    for scope in ("organizations","markets","rights"):
+        key="faction_id" if scope=="organizations" else "id"
+        by_scope[scope]=[(r[key],factions.get(r[key],r[key]) if scope=="organizations" else r["name"])
+                         for r in design.get(scope,[])]
+    # Include named entities without a policy too. An explicitly mentioned
+    # unsupported faction may never be mapped to a different legal target.
+    identities=[(s,k,n) for s,rows in by_scope.items() for k,n in rows]
+    identities.extend(("organizations",k,n) for k,n in factions.items()
+                      if k not in {x[0] for x in by_scope["organizations"]})
+    text=normalized(task.request.prompt)
+    hits=[]
+    for scope,key,name in identities:
+        for alias in {normalized(name),normalized(key)}:
+            if not alias:continue
+            pattern=re.escape(alias)
+            # IDs and Latin names require literal token boundaries.
+            if alias.isascii():
+                pattern=r"(?<![a-z0-9_-])"+pattern+r"(?![a-z0-9_-])"
+            elif len(alias)<2:
+                # Single-character names require explicit quotation.
+                pattern=r"[「『“\"]"+pattern+r"[」』”\"]"
+            for match in re.finditer(pattern,text):
+                hits.append((match.start(),match.end(),scope,key))
+    # Discard an overlapping shorter alias, never resolve equal-span collisions.
+    resolved={(s,k) for a,b,s,k in hits if not any(
+        c<=a and b<=d and d-c>b-a for c,d,_,_ in hits)}
+    return by_scope,frozenset(resolved)
+
+
+def permitted(binding,scope,target):
+    by_scope,mentioned=binding
+    matches=by_scope.get(scope,[])
+    if sum(key==target for key,_ in matches)!=1:
+        return False
+    if mentioned:
+        return mentioned=={(scope,target)}
+    # Only one actual target in the relevant scope; a missing offered
+    # candidate does not turn several real targets into one implicit target.
+    return len(matches)==1
