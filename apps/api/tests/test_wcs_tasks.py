@@ -62,7 +62,9 @@ def fake(tmp_path,monkeypatch):
                     "adaptive":{"metric":"unmet","threshold":1,"production_bp":15000}}).model_dump(mode="json")]
                 body["mechanics"]={}
             if options.get("invalid_stage")==stage:
-                body={}
+                # Empty Audit is intentionally a valid no-op; use an actual
+                # invalid replacement to exercise stage-six rejection.
+                body={"repair_stage":4,"repair_fields":{"unknown_field":True}} if stage==6 else {}
             if options["bad"] and stage==1:
                 body["extraction"]["reports"]=[{"unit_index":0,"section_index":0,"unit_start":0,"unit_end":1,
                     "candidates":[{"kind":"character","char_start":0,"char_end":1,"mention":"假"}]}]
