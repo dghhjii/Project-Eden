@@ -466,11 +466,49 @@ def semantic_intent_options(request):
     package = resolve_world_profile(request.world.world_bible).rule_package
     if package is None:
         return ()
-    options = tuple(option for option in action_options(
-        request.world, request.world_state, ("semantic_intent",))
-        if not is_opportunity_rule(request.world, option.selection.action_id)
-        and all(getattr(package.actions[option.selection.action_id], field) is None
-                for field in ("objective_check", "objective_work", "objective_work_gate",
-                              "objective_allocation_gate", "objective_contest")))
+    # Filter semantic authority before the shared bounded F8 preflight. An
+    # otherwise valid special-purpose button must not crowd ordinary rules out
+    # of this pool, nor become an implicitly authorized model selection.
+    keys = _semantic_rule_keys(request, package)
+    if not keys:
+        return ()
+    options = tuple(option for option in _action_options(
+        request.world, request.world_state, ("semantic_intent",),
+        include_cohort_promotions=False, rule_keys=keys)
+        if option.target is None and option.selection.action_id in keys)
     # JEV permits at most 20 criteria, including three explicit non-local choices.
     return options if len(options) <= 17 else ()
+
+
+def _semantic_rule_keys(request, package):
+    """URC03: finite actor-only ordinary and URE work-v1 candidates.
+
+    Reuse F4 classification, F8 detached legality and F3 settlement. No
+    guessed quantities, target, special composition, gated check, or permission.
+    The work plan is already authored in the reviewed rule, not in JEV output.
+    """
+    from app.services.rule_engine import ActionRule, protected_layered_keys
+    protected=protected_layered_keys(package)
+    keys=set()
+    for key,rule in package.actions.items():
+        if (type(rule) is not ActionRule or rule.requires_target or rule.same_location
+                or is_opportunity_rule(request.world,key)
+                or is_cohort_promotion_rule(request.world,key)
+                or any(getattr(rule,field) is not None for field in (
+                    "objective_check","objective_work_gate","objective_allocation_gate","objective_contest"))
+                or rule.objective_parameter_evidence
+                or any(e.role!="actor" or e.op!="add" or type(e.value) is not int
+                       or e.attribute in protected
+                       for e in (*rule.costs,*rule.success_effects,*rule.failure_effects))):
+            continue
+        work=rule.objective_work
+        if work is not None:
+            if (rule.success_percent!=100 or not 1<=rule.minutes<=60
+                    or {work.output_attribute,*(x.attribute for x in work.inputs)} & protected):
+                continue
+        canonical=request.model_copy(update={"player_action":rule.label})
+        policy=classify_player_task(canonical)
+        if policy.route not in {"local","jev"} or policy.candidate is None or policy.candidate.action_id!=key:
+            continue
+        keys.add(key)
+    return keys
