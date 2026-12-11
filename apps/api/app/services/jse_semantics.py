@@ -81,3 +81,60 @@ def clarification_turn(request, route):
                      speaker_role=request.world.protagonist_role,
                      dialogue="请明确行动、对象和必要参数，或选择界面中当前可用的行动。",
                      choices=[])
+
+
+# Exact bounded input evidence, never inferred by a model.
+import re
+
+_NUMBER = r"(?:[0-9]{1,3}|[零一二两三四五六七八九十]{1,3})"
+_DURATION = re.compile(rf"(?P<action>.+?)(?P<duration>{_NUMBER}\s*(?:个)?小时半|半(?:个)?小时|{_NUMBER}\s*(?:个)?小时(?:\s*{_NUMBER}\s*分钟)?|{_NUMBER}\s*分钟)\s*[。！!]?")
+
+
+def _integer(text):
+    if text.isascii() and text.isdigit():
+        return int(text)
+    digits=dict(zip("零一二三四五六七八九",range(10)))
+    digits["两"]=2
+    if text in digits:
+        return digits[text]
+    if text.count("十")==1:
+        left,right=text.split("十")
+        if left in ("","一","二","三","四","五","六","七","八","九") and right in ("","一","二","三","四","五","六","七","八","九"):
+            return (digits[left] if left else 1)*10+(digits[right] if right else 0)
+    raise ValueError("not an exact supported integer")
+
+
+def duration_minutes(value):
+    """Recognize a complete duration expression; no rounding or guessing."""
+    text=re.sub(r"\s+","",value)
+    if text in {"半小时","半个小时"}:
+        return 30
+    match=re.fullmatch(rf"({_NUMBER})(?:个)?小时(?:(半)|({_NUMBER})分钟)?",text)
+    try:
+        if match:
+            hours,half,minutes=match.groups()
+            amount=_integer(minutes) if minutes is not None else 0
+            if amount>=60:
+                return None
+            total=_integer(hours)*60+(30 if half else amount)
+        else:
+            match=re.fullmatch(rf"({_NUMBER})分钟",text)
+            if match is None:
+                return None
+            total=_integer(match[1])
+    except ValueError:
+        return None
+    return total if 1<=total<=720 else None
+
+
+def split_duration(text):
+    """Single exact trailing duration, preserving the original action text."""
+    match=_DURATION.fullmatch(text.strip())
+    if not match:
+        return None
+    action=match["action"].strip()
+    # The action part must not contain another duration or quantity.
+    if (not action or re.search(r"[0-9０-９]|分钟|小时|时辰|半天|[一二两三四五六七八九十百千万]+(?:次|份|个|天|年|月|秒)",action)):
+        return None
+    minutes=duration_minutes(match["duration"])
+    return (action,minutes) if minutes is not None else None
