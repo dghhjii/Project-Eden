@@ -70,6 +70,8 @@ class CandidateTurn:
     contest_audits: tuple[ContestAuditCapture, ...] = field(default=(), repr=False)
     composition_audits: tuple = field(default=(), repr=False)
     npl_composition_observations: tuple[NplCompositionObservation, ...] = ()
+    # JSE04 unresolved input is a read-only response, never a game turn.
+    semantic_read_only: bool = False
 
 
 def _observe_n08_attempt(plan, before, result):
@@ -216,6 +218,8 @@ async def coordinate_turn(
 
     # Capture the validated caller preference, then remove it from the model-facing
     # request. Neither player prose, model output nor history can set this gate.
+    from app.services.jse_semantics import enabled as jse_enabled
+    independent_semantics = jse_enabled()
     director_preference = request.director_preference
     current_state = request.world_state
     # Saved snapshots are migrated on load; ephemeral legacy input must use
@@ -576,7 +580,7 @@ async def coordinate_turn(
         current_state = project_runtime_metadata_to_legacy_state(current_state, runtime)
         request.world_state = current_state
     elif ephemeral_semantic_route is not None and (
-            institution_planning_request(request)
+            independent_semantics or institution_planning_request(request)
             or _explicit_graded_intent(request) or semantic_intent_options(request)
             or _explicit_recipe_request(request.player_action)):
         # Explicit opt-in graded actions and the admitted paraphrase pool only.
@@ -616,6 +620,17 @@ async def coordinate_turn(
     if institution_planning:
         # Read-only HTTP preview owns usage and never enters F3.
         raise TurnRejected("primary_rejected")
+    elif independent_semantics and not planning_only and (route is None or route.mode != "local"):
+        # A failed semantic match must not enter StoryDirector, F3, NPC dispatch,
+        # clocks, narrative events or any other world-state consumer. The API
+        # persists only incurred usage through the existing read-only journal.
+        from app.services.jse_semantics import clarification_turn
+        turn = clarification_turn(request, route)
+        record("primary_acceptance", "rejected")
+        record("final_route", "fallback")
+        return CandidateTurn(turn, current_state, [], "local-fallback", CacheMetrics(),
+                             runtime, route_decision=route, final_route="fallback",
+                             semantic_read_only=True)
     elif planning_only:
         turn = StoryTurn(chapter="组合方案", narration="已检查可用规则，尚未执行任何组合。",
                          speaker_name=request.world.protagonist_name,
