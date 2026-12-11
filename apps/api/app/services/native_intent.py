@@ -269,3 +269,36 @@ def resolve_explicit_wait(world,state,action):
     except (ValueError,TypeError,KeyError,StopIteration,AttributeError):
         return None
     return command
+
+
+def resolve_exact_reviewed_duration(world,state,action):
+    """Exact whole-label + exact duration, no interpretation request needed.
+
+    Only automatic ordinary F8 choices are eligible. A mismatch or an
+    unavailable rule stays unresolved; cannot substitute another rule.
+    """
+    from app.services.jse_semantics import enabled,split_duration,automatic_ordinary
+    if not enabled():
+        return None
+    bound=split_duration(action)
+    if bound is None:
+        return None
+    from app.schemas import GameTurnRequest
+    from app.services.structured_actions import semantic_intent_options
+    from app.services.world_profile import resolve_world_profile
+    text=_norm(bound[0])
+    labels={text}
+    for prefix in (*INTENT_PREFIXES,"我准备","我打算","我希望","请让我","让我"):
+        if text.startswith(prefix):
+            labels.add(text[len(prefix):].strip())
+    package=resolve_world_profile(world.world_bible).rule_package
+    if package is None:
+        return None
+    matches=[(k,r) for k,r in package.actions.items() if _norm(r.label) in labels]
+    if len(matches)!=1:
+        return None
+    key,rule=matches[0]
+    if rule.minutes!=bound[1] or not automatic_ordinary(package,key):
+        return None
+    options=semantic_intent_options(GameTurnRequest(world=world,world_state=state,player_action=action))
+    return rule.label if len(options)==1 and options[0].selection.action_id==key else None
