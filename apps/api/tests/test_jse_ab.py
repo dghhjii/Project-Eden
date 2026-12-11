@@ -113,7 +113,7 @@ def test_recommendation_strict_preview_and_ephemeral_usage(reviewed,monkeypatch,
 
 
 @pytest.fixture
-def reviewed_institution(fake):
+def reviewed_institution(fake,request):
     from app.services.wcs_design_compiler import compile_design
     from app.services.npl3_mechanism import KIND,CONFIG
     client,_,_=fake
@@ -142,7 +142,22 @@ def reviewed_institution(fake):
             "terms":{"deal":{"operation":"transfer","source":{"kind":"character","id":"mentor"},
                 "recipient":{"kind":"character","id":"hero"},"units":3,"cash":50,"npc_values":{"mentor":1000}}}}],
         "initial_accounts":[{"entity_kind":"character","entity_id":"hero","attribute_id":"money","value":1000}]}
+    variant=getattr(request,"param",None)
+    if variant=="market":
+        world["world_bible"]["factions"][0]["resources"]=["goods"]
+        design["markets"]=[{"id":"market","name":"谷物市场","resource":"goods","cash_attribute":"money",
+            "period_minutes":15,"initial_cash":100,"cash_capacity":1000,"initial_stock":0,
+            "stock_capacity":100,"demand":3,"base_price":2,"min_price":2,"max_price":2,
+            "background":{"production":10},"research":{"region_id":"mount","carrying_capacity":100,
+                "household_need_bp":1000,"cohorts":[{"id":"population","initial":10}],
+                "knowledge":{"material_per_period":1,"materials_required":2,"yield_bonus_bp":1000}}}]
     mechanics,entities,accounts=compile_design(design)
+    if variant=="composition":
+        for key,attr,label in (("grow","skill","技能演化"),("recover","energy","精力演化")):
+            mechanics["actions"][key]={"label":label,"minutes":5,
+                "reviewed_evolution":{"version":1,"owner_key":"character:hero","attribute":attr,
+                    "unit":"point","lower_ticks":0,"upper_ticks":100,"rate_ticks_per_minute":1,
+                    "direction":"increase"}}
     entities.append({"ref":{"kind":KIND,"id":"grant"},"name":"修习奖励",
         "provenance":{"source_kind":"creative_addition","note":"synthetic reviewed test"},
         "components":{CONFIG:{"type_id":CONFIG,"schema_version":1,"data":{
@@ -227,6 +242,65 @@ def test_rights_and_nomination_and_mechanism_real_saved_consumers(reviewed_insti
     assert after["world_state"].entity_attributes["character:mentor"]["money"]==150
     nominated=play("我准备在「青山宗」提名「周长老」为「主管」","jse-ab-nominate")
     assert any(r.motion and r.motion.candidate=="mentor" and r.motion.office=="manager" for r in records(nominated["world_state"]))
+    assert organization_roster(nominated["world"],nominated["world_state"],"sect")[1]["mentor"]=="member"
+    responded=play("等待十五分钟","jse-ab-nomination-response")
+    assert any(r.kind=="ballot" and r.actor=="mentor" and r.vote=="yes" for r in records(responded["world_state"]))
+    resolved=play("等待十五分钟","jse-ab-nomination-resolution")
+    assert any(r.kind=="resolution" and r.status=="passed" for r in records(resolved["world_state"]))
+    assert organization_roster(resolved["world"],resolved["world_state"],"sect")[1]["mentor"]=="manager"
     used=play("我想使用「修习奖励」机制","jse-ab-mechanism")
     assert used["world_state"].entity_attributes["character:hero"]["skill"]==2
-    assert used["turn_count"]==nominated["turn_count"]+1
+    assert used["turn_count"]==resolved["turn_count"]+1
+
+
+@pytest.mark.parametrize("reviewed_institution",["composition"],indirect=True)
+def test_saved_explicit_composition_commits_existing_audit(reviewed_institution,monkeypatch):
+    from app.repositories.sessions import get_session
+    from app.repositories.composition_audits import read_composition_audit
+    opt_in(monkeypatch)
+    forbid_models(monkeypatch)
+    client,sid=reviewed_institution
+    url="/api/sessions/"+sid+"/turns"
+    before=get_session(sid)
+    response=client.post(url,json={"player_action":"组合方案：先「技能演化」，再「精力演化」","request_id":"jse-ab-composition-plan"})
+    assert response.status_code==200,response.text
+    data=response.json()
+    assert get_session(sid)["world_state"]==before["world_state"]
+    assert data["recipe_usage"]["pending_calls"]==0
+    selection=data["recipe_proposal"]["selection"]
+    confirmed=client.post(url,json={"structured_action":selection,"request_id":"jse-ab-composition-confirm"})
+    assert confirmed.status_code==200,confirmed.text
+    after=get_session(sid)
+    assert after["turn_count"]==before["turn_count"]+1
+    assert after["world_state"].entity_attributes["character:hero"]["skill"]==5
+    assert after["world_state"].entity_attributes["character:hero"]["energy"]==55
+    assert read_composition_audit(sid,after["turn_count"]) is not None
+    assert after["runtime_metadata"].total_calls==before["runtime_metadata"].total_calls
+    assert client.post(url,json={"structured_action":selection,"request_id":"jse-ab-composition-stale"}).status_code==409
+
+
+@pytest.mark.parametrize("reviewed_institution",["market"],indirect=True)
+def test_native_clock_settles_reviewed_market_and_knowledge_without_primary(reviewed_institution,monkeypatch):
+    import app.main as main
+    from app.repositories.sessions import get_session
+    from app.services import ame_market as ame
+    opt_in(monkeypatch)
+    forbid_models(monkeypatch)
+    async def local_social(world,before,after,turn_index,**kw):
+        return after,[]
+    monkeypatch.setattr(main,"run_jev_social_simulation",local_social)
+    client,sid=reviewed_institution
+    before=get_session(sid)
+    def pool(save):
+        entity,spec,_,fp=ame.configurations(save["world"])["market"]
+        return ame._pool(save["world_state"],entity,spec,fp)
+    initial=pool(before)
+    for i in range(2):
+        response=client.post("/api/sessions/"+sid+"/turns",json={"player_action":"等待十五分钟","request_id":f"jse-ab-market-{i}"})
+        assert response.status_code==200,response.text
+    after=get_session(sid)
+    settled=pool(after)
+    assert after["turn_count"]==before["turn_count"]+2
+    assert settled.last is not None and settled.last.turn==after["turn_count"]
+    assert settled.society.research_materials>initial.society.research_materials
+    assert after["runtime_metadata"].total_calls==before["runtime_metadata"].total_calls
