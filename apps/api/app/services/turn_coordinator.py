@@ -180,7 +180,11 @@ def _story_director_request(request: GameTurnRequest, promotion_rule_id: str | N
     filtered_mechanics["actions"] = filtered_actions
     filtered_bible = request.world.world_bible.model_copy(update={"mechanics": filtered_mechanics})
     filtered_world = request.world.model_copy(update={"world_bible": filtered_bible})
-    return request.model_copy(update={"world": filtered_world})
+    from app.services.prompt_builder import director_preflight_ids
+    projection = request.model_copy(update={"world": filtered_world})
+    projection._director_preflight_ids = director_preflight_ids(
+        request.world, request.world_state) & frozenset(filtered_actions)
+    return projection
 
 
 async def coordinate_turn(
