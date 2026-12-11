@@ -157,7 +157,7 @@ def resolve_reviewed_ordinary_intent(world,state,action):
         return None
     text=_norm(action)
     labels={text}
-    for prefix in (*INTENT_PREFIXES,"我想","请"):
+    for prefix in INTENT_PREFIXES:
         if text.startswith(prefix) and len(text)>len(prefix):
             labels.add(text[len(prefix):].strip())
     package=resolve_world_profile(world.world_bible).rule_package
@@ -202,6 +202,17 @@ def resolve_explicit_wait(world,state,action):
         return None
     match=re.fullmatch(r"(?:我要|我决定|请)?(?:等待|等候|等)\s*([0-9]{1,3})\s*(分钟|小时|天)[。！!]?",action.strip())
     if match is None:
+        return None
+    # A reviewed rule with this exact label may have explicit costs or
+    # effects. Leave it to the existing ordinary-rule path.
+    from app.services.world_profile import resolve_world_profile
+    package=resolve_world_profile(world.world_bible).rule_package
+    text=_norm(action)
+    aliases={text}
+    for prefix in (*INTENT_PREFIXES,"请"):
+        if text.startswith(prefix):
+            aliases.add(text[len(prefix):].strip())
+    if package and any(_norm(rule.label) in aliases for rule in package.actions.values()):
         return None
     amount=int(match.group(1))
     minutes=amount*{"分钟":1,"小时":60,"天":1440}[match.group(2)]
