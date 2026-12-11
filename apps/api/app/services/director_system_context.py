@@ -73,6 +73,10 @@ def player_known_institution_actions(world,state):
         entry={"command":command,"label":item["label"][:140],"group":group}
         if command in terms:
             term=terms[command]
+            from app.services.native_intent import rights_alias
+            alias=rights_alias(term)
+            if alias and len(alias)<=175:
+                entry["natural_language"]=alias
             entry["rights_term"]={k:(v[:120] if isinstance(v,str) else v)
                 for k in ("name","operation","source","recipient","target","principal","units","cash",
                           "required_count","withdraw") if (v:=term.get(k)) is not None}
@@ -553,3 +557,73 @@ def recovery_choices(world,state,*,stagnant=False):
                 continue
             choices.append(Choice(id=f"wcr-wait-{minutes}",label=command,intent="wait"))
     return choices
+
+
+def formation_intent_context(world,state,player_action):
+    """Show explicit form parameters only for requests about founding/splitting.
+
+    No guessed founding partner, name, ownership or willingness. The current
+    server menu is authoritative for offered roots; F3 decides actual creation.
+    """
+    if not any(word in player_action for word in ("创建","创立","成立","组建","开办","创业","分裂","found","create")):
+        return []
+    from app.services.oae2_lifecycle import CONFIG
+    if CONFIG not in world.world_bible.mechanics:
+        return []
+    from app.services.native_intent import visible_intent_menu,KINDS
+    _,forms=visible_intent_menu(world,state)
+    return [{"organization":f["name"],"supported_kinds":[name for name,key in KINDS.items() if key in f["kinds"]],
+             "request_format":'我要在'+f["name"]+'创建'+name+'“名称”'}
+            for f in forms for name,key in KINDS.items() if key in f["kinds"]][:8]
+
+
+def ordinary_intent_candidates(world,state):
+    """Existing reviewed ordinary labels, no capability token or hidden target."""
+    from app.schemas import GameTurnRequest
+    from app.services.world_profile import resolve_world_profile
+    from app.services.task_routing import classify_player_task
+    from app.services.structured_actions import catalogue_page
+    from app.services.opportunity_rules import is_opportunity_rule
+    package=resolve_world_profile(world.world_bible).rule_package
+    if package is None:
+        return []
+    rows=[]
+    try:
+        for page in range(min(8,(len(package.actions)+15)//16)):
+            ordinary,_,_=catalogue_page(world,state,("director-ordinary","detached"),page=page)
+            for option in ordinary:
+                key=option.selection.action_id
+                rule=package.actions.get(key)
+                if (rule is None or option.target is not None or option.label!=rule.label
+                        or is_opportunity_rule(world,key)):
+                    continue
+                eligibility=classify_player_task(GameTurnRequest(world=world,world_state=state,player_action=rule.label))
+                if (eligibility.route!="local" or eligibility.candidate is None
+                        or eligibility.candidate.action_id!=key):
+                    continue
+                rows.append({"label":rule.label,"minutes":option.minutes,"action_id":key})
+                if len(rows)>=24:
+                    return rows
+    except (ValueError,TypeError,KeyError,StopIteration,AttributeError):
+        return []
+    return rows
+
+
+def confirmed_ordinary_suggestions(world,before,after,choices):
+    proposed=[c for c in choices if c.id.startswith("ordinary-proposal-")]
+    if not proposed:
+        return []
+    first={r["label"]:r["action_id"] for r in ordinary_intent_candidates(world,before)}
+    last={r["label"]:r["action_id"] for r in ordinary_intent_candidates(world,after)}
+    from app.schemas import Choice
+    from hashlib import sha256
+    accepted=[]
+    seen=set()
+    for c in proposed:
+        if c.label in first and first[c.label]==last.get(c.label) and c.label not in seen:
+            accepted.append(Choice(id="ordinary-proposal-"+sha256(c.label.encode()).hexdigest()[:16],
+                                   label=c.label,intent="action"))
+            seen.add(c.label)
+            if len(accepted)>=3:
+                break
+    return accepted
