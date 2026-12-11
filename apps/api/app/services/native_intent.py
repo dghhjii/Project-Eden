@@ -8,12 +8,12 @@ from __future__ import annotations
 import re
 
 PREFIXES=("组织 ","组织治理 ","组织关系 ","组织权限 ","组织演化 ","权益 ")
-KINDS={"组织":"organization","部门":"department","派系":"faction","联盟":"alliance"}
+KINDS={"组织":"organization","部门":"department","派系":"faction","联盟":"alliance","公司":"organization","企业":"organization","社团":"organization","宗门":"organization"}
 INTENT_PREFIXES=("我要","我选择","我决定","请执行","执行","我想要执行","我要执行","我决定执行","请帮我执行")
 UNSAFE=re.compile(r"不|别|不要|拒绝|取消|停止|撤销|撤回|如果|假如|是否|能否|怎么|为何|为什么|可否|能不能|可不可以|先.+再|然后|同时|或者|还是|[？?；;\n\r]")
 # Creation parameters are literal input, never chosen by the model. Quotation
 # makes the name boundary explicit; no inferred partners or capital amounts.
-CREATE=re.compile(r"(?:我要|我决定|我选择)?在(.{1,80}?)创建(组织|部门|派系|联盟)[“「『]([^”」』\s]{1,80})[”」』]")
+CREATE=re.compile(r"(?:我要|我决定|我选择)?在(.{1,80}?)(?:创建|成立|创立|组建)(组织|部门|派系|联盟|公司|企业|社团|宗门)[“「『]([^”」』\s]{1,80})[”」』](?:[，,]共同创办人[“「『]([^”」』]{1,80})[”」』])?")
 
 
 def _norm(value):
@@ -45,6 +45,25 @@ def rights_alias(term):
             f"（标的{term['target']}，{source}至{recipient}，份额{term['units']}，金额{term['cash']}）")
 
 
+def rights_trade_aliases(term):
+    """Exact existing transfer; no inferred party, cash or units."""
+    if term.get("withdraw") or term.get("operation")!="转让":
+        return []
+    source,recipient,principal,target=(term.get(k) for k in ("source","recipient","principal","target"))
+    units,cash=term.get("units"),term.get("cash")
+    if (not all(isinstance(x,str) and x for x in (source,recipient,principal,target))
+            or source==recipient or type(units) is not int or type(cash) is not int
+            or units<=0 or cash<=0):
+        return []
+    unit=term.get("cash_unit") or "资金单位"
+    if principal==recipient:
+        return [f"以{principal}身份向{source}购买{target}的{units}份权益，支付{cash}{unit}",
+                f"以{principal}身份从{source}购买{target}的{units}份权益，支付{cash}{unit}"]
+    if principal==source:
+        return [f"以{principal}身份向{recipient}出售{target}的{units}份权益，收取{cash}{unit}"]
+    return []
+
+
 def visible_intent_menu(world,state):
     panel=_panel(world,state)
     rows=[]
@@ -57,9 +76,11 @@ def visible_intent_menu(world,state):
         # For financial consent only the fully specified alias is accepted.
         alias=rights_alias(terms.get(command,{})) if command.startswith("权益 ") else item["label"]
         if alias and len(alias)<=175 and _norm(alias)!=_norm(command):
-            rows.append({"command":command,"alias":alias,"group":item["group"]})
+            rows.append({"command":command,"alias":alias,"group":item["group"],
+                         "aliases":[a for a in rights_trade_aliases(terms.get(command,{})) if len(a)<=175]})
     forms=[{"organization":f["organization"],"name":f["name"],
-            "kinds":[k for k in f["kinds"] if k in KINDS.values()]}
+            "kinds":[k for k in f["kinds"] if k in KINDS.values()],
+            "members":f.get("members",[])}
            for f in panel.get("forms",[])][:12]
     return rows[:96],forms
 
@@ -92,14 +113,28 @@ def resolve_native_intent(world,state,action):
     if CONFIG not in world.world_bible.mechanics and not any(RIGHTS in e.components for e in world.world_bible.entities):
         return None
     rows,forms=visible_intent_menu(world,state)
-    matches={r["command"] for r in rows if _norm(r["alias"]) in forms_of_text}
+    matches={r["command"] for r in rows if any(_norm(a) in forms_of_text for a in [r["alias"],*r["aliases"]])}
     # Use original capitalization/characters for the new organization name.
     match=CREATE.fullmatch(action.strip().rstrip("。！!"))
     if match:
-        name,kind,new_name=match.groups()
+        name,kind,new_name,partner_names=match.groups()
         for form in forms:
             if form["name"]==name and KINDS[kind] in form["kinds"]:
+                selected=[]
+                if partner_names is not None:
+                    names=partner_names.split("、")
+                    if not 1<=len(names)<=8 or len(set(names))!=len(names):
+                        continue
+                    for partner in names:
+                        candidates=[m["id"] for m in form["members"] if m["name"]==partner]
+                        if len(candidates)!=1:
+                            break
+                        selected.append(candidates[0])
+                    if len(selected)!=len(names) or len(set(selected))!=len(selected):
+                        continue
                 command=f"组织演化 创建 {form['organization']} {KINDS[kind]} {new_name}"
+                if selected:
+                    command+=" "+",".join(selected)
                 if len(command)<=180:
                     matches.add(command)
     return next(iter(matches)) if len(matches)==1 else None
