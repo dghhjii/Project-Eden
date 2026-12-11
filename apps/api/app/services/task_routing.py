@@ -209,9 +209,14 @@ def classify_player_task(request: GameTurnRequest) -> TaskEligibility:
             # label collision fall through to StoryDirector as an ordinary turn.
             return _escalate("ambiguous", "dedicated_authority_required")
         return _escalate("dedicated_authority", "dedicated_authority_required")
-    if _contains_negation_outside_label(text, promotion_label):
+    from app.services.jse_semantics import enabled, lexical_text, embedded_check
+    # Only JSE uses word-level recognition. The original text remains the
+    # source for exact-label matching and every native authority gate.
+    fence_text=lexical_text(text) if enabled() else text
+    if _contains_negation_outside_label(fence_text, promotion_label):
         return _escalate("negated", "negated_intent")
-    if any(marker in text for marker in _AMBIGUITY):
+    ambiguity_text=fence_text.replace("是否","") if enabled() and embedded_check(text) else fence_text
+    if any(marker in ambiguity_text for marker in _AMBIGUITY):
         # Exact action-label queries are ambiguous, never deterministic commands.
         # The existing pre-route fence rejects them without time or persistence.
         query_suffixes = ("?", "？", ";", "；")
