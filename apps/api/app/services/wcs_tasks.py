@@ -10,6 +10,8 @@ import asyncio
 import hashlib
 import json
 import uuid
+import time
+from functools import lru_cache
 from dataclasses import asdict
 from decimal import Decimal, ROUND_CEILING
 from typing import Any, Literal
@@ -30,6 +32,9 @@ INSTANCE=uuid.uuid4().hex
 MAX_TASKS=128
 MAX_ACTIVE=8
 MAX_OUTPUT_TOKENS=24576
+MAX_ATTEMPTS_PER_STAGE=3
+MAX_CHARGES=21
+MAX_RESUMES=2
 STAGE_OUTPUT_TOKENS=(8192,12288,12288,24576,24576,24576,12288)
 
 
@@ -53,6 +58,9 @@ class Charge(BaseModel):
     input_tokens: int|None=Field(default=None,ge=0)
     output_tokens: int|None=Field(default=None,ge=0)
     source: Literal["reserved","reported_usage","conservative_reserve"]="reserved"
+    elapsed_ms: int|None=Field(default=None,ge=0)
+    failure_code: str|None=Field(default=None,max_length=64)
+    error_paths: list[str]=Field(default_factory=list,max_length=6)
 
 
 class Task(BaseModel):
@@ -65,8 +73,9 @@ class Task(BaseModel):
     status: Literal["queued","running","stage_ready","completed","failed","budget_stopped","interrupted","discarded","confirmed"]="queued"
     stages: list[Literal["pending","running","completed","failed","budget_stopped","interrupted"]]=Field(default_factory=lambda:["pending"]*7,min_length=7,max_length=7)
     products: dict[str,Any]=Field(default_factory=dict,max_length=7)
-    charges: list[Charge]=Field(default_factory=list,max_length=8)
-    events: list[dict[str,Any]]=Field(default_factory=list,max_length=64)
+    charges: list[Charge]=Field(default_factory=list,max_length=MAX_CHARGES)
+    events: list[dict[str,Any]]=Field(default_factory=list,max_length=128)
+    resume_count: int=Field(default=0,ge=0,le=MAX_RESUMES)
     error: str|None=Field(default=None,max_length=200)
 
     @model_validator(mode="after")
@@ -170,6 +179,53 @@ def _recover(db,t):
     return t
 
 
+def _resume_stage(t):
+    if t.status not in {"failed","interrupted"} or t.resume_count>=MAX_RESUMES:
+        return None
+    if len(t.charges)>=MAX_CHARGES or sum(c.charged for c in t.charges)>=LIMIT:
+        return None
+    first=next((i for i,s in enumerate(t.stages) if s!="completed"),None)
+    if first is None or any(s=="completed" for s in t.stages[first:]):
+        return None
+    if sum(c.stage==first+1 for c in t.charges)>=MAX_ATTEMPTS_PER_STAGE:
+        return None
+    # Unknown consumption from an interrupted call remains charged at its
+    # full reservation; manual resume never refunds it or repeats automatically.
+    return first+1
+
+
+def resume(task_id):
+    """Explicit continuation of the exact task and verified completed prefix."""
+    with get_connection() as db:
+        t=_recover(db,_load(db,task_id))
+        if t.status in {"queued","running","stage_ready"}:
+            return view(t),False,get_database_generation()
+        stage=_resume_stage(t)
+        if stage is None:
+            raise TaskConflict("该构筑不能继续：状态、次数或费用上限不允许。")
+        from app.services import wcs_pipeline as pipeline
+        try:
+            pipeline._validate(t.products)
+        except (ValueError,TypeError,KeyError,AttributeError) as exc:
+            raise TaskConflict("已有成果无法通过当前版本校验，请保留现场并重新构筑。") from None
+        if "1" in t.products:
+            manifest=build_compilation_source_input(t.request.source_text)
+            try:
+                bind_extraction(manifest,t.products["1"]["extraction"])
+            except (ValueError,TypeError,KeyError):
+                raise TaskConflict("已保存来源绑定无法通过校验。") from None
+        generation=get_database_generation()
+        t.owner=INSTANCE
+        t.generation=generation
+        t.resume_count+=1
+        t.stages[stage-1:]=["pending"]*(8-stage)
+        t.status="queued" if stage==1 else "stage_ready"
+        t.error=None
+        _log(t,"resumed",stage)
+        _write(db,t)
+        return view(t),True,generation
+
+
 def view(t):
     spent=sum(c.charged for c in t.charges if c.source!="reserved")
     reserved=sum(c.reserved for c in t.charges if c.source=="reserved")
@@ -177,7 +233,8 @@ def view(t):
             "budget":{"limit_usd":LIMIT/1e8,"charged_usd":spent/1e8,"reserved_usd":reserved/1e8,
                       "remaining_usd":max(0,LIMIT-spent-reserved)/1e8,
                       "charges":[c.model_dump(mode="json") for c in t.charges]},
-            "events":t.events,"error":t.error}
+            "events":t.events,"error":t.error,"resume_stage":_resume_stage(t),"resume_count":t.resume_count,
+            "model_elapsed_ms":sum(c.elapsed_ms or 0 for c in t.charges)}
 
 
 def start(req:StartRequest):
@@ -280,6 +337,42 @@ def _intent_messages(request):
     return [{"role":"system","content":system},{"role":"user","content":user}],manifest
 
 
+@lru_cache(maxsize=1)
+def _schema_field_names():
+    # Only known contract property names, never model-supplied arbitrary keys,
+    # values, exception messages or source excerpts.
+    from app.services import wcs_pipeline as pipeline
+    from app.services.ame_market import Market
+    from app.services.urs_rights import RightsPool
+    from app.services.oae_organization import OrganizationPolicies
+    from app.services.oae2_lifecycle import LifecyclePolicy
+    from app.services.rule_engine import RulePackage
+    names=set()
+    def visit(node):
+        if isinstance(node,dict):
+            names.update(node.get("properties",{}))
+            for value in node.values():
+                visit(value)
+        elif isinstance(node,list):
+            for value in node:
+                visit(value)
+    for model in [IntentProduct,ExtractionProposal,*pipeline.PRODUCTS.values(),Market,RightsPool,OrganizationPolicies,LifecyclePolicy,RulePackage]:
+        visit(model.model_json_schema())
+    return frozenset(names)
+
+
+def _error_paths(failure):
+    from pydantic import ValidationError
+    if not isinstance(failure,ValidationError):
+        return []
+    safe=_schema_field_names()
+    rows=[]
+    for row in failure.errors(include_input=False,include_url=False,include_context=False)[:6]:
+        path=".".join(str(x) if isinstance(x,int) else x if x in safe else "[key]" for x in row["loc"]) or "$"
+        rows.append((path+":"+row["type"])[:180])
+    return rows
+
+
 async def run_stage(task_id,generation,stage,*,_repair=False):
     # Claim and reserve before calling the existing provider port, no DB lock across await.
     with get_connection() as db:
@@ -288,7 +381,8 @@ async def run_stage(task_id,generation,stage,*,_repair=False):
         except (KeyError,TaskConflict):
             return
         expected="queued" if stage==1 else "stage_ready"
-        if _repair and (stage!=1 or len(t.charges)!=1 or t.charges[0].stage!=1):
+        attempts=sum(c.stage==stage for c in t.charges)
+        if attempts>=MAX_ATTEMPTS_PER_STAGE or len(t.charges)>=MAX_CHARGES or (_repair and attempts!=1):
             return False
         if t.status!=expected or t.stages[stage-1]!="pending" or any(s!="completed" for s in t.stages[:stage-1]):
             return False
@@ -304,8 +398,15 @@ async def run_stage(task_id,generation,stage,*,_repair=False):
         else:
             messages=pipeline.messages(t,stage)
             manifest=None
+            if _repair or attempts:
+                last=next((c for c in reversed(t.charges) if c.stage==stage),None)
+                messages[0]["content"]+=" 此为同一阶段的有限修复。保留此前已接受成果，只输出本阶段完整合法JSON。不要编造缺失事实。"
+                if last and last.error_paths:
+                    messages[0]["content"]+=" 上次校验路径："+",".join(last.error_paths)
+                elif last and last.failure_code:
+                    messages[0]["content"]+=" 上次失败类型："+last.failure_code
         ceiling=sum(len(m["content"].encode("utf-8")) for m in messages)+512
-        output_ceiling=16384 if _repair else STAGE_OUTPUT_TOKENS[stage-1]
+        output_ceiling=(16384 if _repair and stage==1 else MAX_OUTPUT_TOKENS if _repair else STAGE_OUTPUT_TOKENS[stage-1])
         reserve=_cost(pricing,ceiling,output_ceiling)
         spent=sum(c.charged for c in t.charges)
         audit_reserve=AUDIT_RESERVE if stage<6 else 0
@@ -337,6 +438,8 @@ async def run_stage(task_id,generation,stage,*,_repair=False):
     error=None
     repairable=False
     failure_code=None
+    paths=[]
+    started=time.monotonic()
     try:
         result=await client.complete(messages,max_tokens=output_ceiling)
         if len(result.content.encode("utf-8"))>256_000:
@@ -372,7 +475,7 @@ async def run_stage(task_id,generation,stage,*,_repair=False):
         repairable=result is not None and isinstance(failure,(ValueError,TypeError))
         if isinstance(failure,httpx.HTTPStatusError):
             failure_code="http_"+str(failure.response.status_code)
-        elif isinstance(failure,httpx.TimeoutException):
+        elif isinstance(failure,(httpx.TimeoutException,TimeoutError)):
             failure_code="timeout"
         elif isinstance(failure,asyncio.CancelledError):
             failure_code="cancelled"
@@ -380,12 +483,8 @@ async def run_stage(task_id,generation,stage,*,_repair=False):
             failure_code="transport_or_internal"
         label={"json":"JSON解析","schema":"结构校验","source":"来源校验","timeout":"请求超时",
                "cancelled":"调用中断","transport_or_internal":"连接或内部错误"}.get(failure_code,failure_code)
-        fields=""
-        if isinstance(failure,ValidationError):
-            safe={"genre","intent","protagonist","constraints","capabilities","extraction","schema_version","reports","unit_index","candidates"}
-            locations=[".".join(str(x) if isinstance(x,int) or x in safe else "field" for x in row["loc"])
-                       for row in failure.errors(include_input=False,include_url=False)[:3]]
-            fields="（"+",".join(locations)[:80]+"）" if locations else ""
+        paths=_error_paths(failure)
+        fields="（"+",".join(paths)[:90]+"）" if paths else ""
         error=f"第 {stage} 阶段{label}失败{fields}；未生成默认世界。"
     with get_connection() as db:
         try:
@@ -395,6 +494,9 @@ async def run_stage(task_id,generation,stage,*,_repair=False):
         if t.status!="running" or len(t.charges)!=charge_count or t.charges[-1].stage!=stage:
             return False
         c=t.charges[-1]
+        c.elapsed_ms=max(0,round((time.monotonic()-started)*1000))
+        c.failure_code=failure_code if error else None
+        c.error_paths=paths
         counts=_counts(result.usage if result is not None else received_usage)
         if counts is None:
             c.source="conservative_reserve"
@@ -424,15 +526,15 @@ async def run_stage(task_id,generation,stage,*,_repair=False):
             _log(t,"completed",stage)
         else:
             t.stages[stage-1]="budget_stopped" if t.status=="budget_stopped" else "failed"
-        # One repair for pure-prompt intent after the first call is accounted.
-        # Source imports, unpriced usage, cancellation and transport are not retried.
-        retry=(stage==1 and not _repair and charge_count==1 and repairable
-               and t.status=="failed" and manifest is not None and not manifest.units
+        # Exactly one automatic repair per stage for received priced malformed
+        # output. Source-bearing intent, unknown usage and transport never retry.
+        retry=(not _repair and attempts==0 and repairable
+               and t.status=="failed" and (stage!=1 or manifest is not None and not manifest.units)
                and counts is not None)
         if error and failure_code:
             _log(t,"diagnostic_"+failure_code,stage)
         if retry:
-            t.status="queued"
+            t.status="queued" if stage==1 else "stage_ready"
             t.stages[stage-1]="pending"
             _log(t,"repair_retry",stage)
         elif t.status not in {"stage_ready","completed"}:
@@ -450,6 +552,13 @@ async def run_intent(task_id,generation):
 
 async def run_pipeline(task_id,generation):
     for stage in range(1,8):
+        with get_connection() as db:
+            try:
+                task=_owned(db,task_id,generation)
+            except (KeyError,TaskConflict):
+                return
+            if task.stages[stage-1]=="completed":
+                continue
         if not await run_stage(task_id,generation,stage):
             break
 
