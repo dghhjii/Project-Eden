@@ -286,6 +286,7 @@ def discard(task_id):
         if t.status not in {"discarded","confirmed"}:
             t.request=None
             t.products={}
+            t.urc_decisions=[]
             t.stages=["pending"]*7
             t.status="discarded"
             t.error=None
@@ -707,6 +708,7 @@ def consume(db,task_id,world,receipt):
     t.status="confirmed"
     t.request=None
     t.products={}
+    t.urc_decisions=[]
     t.stages=["pending"]*7
     _log(t,"confirmed")
     _write(db,t)
