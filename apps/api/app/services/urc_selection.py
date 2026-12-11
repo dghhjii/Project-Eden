@@ -7,6 +7,7 @@ from app.services.urc_catalogue import choice_records, MAX_SELECTIONS, CATALOGUE
 
 MIN_CONFIDENCE=0.85
 ABSTAIN="unspecified"
+REVIEW_CONFIDENCE=.50
 CAPABILITIES={
     "organization":"组织成立、自治、职位和治理",
     "market":"实际市场供需、交易、生产或库存",
@@ -66,6 +67,14 @@ def template_batch(task):
     enriched=jse_enabled()
     mapping={}
     questions={}
+    if enriched:
+        from app.services.urc_binding import target_binding,permitted
+        binding=target_binding(task)
+        # Keep rejected identities in the interpretation domain, but mark
+        # them as non-writable. This preserves missing-candidate semantics,
+        # diagnostics and the existing one-batch accounting protocol.
+        records=[{**r,"target_bound":permitted(binding,TEMPLATES[r["template_id"]].scope,r["target_id"])}
+                 for r in records]
     # Full-domain interpretation is independent of temporary availability.
     # A single exact field/value question replaces two correlated votes.
     # Distinguish concepts, not just units or coincident numeric values.
@@ -75,7 +84,8 @@ def template_batch(task):
         "organization.voting_duration":"单次议案开放投票的时长；不是治理或组织演化的检查频率。",
         "organization.approval_threshold":"通过议案所需的赞成权重比例；不是参与表决的最低人数或权重。",
         "organization.quorum":"表决有效所需的参与权重比例；不是赞成票通过比例。",
-        "organization.ballot_visibility":"个人选票的可见性；不是自治权限或投票门槛。",
+        "organization.ballot_visibility":"个人选票的可见性（记名公开或保密）；不是从任命或实力竞争制度改为投票治理。",
+        "organization.governance_mode":"整个机构作出治理决定的制度（表决、任命、实力竞争）；仅要求已有投票公开或保密不表示改变治理方式。",
         "organization.governance_autonomy":"是否可自行发起既有机构治理行动；不是秘密投票，也不是自行成立新组织。",
         "organization.formation_autonomy":"是否可自行创建或演化子组织；不是既有机构内部治理行动的自主性。",
         "organization.formation_capacity":"直属子组织数量上限；不是成员人数、成立频率或自治权限。",
@@ -103,6 +113,8 @@ def template_batch(task):
                 '不推断默认值，不用相同时间单位、相同数字或近义字段替代。所有预设值都用于理解原意，能否实际配置由本地程序检查。')
             options={o["id"]:f'{target} 的 {field} = {o["label"]}（固定值：{o["value"]}）' for o in dimension["options"]}
             mapping[key]={**r,"full_domain":True}
+            if not r["target_bound"]:
+                instruction+=" 本地身份绑定未唯一指向此目标；不得为它新增配置，选 unspecified。"
         questions[key]={"type":"choice","instructions":instruction,
                         "criteria":{**options,ABSTAIN:"未明确指定此目标的此字段，或没有完全匹配的预设值；不新增配置" if enriched else "信息不足，保留原有默认值，不新增配置"}}
     if enriched:
@@ -115,6 +127,8 @@ def template_batch(task):
             ("organization.governance_interval","organization.formation_interval","organization.voting_duration"),
             ("organization.approval_threshold","organization.quorum"),
             ("organization.governance_autonomy","organization.formation_autonomy"),
+            ("organization.governance_mode","organization.ballot_visibility"),
+            ("organization.merit_visibility","organization.merit_nomination"),
         )
         for cluster in clusters:
             targets=sorted({r["target_id"] for r in records if r["template_id"] in cluster})
@@ -132,7 +146,8 @@ def template_batch(task):
                     for opt in dim["options"]:
                         choice=f"field_{len(lookup)+1}"
                         lookup[choice]={"template_id":field_id,"target_id":target_id,
-                            "option_id":opt["id"],"available":bool(record and opt["id"] in record["options"])}
+                            "option_id":opt["id"],"available":bool(record and opt["id"] in record["options"]),
+                            "target_bound":bool(record and record.get("target_bound"))}
                         options[choice]=f'{target}：{dim["description"]}（{dim["field_path"]}） = {opt["label"]}（固定值：{opt["value"]}）'
                 instruction=(f'只判断【{target}】（ID {target_id}）的明确设定。以下是容易混淆、但意义完全不同的字段和值。'
                     '比较全部选项，选择唯一完全符合原文的【字段+值】组合。'
@@ -145,6 +160,8 @@ def template_batch(task):
                     del mapping[k]
                     del questions[k]
                 mapping[key]={"group_options":lookup,"group_rows":group_rows,"target_id":target_id}
+                if not any(r["target_bound"] for r in group_rows):
+                    instruction+=" 本地身份未唯一绑定到此目标，选 unspecified。"
                 questions[key]={"type":"choice","instructions":instruction,"criteria":{**options,
                     ABSTAIN:"没有完全匹配的单一字段和值，或未要求此组设置",
                     "multiple":"原文分别明确指定本组多个不同字段的值，需要设计审核确认"}}
@@ -170,7 +187,7 @@ def _strict_answer(answer,criteria):
         return None,0.0
     if selected not in criteria:
         return None,0.0
-    return selected,confidence
+    return selected,min(confidence,probabilities[selected]) if probabilities is not None else confidence
 
 
 def admit(task,kind,batch,mapping,answers):
@@ -185,6 +202,10 @@ def admit(task,kind,batch,mapping,answers):
     report={"kind":kind,"status":"completed","catalogue_version":CATALOGUE_VERSION,"rows":[]}
     if not isinstance(answers,dict):
         answers={}
+    from app.services.jse_semantics import enabled
+    from app.services.urc_binding import target_binding,permitted
+    from app.services.urc_catalogue import TEMPLATES
+    bound=target_binding(task) if kind=="urc_templates" and enabled() else None
     for key,question in batch.questions.items():
         if kind=="urc_templates" and key not in mapping:
             continue  # companion intent answers are evidence, never selections
@@ -202,15 +223,35 @@ def admit(task,kind,batch,mapping,answers):
                         report["rows"].append({**row,"template_id":member["template_id"],
                             "target_id":member["target_id"],"status":status})
                     continue
-                if confidence<MIN_CONFIDENCE or not picked["available"]:
+                if not picked["available"] or (bound is not None and not permitted(bound,TEMPLATES[picked["template_id"]].scope,picked["target_id"])):
                     report["rows"].append({**row,"choice":picked["option_id"],
                         "template_id":picked["template_id"],"target_id":picked["target_id"],
-                        "status":"low_confidence" if confidence<MIN_CONFIDENCE else "abstained"})
+                        "status":"abstained"})
                     continue
                 r=next(member for member in r["group_rows"] if member["template_id"]==picked["template_id"])
                 selected=picked["option_id"]
                 row["choice"]=selected
             row.update(template_id=r["template_id"],target_id=r["target_id"])
+            if bound is not None and not permitted(bound,TEMPLATES[r["template_id"]].scope,r["target_id"]):
+                row["status"]="target_unbound"
+                report["rows"].append(row)
+                continue
+            if (bound is not None and selected in r["options"]
+                    and REVIEW_CONFIDENCE<=confidence<MIN_CONFIDENCE):
+                # Record a separate candidate only. No low-confidence write
+                # to stage 4; a user may load an independently compiled
+                # revision alternative after the final WCS audit.
+                candidate=deepcopy(product)
+                candidate["design"].setdefault("template_selections",[]).append(
+                    {"template_id":r["template_id"],"target_id":r["target_id"],"option_id":selected})
+                try:
+                    pipeline._validate({**task.products,stage:candidate})
+                except (ValueError,TypeError,KeyError,AttributeError):
+                    row["status"]="rejected_by_compiler"
+                else:
+                    row["status"]="review_required"
+                report["rows"].append(row)
+                continue
         if selected is None:
             pass
         elif confidence<MIN_CONFIDENCE:
