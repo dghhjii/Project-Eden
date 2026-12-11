@@ -49,9 +49,25 @@ def target_binding(task):
     # match is never inferred from singleton availability. Scope clause grammar
     # deliberately excludes free-form anaphora or model-generated aliases.
     unresolved=False
-    for match in re.finditer(r"(?:仅|只)?(?:适用于|针对|关于)([^，。；;：:\n]{1,80})[：:]",text):
-        a,b=match.span(1)
-        if not any(a<=c and d<=b for c,d,_,_ in hits):
+    explicit=[]
+    for match in re.finditer(r"(?P<exclusive>仅|只)?(?:适用于|针对|关于|调整|修改)([^，。；;：:\n]{1,80})[：:]",text):
+        a,b=match.span(2)
+        # Match the entire scope phrase to a registered literal name or ID,
+        # not a name embedded in a longer unregistered identity.
+        clause=normalized(match[2]).strip("「」『』“”\" ")
+        exact={(s,k) for s,k,n in identities if clause in {normalized(k),normalized(n)}}
+        if len(exact)!=1:
+            unresolved=True
+        else:
+            explicit.append((bool(match["exclusive"]),next(iter(exact))))
+    if explicit:
+        targets={target for _,target in explicit}
+        if len(targets)!=1:
+            unresolved=True
+        elif all(exclusive for exclusive,_ in explicit):
+            # Exclusive scope can disambiguate a prior roster mention.
+            resolved=targets
+        elif not resolved<=targets:
             unresolved=True
     return by_scope,frozenset(resolved),unresolved
 
