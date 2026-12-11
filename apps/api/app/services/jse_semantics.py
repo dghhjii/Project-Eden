@@ -1,7 +1,7 @@
 """JSE01/02 bounded semantic projection, no model-owned state or authority.
 
-The experimental switch is server-owned. Until JSE04, legacy escalation
-still exists; this switch alone is not an independent-runtime guarantee.
+The experimental switch is server-owned. The independent mode fences
+unmatched input; complete semantic coverage and narrative remain separate.
 """
 from __future__ import annotations
 
@@ -61,3 +61,23 @@ INTENT_CRITERIA = {
     "nonexecution": "询问、考虑、计划、条件、否定、叙述、引述他人或不要求当前实际行动",
     "uncertain": "意图不明确或超出单步行动，不能确认执行",
 }
+
+
+def clarification_turn(request, route):
+    """Truthful non-executing feedback, derived from server route status."""
+    from app.schemas import StoryTurn
+    reason = getattr(route, "reason", None)
+    messages = {
+        "jev_unavailable": "JEV 暂不可用，未执行行动。",
+        "budget_skipped_jev": "当前预算不足以判断这个行动，未执行行动。",
+        "jev_request_failed": "JEV 请求未成功，未执行行动。",
+        "jev_invalid_request": "当前候选规则超出可安全判断的范围，未执行行动。",
+        "jev_low_confidence": "尚不能确认行动与可用规则完全一致，未执行行动。",
+        "jev_escalated": "无法确认完整匹配的行动，未执行行动。",
+    }
+    return StoryTurn(chapter="行动待明确",
+                     narration=messages.get(reason,"未找到可确认的匹配行动，世界状态没有改变。"),
+                     speaker_name=request.world.protagonist_name,
+                     speaker_role=request.world.protagonist_role,
+                     dialogue="请明确行动、对象和必要参数，或选择界面中当前可用的行动。",
+                     choices=[])
