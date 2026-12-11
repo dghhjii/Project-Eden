@@ -119,7 +119,7 @@ def template_batch(task):
         for cluster in clusters:
             targets=sorted({r["target_id"] for r in records if r["template_id"] in cluster})
             for target_id in targets:
-                keys=[key for key,row in mapping.items() if row["target_id"]==target_id and row["template_id"] in cluster]
+                keys=[key for key,row in mapping.items() if row["target_id"]==target_id and row.get("template_id") in cluster]
                 if not keys:
                     continue
                 target=names.get(target_id,target_id)
