@@ -451,10 +451,24 @@ def semantic_intent_options(request):
     if classify_player_task(request).category != "unknown":
         return ()
     text = request.player_action.strip().casefold()
-    prefix = next((p for p in _SEMANTIC_PREFIXES if text.startswith(p)), None)
-    if prefix is None:
+    from app.services.jse_semantics import enabled as jse_enabled
+    experimental = jse_enabled()
+    prefixes = _SEMANTIC_PREFIXES + (
+        ("我打算", "我准备", "我希望", "我决定", "请让我", "让我") if experimental else ()
+    )
+    prefix = next((p for p in prefixes if text.startswith(p)), None)
+    if prefix is None and not experimental:
         return ()
-    phrase = text[len(prefix):].strip()
+    phrase = text[len(prefix):].strip() if prefix else text
+    if experimental:
+        # Broaden only the read-only pool, not the execution authority.
+        # JSE adds an independent current-action intent check in F4.
+        phrase = phrase.rstrip("。！.!").strip()
+        if any(marker in phrase for marker in (
+                "考虑", "假设", "想象", "听说", "告诉我", "询问", "查询",
+                "了解", "查看", "计划书", "是否", "他说", "她说", "他们说",
+                "明天", "昨天", "以后", "未来", "上回", "下回")):
+            return ()
     if not re.fullmatch(r"[\u4e00-\u9fff]{1,24}|[a-z]+(?: [a-z]+){0,7}", phrase):
         return ()
     padded = " " + phrase + " "
