@@ -11,7 +11,6 @@ from dataclasses import dataclass
 from hashlib import sha256
 import json
 from types import MappingProxyType
-from typing import Literal
 
 from pydantic import Field, StrictStr
 from app.domain.entities import DomainModel
@@ -67,6 +66,12 @@ _TEMPLATES=(
         (("manual","显式创建请求",False),("autonomous","允许自主演化",True)),("organization.formation",)),
     _template("organization.formation_interval","organization","生命周期自主检查周期","organizations","faction_id","formation.interval_minutes",
         (("hour","每小时",60),("quarter_day","每六小时",360),("day","每日",1440)),("organization.formation",)),
+    _template("organization.merit_visibility","organization","已设功绩政策的成员报告范围","organizations","faction_id","merit.report_to_members",
+        (("members","报告给成员",True),("restricted","不自动报告给全体成员",False)),("organization.merit",)),
+    _template("organization.merit_nomination","organization","功绩提名的最低门槛；不是直接晋升","organizations","faction_id","merit.nomination_minimum",
+        (("low","10功绩",10),("medium","30功绩",30),("high","60功绩",60)),("organization.merit",)),
+    _template("market.credit_delay","evolution","已有信用条款首次还款等待周期数","markets","id","credit.delay_periods",
+        (("one","1个结算周期",1),("three","3个结算周期",3),("twelve","12个结算周期",12)),("world.credit",)),
     _template("rights.transfer_policy","rights","已设计权益池的转让规则；不代替交易同意","rights","id","transfer_rule",
         (("none","禁止转让","none"),("consent","独立同意","consent"),("approved","审核批准","approved")),("rights.pool",)),
 )
@@ -126,7 +131,7 @@ def capability_catalogue():
     directly from CAPABILITIES and retain their declared authority/version.
     """
     from app.services import rule_engine as rules, ame_market as ame, urs_rights as urs, uwe_evolution as uwe
-    from app.services import oae_organization as org, oae2_lifecycle as life, oae2_governance as gov
+    from app.services import oae_organization as org, oae2_lifecycle as life, oae2_governance as gov, oae2_opportunity as work
     from app.services import npl3_mechanism as custom, npl3_spawn as spawn, npl3_life as living
     from app.services.npl_capability_registry import CAPABILITIES
     from app.services.wcs_design_compiler import OrdinaryDesign,OrganizationDesign,FormationDesign,MarketDesign,RightsDesign,ResearchDesign
@@ -136,6 +141,7 @@ def capability_catalogue():
         entries.append({"id":key,"family":family,"label":label,
                         "contract":model.__module__+"."+model.__name__,
                         "fields":list(model.model_fields),
+                        "schema_digest":sha256(json.dumps(model.model_json_schema(),sort_keys=True,separators=(",",":")).encode()).hexdigest(),
                         "authoring":mode,"dependencies":list(deps),
                         "review_required":True,"runtime_authority":"existing_consumer"})
     add("attribute.base","foundation","类型化属性及上下界",rules.AttributeSpec,"compact")
@@ -152,6 +158,10 @@ def capability_catalogue():
     add("organization.base","organization","组织职位、成员及权限",OrganizationDesign,"compact")
     add("organization.governance","organization","已审核治理",gov.GovernancePolicy,"compact",("organization.base",))
     add("organization.formation","organization","已审核组织生命周期",FormationDesign,"compact",("organization.base",))
+    add("organization.opportunity","organization","具名成员自主发现并完成经营机会",work.OpportunityPolicy,"compact",("organization.base",))
+    add("organization.merit","organization","根据真实收益计功绩与提名",work.MeritPolicy,"compact",("organization.opportunity",))
+    add("organization.politics","organization","政治利益竞争",org.PoliticalPolicy,"native",("organization.base",))
+    add("organization.operating_shift","organization","固定班次投入产出",org.OperatingShift,"native",("organization.base",))
     add("organization.advanced","organization","完整组织政策及高级自治",org.OrganizationPolicy,"native",("organization.base",))
     add("organization.lifecycle_native","organization","完整生命周期根政策",life.RootPolicy,"native",("organization.base",))
     add("market.base","market","资金库存与供需",MarketDesign,"compact")
@@ -186,8 +196,41 @@ def catalogue_digest():
     return sha256(json.dumps(payload,ensure_ascii=False,sort_keys=True,separators=(",",":")).encode()).hexdigest()
 
 
-def choice_records(scope, target_id):
-    """Bounded model-facing options, no callable handles or authority tokens."""
-    return [{"template_id":t.id,"target_id":target_id,
-             "description":t.description,"options":{k:label for k,label,_ in t.options}}
-            for t in _TEMPLATES if t.scope==scope]
+def choice_records(design, *, limit=64):
+    """Only offer omitted fields on exact, existing policy targets.
+
+    These are draft choices, not runtime capabilities. Native cross-reference
+    and execution preflight remain required after the whole design is compiled.
+    Explicit values stay authoritative. No remote provider is called here.
+    """
+    from app.services.wcs_design_compiler import WorldDesign
+    if type(limit) is not int or not 1<=limit<=MAX_SELECTIONS:
+        raise ValueError("invalid URC option limit")
+    validated=WorldDesign.model_validate(design)
+    raw=validated.model_dump(mode="json",exclude_unset=True,exclude={"template_selections"})
+    raw=apply_templates(raw,validated.template_selections)
+    result=[]
+    for t in _TEMPLATES:
+        rows=raw.get(t.scope,[])
+        for row in rows:
+            target=row[t.key]
+            if sum(r[t.key]==target for r in rows)!=1:
+                continue
+            node=row
+            for field in t.path[:-1]:
+                node=node.get(field) if isinstance(node,dict) else None
+            if not isinstance(node,dict) or t.path[-1] in node:
+                continue
+            options={}
+            for option,label,_ in t.options:
+                try:
+                    proposal=apply_templates(raw,[{"template_id":t.id,"target_id":target,"option_id":option}])
+                    WorldDesign.model_validate(proposal)
+                except (ValueError,TypeError,KeyError):
+                    continue
+                options[option]=label
+            if options:
+                result.append({"template_id":t.id,"target_id":target,"description":t.description,"options":options})
+            if len(result)>=limit:
+                return result
+    return result
