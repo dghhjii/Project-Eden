@@ -36,6 +36,11 @@ def fake(tmp_path,monkeypatch):
                 7:{"player_id":"hero","location_id":"hall","speaker_id":"mentor","present_ids":["hero","mentor"],"narration":"林远抵达山门议事厅。","dialogue":"周长老请你选择修行方向。","choices":[{"id":"train","label":"练功"},{"id":"work","label":"领取任务"},{"id":"ask","label":"询问规章"}]}}
             if stage in products:
                 body=products[stage]
+            if stage==4 and options.get("opening_accounts"):
+                body["mechanics"]={"version":1,"attributes":{"money":{"label":"资金","kind":"integer","default":0,"minimum":0,"maximum":100000,"unit":"yuan"}}}
+                body["initial_accounts"]=[
+                    {"entity_kind":"character","entity_id":"hero","attribute_id":"money","value":5000},
+                    {"entity_kind":"faction","entity_id":"sect","attribute_id":"money","value":20000}]
             if stage==4 and options.get("organization"):
                 from app.services.oae_organization import CONFIG
                 body["mechanics"]={CONFIG:{"organizations":{"sect":{
@@ -527,3 +532,29 @@ def test_wcr_pure_prompt_repair_reserves_and_settles_each_call(fake,monkeypatch)
     assert t["budget"]["reserved_usd"]==0
     assert any(e["kind"]=="repair_retry" for e in t["events"])
     assert start(client)==t
+
+
+def test_wcr_opening_capital_review_handoff_is_detached_until_confirmed(fake):
+    client,calls,options=fake
+    options["opening_accounts"]=True
+    t=start(client,req(id="c"*32))
+    assert t["status"]=="completed",t["error"]
+    draft=client.post("/api/worlds/construction/"+t["task_id"]+"/review",json={}).json()
+    candidates=draft["candidates"]["wcs_proposals"]
+    assert candidates["initial_accounts_status"]=="pending_review"
+    assert "initial_accounts" not in draft["world"]
+    assert "money" not in draft["world"]["world_bible"]["mechanics"].get("attributes",{})
+    world=draft["world"]
+    world["world_bible"]["mechanics"]=candidates["mechanics"]
+    world["initial_accounts"]=candidates["initial_accounts"]
+    p="/api/worlds/review/"+draft["draft_id"]
+    revision=draft["revision"]["revision_id"]
+    edited=client.post(p+"/edit",json={"world":world,"expected_revision_id":revision})
+    assert edited.status_code==200,edited.text
+    confirmed=client.post(p+"/confirm",json={"expected_revision_id":edited.json()["revision"]["revision_id"],"confirmed":True})
+    assert confirmed.status_code==200,confirmed.text
+    values=confirmed.json()["world_state"]["entity_attributes"]
+    assert values["character:hero"]["money"]==5000
+    assert values["character:mentor"]["money"]==0
+    assert values["faction:sect"]["money"]==20000
+    assert len(calls)==7
