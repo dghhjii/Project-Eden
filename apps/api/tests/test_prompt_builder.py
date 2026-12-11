@@ -305,7 +305,8 @@ def test_world_compiler_prompt_requires_existing_evidence_based_faction_membersh
 
 
 def test_story_prompt_exposes_validated_player_actions_and_mechanics_state() -> None:
-    from app.schemas import CharacterProfile
+    from app.schemas import CharacterProfile, WorldLocation
+    import json
 
     request = make_request("尝试练习")
     request.world.world_bible.characters = [CharacterProfile(id="lyra", name="莉雅")]
@@ -316,10 +317,16 @@ def test_story_prompt_exposes_validated_player_actions_and_mechanics_state() -> 
         "attributes": {"energy": {"label": "精力", "kind": "integer", "default": 50, "minimum": 0, "maximum": 100}},
         "actions": {"practice": {"label": "练习", "minutes": 30}},
     }
+    request.world.world_bible.locations = [WorldLocation(id="archive", name="档案室", description="练习场所")]
+    request.world_state.current_location_id = "archive"
     request.world_state.entity_attributes = {"character:lyra": {"energy": 35}}
     messages = build_story_messages(request)
     dynamic = messages[2]["content"]
-    assert '"action_id":"practice"' in dynamic
+    projected = json.loads(dynamic.split("\n", 1)[1])
+    assert [a["action_id"] for a in projected["available_rule_actions"]] == ["practice"]
+    request.world_state.current_location_id = None
+    unavailable = json.loads(build_story_messages(request)[2]["content"].split("\n", 1)[1])
+    assert unavailable["available_rule_actions"] == []
     assert '"player_entity_attributes":{"energy":35}' in dynamic
     assert '"rule_actions"' in STORY_DIRECTOR_SYSTEM_PROMPT
 
