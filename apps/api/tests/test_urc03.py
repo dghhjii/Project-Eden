@@ -95,6 +95,8 @@ def test_exact_work_and_blocked_work_do_not_require_jev(reviewed,monkeypatch):
     exact=reviewed.model_copy(update={"player_action":"研习技艺"})
     selected=route(exact,port,monkeypatch)
     assert selected.mode=="local" and port.calls==0
+    from app.services.native_intent import resolve_reviewed_ordinary_intent
+    assert resolve_reviewed_ordinary_intent(reviewed.world,reviewed.world_state,"我想研习技艺")=="研习技艺"
     reviewed.world_state.entity_attributes["character:hero"]["energy"]=0
     assert "practice" not in {o.selection.action_id for o in semantic_intent_options(reviewed)}
 
