@@ -677,8 +677,32 @@ async def coordinate_turn(
         # ordinary StoryDirector rule_action for the dedicated F5 authority.
         raise TurnRejected("primary_rejected") from None
 
+    # URC03: a JEV-selected Work-v1 action may cross the explicit F3
+    # label gate only after recomputing its restricted semantic pool against
+    # the actual execution snapshot. Keep original player text in request,
+    # story history, and all other command/permission consumers.
+    execution_label = request.player_action
+    if (route is not None and route.mode == "local"
+            and route.reason == "jev_confirmed_simple_action"):
+        package = resolve_world_profile(request.world.world_bible).rule_package
+        rule = package.actions.get(route.action_id) if package else None
+        if rule is not None and rule.objective_work is not None:
+            from app.services.structured_actions import semantic_intent_options
+            probe_request = request.model_copy(update={"world_state": current_state})
+            matches = [o for o in semantic_intent_options(probe_request)
+                       if o.selection.action_id == route.action_id and o.label == route.action_label
+                       and o.target is None]
+            if (len(matches) != 1 or not 0.75 <= route.confidence <= 1
+                    or delta != StateDelta(time_advance_minutes=0, rule_actions=delta.rule_actions)
+                    or len(delta.rule_actions) != 1
+                    or delta.rule_actions[0].action_id != route.action_id
+                    or delta.rule_actions[0].summary != rule.label
+                    or delta.rule_actions[0].target_entity_id is not None):
+                raise TurnRejected("primary_rejected")
+            execution_label = rule.label
+
     outcome = StateTransitionService.apply_with_outcome(
-        request.world, current_state, delta, turn_index, player_action=request.player_action,
+        request.world, current_state, delta, turn_index, player_action=execution_label,
         **({"replay_scope": replay_scope} if replay_scope is not None else {}),
         **({"contest_review": contest_review, "contest_rule_id": contest_rule_id,
             **({"contest_disengage": True} if contest_disengage else {})} if contest_rule_id else {}),
