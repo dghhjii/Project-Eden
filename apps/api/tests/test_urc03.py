@@ -130,3 +130,56 @@ def test_unrelated_check_rules_do_not_consume_semantic_pool_capacity(reviewed):
         actions["normal_"+str(i)]={"label":"普通动作"+str(i),"minutes":1,
             "success_effects":[{"role":"actor","attribute":"skill","op":"add","value":1}]}
     assert semantic_intent_options(reviewed)==()
+
+
+def test_focused_native_lookup_only_uses_explicit_visible_target(reviewed,monkeypatch):
+    from app.services import native_intent as ni
+    world,state=reviewed.world,reviewed.world_state
+    world.world_bible.mechanics["eden_oae_organizations"]={}
+    calls=[]
+    base={"actions":[],"terms":[],"forms":[],"institution_targets":{
+        "organizations":[{"id":"sect","name":"青山宗"},{"id":"other","name":"白云宗"}],
+        "pools":[],"people":[]}}
+    def panel(w,s,*,focus=""):
+        calls.append(focus)
+        if focus=="organization:sect":
+            return {"actions":[{"command":"组织 sect 会议","label":"青山宗 · 召开会议",
+                "group":"组织管理"}],"terms":[],"forms":[]}
+        return base
+    monkeypatch.setattr(ni,"_panel",panel)
+    assert ni.resolve_native_intent(world,state,"我要青山宗 · 召开会议")=="组织 sect 会议"
+    assert calls==["","organization:sect"]
+    calls.clear()
+    assert ni.resolve_native_intent(world,state,"我要白云宗 · 召开会议") is None
+    assert calls==["","organization:other"]
+    calls.clear()
+    assert ni.resolve_native_intent(world,state,"我要召开会议") is None
+    assert calls==[""]
+    calls.clear()
+    assert ni.resolve_native_intent(world,state,"我不要青山宗 · 召开会议") is None
+    assert not calls
+    base["institution_targets"]["organizations"].append({"id":"duplicate","name":"青山宗"})
+    assert ni.resolve_native_intent(world,state,"我要青山宗 · 召开会议") is None
+    assert calls==[""]
+
+
+def test_focused_rights_lookup_never_guesses_financial_terms(reviewed,monkeypatch):
+    from app.services import native_intent as ni
+    world,state=reviewed.world,reviewed.world_state
+    world.world_bible.mechanics["eden_oae_organizations"]={}
+    command="权益 pool trade character:hero"
+    term={"command":command,"name":"港口权益","operation":"转让",
+        "principal":"林远","target":"港口","source":"周长老","recipient":"林远",
+        "units":3,"cash":50,"cash_unit":"元"}
+    def panel(w,s,*,focus=""):
+        if focus=="rights:pool":
+            return {"actions":[{"command":command,"label":command,"group":"权益交易"}],
+                "terms":[term],"forms":[]}
+        return {"actions":[],"terms":[],"forms":[],"institution_targets":{
+            "organizations":[],"pools":[{"id":"pool","name":"港口权益"}],"people":[]}}
+    monkeypatch.setattr(ni,"_panel",panel)
+    alias=ni.rights_alias(term)
+    assert ni.resolve_native_intent(world,state,alias)==command
+    assert ni.resolve_native_intent(world,state,alias.replace("金额50","金额51")) is None
+    assert ni.resolve_native_intent(world,state,alias.replace("份额3","份额4")) is None
+    assert ni.resolve_native_intent(world,state,"我要购买港口权益") is None
