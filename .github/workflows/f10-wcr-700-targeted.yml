@@ -16,14 +16,14 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install -r apps/api/requirements.txt
-      - name: Offline WCR-02 and WCR-03 consolidated verification
+      - name: Offline WCR-04 and WCR-05 consolidated verification
         working-directory: apps/api
         env:
           LLM_API_KEY: ""
           JEV_API_KEY: ""
         run: |
-          python -m py_compile app/services/director_event_binding.py app/services/ui_institutions.py app/services/native_intent.py app/services/wcr_construction.py app/services/wcs_tasks.py app/services/wcs_pipeline.py app/services/director_system_context.py app/services/prompt_builder.py app/services/state_transition.py app/services/narrative_consistency.py app/services/turn_coordinator.py app/services/story_director.py app/services/state_engine.py app/services/world_compiler.py app/services/world_review.py app/schemas.py
-          python -m pytest -q tests/test_wcr_700_repair.py tests/test_wcs_tasks.py tests/test_f10_story_continuity.py tests/test_oae2_lifecycle.py tests/test_oae2_governance.py
+          python -m py_compile app/services/director_event_binding.py app/services/ui_institutions.py app/services/native_intent.py app/services/wcr_construction.py app/services/wcs_tasks.py app/services/wcs_pipeline.py app/services/director_system_context.py app/services/prompt_builder.py app/services/state_transition.py app/services/narrative_consistency.py app/services/turn_coordinator.py app/services/story_director.py app/services/state_engine.py app/services/world_compiler.py app/services/world_review.py app/services/llm_client.py app/schemas.py scripts/f10_story_150.py scripts/f10_story_1000_1992.py
+          python -m pytest -q tests/test_wcr_700_repair.py tests/test_wcs_tasks.py tests/test_f10_story_continuity.py tests/test_oae2_lifecycle.py tests/test_oae2_governance.py tests/test_oae2_opportunity.py tests/test_completion_port.py tests/test_budget_manager.py
   review-ui:
     runs-on: ubuntu-24.04
     timeout-minutes: 12
