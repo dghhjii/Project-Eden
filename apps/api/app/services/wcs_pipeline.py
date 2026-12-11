@@ -408,6 +408,9 @@ def messages(task,stage):
             # Actual compact authoring contract for a repair, not all native
             # validator schemas and generated wrappers.
             contracts["design_schema"]=compact_schema(WorldDesign.model_json_schema())
+        from app.services.urc_catalogue import template_catalogue, CATALOGUE_VERSION
+        contracts["urc_templates"]={"version":CATALOGUE_VERSION,"options":template_catalogue(),
+            "instruction":"仅对已明确设计的目标使用 template_selections；选择字段省略或必须一致。不得以模板推导身份、资金、授权、成员或交易同意。"}
         contracts["initial_player_action_limits"]={"requires_target":False,"same_location":False,"minutes":[1,60],
             "effects":"actor only; integer add; sum of absolute values across all effects <=20",
             "initial_conditions":"true at each integer attribute default; resulting values within min/max",
@@ -557,6 +560,7 @@ def candidate(task):
                    "capability_coverage":coverage,"recovery_candidates":recovery,
                    "reference_binding":binding_report,
                    "configuration_source":"compact_design" if _effective_raw(task.products).get("4",{}).get("design") is not None else "legacy_native",
+                   "urc_template_selections":(_effective_raw(task.products).get("4",{}).get("design") or {}).get("template_selections",[]),
                    "initial_accounts":[r.model_dump(mode="json") for r in org.initial_accounts],
                    "initial_accounts_status":account_status,
                    **({"world_evolution":evolution} if evolution else {}),
