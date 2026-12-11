@@ -124,7 +124,8 @@ def test_compact_design_real_wcs_review_and_local_execution(fake,monkeypatch,gen
     assert all(r["status"]=="candidate_present" for r in proposals["capability_coverage"]),proposals["capability_coverage"]
     assert proposals["opening_rule_preview"]["count"]==2
     w=draft["world"]
-    assert not w["world_bible"]["mechanics"] and not w["world_bible"]["entities"]
+    assert w["world_bible"]["mechanics"]=={"version":1,"attributes":{},"actions":{}}
+    assert not w["world_bible"]["entities"] and "initial_accounts" not in w
     w["world_bible"]["mechanics"]=proposals["mechanics"]
     w["world_bible"]["entities"]=proposals["entities"]
     w["initial_accounts"]=proposals["initial_accounts"]
