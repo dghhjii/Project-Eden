@@ -1,0 +1,104 @@
+"""WCR: finite, player-visible natural-language aliases for existing native actions.
+
+No model-selected execution, no inferred parameters, no new settlement writer.
+Only a unique whole-input match to a current menu entry (or an explicitly
+specified creation form) may enter the existing command consumer.
+"""
+from __future__ import annotations
+import re
+from collections import defaultdict
+
+PREFIXES=("组织 ","组织治理 ","组织关系 ","组织权限 ","组织演化 ","权益 ")
+KINDS={"组织":"organization","部门":"department","派系":"faction","联盟":"alliance"}
+INTENT_PREFIXES=("我要","我选择","我决定","请执行","执行")
+UNSAFE=re.compile(r"不|别|不要|拒绝|取消|停止|撤销|撤回|如果|假如|是否|能否|怎么|为何|为什么|可否|能不能|可不可以|先.+再|然后|同时|或者|还是|[？?；;\n\r]")
+# Creation parameters are literal input, never chosen by the model. Quotation
+# makes the name boundary explicit; no inferred partners or capital amounts.
+CREATE=re.compile(r"(?:我要|我决定|我选择)?在(.{1,80}?)创建(组织|部门|派系|联盟)[“「『]([^”」』\s]{1,80})[”」』]")
+
+
+def _norm(value):
+    return " ".join(value.strip().rstrip("。！!").strip().split()).casefold()
+
+
+def _panel(world,state):
+    from app.services.ui_actions import catalogue
+    try:
+        return catalogue(world,state,all_information=False,institutions=True)
+    except (ValueError,TypeError,KeyError,StopIteration,AttributeError):
+        return {"actions":[],"terms":[],"forms":[]}
+
+
+def rights_alias(term):
+    """A complete, exact, user-readable signing request for an admitted term.
+
+    Include the principal, pool, parties, amount and units. No bare 'buy'
+    alias, no conversion of shares or cash, no inferred party.
+    """
+    if term.get("withdraw"):
+        return None
+    required=("name","operation","principal","target","units","cash")
+    if any(term.get(k) is None for k in required):
+        return None
+    source=term.get("source") or "无转出方"
+    recipient=term.get("recipient") or "无接收方"
+    return (f"以{term['principal']}身份确认{term['name']}的{term['operation']}条款"
+            f"（标的{term['target']}，{source}至{recipient}，份额{term['units']}，金额{term['cash']}）")
+
+
+def visible_intent_menu(world,state):
+    panel=_panel(world,state)
+    rows=[]
+    terms={t["command"]:t for t in panel.get("terms",[]) if isinstance(t,dict) and "command" in t}
+    for item in panel.get("actions",[]):
+        command=item["command"]
+        if not command.startswith(PREFIXES):
+            continue
+        # A raw ID-filled command remains available through its normal path.
+        # For financial consent only the fully specified alias is accepted.
+        alias=rights_alias(terms.get(command,{})) if command.startswith("权益 ") else item["label"]
+        if alias and len(alias)<=175 and _norm(alias)!=_norm(command):
+            rows.append({"command":command,"alias":alias,"group":item["group"]})
+    forms=[{"organization":f["organization"],"name":f["name"],
+            "kinds":[k for k in f["kinds"] if k in KINDS.values()]}
+           for f in panel.get("forms",[])][:12]
+    return rows[:96],forms
+
+
+def resolve_native_intent(world,state,action):
+    """Return only a unique explicit currently visible command, or None.
+
+    Entire-input grammar is intentionally conservative. Questions, conditional
+    requests, multiple actions, ordinary-rule label collisions and unknown
+    parties stay on the original story route. Existing dedicated command
+    consumers still perform the authoritative mutation and independent consent.
+    """
+    text=_norm(action)
+    if not text or len(action)>180 or UNSAFE.search(text) or text.startswith(PREFIXES):
+        return None
+    from app.services.world_profile import resolve_world_profile
+    package=resolve_world_profile(world.world_bible).rule_package
+    forms_of_text={text}
+    for prefix in INTENT_PREFIXES:
+        if text.startswith(prefix) and len(text)>len(prefix):
+            forms_of_text.add(text[len(prefix):].strip())
+    if package and any(_norm(rule.label) in forms_of_text for rule in package.actions.values()):
+        return None
+    # Avoid computing a broad institution catalogue in worlds with no native
+    # institutional definitions at all.
+    from app.services.oae_organization import CONFIG
+    from app.services.urs_rights import CONFIG as RIGHTS
+    if CONFIG not in world.world_bible.mechanics and not any(RIGHTS in e.components for e in world.world_bible.entities):
+        return None
+    rows,forms=visible_intent_menu(world,state)
+    matches={r["command"] for r in rows if _norm(r["alias"]) in forms_of_text}
+    # Use original capitalization/characters for the new organization name.
+    match=CREATE.fullmatch(action.strip().rstrip("。！!"))
+    if match:
+        name,kind,new_name=match.groups()
+        for form in forms:
+            if form["name"]==name and KINDS[kind] in form["kinds"]:
+                command=f"组织演化 创建 {form['organization']} {KINDS[kind]} {new_name}"
+                if len(command)<=180:
+                    matches.add(command)
+    return next(iter(matches)) if len(matches)==1 else None
