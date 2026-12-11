@@ -20,6 +20,14 @@ KIND_ALIASES={"organization":"faction"}
 ID=re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 
 
+def _rows(value):
+    return value if isinstance(value,list) else []
+
+
+def _mapping(value):
+    return value if isinstance(value,dict) else {}
+
+
 def _stem(kind,value):
     for prefix in PREFIXES.get(kind,()):
         if value.startswith(prefix) and len(value)>len(prefix):
@@ -53,7 +61,7 @@ class Binder:
             self.issues.append({"path":path,"code":code,"value":str(value)[:96]})
 
     def resolve(self,kind,value,path):
-        if not isinstance(value,str) or not value or kind not in self.ready and kind not in self.ids:
+        if not isinstance(kind,str) or not isinstance(value,str) or not value or kind not in self.ready and kind not in self.ids:
             return value
         counts=self.ids.get(kind,{})
         if counts.get(value)==1:
@@ -110,7 +118,8 @@ class Binder:
             if self.ids.get(target,{}).get(resolved)==1:
                 row["kind"]=target
                 row["id"]=resolved
-                self.changes.append({"path":path+".kind","kind":target,"from":kind,"to":target})
+                if len(self.changes)<128:
+                    self.changes.append({"path":path+".kind","kind":target,"from":kind,"to":target})
             return
         self.field(row,"id",kind,path)
 
@@ -135,7 +144,7 @@ class Binder:
 
     def market(self,data,path):
         for key in ("traders","formation_traders","cash_flows"):
-            for i,row in enumerate(data.get(key,[]) or []):
+            for i,row in enumerate(_rows(data.get(key))):
                 self.market_party(row,f"{path}.{key}.{i}")
         for key in ("credit","obligation"):
             self.market_party(data.get(key),path+"."+key)
@@ -148,29 +157,29 @@ class Binder:
         macro=data.get("macro")
         if isinstance(macro,dict):
             self.items(macro,"dependencies","abstract_market",path+".macro")
-        for i,row in enumerate(data.get("imports",[]) or []):
+        for i,row in enumerate(_rows(data.get("imports"))):
             self.field(row,"source","abstract_market",f"{path}.imports.{i}")
         soc=data.get("society")
         if not isinstance(soc,dict):
             return
         self.field(soc,"region_id","location",path+".society")
-        for i,row in enumerate(soc.get("cohorts",[]) or []):
+        for i,row in enumerate(_rows(soc.get("cohorts"))):
             for key in ("holder_faction","income_faction"):
                 self.field(row,key,"faction",f"{path}.society.cohorts.{i}")
         for key in ("knowledge","development"):
             self.market_party(soc.get(key),path+".society."+key)
-        for i,row in enumerate(soc.get("projects",[]) or []):
+        for i,row in enumerate(_rows(soc.get("projects"))):
             self.market_party(row,f"{path}.society.projects.{i}")
-        for i,row in enumerate(soc.get("named_members",[]) or []):
+        for i,row in enumerate(_rows(soc.get("named_members"))):
             self.field(row,"actor","character",f"{path}.society.named_members.{i}")
-        for i,row in enumerate(soc.get("migrations",[]) or []):
+        for i,row in enumerate(_rows(soc.get("migrations"))):
             self.field(row,"destination","abstract_market",f"{path}.society.migrations.{i}")
-        for i,row in enumerate(soc.get("social_mandates",[]) or []):
+        for i,row in enumerate(_rows(soc.get("social_mandates"))):
             p=f"{path}.society.social_mandates.{i}"
             self.field(row,"faction","faction",p)
             self.field(row,"rights_pool","rights_pool",p)
             self.mapping(row,"observers","character",p)
-            for j,route in enumerate(row.get("routes",[]) or []):
+            for j,route in enumerate(_rows(_mapping(row).get("routes"))):
                 self.field(route,"source","character",f"{p}.routes.{j}")
                 self.field(route,"recipient","character",f"{p}.routes.{j}")
 
@@ -182,7 +191,7 @@ class Binder:
             self.mapping(gov,"weights","character",path+".governance")
         self.field(policy.get("operating_shift"),"location_id","location",path+".operating_shift")
         for key in ("opportunities","order_opportunities"):
-            for name,work in (policy.get(key) or {}).items():
+            for name,work in _mapping(policy.get(key)).items():
                 p=path+"."+key+"."+name
                 self.field(work,"location_id","location",p)
                 if isinstance(work,dict):
@@ -205,7 +214,7 @@ class Binder:
             policies=m.get("eden_oae_organizations")
             if isinstance(policies,dict):
                 self.mapping(policies,"organizations","faction","4.mechanics.eden_oae_organizations")
-                for key,policy in (policies.get("organizations") or {}).items():
+                for key,policy in _mapping(policies.get("organizations")).items():
                     if isinstance(policy,dict):
                         self.organization(policy,"4.mechanics.eden_oae_organizations.organizations."+key)
             life=m.get("eden_oae2_lifecycle")
@@ -224,7 +233,7 @@ class Binder:
                     self.native_ref_tree(data,path)
                     for k in ("investment_policy","standing_distribution"):
                         self.field(data.get(k),"market","abstract_market",path+"."+k)
-                    for term_key,term in (data.get("terms") or {}).items():
+                    for term_key,term in _mapping(data.get("terms")).items():
                         self.mapping(term,"npc_values","character",path+".terms."+term_key)
         for i,row in enumerate(p.get("5",{}).get("characters",[])):
             path=f"5.characters.{i}"
