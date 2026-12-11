@@ -68,6 +68,7 @@ from app.services.usage_tracking import append_runtime_usage
 from app.compat.legacy_runtime import (runtime_metadata_from_legacy_state,
                                       project_runtime_metadata_to_legacy_state)
 from app.services.ure_dynamic_recipe import issue_recipe_offer, resolve_recipe_offer
+from app.services.urc_institution import planning_request as institution_planning_request, planning_text as institution_planning_text, confirmed_proposal as confirmed_institution_proposal
 from app.services.turn_coordinator import TurnRejected, coordinate_turn
 from app.services.routing_telemetry import record, trace_turn
 from app.services.llm_client import OpenAICompatibleClient, cache_metrics_from_usage
@@ -780,6 +781,13 @@ async def design_saved_mechanism(session_id: str, request: npl3_configuration.De
 
 
 def _preview_turn(request, route):
+    if route.institution_planning_only:
+        from app.schemas import Choice
+        candidate=confirmed_institution_proposal(request,request.world_state,route.institution_proposal)
+        return StoryTurn(chapter="制度行动建议", narration=("尚未执行。建议："+candidate.description if candidate else "没有仍然有效的明确建议，未执行任何制度行动。"),
+            speaker_name=request.world.protagonist_name,speaker_role=request.world.protagonist_role,
+            dialogue="核对条款后自行选择执行。" if candidate else "请调整请求或查看当前制度行动。",
+            choices=[Choice(id="urc-institution-"+candidate.fingerprint[:20],label=candidate.command,intent="organization")] if candidate else [])
     return StoryTurn(chapter="组合方案", narration="已检查可用规则，尚未执行任何组合。",
                      speaker_name=request.world.protagonist_name,
                      speaker_role=request.world.protagonist_role,
@@ -794,7 +802,7 @@ async def _read_only_recipe_route(request, metadata, *, saved_scope=True):
     else:
         projected = project_runtime_metadata_to_legacy_state(request.world_state, runtime)
         route = await route_player_action(request.model_copy(update={"world_state": projected}))
-    if not route.recipe_planning_only:
+    if not (route.recipe_planning_only or route.institution_planning_only):
         raise HTTPException(status_code=409, detail="规划请求不符合组合提议准入条件。")
     return route
 
@@ -810,7 +818,7 @@ def _configured_npl_recipe_port():
 async def game_turn_endpoint(request: GameTurnRequest) -> GameTurnResponse:
     current_state = _ephemeral_snapshot(request.world, request.world_state)
     preview_request = request.model_copy(update={"world_state": current_state})
-    if request.structured_action is None and not request.player_action.strip().startswith("机制 ") and is_recipe_planning_request(preview_request):
+    if request.structured_action is None and not request.player_action.strip().startswith("机制 ") and (is_recipe_planning_request(preview_request) or institution_planning_request(preview_request)):
         prior = runtime_metadata_from_legacy_state(current_state)
         route = await _read_only_recipe_route(preview_request, prior, saved_scope=False)
         runtime = prepare_runtime_budget(prior, current_state.turn_index)
@@ -1017,7 +1025,7 @@ async def create_session_turn_endpoint(
     rewind=parse_rewind(request.player_action) if request.structured_action is None else None
     try:
         with saved_turn_lease(session_id, exclusive=(rewind is not None or (request.structured_action is None
-                and _explicit_recipe_request(request.player_action)))):
+                and (_explicit_recipe_request(request.player_action) or institution_planning_text(request.player_action))))):
             if rewind is not None:
                 session=execute_rewind(session_id,*rewind,request_id=request.request_id)
                 return SessionTurnResponse(turn=session['current_turn'],world_state=session['world_state'],
@@ -1032,7 +1040,7 @@ async def create_session_turn_endpoint(
 
 async def _create_session_turn(session_id, request):
     potential_preview = (request.structured_action is None and not request.player_action.strip().startswith("机制 ")
-                         and _explicit_recipe_request(request.player_action))
+                         and (_explicit_recipe_request(request.player_action) or institution_planning_text(request.player_action)))
     session = (get_session(session_id, read_only=True) if potential_preview else _load_session_or_conflict(session_id, recent_scene_history=True))
     if session is None:
         raise HTTPException(status_code=404, detail="存档不存在或已被删除。")
@@ -1040,7 +1048,7 @@ async def _create_session_turn(session_id, request):
         preview = GameTurnRequest(world=session["world"], world_state=session["world_state"],
                                   history=session["history"], player_action=request.player_action,
                                   director_style=request.director_style)
-        if is_recipe_planning_request(preview):
+        if is_recipe_planning_request(preview) or institution_planning_request(preview):
             if request.request_id is not None and not check_turn_request(
                     session_id, request.request_id, request.player_action,
                     director_preference=request.director_preference,
@@ -1138,7 +1146,7 @@ async def _create_session_turn(session_id, request):
         raise _turn_rejected_http_error(error) from None
     # Only the saved-turn caller commits. Never fall back to legacy runtime
     # metadata here: the captured typed authority must survive the candidate.
-    if candidate.route_decision is not None and candidate.route_decision.recipe_planning_only:
+    if candidate.route_decision is not None and (candidate.route_decision.recipe_planning_only or candidate.route_decision.institution_planning_only):
         raise HTTPException(status_code=409, detail="规划必须走只读入口。")
     if candidate.runtime_metadata is None:
         raise RuntimeError("Saved turn candidate has no runtime metadata")
