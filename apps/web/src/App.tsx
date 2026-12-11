@@ -1407,6 +1407,8 @@ function WorldPreview({ world, review, busy, error, onBack, onEdit, onAbandon, o
   const bible = world.world_bible;
   const report = review?.candidates.review_candidates;
   const proposals=review?.candidates.wcs_proposals;
+  const urc=proposals?.urc_diagnostics as {catalogue_version:number;catalogue_digest:string;inventory_count:number;template_count:number;selected_templates:number;decision_counts:Record<string,number>;effective_counts:Record<string,number>;calls:number;elapsed_ms:number;reported_usage_calls:number;missing_capabilities:string[]}|undefined;
+  const urcSelections=(Array.isArray(proposals?.urc_template_selections)?proposals.urc_template_selections:[]) as {template_id:string;target_id:string;option_id:string}[];
   const evolution=proposals?.world_evolution as {status:string;issue:string|null;markets:{id:string;name:string;region?:string|null;cohorts?:number;technologies?:number;credit?:boolean;obligations?:number;adaptive?:boolean;catchup_limit?:number;invalid?:boolean}[]}|undefined;
   const [selectedEdges,setSelectedEdges]=useState<number[]>([]);
   const [includeMechanics,setIncludeMechanics]=useState(false);
@@ -1468,6 +1470,7 @@ function WorldPreview({ world, review, busy, error, onBack, onEdit, onAbandon, o
         </div>
       </section>
 
+      {urc&&<section className="preview-card" aria-label="通用规则配置诊断"><h2>通用规则配置 · 待审核</h2><p>目录版本 {urc.catalogue_version} · {urc.inventory_count} 项既有能力记录 · {urc.template_count} 个有限配置维度。目录不是已启用的玩法。</p><p>最终构筑候选选中 {urc.selected_templates} 项；JEV 调用 {urc.calls} 次（报告用量 {urc.reported_usage_calls} 次），耗时 {(urc.elapsed_ms/1000).toFixed(2)} 秒。候选仍需载入修订及最终确认。</p>{urc.missing_capabilities.length>0&&<p className="form-error">仍缺合法候选：{urc.missing_capabilities.map(k=>capabilityNames[k]||k).join("、")}</p>}<p>选择 {urc.decision_counts.selected??0} · 放弃 {urc.decision_counts.abstained??0} · 低置信度 {urc.decision_counts.low_confidence??0} · 无效或编译拒绝 {(urc.decision_counts.invalid??0)+(urc.decision_counts.rejected_by_compiler??0)} · 审核替换 {urc.effective_counts.superseded??0}</p>{urcSelections.length>0&&<details><summary>查看最终审核候选档位</summary>{urcSelections.map((row,i)=><p key={i}>{row.target_id} · {row.template_id} → {row.option_id}</p>)}</details>}</section>}
       {evolution&&Array.isArray(evolution.markets)&&<section className="preview-card" aria-label="世界演化配置候选">
         <h2>世界演化配置 · 待审核</h2>
         <p>{evolution.status==="needs_revision"?"配置需要修订，尚未通过引用校验。":"候选已通过基础配置检查，仍需主动载入修订并确认。"} 不会自动启用。</p>
