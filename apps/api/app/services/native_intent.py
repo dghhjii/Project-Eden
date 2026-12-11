@@ -6,7 +6,6 @@ specified creation form) may enter the existing command consumer.
 """
 from __future__ import annotations
 import re
-from collections import defaultdict
 
 PREFIXES=("组织 ","组织治理 ","组织关系 ","组织权限 ","组织演化 ","权益 ")
 KINDS={"组织":"organization","部门":"department","派系":"faction","联盟":"alliance"}
@@ -74,7 +73,9 @@ def resolve_native_intent(world,state,action):
     consumers still perform the authoritative mutation and independent consent.
     """
     text=_norm(action)
-    if not text or len(action)>180 or UNSAFE.search(text) or text.startswith(PREFIXES):
+    if not text or len(action)>180 or UNSAFE.search(action) or text.startswith(PREFIXES):
+        return None
+    if not (text.startswith((*INTENT_PREFIXES,"以","在")) or " · " in text):
         return None
     from app.services.world_profile import resolve_world_profile
     package=resolve_world_profile(world.world_bible).rule_package
