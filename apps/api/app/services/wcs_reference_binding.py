@@ -93,14 +93,23 @@ class Binder:
 
     def items(self,row,key,kind,path):
         if isinstance(row,dict) and isinstance(row.get(key),list):
-            row[key]=[self.resolve(kind,v,f"{path}.{key}.{i}") for i,v in enumerate(row[key])]
+            old=row[key]
+            mark=len(self.changes)
+            new=[self.resolve(kind,v,f"{path}.{key}.{i}") for i,v in enumerate(old)]
+            if all(isinstance(v,str) for v in new) and len(set(new))<len(set(old)):
+                del self.changes[mark:]
+                self.issue(path+"."+key,"alias_list_collision",key)
+                return
+            row[key]=new
 
     def mapping(self,row,key,kind,path):
         if not isinstance(row,dict) or not isinstance(row.get(key),dict):
             return
         old=row[key]
+        mark=len(self.changes)
         pairs=[(self.resolve(kind,k,path+"."+key+"."+k),v) for k,v in old.items()]
         if len({k for k,_ in pairs})!=len(pairs):
+            del self.changes[mark:]
             self.issue(path+"."+key,"alias_key_collision",key)
             return
         row[key]=dict(pairs)
@@ -151,6 +160,10 @@ class Binder:
         if isinstance(data.get("obligations"),dict):
             for k,row in data["obligations"].items():
                 self.market_party(row,path+".obligations."+k)
+        credit=data.get("credit")
+        self.items(credit,"disclosed_sources","abstract_market",path+".credit")
+        if isinstance(credit,dict):
+            self.field(credit.get("property_pledge"),"pool","rights_pool",path+".credit.property_pledge")
         background=data.get("background")
         if isinstance(background,dict):
             self.market_party(background.get("tax"),path+".background.tax")
@@ -163,6 +176,7 @@ class Binder:
         if not isinstance(soc,dict):
             return
         self.field(soc,"region_id","location",path+".society")
+        self.field(soc.get("ration"),"rights_pool","rights_pool",path+".society.ration")
         for i,row in enumerate(_rows(soc.get("cohorts"))):
             for key in ("holder_faction","income_faction"):
                 self.field(row,key,"faction",f"{path}.society.cohorts.{i}")
