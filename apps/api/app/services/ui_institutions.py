@@ -54,6 +54,8 @@ def term_details(world,state,actor,commands):
     if not actor or not commands:
         return []
     current=rights.current_entries(world,state)
+    from app.services.world_profile import resolve_world_profile
+    package=resolve_world_profile(world.world_bible).rule_package
     _,_,journals=tx._read(world,state)
     probe=state.model_copy(update={"turn_index":state.turn_index+1})
     names=_names(world)
@@ -90,6 +92,8 @@ def term_details(world,state,actor,commands):
         result.append({"id":command,"pool":key,"name":entity.name,"term":term,"operation":OPERATIONS[t.operation],
                        "source":name(t.source),"recipient":name(t.recipient),"target":name(s.target),
                        "principal":name(principal),"units":t.units,"cash":t.cash,"own_changes":own,
+                       "cash_unit":((package.attributes[s.cash_attribute].unit or "资金单位")
+                                    if package and s.cash_attribute in package.attributes else "资金单位"),
                        "known_signatures":seen,"required_count":len(tx._required(s,t)),
                        "deadline_minute":old[0].minute+tx.CONSENT_TTL_MINUTES if old else None,
                        "approval":"章程表决及必要独立同意" if s.financial_approval=="charter" and t.operation in {"issue","distribute"} else "所有必要权利人独立同意",
