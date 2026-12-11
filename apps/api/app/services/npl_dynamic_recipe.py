@@ -356,7 +356,9 @@ def build_npl_recipe_dependencies(
             or any(type(x) is not NplRecipeCapability or key != x.capability_id
                    for key, x in capabilities.items())):
         raise ValueError("live NPL recipe dependency context required")
+    from app.services.urc_catalogue import CATALOGUE_VERSION
     schema = _digest({
+        "urc_catalogue_version": CATALOGUE_VERSION,
         "recipe_version": RECIPE_VERSION,
         "node_keys": ["node_id", "capability_id"],
         "required_keys": ["version", "recipe_id", "dependency_commitment", "nodes", "edges"],
@@ -673,6 +675,7 @@ async def request_dynamic_recipe(
     if not budget_decision.allowed:
         return _outcome("budget_denied", budget_decision.reason or "JEV budget denied", telemetry)
 
+    snapshot_before = _snapshot_digest(state)
     try:
         result = await port.evaluate(request.state, request.questions)
     except Exception as error:
@@ -694,7 +697,10 @@ async def request_dynamic_recipe(
     answers = getattr(result, "answers", None)
     payload = answers.get(QUESTION_KEY) if type(answers) is dict else None
     try:
-        admitted = _admit(payload, capabilities=capabilities, dependencies=dependencies)
+        live_catalog = build_npl_recipe_capabilities(world,state,actor_key=actor)
+        if (_snapshot_digest(state)!=snapshot_before or build_npl_recipe_dependencies(world,actor_key=actor,scope=scope,capabilities=live_catalog)!=dependencies):
+            raise ValueError("N13 recipe context changed during provider request")
+        admitted = _admit(payload, capabilities=live_catalog, dependencies=dependencies)
     except (ValueError, TypeError, KeyError, AttributeError) as error:
         return _outcome("refused", str(error), telemetry, provider_called=True)
 
