@@ -16,7 +16,7 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install -r apps/api/requirements.txt
-      - name: Offline R1-R4 construction repair and compiler tests
+      - name: Offline R1-R4 construction repair and compiler tests (resume contract)
         working-directory: apps/api
         env:
           LLM_API_KEY: ""
