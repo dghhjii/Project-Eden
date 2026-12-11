@@ -9,7 +9,7 @@ import re
 
 PREFIXES=("组织 ","组织治理 ","组织关系 ","组织权限 ","组织演化 ","权益 ")
 KINDS={"组织":"organization","部门":"department","派系":"faction","联盟":"alliance","公司":"organization","企业":"organization","社团":"organization","宗门":"organization"}
-INTENT_PREFIXES=("我要","我选择","我决定","请执行","执行","我想要执行","我要执行","我决定执行","请帮我执行")
+INTENT_PREFIXES=("我想","我要","我选择","我决定","请执行","执行","我想要执行","我要执行","我决定执行","请帮我执行")
 UNSAFE=re.compile(r"不|别|不要|拒绝|取消|停止|撤销|撤回|如果|假如|是否|能否|怎么|为何|为什么|可否|能不能|可不可以|先.+再|然后|同时|或者|还是|[？?；;\n\r]")
 # Creation parameters are literal input, never chosen by the model. Quotation
 # makes the name boundary explicit; no inferred partners or capital amounts.
@@ -108,8 +108,10 @@ def _focused_intent_menu(world,state,action):
             if name and name in text:
                 named.append((name,prefix+item["id"]))
     # Names shared by two known targets cannot authorize focused lookup.
-    if not 1<=len(named)<=3 or len({name for name,_ in named})!=len(named):
+    if not named:
         return rows,forms
+    if len(named)>3 or len({name for name,_ in named})!=len(named):
+        return [],[]
     for _,focus in named:
         extra,extra_forms=_menu_rows(_panel(world,state,focus=focus))
         rows.extend(extra)
