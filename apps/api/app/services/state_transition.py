@@ -2424,6 +2424,7 @@ class StateTransitionService:
         occurrence_canonical: dict[tuple[str, int], str] = {}
         accepted_occurrences: dict[tuple[str, int], str] = {}
         accepted_occurrence_by_id: dict[str, tuple[str, int]] = {}
+        declaration_actors=[c.id for c in world.world_bible.characters if c.name==world.protagonist_name]
         for kind, prefix, proposals in (
             ("story_event", "", delta.events),
             ("npc_interaction", "npc-interaction-", delta.npc_interactions),
@@ -2434,6 +2435,14 @@ class StateTransitionService:
             for index, item in enumerate(proposals):
                 alias = item.action_id if kind == "rule_action" else item.id.strip()
                 canonical = f"turn-{turn_index}-{prefix}{_safe_id(alias)}"[:96]
+                # URE v2 composition owns a different backend-only canonical
+                # receipt ID. Reserve that actual identity before settlement,
+                # not the legacy rule ID that the executor never emits.
+                if kind=="rule_action" and rule_package is not None and len(declaration_actors)==1:
+                    rule=rule_package.actions.get(alias)
+                    if isinstance(rule,ReviewedCompositionActionRule) and rule.reviewed_composition.version==2:
+                        from app.services.ure_composition_receipts import composition_parent_event_id
+                        canonical=composition_parent_event_id(world.id,alias,turn_index,"character:"+declaration_actors[0])
                 occurrence = (kind, index)
                 tokens = (canonical,) if kind == "rule_action" else (alias, canonical)
                 occurrence_tokens[occurrence] = tokens
