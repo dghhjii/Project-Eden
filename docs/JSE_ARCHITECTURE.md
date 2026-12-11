@@ -1,0 +1,24 @@
+# JSE — JEV Independent Semantic Engine
+
+User decision 2026-12-11: JEV exclusively handles runtime semantics and rule matching. DeepSeek is retained for initial world construction and literary expression only, never a runtime rule authority. Reuse existing F4, F8, URC, URE, NPL and F2/F3 rather than add another simulator, state writer, clock, account ledger or database.
+
+## Evidence and baseline
+
+- URC full offline baseline fd6c5d384d0aad195df5731bb9e350e23c6030de: [run 48733984344](https://github.com/dghhjii/Project-Eden/actions/runs/48733984344), API 5660 passed / 0 failed / 3 skipped, web and Windows success. Main remains divergent. No release/merge inferred.
+- First live experiment [48735655309](https://github.com/dghhjii/Project-Eden/actions/runs/48735655309): 300/300 choice answers from 60 base cases and five wrappers, six JEV batches, no DeepSeek.
+- Second live experiment [48736848778](https://github.com/dghhjii/Project-Eden/actions/runs/48736848778): 960/1000 constructed instances, 600/600 constructed semantic cases, 360/400 URC choice cases, 318/320 with exact option, 42/80 when exact option removed. 12 ordinary/work sequential attempts: four local settlements, four no candidates, four not admitted after JEV. These are bounded parameterized scenarios and one synthetic world, not general accuracy or end-to-end full product acceptance.
+
+## Work packages and authority
+
+| Package | Deliverable | Relative estimate (U05=100) |
+|---|---|---:|
+| JSE01 | Expand ordinary input coverage, classify actual action vs query/plan/conditional, preserve exact and dedicated routes, bounded context | 25 |
+| JSE02 | Read-only semantic projections of native rules, conditions, effects, fixed parameters, entity references and URC field identity; later extend across supported consumers | 40 |
+| JSE03 | Separate structured intent and exact candidate matching; deterministic object/field/value checks and explicit abstention; bounded retrieval/recheck/confirmation, no threshold-only safety | 35 |
+| JSE04 | Integrate existing native consumers, enforce runtime DeepSeek read-only narrative boundary, local truthful fallback and feedback; unified acceptance | 40 |
+
+## Initial bounded slice
+
+Server-owned experimental environment switch EDEN_JSE_ENABLED (default false) preserves legacy behavior until integration. Do not enable as a production JEV-only mode yet. It widens candidate generation for short ordinary actor-only paraphrases; retains original F4 category fences, F8 detached preflight, no target/quantity/special-rule authority, no overflow truncation, same snapshot revalidation and F3 canonical Work-v1 bridge. Bare phrases and additional affirmative prefixes are possible; query/future/quoted and complex text are conservatively excluded. A single JEV batch now includes separate action-intent and exact-rule questions for the opted-in ordinary semantic pool. Both must be admitted with the existing threshold and strict typed parser. Native rule descriptions are derived from actual reviewed attributes, conditions, effects, costs and work inputs/output. URC construction selection adds actual field path and finite option value. No invented aliases, arbitrary parameters, new effects or state writes. Prompt enrichment and two related answers are not an independent proof of intent.
+
+Remaining: broader query/conditional and typed target handling; candidate semantics for other systems; deterministic intent/field/value reconciliation and explicit confirmation; enforce no runtime DeepSeek decision (legacy escalation remains in initial slice), saved/ephemeral parity and billing, useful UI/fallback. No full acceptance before all four packages. No real paid retest until user-authorized after the relevant implementation; no real player saves. Final acceptance needs independent blind cases, absent-candidate rejection, actual multi-genre consumers and no unauthorized execution, plus the existing full regression and 300-turn scoped gameplay. Proposed quality goals are not achieved measurements.
