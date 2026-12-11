@@ -221,9 +221,15 @@ def summarize(result,start,end):
     rows=result["turns"][start-1:end]
     try:
         summary=story.ask("你是游戏剧情审查员。只依据真实已提交的玩家可见剧情与已知事件，输出中文JSON：summary,developments,unresolved,continuity_issues,character_changes,evidence_turns。以回合号举证，区分承诺、人物主张和真实已知结果，不编造。",{"turns":[compact(r) for r in rows],"previous":result["chapters"][-2:]},16384)
-        result["chapters"].append({"start":start,"end":end,"summary":summary})
+        result["chapters"].append({"start":start,"end":end,"summary":summary,"summary_source":"model"})
     except Exception as e:
-        result["chapters"].append({"start":start,"end":end,"error":failure(audit.phase,e)})
+        # Raw turns remain the authoritative evidence. A failed model review
+        # gets a bounded extractive checkpoint, not a fabricated success.
+        result["chapters"].append({"start":start,"end":end,"error":failure(audit.phase,e),
+            "summary_source":"extractive_fallback","evidence":{"turns":[r["turn"] for r in rows],
+                "last_scene":compact(rows[-1]) if rows else None,
+                "known_event_samples":[{"turn":r["turn"],"events":r["known_events"][:3]} for r in rows[-8:]],
+                "warning_totals":dict(Counter(code for r in rows for code in r["warning_codes"]))}})
     report(result)
 
 def play(client,sid,result):
@@ -276,7 +282,7 @@ def play(client,sid,result):
                 data={"goal":GOAL,"turn":n,"focus_options":FOCUS,
                     "previous_focus_attempts":dict(Counter(a["focus"] for a in result["attempts"][:-1])),
                     "opening":result["opening"] if n==1 else None,
-                    "chapters":[x for x in result["chapters"] if "summary" in x][-4:],
+                    "chapters":result["chapters"][-4:],
                     "recent_turns":[compact(r) for r in result["turns"][-(8 if not failures else 3):]],
                     "current_scene":current,"known_system_facts":facts,
                     "last_error":previous,"available_actions":[{"index":i,"label":c["label"],"group":c.get("group","")} for i,c in enumerate(catalog)]}
