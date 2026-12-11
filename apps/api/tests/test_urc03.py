@@ -185,3 +185,108 @@ def test_focused_rights_lookup_never_guesses_financial_terms(reviewed,monkeypatc
     assert ni.resolve_native_intent(world,state,alias.replace("金额50","金额51")) is None
     assert ni.resolve_native_intent(world,state,alias.replace("份额3","份额4")) is None
     assert ni.resolve_native_intent(world,state,"我要购买港口权益") is None
+
+
+@pytest.fixture
+def institution(fake):
+    client,_,_=fake
+    task=start(client)
+    draft=client.post("/api/worlds/construction/"+task["task_id"]+"/review",json={}).json()
+    world=draft["world"]
+    for c in world["world_bible"]["characters"]:
+        c["faction_ids"]=["sect"]
+        c["daily_schedule"]=[{"id":"duty","start_minute":0,"end_minute":1440,"location_id":"hall","activity":"组织工作"}]
+    world["world_bible"]["mechanics"]={"version":1,"attributes":{},"actions":{},
+        "eden_oae_organizations":{"organizations":{"sect":{
+            "offices":{"manager":{"title":"负责人","actions":["internal_reform","other"]}},
+            "assignments":{"hero":"manager","mentor":"manager"}}}}}
+    path="/api/worlds/review/"+draft["draft_id"]
+    edit=client.post(path+"/edit",json={"world":world,"expected_revision_id":draft["revision"]["revision_id"]})
+    assert edit.status_code==200,edit.text
+    result=client.post(path+"/confirm",json={"expected_revision_id":edit.json()["revision"]["revision_id"],"confirmed":True})
+    assert result.status_code==200,result.text
+    return client,result.json()["session_id"]
+
+
+class InstitutionPort:
+    configured=True
+    model="synthetic-jev"
+    def __init__(self,answer=None):
+        self.calls=0
+        self.answer=answer
+    async def evaluate(self,state,questions):
+        self.calls+=1
+        key=next(k for k,v in questions["institution"]["criteria"].items() if "会议" in v)
+        return JevResult({"institution":self.answer or {"type":"choice","choice":key,"confidence":.99}},
+                         self.model,{"input_tokens":20,"output_tokens":1})
+
+
+def install_institution_port(monkeypatch,port):
+    import app.main as main
+    monkeypatch.setattr(router,"check_runtime_budget",lambda *a,**kw:SimpleNamespace(allowed=True,estimated_cost_usd=.00001))
+    async def wrapped(request,**kw):
+        return await router.route_player_action(request,jev_client=port,**kw)
+    monkeypatch.setattr(main,"route_player_action",wrapped)
+    async def forbidden(*a,**kw):
+        pytest.fail("institution preview and explicit confirmation must not call story/social model")
+    monkeypatch.setattr(main,"direct_story_turn",forbidden)
+    monkeypatch.setattr(main,"run_jev_social_simulation",forbidden)
+
+
+def test_institution_preview_is_read_only_then_real_saved_confirmation(institution,monkeypatch):
+    client,sid=institution
+    from app.repositories.sessions import get_session
+    from app.services.urc_institution import candidate_options
+    before=get_session(sid)
+    request=GameTurnRequest(world=before["world"],world_state=before["world_state"],player_action="推荐组织行动：青山宗召开会议")
+    assert any(o.command=="组织 sect 会议" for o in candidate_options(request))
+    port=InstitutionPort()
+    install_institution_port(monkeypatch,port)
+    url="/api/sessions/"+sid+"/turns"
+    preview=client.post(url,json={"player_action":request.player_action,"request_id":"preview-urc-1"})
+    assert preview.status_code==200,preview.text
+    data=preview.json()
+    assert data["turn_index"]==before["turn_count"]
+    assert data["recipe_usage"]["pending_calls"]==1
+    assert "尚未执行" in data["turn"]["narration"]
+    choice,=data["turn"]["choices"]
+    assert choice["label"].startswith("制度确认 ")
+    after_preview=get_session(sid)
+    assert after_preview["world_state"]==before["world_state"]
+    assert after_preview["history"]==before["history"]
+    assert after_preview["runtime_metadata"]==before["runtime_metadata"]
+    assert client.post(url,json={"player_action":request.player_action,"request_id":"preview-urc-1"}).status_code==409
+    assert port.calls==1
+    confirmed=client.post(url,json={"player_action":choice["label"],"request_id":"confirm-urc-1"})
+    assert confirmed.status_code==200,confirmed.text
+    saved=get_session(sid)
+    assert saved["turn_count"]==before["turn_count"]+1
+    assert any(e.id.startswith("oae-player-") and "会议" in e.summary for e in saved["world_state"].events)
+    assert saved["runtime_metadata"].total_calls==before["runtime_metadata"].total_calls+1
+    assert client.post(url,json={"player_action":choice["label"],"request_id":"confirm-urc-2"}).status_code==409
+    assert port.calls==1
+
+
+def test_institution_offer_refuses_changed_revision_terms_and_scope(institution):
+    from app.repositories.sessions import get_session
+    from app.services.urc_institution import candidate_options, issue_offer, resolve_offer
+    _,sid=institution
+    session=get_session(sid)
+    world,state=session["world"],session["world_state"]
+    req=GameTurnRequest(world=world,world_state=state,player_action="推荐组织行动：青山宗召开会议")
+    option=next(o for o in candidate_options(req) if o.command=="组织 sect 会议")
+    scope=("saved",sid,"test")
+    command=issue_offer(req,option,scope=scope)
+    assert resolve_offer(world,state,command,scope=("saved","other","test")) is None
+    assert resolve_offer(world,state.model_copy(update={"turn_index":state.turn_index+1}),command,scope=scope) is None
+    assert resolve_offer(world,state,command,scope=scope)==option.command
+    assert resolve_offer(world,state,command,scope=scope) is None
+
+
+def test_institution_abstention_never_creates_confirmation(institution,monkeypatch):
+    client,sid=institution
+    port=InstitutionPort({"type":"choice","choice":"none","confidence":.99})
+    install_institution_port(monkeypatch,port)
+    result=client.post("/api/sessions/"+sid+"/turns",json={"player_action":"推荐组织行动：青山宗召开会议","request_id":"preview-none"})
+    assert result.status_code==200,result.text
+    assert not result.json()["turn"]["choices"] and port.calls==1
