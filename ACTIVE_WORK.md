@@ -1,5 +1,11 @@
 # Project Eden — ACTIVE_WORK
 
+## 2026-12-11 — JSE fourth bounded slice / deterministic duration and clarification UI
+
+- Branch `jse/independent-semantic-engine-20261211`, previous slice 63/0. Fourth code/workflow candidate `940b6af363a4dc0296f70a21735d652b7741f67a`; [targeted run 48744066068](https://github.com/dghhjii/Project-Eden/actions/runs/48744066068): web 149843178337 completed success: 2026-12-11T08:21:37.4386114Z # pass 15 2026-12-11T08:21:37.4386635Z # fail 0; jse 149843178673 completed success: 2026-12-11T08:22:08.2429063Z 85 passed, 1 warning in 26.08s.
+- Added exact bounded local Chinese/Arabic minute/hour duration parser; native explicit waiting reuses existing clock and probe; ordinary semantic candidates must match explicit minutes and uniquely identified rule where available; original wanted/available evidence still cross-checked. No arbitrary amount rewrite, target binding or dedicated authority changes. Added clarification marker in existing preview usage response and frontend parsing/label/input retention, no history or game turn advancement. Tests cover exact/ambiguous/mismatched durations and preview envelope; no live model. Architecture doc `e794b2fbac55f477d122896302c39cbc88eab26b`.
+- Next: confirm pending targeted job and fix defects if any, broaden deterministic target/value binding and eligible native consumers, optional post-settlement read-only literature. Default off; no full acceptance, live accuracy claim or main merge. Remaining UI browser flow not yet validated.
+
 ## 2026-12-11 — JSE third bounded slice / JSE04 independent runtime fence
 
 - Branch `jse/independent-semantic-engine-20261211`, second slice 60/0 verified below. Third slice candidate `1ac46e8383e93fa187ea2ca2cfd420ecdd760776`; [targeted run 48743070501](https://github.com/dghhjii/Project-Eden/actions/runs/48743070501): job 149839843590 success; 63 passed / 0 failed / 1 warning in 34.76s.
