@@ -1,5 +1,11 @@
 # Project Eden — ACTIVE_WORK
 
+## 2026-12-11 — JSE second bounded slice / JSE03 first cross-checks
+
+- Branch `jse/independent-semantic-engine-20261211`, first slice 57/0 verified below. Second slice candidate `589323f9658f7b30614f82a93f0a9da10535b717`; [targeted run 48742517202](https://github.com/dghhjii/Project-Eden/actions/runs/48742517202): job 149837973230 success; 2026-12-11T08:11:32.1578215Z 60 passed, 1 warning in 32.09s.
+- JSE02 native institution preview exposes real visible scope, aliases, existing complete terms, mandatory confirmation; added explicit recommendation phrases reuse saved/ephemeral read-only flow and one-use scoped consent. JSE03 URC complete-domain intent evidence must agree with currently offered option before typed compilation; absent/disagreeing companion abstains. Actor-only ordinary semantic pool now independently distinguishes temporarily blocked reviewed action from available substitutes when the structural pool differs; bounded 17 structural options, overflow withheld. Existing authority remains unchanged. Three additional focused tests cover high-confidence substitute mismatch, missing companion answer, real saved institutional preview/confirmation. No paid calls.
+- Remaining: deterministic parameter/target reconciliation, wider native family routing and JSE04 isolation of DeepSeek rule decisions with truthful feedback; opt-in mode still not full independent runtime. Do not claim live accuracy improvement from mock tests. Next inspect exact targeted result and repair any failures; then implement remaining JSE03/04. No full regression or merge before completion. Architecture doc updated in `0f764cb582f5b3dc0b1966a1cb1b9f0aeb9fca36`.
+
 ## 2026-12-11 — JSE initial ordinary semantics slice, targeted PASS
 
 - User approved JSE01–04 after live JEV benchmark 300/300 then 960/1000 (URC 360/400, absent exact candidate 42/80, real ordinary runtime settlement 4/12). Scope and authority: [JSE architecture](docs/JSE_ARCHITECTURE.md). Single ordinary Chat writer. Branch `jse/independent-semantic-engine-20261211` from full offline URC-tested `fd6c5d384d0aad195df5731bb9e350e23c6030de`, [URC run 48733984344](https://github.com/dghhjii/Project-Eden/actions/runs/48733984344) API 5660/0/3 skipped, Web and Windows success; main still divergent.
