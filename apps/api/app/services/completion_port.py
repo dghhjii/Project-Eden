@@ -38,6 +38,14 @@ class CompletionResponseError(ValueError):
         super().__init__(message)
         self.model = model
         self.usage = deepcopy(usage)
+        self.code = {
+            "Model gateway returned invalid response": "invalid_envelope",
+            "Model gateway returned no choices": "no_choices",
+            "Model gateway truncated output at token limit": "length",
+            "Model gateway returned invalid message": "invalid_message",
+            "Model gateway returned invalid text part": "invalid_text_part",
+            "Model gateway returned empty content": "empty_content",
+        }.get(message, "invalid_completion")
 
 
 def prepare_completion(

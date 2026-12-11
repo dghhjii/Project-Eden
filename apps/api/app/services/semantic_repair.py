@@ -15,7 +15,18 @@ from app.services.structured_actions import semantic_intent_options
 from app.services.task_routing import classify_player_task
 from app.services.usage_tracking import append_runtime_usage
 
-_MAX_TOKENS = 256
+# DeepSeek's reasoning and final text can share max_tokens. The former
+# 256-token cap made every V3 clarification response unusable. Keep the
+# output itself short; preflight charges the full bounded request allowance.
+SEMANTIC_REPAIR_MAX_TOKENS = 4096
+_MAX_TOKENS = SEMANTIC_REPAIR_MAX_TOKENS
+SEMANTIC_REPAIR_SYSTEM = (
+    "仅忠实澄清玩家原文。直接输出最终澄清句，不输出推理过程、候选编号、JSON、"
+    "执行方案或结果。保留主体、目标、否定、时态、数量、前置条件、权限和限制。"
+    "愿望、询问、试探、引用、不确定意图不得改为即时执行。"
+    "原意明确但无对应候选时仍保留原意，不替换成近似动作。"
+    "一行不超过180字；不能忠实澄清时只输出无法明确。"
+)
 
 
 def runtime_semantics_enabled():
@@ -38,11 +49,7 @@ def _messages(request, route, labels):
     known = [e.summary[:120] for e in request.world_state.events
              if actor is not None and actor.id in e.known_by_character_ids][-4:]
     return [
-        {"role": "system", "content":
-         "只做玩家自然语言语义澄清，不制定方案、不执行规则、不生成函数、参数、JSON或剧情结果。"
-         "保持原文主体、目标、对象、否定、条件、数量、限制和授权；不得把愿望、询问、"
-         "试探、多步或不确定意图改为即时执行。候选只是能力描述，不得硬匹配。"
-         "只输出一行不超过180字的清晰自然语言；不能忠实澄清时，仅输出无法明确。"},
+        {"role": "system", "content": SEMANTIC_REPAIR_SYSTEM},
         {"role": "user", "content": json.dumps({
             "原始输入": request.player_action, "JEV失败原因": route.reason,
             "最近玩家输入": request.history[-3:], "玩家已知事件": known,
@@ -107,9 +114,11 @@ async def route_with_semantic_repair(request, *, runtime_metadata=None,
     try:
         result = await primary.complete(messages, max_tokens=_MAX_TOKENS)
     except CompletionResponseError as error:
+        decision_router.logger.warning("Semantic clarification response rejected: %s", error.code)
         account("primary", error.model, error.usage, budget.estimated_cost_usd)
         return unresolved()
-    except Exception:
+    except Exception as error:
+        decision_router.logger.warning("Semantic clarification transport failed: %s", type(error).__name__)
         account("primary", primary.model, {}, budget.estimated_cost_usd)
         return unresolved()
     account("primary", result.model, result.usage, budget.estimated_cost_usd)

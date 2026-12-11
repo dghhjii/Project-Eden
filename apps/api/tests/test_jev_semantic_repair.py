@@ -91,3 +91,52 @@ def test_narrative_only_is_explicit_jev_decision(monkeypatch):
     assert route.semantic_narrative_only and not route.semantic_unresolved
     assert len(jev.calls) == 1 and not primary.calls
 
+
+
+@pytest.mark.parametrize("answer,reason", [
+    ({}, "wrong_type"),
+    ({"type":"choice","choice":"missing","confidence":.99}, "unknown_choice"),
+    ({"type":"choice","choice":"a","confidence":True}, "invalid_confidence"),
+    ({"type":"choice","choice":"a","confidence":.99,"amount":100}, "unexpected_fields"),
+    ({"type":"choice","choice":"a","confidence":.99,"probabilities":{"a":.55,"b":.45}}, "low_confidence"),
+    ({"type":"choice","choice":"a","confidence":.99,"probabilities":{"a":.5,"b":.5}}, "inconsistent_choice"),
+    ({"type":"choice","choice":"a","confidence":.99,"probabilities":{"a":.9,"b":.1}}, "valid"),
+])
+def test_strict_diagnostics(answer,reason):
+    from app.services.decision_router import semantic_answer_diagnostic
+    selected, confidence, code = semantic_answer_diagnostic(answer, {"a":"A","b":"B"})
+    assert code == reason
+    assert (selected is not None and confidence >= .75) == (reason == "valid")
+
+
+def test_deepseek_repair_limit_and_rejected_usage(monkeypatch):
+    from app.services.semantic_repair import SEMANTIC_REPAIR_MAX_TOKENS
+    from app.services.completion_port import CompletionResponseError, parse_completion_response
+    monkeypatch.setenv("EDEN_BUDGET_ENABLED","false")
+    world,state=fixture()
+    req=GameTurnRequest(world=world,world_state=state,player_action="我想练习")
+    truncated={"choices":[{"finish_reason":"length","message":{"content":"不完整"}}],
+               "usage":{"prompt_tokens":50,"completion_tokens":256}}
+    with pytest.raises(CompletionResponseError) as error:
+        parse_completion_response(truncated,"mock")
+    assert error.value.code=="length"
+    primary=MockDeepSeekClient([truncated])
+    jev=MockJevClient([choice("deepseek",.99)])
+    route=asyncio.run(route_with_semantic_repair(req,jev_client=jev,completion_client=primary))
+    assert route.semantic_unresolved and not route.action_id
+    assert len(jev.calls)==len(primary.calls)==1
+    assert primary.calls[0].max_tokens==SEMANTIC_REPAIR_MAX_TOKENS==4096
+    assert _route_usage(route)[1][2]["completion_tokens"]==256
+
+
+@pytest.mark.parametrize("text,expected", [
+    ("我希望下属未来都能主动贡献",True),
+    ("我希望有人送我一把钥匙",True),
+    ("我想了解延长工时会有什么影响",True),
+    ("我希望登记长期学习目标",False),
+    ("我想练习",False),
+    ("我决定执行工作",False),
+])
+def test_nonexecution_veto(text,expected):
+    from app.services.decision_router import explicit_nonexecution_intent
+    assert explicit_nonexecution_intent(text)==expected

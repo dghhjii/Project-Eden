@@ -218,7 +218,7 @@ async def route_player_action(
             "tone": request.world.world_bible.tone,
         },
         "world_time": request.world_state.world_time,
-        "player_action": request.player_action.strip()[:180],
+        "player_action": request.player_action.strip() if extended_semantics else request.player_action.strip()[:180],
         "recent_player_actions": request.history[-3:],
         "player_attributes": request.world_state.entity_attributes.get(player_entity_id, {}),
         "player_known_events": protagonist_events,
@@ -239,6 +239,7 @@ async def route_player_action(
             "无法理解或存在语义歧义选 deepseek；原意明确但无候选或没有即时执行授权选 none。",
             "只有明确要求纯描述或回顾才选 narrative；对话、交易、人物互动等改变状态的请求不是纯描述。",
             "不得创造规则、目标、参数或成功结果。",
+            SEMANTIC_AUTHORIZATION_POLICY,
         ]
     if semantic_rewrite is not None:
         state["clarified_player_action"] = semantic_rewrite
@@ -367,6 +368,13 @@ async def route_player_action(
             semantic_narrative_only=selected == "narrative",
             **metadata,
         )
+    # Do not allow a model to turn an explicit wish or question into an
+    # ordinary state-changing action, even at confidence 1.0. This gate does
+    # not affect exact local commands or dedicated typed authority.
+    if extended_semantics and selected in action_map and explicit_nonexecution_intent(request.player_action):
+        return ActionRoute(mode="deepseek", reason="jev_escalated", confidence=confidence,
+            model=result.model, usage=result.usage, estimated_cost_usd=budget_decision.estimated_cost_usd,
+            semantic_unresolved=True, **metadata)
     if selected not in action_map or confidence < MIN_LOCAL_ROUTE_CONFIDENCE:
         return ActionRoute(
             mode="deepseek",
@@ -393,25 +401,69 @@ async def route_player_action(
     )
 
 
-def _strict_semantic_answer(answer, criteria):
-    """Do not clamp, coerce or accept invented parameters in the new path."""
-    if not isinstance(answer, dict) or set(answer) - {"type", "choice", "confidence", "probabilities"}:
-        return None, 0.0
+def semantic_answer_diagnostic(answer, criteria):
+    """Validate a choice; reason codes contain no raw model output or user data.
+
+    A structurally sound low-confidence answer is not an invalid response.
+    The existing minimum confidence remains mandatory for execution.
+    """
+    if not isinstance(answer, dict):
+        return None, 0.0, "missing_or_non_object"
+    if set(answer) - {"type", "choice", "confidence", "probabilities"}:
+        return None, 0.0, "unexpected_fields"
+    if answer.get("type") != "choice":
+        return None, 0.0, "wrong_type"
     selected, confidence = answer.get("choice"), answer.get("confidence")
-    if (answer.get("type") != "choice" or not isinstance(selected, str)
-            or selected not in criteria or type(confidence) not in (int, float)
-            or not 0 <= confidence <= 1):
-        return None, 0.0
+    if not isinstance(selected, str) or selected not in criteria:
+        return None, 0.0, "unknown_choice"
+    if type(confidence) not in (int, float) or not 0 <= confidence <= 1:
+        return None, 0.0, "invalid_confidence"
+    effective = float(confidence)
     if "probabilities" in answer:
         probabilities = answer["probabilities"]
         if (not isinstance(probabilities, dict) or selected not in probabilities
                 or any(key not in criteria or type(value) not in (int, float)
-                       or not 0 <= value <= 1 for key, value in probabilities.items())
-                or probabilities[selected] < MIN_LOCAL_ROUTE_CONFIDENCE
-                or any(key != selected and value >= probabilities[selected]
-                       for key, value in probabilities.items())):
-            return None, 0.0
-    return selected, float(confidence)
+                       or not 0 <= value <= 1 for key, value in probabilities.items())):
+            return None, 0.0, "invalid_probabilities"
+        if any(key != selected and value >= probabilities[selected]
+               for key, value in probabilities.items()):
+            return None, 0.0, "inconsistent_choice"
+        effective = min(effective, float(probabilities[selected]))
+    return selected, effective, ("low_confidence" if effective < MIN_LOCAL_ROUTE_CONFIDENCE else "valid")
+
+
+def _strict_semantic_answer(answer, criteria):
+    selected, confidence, _ = semantic_answer_diagnostic(answer, criteria)
+    return selected, confidence
+
+
+# Shared prompt contract: never infer immediate authorization from a wish.
+SEMANTIC_AUTHORIZATION_POLICY = (
+    "区分查询/估算/试探、未来愿望、引用他人、条件未满足、明确执行、纯叙述和无法判断。"
+    "愿望、反问、礼貌回应和假设本身不授权状态变更；不把询价当成交、不把希望获赠当借用。"
+    "只有玩家原文与已列候选在对象、数量、时态、条件、权限、效果上完全相符才能选执行。"
+    "不把尚未发生的事实直接标记完成，不擅自实现长期目标或消除费用。"
+    "原意明确但没有等价候选选无匹配；确实不能理解才选需要澄清。"
+    "只返回要求的 choice 类型、已列选项键、真实数值置信度；如返回概率，所选项必须唯一最大。"
+)
+
+
+def explicit_nonexecution_intent(text):
+    """A narrow veto on unmistakably speculative/observational free text.
+
+    Never grants authority or resolves a target; complex mixed requests go
+    through the existing explicit/native/confirmation paths.
+    """
+    normalized = text.strip().casefold()
+    # Explicit recording/application is different from expressing a wish.
+    explicit = ("登记", "提交", "发起", "申请", "设立", "执行", "创建", "建立", "安排",
+                "record", "register", "submit", "execute", "create")
+    if any(word in normalized for word in explicit):
+        return False
+    wish = normalized.startswith(("我希望", "我真希望", "我梦想", "希望有一天", "如果能", "i hope ", "i wish "))
+    query = normalized.startswith(("我想了解", "我想知道", "我只想了解", "我只是想知道", "我只是好奇",
+                                   "what if ", "i want to know ", "i wonder "))
+    return wish or query
 
 
 def build_local_action_turn(

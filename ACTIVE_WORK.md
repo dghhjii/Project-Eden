@@ -1,5 +1,11 @@
 # Project Eden — ACTIVE_WORK
 
+## 2026-12-11 — JEV V3 P0/P1/P2 repair candidate
+
+- Prior run [48796671469](https://github.com/dghhjii/Project-Eden/actions/runs/48796671469): 882/1000 at gate, 94 invalid, 18 low-confidence, 6 high-confidence wrong; 100 primary response failures, zero rechecks. No raw answer diagnostics in prior report.
+- Current candidate on test/jev-semantic-v3-20261211; shared 4096-token clarification budget, strict diagnostic codes and conservative probability handling, authorization veto/prompt, failed-call usage, corrected one bank typo. Only targeted offline + 118-case live recheck capped at 24 repairs. No merge; pending actual verification.
+- Next: inspect targeted evidence and actual completion failure codes; if repair succeeds, user can authorize full 1000-case rerun. No real saves.
+
 ## 2026-12-11 — JEV V3 real semantic diagnostic
 - User requested 1000 fresh questions. Test branch test/jev-semantic-v3-20261211, source c6aafd1b4c3e56c2350c15069496fdd24d80b731; no merge.
 - 25 groups × 40, fixed gold; 20 initial JEV batches then at most 100 uncertain-case DeepSeek clarifications and one JEV recheck each. Explicit cost cap; report unattempted repairs separately.

@@ -1,0 +1,9 @@
+# JEV V3 repair P0/P1/P2
+
+Evidence: run 48796671469, artifact 16529790945. 882/1000 correct at confidence gate, 94 rejected answers, 18 below threshold, 6 high-confidence wrong; 120 repair-eligible (including 8 already-correct clarification cases), 100 CompletionResponseError, 0 rechecks. Previous artifact did not retain raw answer fields, response error code or failed primary usage. Root cause not proven.
+
+P0: bounded clarification output allowance 256 → 4096 (including possible reasoning), unchanged 180-char final text gate, no acceptance of truncated or reasoning-only text. Shared runtime and benchmark prompt. Record safe fixed failure reason and actual reported usage even when unusable. No added retry.
+P1: categorize exact invalid-answer shape; valid unique selected probability below threshold becomes low-confidence rather than structural invalidity; effective confidence is conservative minimum. No relaxed authorization or unknown keys. Smaller 20-question diagnostic batches reduce response pressure. All 20 prior batches reported exactly 3553 output tokens; hypothesis, not proof of response-limit issue.
+P2: shared prompt distinguishes wish/query/quoted speech/conditions from authorized execution; narrow veto on explicit nonexecution intent; local gates still authoritative; correctly recognized clarification no longer consumes DeepSeek. No oracle access to gold; veto does not award correct answer.
+Bank erratum: v3-09-2-5 had reversed Chinese fraction ("十五分之一百" means 100/15). Changed to "百分之十五" while keeping intended gold; mark one changed question in any comparison. Original commit remains historical evidence.
+Targeted rerun only: fixed 118 old failed IDs, 24 paid DeepSeek repair cap, no full regression. Offline suite first. Actual provider result pending; no claim of full repair acceptance.
