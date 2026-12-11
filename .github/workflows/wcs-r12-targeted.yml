@@ -16,7 +16,7 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install -r apps/api/requirements.txt
-      - name: Offline R1 R2 syntax and focused construction tests
+      - name: Offline R1 R2 syntax and focused construction tests (canonical detached package)
         working-directory: apps/api
         env:
           LLM_API_KEY: ""
