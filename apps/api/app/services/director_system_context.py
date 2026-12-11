@@ -474,11 +474,11 @@ def pacing_hints(world,state,history):
     from app.services.opportunity_rules import protagonist
     from difflib import SequenceMatcher
     rows=[r for r in history[-8:] if isinstance(r,dict)
-          and type(r.get("turn_index")) is int and 0<=r["turn_index"]<=state.turn_index]
+          and type(r.get("turn")) is int and 0<=r["turn"]<=state.turn_index]
     def norm(value):
         return re.sub(r"[^\w\u4e00-\u9fff]","",str(value or ""))[:280]
     narratives=[norm(r.get("narration")) for r in rows]
-    actions=[norm(r.get("player_action")) for r in rows]
+    actions=[norm(r.get("action")) for r in rows]
     actions=[a for a in actions if a]
     repeated_actions=max(Counter(actions).values(),default=0)
     recent=[s for s in narratives[-5:] if len(s)>=20]
