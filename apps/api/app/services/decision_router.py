@@ -61,6 +61,9 @@ class ActionRoute:
     recipe_proposal: dict[str, Any] | None = None
     recipe_planning_only: bool = False
     dynamic_recipe: object | None = None
+    # URC03 read-only institution suggestion, never an execution route.
+    institution_proposal: str | None = None
+    institution_planning_only: bool = False
 
 
 def _explicit_recipe_request(text: str) -> bool:
@@ -104,13 +107,23 @@ async def route_player_action(
                     eligibility_reason=eligibility.reason)
     candidate = eligibility.candidate
     recipe_requested = is_recipe_planning_request(request)
+    from app.services.urc_institution import planning_request, candidate_options
+    institution_requested = planning_request(request)
+    institution_options = candidate_options(request) if institution_requested else ()
+    if institution_requested:
+        metadata.update(institution_planning_only=True)
+        recipe_requested = False
     semantic_options = ()
     semantic_text = request.player_action
-    if eligibility.category == "unknown":
+    if eligibility.category == "unknown" and not institution_requested:
         # Lazy import avoids the existing structured action / ActionRoute cycle.
         from app.services.structured_actions import semantic_intent_options
         semantic_options = semantic_intent_options(request)
-    if semantic_options:
+    if institution_requested:
+        if not institution_options:
+            return ActionRoute(mode="deepseek", reason="no_unambiguous_local_rule", **metadata)
+        actions = []
+    elif semantic_options:
         metadata = dict(task_category="structured_intent", initial_route="jev",
                         eligibility_reason="structured_rule_intent")
         actions = [(o.selection.action_id, o.label, o.minutes) for o in semantic_options]
@@ -206,6 +219,11 @@ async def route_player_action(
         ],
     }
     questions = {}
+    if institution_options:
+        state["institution_options"] = [row.prompt_record() for row in institution_options]
+        questions["institution"] = {"type":"choice",
+            "instructions":"仅推荐一个符合玩家请求的现有组织行动。推荐不是授权，不执行；不确定选 none。不得编造参数。",
+            "criteria":{"none":"没有明确合适的候选", **{row.option:row.description for row in institution_options}}}
     if action_map:
         questions["route"] = {
             "type": "choice",
@@ -276,6 +294,14 @@ async def route_player_action(
         )
 
     record("route_port", "received")
+    if institution_requested:
+        chosen, confidence = _strict_semantic_answer(result.answers.get("institution"), questions["institution"]["criteria"])
+        proposal = next((row.command for row in institution_options if row.option == chosen), None)
+        if confidence < .85 or candidate_options(request) != institution_options:
+            proposal = None
+        return ActionRoute(mode="deepseek", reason="jev_escalated", confidence=confidence,
+            model=result.model, usage=result.usage, estimated_cost_usd=budget_decision.estimated_cost_usd,
+            institution_proposal=proposal, **metadata)
     recipe_proposal = None
     if recipe_capabilities and recipe_dependencies is not None:
         recipe_outcome = request_recipe_from_result(
