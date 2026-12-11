@@ -544,7 +544,7 @@ def candidate(task):
         if (cid,fid) not in existing:
             edges.append({"source_kind":"character","source_id":cid,"target_kind":"faction","target_id":fid,
                           "relation_type":"成员","evidence":"人物档案提出的组织隶属，尚待玩家审核。","status":"pending_review"})
-    from app.services.urc_selection import effective_decisions
+    from app.services.urc_selection import effective_decisions, review_diagnostics
     from app.services.wcr_construction import recovery_candidates, capability_coverage
     candidate_mechanics,recovery=recovery_candidates(org.mechanics)
     org=org.model_copy(update={"mechanics":candidate_mechanics})
@@ -574,6 +574,7 @@ def candidate(task):
                    "urc_template_selections":(_effective_raw(task.products).get("4",{}).get("design") or {}).get("template_selections",[]),
                    "urc_decisions":getattr(task,"urc_decisions",[]),
                    "urc_effective_decisions":effective_decisions(getattr(task,"urc_decisions",[]),_effective_raw(task.products)["4"]),
+                   "urc_diagnostics":review_diagnostics(task,_effective_raw(task.products)["4"],coverage),
                    "initial_accounts":[r.model_dump(mode="json") for r in org.initial_accounts],
                    "initial_accounts_status":account_status,
                    **({"world_evolution":evolution} if evolution else {}),
