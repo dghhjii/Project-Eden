@@ -241,8 +241,11 @@ def resolve_explicit_wait(world,state,action):
     """
     if len(action)>180 or UNSAFE.search(action):
         return None
+    from app.services.jse_semantics import enabled as jse_enabled, split_duration
     match=re.fullmatch(r"(?:我要|我决定|请)?(?:等待|等候|等)\s*([0-9]{1,3})\s*(分钟|小时|天)[。！!]?",action.strip())
-    if match is None:
+    bound=split_duration(action) if jse_enabled() else None
+    if match is None and (bound is None or not re.fullmatch(
+            r"(?:我要|我决定|我想|我打算|我准备|我希望|请)?(?:等待|等候|等)",bound[0])):
         return None
     # A reviewed rule with this exact label may have explicit costs or
     # effects. Leave it to the existing ordinary-rule path.
@@ -255,8 +258,8 @@ def resolve_explicit_wait(world,state,action):
             aliases.add(text[len(prefix):].strip())
     if package and any(_norm(rule.label) in aliases for rule in package.actions.values()):
         return None
-    amount=int(match.group(1))
-    minutes=amount*{"分钟":1,"小时":60,"天":1440}[match.group(2)]
+    minutes=(int(match.group(1))*{"分钟":1,"小时":60,"天":1440}[match.group(2)]
+             if match is not None else bound[1])
     if not 1<=minutes<=720:
         return None
     command=f"界面行动 {state.turn_index} 等待 {minutes}"
