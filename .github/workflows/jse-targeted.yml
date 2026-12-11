@@ -1,4 +1,4 @@
-name: JSE strict registered intent and real composition targeted offline
+name: JSE strict registered intent and ephemeral receipt retest
 on:
   push:
     branches: [jse/independent-semantic-engine-20261211]
