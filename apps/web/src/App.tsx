@@ -431,6 +431,7 @@ export default function App() {
             recipeOffer: metadata.recipeOffer ?? null,
             recipePreview: metadata.recipePreview ?? false,
             recipePendingCalls: metadata.recipePendingCalls ?? 0,
+            semanticPreview: metadata.semanticPreview ?? false,
           },
           notice: metadata.recipePreview ? nextTurn.narration + " " + nextTurn.dialogue : "",
           institutionConfirmation: metadata.recipePreview && !metadata.recipeOffer
@@ -441,7 +442,7 @@ export default function App() {
         if(fromSequence)stopSequence("未形成接受回合，连续行动已停止。");
         // Preview is not a committed narrative turn. The returned authoritative
         // snapshot (including ephemeral usage projection) is already applied.
-        setPlayerInput("");
+        if (!metadata.semanticPreview) setPlayerInput("");
         setError("");
         return;
       }
@@ -1910,10 +1911,10 @@ function GameView(props: GameViewProps) {
                 ? ordinaryRetry && <button type="button" className="choice-button" disabled={props.busy} onClick={() => void props.onStructuredAction(ordinaryRetry)}><span>重试：{ordinaryRetry.label}{optionTarget(ordinaryRetry)}</span><small>{optionDuration(ordinaryRetry)}</small></button>
                 : props.options.map(option => <button type="button" className="choice-button" key={option.selection.option_id} disabled={props.busy} onClick={() => void props.onStructuredAction(option)}><span>{option.label}{optionTarget(option)}</span><small>{optionDuration(option)}</small></button>)}
             </div>
-            {props.recipePanel && !props.structuredRetry && <div className="choice-list" aria-label="组合提议">
-              <div className="choice-heading"><span>{props.recipePanel.institutionConfirmation?"制度行动建议":"组合提议"} · 尚未执行</span></div>
+            {props.recipePanel && !props.structuredRetry && <div className="choice-list" aria-label={props.recipePanel.metadata.semanticPreview?"行动待明确":"组合提议"}>
+              <div className="choice-heading"><span>{props.recipePanel.metadata.semanticPreview?"行动待明确":props.recipePanel.institutionConfirmation?"制度行动建议":"组合提议"} · 尚未执行</span></div>
               {props.recipePanel.notice && <p role="status">{props.recipePanel.notice}</p>}
-              {props.recipePanel.metadata.recipePreview && <small>预览未推进剧情回合；规划用量（模型调用）：{props.recipePanel.metadata.recipePendingCalls}</small>}
+              {props.recipePanel.metadata.recipePreview && <small>预览未推进剧情回合；本次及待入账判断用量（模型调用）：{props.recipePanel.metadata.recipePendingCalls}</small>}
               {props.recipePanel.metadata.recipeOffer && <>
                 <small>请检查各节点及依赖；实际效果由后端重新校验并结算。</small>
                 {props.recipePanel.metadata.recipeOffer.nodes.map(node =>
