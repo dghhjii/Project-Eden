@@ -13,6 +13,8 @@ from app.services import wcs_tasks as wcs
 
 @pytest.fixture
 def fake(tmp_path,monkeypatch):
+    # Isolate in-memory review drafts when switching temporary databases.
+    invalidate_database_generation()
     monkeypatch.setenv("EDEN_DATABASE_PATH",str(tmp_path/"wcs.sqlite"))
     monkeypatch.setenv("EDEN_PRIMARY_INPUT_USD_PER_MILLION","1")
     monkeypatch.setenv("EDEN_PRIMARY_OUTPUT_USD_PER_MILLION","2")
@@ -72,6 +74,7 @@ def fake(tmp_path,monkeypatch):
     monkeypatch.setattr(wcs,"OpenAICompatibleClient",Port)
     with TestClient(app) as client:
         yield client,calls,options
+    invalidate_database_generation()
 
 
 def req(id="a"*32,prompt="从宗门外门弟子开始"):
