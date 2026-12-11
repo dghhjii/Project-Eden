@@ -267,5 +267,5 @@ def build_fallback_turn(request: GameTurnRequest) -> StoryTurn:
             Choice(id="fallback-review",label="查看已知情况",intent="ask"),
             Choice(id="fallback-plan",label="考虑下一步行动",intent="investigate"),
         ],
-        scene=ScenePlan(background_location_id=state.current_location_id,mood="serene",transition="fade"),
+        scene=ScenePlan(background_location_id=state.current_location_id,mood="somber",transition="fade"),
     )
