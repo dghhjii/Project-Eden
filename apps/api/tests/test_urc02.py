@@ -149,3 +149,18 @@ def test_unknown_jev_cost_stops_without_replay(fake,monkeypatch,fail):
 ])
 def test_invalid_choice_never_authorizes(answer):
     assert _strict_answer(answer,{"required":"need","unspecified":"unknown"})==(None,0.0)
+
+
+def test_audit_can_supersede_selected_configuration_without_rewriting_history():
+    from app.services.urc_selection import effective_decisions
+    records=[{"kind":"urc_templates","rows":[
+        {"status":"selected","template_id":"market.cadence","target_id":"market_port","choice":"hour"},
+        {"status":"selected","template_id":"market.credit_delay","target_id":"market_port","choice":"three"},
+        {"status":"abstained"}]}]
+    original=deepcopy(records)
+    product={"design":{"template_selections":[{"template_id":"market.cadence",
+        "target_id":"market_port","option_id":"hour"}]}}
+    rows=effective_decisions(records,product)[0]["rows"]
+    assert [r.get("effective_status") for r in rows]==["retained","superseded",None]
+    assert records==original
+    assert effective_decisions(records,{"design":None})[0]["rows"][0]["effective_status"]=="superseded"
