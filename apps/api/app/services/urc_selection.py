@@ -127,3 +127,19 @@ def admit(task,kind,batch,mapping,answers):
                 row["status"]="selected"
         report["rows"].append(row)
     return product,report
+
+
+def effective_decisions(decisions, effective_product):
+    """Distinguish historical selections from the final audited design."""
+    design=effective_product.get("design") or {}
+    keys={(r["template_id"],r["target_id"],r["option_id"])
+          for r in design.get("template_selections",[])}
+    out=deepcopy(decisions)
+    for report in out:
+        if report.get("kind")!="urc_templates":
+            continue
+        for row in report.get("rows",[]):
+            if row.get("status")=="selected":
+                key=(row["template_id"],row["target_id"],row["choice"])
+                row["effective_status"]="retained" if key in keys else "superseded"
+    return out
