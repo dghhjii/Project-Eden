@@ -1,4 +1,4 @@
-name: URC regression repair offline
+name: URC regression repair offline — canonical prompt projection
 on:
   push:
     branches: [f10/wcr-700-repair-20261211]
@@ -33,3 +33,7 @@ jobs:
           cache-dependency-path: apps/api/requirements.txt
       - run: python -m pip install -r requirements.txt
       - run: python -m pytest -q -ra ${{ matrix.tests }}
+        env:
+          LLM_API_KEY: ""
+          JEV_API_KEY: ""
+          JEV_ENABLED: "false"
