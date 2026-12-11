@@ -64,29 +64,31 @@ def recovery_candidates(mechanics):
 def capability_coverage(requested,world):
     """Read actual detached definitions, not narrative claims or genre names."""
     from app.services import ame_market as ame, urs_rights as urs, oae2_lifecycle as lifecycle
-    from app.services.oae_organization import CONFIG as OAE
     from app.services.world_profile import resolve_world_profile
     mechanics=world.world_bible.mechanics
-    entities=world.world_bible.entities
-    def object_or_empty(value):
-        return value if isinstance(value,dict) else {}
-    organizations=object_or_empty(object_or_empty(mechanics.get(OAE)).get("organizations"))
-    roots=object_or_empty(object_or_empty(mechanics.get(lifecycle.CONFIG)).get("roots"))
-    market_specs=[]
-    for entity in entities:
-        if entity.ref.kind==ame.KIND and ame.CONFIG in entity.components:
-            try:
-                market_specs.append(ame.Market.model_validate(entity.components[ame.CONFIG].data))
-            except (ValueError,TypeError):
-                pass
+    # Require the actual configuration validators, including cross-entity
+    # bindings, reviewed provenance and representative authority. A JSON
+    # shape that parses is not enough to report a supported capability.
+    try:
+        roots=lifecycle.configured(world)
+    except (ValueError,TypeError,KeyError,StopIteration,AttributeError):
+        roots={}
+    try:
+        markets=ame.configurations(world)
+        market_specs=[entry[1] for entry in markets.values()]
+    except (ValueError,TypeError,KeyError,StopIteration,AttributeError):
+        market_specs=[]
+    try:
+        rights=urs.configurations(world)
+    except (ValueError,TypeError,KeyError,StopIteration,AttributeError):
+        rights={}
     package=resolve_world_profile(world.world_bible).rule_package
     native_rules=list(package.actions.values()) if package else []
     _, missing_recovery=recovery_candidates(mechanics)
     checks={
-        "organization": bool(organizations) and bool(roots),
+        "organization":bool(roots),
         "market":bool(market_specs),
-        "rights":any(e.ref.kind==urs.KIND and urs.CONFIG in e.components for e in entities)
-            or any(isinstance(r,dict) and r.get("formation_rights") for r in roots.values()),
+        "rights":bool(rights) or any(r.formation_rights for r in roots.values()),
         "technology":any(m.society and (m.society.projects or m.society.knowledge) for m in market_specs),
         "finance":any(m.credit is not None or m.cash_flows for m in market_specs),
         "long_projects":any(getattr(r,"objective_work",None) is not None for r in native_rules)
@@ -111,24 +113,23 @@ def native_examples():
         "formation":{"mechanics_key":life.CONFIG,"data":{"roots":{"org_a":{
             "kinds":["organization"],"autonomous":False,"interval_minutes":1440,
             "max_children":4,"transferable_attributes":["money"],
-            "formation_rights":{"kind":"organization","rights":["ownership","revenue","vote"],
+            "formation_rights":{"kind":"organization","rights":["ownership","revenue"],
                 "mode":"share","initial_units":100,"representative_office":"manager",
                 "resource_attribute":"money","initial_amount":5,"reserve":10,
-                "resource_action":"internal_reform","offices":{"leader":{"title":"负责人","rank":60,
-                    "actions":["internal_reform","trade"]}}}}}}},
-        "market":{"ref":{"kind":ame.KIND,"id":"market_a"},"name":"市场",
+                "resource_action":"internal_reform"}}}}},
+        "market":{"ref":{"kind":ame.KIND,"id":"market_a"},"name":"市场","provenance":{"source_kind":"creative_addition","note":"待审核市场配置示例"},
             "components":{ame.CONFIG:{"type_id":ame.CONFIG,"schema_version":1,
                 "data":{"resource":"goods","cash_attribute":"money","period_minutes":1440,
                     "initial_cash":100,"initial_stock":20,"stock_capacity":100,"cash_capacity":1000,
                     "demand":6,"base_price":2,"min_price":1,"max_price":4,
                     "traders":[{"faction":"org_a","actor":"person_a","side":"sell","quantity":3,"limit_price":1}]}}}},
-        "rights":{"ref":{"kind":urs.KIND,"id":"rights_a"},"name":"权益",
+        "rights":{"ref":{"kind":urs.KIND,"id":"rights_a"},"name":"权益","provenance":{"source_kind":"creative_addition","note":"待审核权益配置示例"},
             "components":{urs.CONFIG:{"type_id":urs.CONFIG,"schema_version":1,
                 "data":{"target":{"kind":"faction","id":"org_a"},"mode":"share",
                     "rights":["ownership","revenue","vote"],"issued_units":100,
                     "holders":[{"holder":{"kind":"character","id":"person_a"},"units":100}],
                     "transfer_rule":"consent"}}}},
-        "technology":{"society":{"region_id":"region_a","carrying_capacity":200,
+        "technology":{"background":{"production":30},"society":{"region_id":"region_a","carrying_capacity":200,
             "household_need_bp":1000,"cohorts":[{"id":"population","initial":100}],
             "knowledge":{"material_per_period":4,"materials_required":8,"yield_bonus_bp":5000}}},
         "finance":{"credit":{"faction":"org_a","actor":"person_a","principal":10,
