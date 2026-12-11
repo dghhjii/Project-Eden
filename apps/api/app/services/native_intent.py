@@ -203,6 +203,11 @@ def resolve_reviewed_ordinary_intent(world,state,action):
     if len(matches)!=1:
         return None
     key,rule=matches[0]
+    # Plain desire-prefixed ordinary actions retain the original F4 route.
+    # Only exact reviewed Work-v1 labels need the special canonical bridge;
+    # explicit execution commands retain the existing local alias admission.
+    if text.startswith("我想") and not text.startswith("我想要执行") and rule.objective_work is None:
+        return None
     if (text==_norm(rule.label) and action.strip()==rule.label
             or rule.requires_target or rule.same_location
             or rule.objective_contest is not None or rule.objective_allocation_gate is not None
