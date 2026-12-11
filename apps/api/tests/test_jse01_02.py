@@ -574,6 +574,20 @@ def test_jse_explicit_composition_uses_real_ure_capabilities_and_requires_confir
     binding=resolve_recipe_offer(world,state,selection,scope=("ephemeral",))
     assert binding is not None
     assert resolve_recipe_offer(world,state,selection,scope=("ephemeral",)) is None
+    # Run the actual F3 composition consumer with a server-recomputed route.
+    route=router.ActionRoute(mode="local",reason="deterministic_rule",action_id=binding.rule_id,
+        action_label=binding.rule.label,confidence=1.0,model="local-rule-engine",
+        dynamic_recipe=binding)
+    async def forbidden(*a,**kw):
+        pytest.fail("explicit confirmed composition must not call a model")
+    result=asyncio.run(coordinate_turn(req.model_copy(update={"player_action":binding.rule.label}),
+        direct_story=forbidden,run_social=forbidden,structured_route=route,
+        replay_scope=("ephemeral","ephemeral")))
+    assert result.final_route=="local"
+    assert result.world_state.turn_index==state.turn_index+1
+    assert result.world_state.entity_attributes["character:hero"]["skill"]==5
+    assert result.world_state.entity_attributes["character:hero"]["energy"]==55
+    assert result.composition_audits
     assert state.model_dump(mode="json")==before
     for text in ("组合方案：先「技能演化」，再「未知规则」","组合方案：先「技能演化」，再「精力演化」三次",
                  "组合方案：先「技能演化」"):
@@ -600,3 +614,34 @@ def test_jse_explicit_composition_on_unsupported_world_is_readonly_http(reviewed
     assert data["world_state"]["turn_index"]==request.world_state.turn_index
     assert data["recipe_proposal"] is None and data["recipe_usage"]["pending_calls"]==0
     assert data["literary_text"] is None
+
+
+@pytest.mark.parametrize("intent,expected",[("execute","local"),("nonexecution","deepseek"),(None,"deepseek")])
+def test_jse_legacy_prefixed_exact_intent_uses_same_strict_gate(reviewed,monkeypatch,intent,expected):
+    monkeypatch.setenv("EDEN_JSE_ENABLED","true")
+    req=reviewed.model_copy(update={"player_action":"我想休整"})
+    port=IntentPort(label="休整",intent=intent)
+    chosen=select(req,port,monkeypatch)
+    assert chosen.mode==expected
+    assert len(port.calls)==1
+    _,questions=port.calls[0]
+    assert set(questions)=={"route","intent"}
+    assert "deepseek" not in questions["route"]["criteria"]
+    assert chosen.action_id==("rest" if expected=="local" else "")
+
+
+def test_jse_legacy_prefix_rejects_coerced_confidence_and_changed_snapshot(reviewed,monkeypatch):
+    monkeypatch.setenv("EDEN_JSE_ENABLED","true")
+    req=reviewed.model_copy(update={"player_action":"我想休整"})
+    class Bad(IntentPort):
+        async def evaluate(self,state,questions):
+            result=await super().evaluate(state,questions)
+            result.answers["route"]["confidence"]="0.99"
+            return result
+    assert select(req,Bad(label="休整"),monkeypatch).mode!="local"
+    class Changed(IntentPort):
+        async def evaluate(self,state,questions):
+            result=await super().evaluate(state,questions)
+            req.world_state.entity_attributes["character:hero"]["energy"]=100
+            return result
+    assert select(req,Changed(label="休整"),monkeypatch).mode!="local"
