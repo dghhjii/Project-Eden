@@ -5,6 +5,10 @@ on:
       segment:
         required: true
         type: number
+      fresh_retest:
+        required: false
+        type: boolean
+        default: false
       previous_artifact:
         required: false
         type: string
@@ -33,7 +37,7 @@ jobs:
           cache-dependency-path: apps/api/requirements.txt
       - run: pip install -r apps/api/requirements.txt
       - name: Retrieve the exact previously generated world
-        if: inputs.segment == 1
+        if: inputs.segment == 1 && !inputs.fresh_retest
         uses: actions/download-artifact@v4
         with:
           name: wcs-1992-repro
@@ -55,6 +59,7 @@ jobs:
         env:
           LLM_API_KEY: ${{ secrets.EDEN_TEST_API_KEY }}
           EDEN_SEGMENT: ${{ inputs.segment }}
+          EDEN_WCR_RETEST: ${{ inputs.fresh_retest && '1' || '0' }}
           EDEN_F10_OUT: ${{ github.workspace }}/evidence
           EDEN_WCS_SOURCE: ${{ github.workspace }}/source/wcs-1992-repro.json
           EDEN_RESUME: ${{ github.workspace }}/resume/checkpoint.zip
@@ -64,6 +69,7 @@ jobs:
         if: always()
         env:
           SEGMENT: ${{ inputs.segment }}
+          TARGET: ${{ inputs.fresh_retest && '150' || '1000' }}
         run: |
           python - <<'PY'
           import json,os
@@ -71,18 +77,19 @@ jobs:
           p=Path("evidence/report.json")
           data=json.loads(p.read_text()) if p.exists() else {}
           status=data.get("status","not_started")
-          complete=data.get("committed",0)==1000 and status=="completed"
+          target=int(os.environ["TARGET"])
+          complete=data.get("committed",0)==target and status=="completed"
           with open(os.environ["GITHUB_OUTPUT"],"a") as f:
               f.write("complete="+str(complete).lower()+"\n")
           with open(os.environ["GITHUB_STEP_SUMMARY"],"a") as f:
-              f.write(f"## Segment {os.environ['SEGMENT']}\nAccepted: {data.get('committed',0)}/1000; status: {status}.\n")
+              f.write(f"## Segment {os.environ['SEGMENT']}\nAccepted: {data.get('committed',0)}/{target}; status: {status}.\n")
               f.write(f"Estimated cumulative new provider cost: {data.get('estimated_new_provider_usd','unknown')} USD (not invoice).\n")
           PY
       - name: Preserve cumulative narrative, errors, calls and verified checkpoint
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: story-1000-segment-${{ inputs.segment }}
+          name: ${{ inputs.fresh_retest && 'wcr-150-segment' || 'story-1000-segment' }}-${{ inputs.segment }}
           path: evidence/
           retention-days: 30
           if-no-files-found: warn
