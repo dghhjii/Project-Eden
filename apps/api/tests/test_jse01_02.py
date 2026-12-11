@@ -137,3 +137,54 @@ def test_urc_dimension_projection_distinguishes_identical_values(fake,monkeypatc
     assert "没有完全匹配" in market["criteria"]["unspecified"]
     assert any(row["status"]=="selected" and row["template_id"]=="market.cadence"
                for row in task["urc_decisions"][1]["rows"])
+
+
+def test_blocked_action_cannot_be_replaced_by_available_action(reviewed,monkeypatch):
+    monkeypatch.setenv("EDEN_JSE_ENABLED","true")
+    reviewed.world_state.entity_attributes["character:hero"]["energy"]=0
+    assert {x.selection.action_id for x in semantic_intent_options(reviewed)}=={"rest"}
+
+    class Substitution:
+        configured=True
+        model="synthetic-jev"
+        async def evaluate(self,state,questions):
+            assert set(questions)=={"route","intent","requested_action"}
+            rest=next(k for k,v in questions["route"]["criteria"].items() if "休整" in v)
+            practice=next(k for k,v in questions["requested_action"]["criteria"].items() if "研习技艺" in v)
+            return JevResult({
+                "route":{"type":"choice","choice":rest,"confidence":.99},
+                "intent":{"type":"choice","choice":"execute","confidence":.99},
+                "requested_action":{"type":"choice","choice":practice,"confidence":.99}
+            },self.model,{"input_tokens":100,"output_tokens":20})
+    selected=select(reviewed,Substitution(),monkeypatch)
+    assert selected.mode!="local" and not selected.action_id
+
+
+def test_urc_missing_exact_value_refuses_high_confidence_substitute(monkeypatch):
+    from app.services import urc_selection as urc
+    from test_wcs_r12 import design
+    from app.services.urc_catalogue import choice_records
+    monkeypatch.setenv("EDEN_JSE_ENABLED","true")
+    d=design()
+    d["markets"][0].pop("period_minutes",None)
+    records=choice_records(d)
+    target=next(x for x in records if x["template_id"]=="market.cadence")
+    # Simulate a valid but incomplete currently offered subset.
+    reduced={**target,"options":{k:v for k,v in target["options"].items() if k!="hour"}}
+    monkeypatch.setattr(urc,"choice_records",lambda *a,**kw:[reduced])
+    task=SimpleNamespace(request=SimpleNamespace(prompt="市场每小时结算"),
+        products={"1":{"intent":"市场","genre":"现代","constraints":[],"protagonist":"玩家"},
+                  "4":{"design":d,"factions":[]}})
+    batch,mapping=urc.template_batch(task)
+    assert "hour" not in batch.questions["q1"]["criteria"]
+    assert "hour" in batch.questions["intent_q1"]["criteria"]
+    wrong=next(k for k in reduced["options"])
+    result,report=urc.admit(task,"urc_templates",batch,mapping,{
+        "q1":{"type":"choice","choice":wrong,"confidence":.99},
+        "intent_q1":{"type":"choice","choice":"hour","confidence":.99}})
+    assert result==task.products["4"]
+    assert len(report["rows"])==1 and report["rows"][0]["status"]=="abstained"
+    # No companion answer must also fail closed.
+    result,report=urc.admit(task,"urc_templates",batch,mapping,{
+        "q1":{"type":"choice","choice":wrong,"confidence":.99}})
+    assert result==task.products["4"] and report["rows"][0]["status"]=="abstained"
