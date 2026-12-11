@@ -250,9 +250,12 @@ def test_known_rights_alias_preserves_exact_terms_and_independent_consent(offlin
     rows,_=visible_intent_menu(w,s)
     alias=next(r["alias"] for r in rows if r["command"]==command)
     assert resolve_native_intent(w,s,alias)==command
+    trade=next(r["aliases"][0] for r in rows if r["command"]==command)
+    assert resolve_native_intent(w,s,trade)==command
+    assert resolve_native_intent(w,s,trade.replace("收取3","收取300")) is None
     assert resolve_native_intent(w,s,alias.replace("金额3","金额300")) is None
     assert resolve_native_intent(w,s,"我想买股权") is None
-    r=offline.post("/api/sessions/"+sid+"/turns",json={"player_action":alias,"request_id":"native-rights-intent"})
+    r=offline.post("/api/sessions/"+sid+"/turns",json={"player_action":trade,"request_id":"native-rights-intent"})
     assert r.status_code==200,r.text
     after=get_session(sid)["world_state"]
     assert direct_fraction(w,s,hero,guild,"ownership")==direct_fraction(w,after,hero,guild,"ownership")
@@ -349,3 +352,86 @@ def test_saved_story_retry_commits_two_distinct_usage_rows(offline,monkeypatch):
     duplicate=offline.post(endpoint,json=body)
     assert duplicate.status_code==409 and duplicate.json()['detail']['code']=='request_already_committed'
     assert len(calls)==2 and get_session(sid)["runtime_metadata"]==meta
+
+
+def test_reviewed_money_rule_explicit_natural_language_executes_once(offline,monkeypatch):
+    from app.repositories.sessions import create_session,get_session
+    from app.services.native_intent import resolve_reviewed_ordinary_intent
+    from app import main as api
+    w,_=case(autonomous=False)
+    w.world_bible.mechanics=stamina_mechanics()
+    w.world_bible.entities=[]
+    w.world_bible.mechanics["actions"]["sell_goods"]={"label":"出售一批货物","minutes":15,
+        "conditions":[{"attribute":"energy","op":"gte","value":5}],
+        "costs":[{"attribute":"energy","op":"add","value":-5}],
+        "success_effects":[{"attribute":"capital","op":"add","value":5}]}
+    sid=create_session(w,OPENING)["session_id"]
+    before=get_session(sid)
+    state=before["world_state"]
+    action="我要执行出售一批货物。"
+    assert resolve_reviewed_ordinary_intent(w,state,action)=="出售一批货物"
+    for bad in ("不"+action,action+"然后买入","我要执行出售一批货物100元","我要执行出售一批货物？"):
+        assert resolve_reviewed_ordinary_intent(w,state,bad) is None
+    async def unexpected(*args,**kwargs):
+        raise AssertionError("explicit local rule must not call story")
+    monkeypatch.setattr(api,"direct_story_turn",unexpected)
+    endpoint="/api/sessions/"+sid+"/turns"
+    body={"player_action":action,"request_id":"wcr-local-money-alias","director_preference":"no_intervention"}
+    r=offline.post(endpoint,json=body)
+    assert r.status_code==200,r.text
+    after=get_session(sid)
+    assert after["history"][-1]==action
+    assert after["world_state"].entity_attributes["character:hero"]["capital"]==5005
+    assert after["world_state"].entity_attributes["character:hero"]["energy"]==55
+    assert any(e.event_type=="rule_action" and e.turn_index==after["turn_count"] for e in after["world_state"].events)
+    assert offline.post(endpoint,json=body).status_code==409
+    assert get_session(sid)["world_state"]==after["world_state"]
+
+
+def test_provider_event_wrapper_repair_preserves_exact_causal_effects():
+    from app.schemas import StateDelta
+    from app.services.director_event_binding import normalize_director_event_ids
+    w,s=case(autonomous=False)
+    turn=s.turn_index+1
+    raw=f"turn-{turn}-ev-1"
+    delta=StateDelta(time_advance_minutes=0,events=[
+        {"id":raw,"summary":"共同检查文件","location_id":"port","participant_character_ids":["hero","mira"]},
+        {"id":"ev-2","summary":"再次确认检查内容","location_id":"port",
+         "participant_character_ids":["hero","mira"],"caused_by_event_ids":[raw]}],
+        npc_memories=[{"character_id":"hero","content":"我共同检查了文件","source_event_id":raw}])
+    frozen=delta.model_dump_json()
+    repaired=normalize_director_event_ids(delta,s)
+    assert repaired.events[0].id=="ev-1"
+    assert repaired.events[1].caused_by_event_ids==["ev-1"]
+    assert repaired.npc_memories[0].source_event_id=="ev-1"
+    assert delta.model_dump_json()==frozen
+    result=F3.apply_with_outcome(w,s,repaired,turn)
+    assert result.status=="accepted",result.warnings
+    first=next(e for e in result.state.events if e.summary=="共同检查文件")
+    second=next(e for e in result.state.events if e.summary=="再次确认检查内容")
+    assert first.id==raw and second.caused_by_event_ids==[raw]
+    assert any(m.source_event_id==raw and m.content=="我共同检查了文件" for m in result.state.npc_memories)
+    # Collision, old-turn alias, native namespaces and unknown sources remain
+    # untouched. No automatic guess or weakening of F3 evidence fences.
+    duplicate=delta.model_copy(deep=True)
+    duplicate.events[1].id="ev-1"
+    assert normalize_director_event_ids(duplicate,s)==duplicate
+    for key in (f"turn-{turn-1}-ev-1",f"turn-{turn}-native-report-x",f"turn-{turn}-rule-fake"):
+        other=StateDelta(events=[{"id":key,"summary":"测试"}])
+        assert normalize_director_event_ids(other,s)==other
+
+
+def test_foundation_language_requires_exact_named_known_partners():
+    from app.services.native_intent import resolve_native_intent
+    from test_oae2_lifecycle import player,total
+    from app.services.oae2_lifecycle import records
+    w,s=case(autonomous=False)
+    name=next(f.name for f in w.world_bible.factions if f.id=="guild")
+    partner=next(c.name for c in w.world_bible.characters if c.id=="mira")
+    phrase=f'我要在{name}成立公司“新组织”，共同创办人“{partner}”'
+    command=resolve_native_intent(w,s,phrase)
+    assert command=="组织演化 创建 guild organization 新组织 mira"
+    assert resolve_native_intent(w,s,phrase.replace(partner,"未知人物")) is None
+    after=player(w,s,command)
+    assert set(records(after)[-1].members)=={"hero","mira"}
+    assert total(after)==total(s)
