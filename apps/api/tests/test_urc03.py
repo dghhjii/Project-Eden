@@ -82,9 +82,9 @@ def test_reviewed_work_paraphrase_reaches_real_f3_without_model_authored_delta(r
         return await router.route_player_action(req,jev_client=port)
     result=asyncio.run(coordinate_turn(request,direct_story=forbidden_story,run_social=social,
         ephemeral_semantic_route=semantic))
-    assert result.final_route=="local",result.warnings
-    assert result.state.entity_attributes["character:hero"]["skill"]==5
-    assert result.state.entity_attributes["character:hero"]["energy"]==45
+    assert result.final_route=="local",result.state_warnings
+    assert result.world_state.entity_attributes["character:hero"]["skill"]==5
+    assert result.world_state.entity_attributes["character:hero"]["energy"]==45
     assert port.calls==2
     assert request.player_action=="我想钻研本领"
     assert request.world_state.model_dump(mode="json")==original
