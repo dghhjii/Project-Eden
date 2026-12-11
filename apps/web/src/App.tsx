@@ -77,7 +77,7 @@ export default function App() {
   const [structuredRetry, setStructuredRetry] = useState<StructuredActionOption | null>(null);
   const [recipePanel, setRecipePanel] = useState<{
     world: WorldDefinition; state: WorldState; sessionId: string | null;
-    metadata: RecipeTurnMetadata; notice: string;
+    metadata: RecipeTurnMetadata; notice: string; institutionConfirmation?: string;
   } | null>(null);
   const currentRecipe = recipePanel && recipePanel.world === world &&
     recipePanel.state === worldState && recipePanel.sessionId === sessionId ? recipePanel : null;
@@ -433,6 +433,8 @@ export default function App() {
             recipePendingCalls: metadata.recipePendingCalls ?? 0,
           },
           notice: metadata.recipePreview ? nextTurn.narration + " " + nextTurn.dialogue : "",
+          institutionConfirmation: metadata.recipePreview && !metadata.recipeOffer
+            ? nextTurn.choices.find(c=>c.id.startsWith("urc-institution-") && /^制度确认 [a-f0-9]{64}$/.test(c.label))?.label : undefined,
         });
       } else setRecipePanel(null);
       if (metadata.recipePreview) {
@@ -1703,7 +1705,7 @@ interface GameViewProps {
   cohortPromotions: StructuredActionOption[];
   optionNotice: string;
   structuredRetry: StructuredActionOption | null;
-  recipePanel: { metadata: RecipeTurnMetadata; notice: string } | null;
+  recipePanel: { metadata: RecipeTurnMetadata; notice: string; institutionConfirmation?: string } | null;
   onDiscardRecipe: () => void;
   onRefreshOptions: () => void;
   cataloguePage:{page:number;query:string}|null;nextCataloguePage:number|null;onCatalogue:(value:{page:number;query:string}|null)=>void;
@@ -1906,7 +1908,7 @@ function GameView(props: GameViewProps) {
                 : props.options.map(option => <button type="button" className="choice-button" key={option.selection.option_id} disabled={props.busy} onClick={() => void props.onStructuredAction(option)}><span>{option.label}{optionTarget(option)}</span><small>{optionDuration(option)}</small></button>)}
             </div>
             {props.recipePanel && !props.structuredRetry && <div className="choice-list" aria-label="组合提议">
-              <div className="choice-heading"><span>组合提议 · 尚未执行</span></div>
+              <div className="choice-heading"><span>{props.recipePanel.institutionConfirmation?"制度行动建议":"组合提议"} · 尚未执行</span></div>
               {props.recipePanel.notice && <p role="status">{props.recipePanel.notice}</p>}
               {props.recipePanel.metadata.recipePreview && <small>预览未推进剧情回合；规划用量（模型调用）：{props.recipePanel.metadata.recipePendingCalls}</small>}
               {props.recipePanel.metadata.recipeOffer && <>
@@ -1920,6 +1922,7 @@ function GameView(props: GameViewProps) {
                   <span>确认组合提议</span><small>{optionDuration(props.recipePanel.metadata.recipeOffer.option)}</small>
                 </button>
               </>}
+              {props.recipePanel.institutionConfirmation && <button type="button" className="choice-button" disabled={props.busy} onClick={()=>void props.onAction(props.recipePanel!.institutionConfirmation!)}><span>确认制度行动</span><small>重新核验当前权限及条款</small></button>}
               <button type="button" className="button-quiet" disabled={props.busy} onClick={props.onDiscardRecipe}>关闭提议（不执行）</button>
             </div>}
             {(props.cohortPromotions.length > 0 || promotionRetry) && <div className="choice-list" aria-label="群体晋升">
