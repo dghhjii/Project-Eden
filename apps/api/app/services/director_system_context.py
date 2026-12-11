@@ -73,13 +73,16 @@ def player_known_institution_actions(world,state):
         entry={"command":command,"label":item["label"][:140],"group":group}
         if command in terms:
             term=terms[command]
-            from app.services.native_intent import rights_alias
+            from app.services.native_intent import rights_alias,rights_trade_aliases
             alias=rights_alias(term)
             if alias and len(alias)<=175:
                 entry["natural_language"]=alias
+            alternatives=[a for a in rights_trade_aliases(term) if len(a)<=175]
+            if alternatives:
+                entry["transfer_intents"]=alternatives
             entry["rights_term"]={k:(v[:120] if isinstance(v,str) else v)
                 for k in ("name","operation","source","recipient","target","principal","units","cash",
-                          "required_count","withdraw") if (v:=term.get(k)) is not None}
+                          "required_count","withdraw","cash_unit") if (v:=term.get(k)) is not None}
         rows.append(entry)
         counts[group]=counts.get(group,0)+1
         if len(rows)>=24:
