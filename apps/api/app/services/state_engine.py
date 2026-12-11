@@ -88,6 +88,8 @@ def create_initial_world_state(
     package = _validated_rule_package(world)
     if package is not None:
         _ensure_entity_attributes(state, world, package)
+    from app.services.wcr_construction import apply_initial_accounts
+    apply_initial_accounts(world,state)
 
     from app.services.ame_market import initialize as initialize_markets
     initialize_markets(world,state)
