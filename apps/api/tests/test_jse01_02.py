@@ -347,3 +347,99 @@ def test_jse_chinese_wait_uses_native_clock(reviewed,monkeypatch):
     assert resolve_explicit_wait(world,state,"等待两小时半").endswith("等待 150")
     assert resolve_explicit_wait(world,state,"等待一百二十分钟") is None
     assert resolve_explicit_wait(world,state,"我不想等待半小时") is None
+
+
+def test_jse_named_move_uses_native_clock_and_refuses_unknown_target(reviewed,monkeypatch):
+    from app.services.jse_native_binding import resolve
+    monkeypatch.setenv("EDEN_JSE_ENABLED","true")
+    world,state=reviewed.world,reviewed.world_state
+    assert state.current_location_id=="hall"
+    assert resolve(world,state,"我准备前往青山")==f"界面行动 {state.turn_index} 移动 mount"
+    assert resolve(world,state,"我准备前往天下") is None  # not directly adjacent
+    assert resolve(world,state,"我准备前往不存在的地方") is None
+    assert resolve(world,state,"我不想前往青山") is None
+    assert not semantic_intent_options(reviewed.model_copy(update={"player_action":"我准备前往不存在的地方"}))
+    async def forbidden(*a,**kw):
+        pytest.fail("explicit visible movement must not call story provider")
+    async def social(world,before,after,turn_index,**kw):
+        return after,[]
+    result=asyncio.run(coordinate_turn(reviewed.model_copy(update={"player_action":"我准备前往青山"}),
+        direct_story=forbidden,run_social=social))
+    assert result.final_route=="local"
+    assert result.world_state.current_location_id=="mount"
+    assert state.current_location_id=="hall"
+
+
+def test_jse_quoted_organization_name_reaches_existing_saved_consumer(institution,monkeypatch):
+    from app.repositories.sessions import get_session
+    from app.services.jse_native_binding import resolve
+    import app.main as main
+    monkeypatch.setenv("EDEN_JSE_ENABLED","true")
+    client,sid=institution
+    before=get_session(sid)
+    action="我准备在「青山宗」召开会议"
+    assert resolve(before["world"],before["world_state"],action)=="组织 sect 会议"
+    assert resolve(before["world"],before["world_state"],action.replace("青山宗","未知宗门")) is None
+    async def forbidden(*a,**kw):
+        pytest.fail("native meeting must not call provider")
+    monkeypatch.setattr(main,"route_player_action",forbidden)
+    monkeypatch.setattr(main,"direct_story_turn",forbidden)
+    monkeypatch.setattr(main,"run_jev_social_simulation",forbidden)
+    response=client.post("/api/sessions/"+sid+"/turns",
+        json={"player_action":action,"request_id":"jse-bound-meeting"})
+    assert response.status_code==200,response.text
+    after=get_session(sid)
+    assert after["turn_count"]==before["turn_count"]+1
+    assert any(e.id.startswith("oae-player-") and "会议" in e.summary for e in after["world_state"].events)
+    assert after["history"][-1]==action
+
+
+def test_jse_exact_rights_binding_never_invents_terms(reviewed,monkeypatch):
+    from app.services import jse_native_binding as binding
+    monkeypatch.setenv("EDEN_JSE_ENABLED","true")
+    world,state=reviewed.world,reviewed.world_state
+    command="权益 pool trade character:hero"
+    term={"command":command,"pool":"pool","name":"港口权益","operation":"转让",
+        "principal":"林远","target":"港口","source":"周长老","recipient":"林远",
+        "units":3,"cash":50,"cash_unit":"元"}
+    base={"institution_targets":{"organizations":[],"people":[],"pools":[{"id":"pool","name":"港口权益"}]}}
+    panel={"actions":[{"command":command}],"terms":[term]}
+    monkeypatch.setattr(binding,"_panel",lambda *a,**kw:base)
+    monkeypatch.setattr(binding,"_institution_panel",lambda *a,**kw:panel)
+    action="以「林远」身份从「周长老」购买「港口权益」的三份权益，标的「港口」，支付五十元"
+    assert binding.resolve(world,state,action)==command
+    assert binding.resolve(world,state,action.replace("三份","3份").replace("五十元","50元"))==command
+    for bad in (action.replace("三份","四份"),action.replace("五十元","五十一元"),
+                action.replace("元","美元"),action.replace("港口」","码头」"),
+                action.replace("周长老","别人"),action.replace("支付","收取"),
+                action.replace("五十元","约五十元"),action+"然后休息"):
+        assert binding.resolve(world,state,bad) is None,bad
+    panel["terms"].append({**term,"command":"权益 pool other character:hero"})
+    panel["actions"].append({"command":"权益 pool other character:hero"})
+    assert binding.resolve(world,state,action) is None
+    panel["terms"].pop()
+    panel["actions"].pop()
+    base["institution_targets"]["pools"].append({"id":"duplicate","name":"港口权益"})
+    assert binding.resolve(world,state,action) is None
+    monkeypatch.delenv("EDEN_JSE_ENABLED",raising=False)
+    assert binding.resolve(world,state,action) is None
+
+
+def test_jse_bound_invitation_uses_exact_visible_person_and_native_option(reviewed,monkeypatch):
+    from app.services import jse_native_binding as binding
+    monkeypatch.setenv("EDEN_JSE_ENABLED","true")
+    world,state=reviewed.world,reviewed.world_state
+    base={"institution_targets":{"organizations":[{"id":"sect","name":"青山宗"}],
+        "people":[{"id":"mentor","name":"周长老"}],"pools":[]}}
+    calls=[]
+    def panel(w,s,focus,person=""):
+        calls.append((focus,person))
+        return {"actions":[{"command":"组织关系 邀请 sect mentor"}]}
+    monkeypatch.setattr(binding,"_panel",lambda *a,**kw:base)
+    monkeypatch.setattr(binding,"_institution_panel",panel)
+    action="我想邀请「周长老」加入「青山宗」"
+    assert binding.resolve(world,state,action)=="组织关系 邀请 sect mentor"
+    assert calls==[("organization:sect","mentor")]
+    base["institution_targets"]["people"].append({"id":"other","name":"周长老"})
+    assert binding.resolve(world,state,action) is None
+    assert calls==[("organization:sect","mentor")]
