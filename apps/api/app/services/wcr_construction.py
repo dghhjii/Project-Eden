@@ -82,6 +82,11 @@ def capability_coverage(requested,world):
         rights=urs.configurations(world)
     except (ValueError,TypeError,KeyError,StopIteration,AttributeError):
         rights={}
+    from app.services.oae_organization import policies
+    try:
+        organizations=policies(world)
+    except (ValueError,TypeError,KeyError,StopIteration,AttributeError):
+        organizations={}
     package=resolve_world_profile(world.world_bible).rule_package
     native_rules=list(package.actions.values()) if package else []
     _, missing_recovery=recovery_candidates(mechanics)
@@ -92,7 +97,8 @@ def capability_coverage(requested,world):
         "technology":any(m.society and (m.society.projects or m.society.knowledge) for m in market_specs),
         "finance":any(m.credit is not None or m.cash_flows for m in market_specs),
         "long_projects":any(getattr(r,"objective_work",None) is not None for r in native_rules)
-            or any(m.society and m.society.projects for m in market_specs),
+            or any(m.society and m.society.projects for m in market_specs)
+            or any(p.opportunities or p.order_opportunities for p in organizations.values()),
         "recovery":not missing_recovery,
     }
     return [{"capability":key,"status":"candidate_present" if checks[key] else "missing",
@@ -110,6 +116,12 @@ def native_examples():
         "organization":{"mechanics_key":OAE,"data":{"version":1,"organizations":{"org_a":{
             "offices":{"manager":{"title":"负责人","actions":["internal_reform","trade"]}},
             "assignments":{"person_a":"manager"}}}}},
+        "autonomous_work":{"merge_into":"existing organization policy; use existing faction resources, named member offices and location",
+            "opportunities":{"work_a":{"title":"满足短缺需求","action":"other",
+                "location_id":"region_a","minutes":60,"cooldown":120,
+                "inputs":{"raw_material":2},"outputs":{"product":5},"demand":{"product":60},
+                "values":{"raw_material":1,"product":3},"standard_weight":100,"failure_weight":0}},
+            "merit":{"nomination_minimum":10,"report_to_members":True}},
         "formation":{"mechanics_key":life.CONFIG,"data":{"roots":{"org_a":{
             "kinds":["organization"],"autonomous":False,"interval_minutes":1440,
             "max_children":4,"transferable_attributes":["money"],
