@@ -242,3 +242,46 @@ def confirmation_options(world,state,route,*,scope,contest_review=None):
     from app.services.jse_discovery import rebind_recommendation
     return list(rebind_recommendation(world,state,route.semantic_confirmation,
         scope=scope,contest_review=contest_review))
+
+
+# P2: lexical fences must distinguish words from individual characters.
+# These are bounded grammatical exceptions, not scenario-specific aliases.
+_NEUTRAL_BIE=("识别","辨别","鉴别","区别","分别","类别","性别","个别","特别","级别","差别","辨识")
+_CHECK_COMPLEMENT=re.compile(r"^(?:我想|我要|我准备|我打算|我希望|我决定|我选择)?(?:检验|检查|核验|测试|验证|核对|测定|检测|评估)[\u4e00-\u9fff]{1,20}是否[\u4e00-\u9fff]{1,12}$")
+_OBSERVATION=re.compile(r"^(?:我想|我要|我准备|我打算|我希望|我决定|我选择)?(?:查看|观察|了解|核查|查询|检验|检查|核验|测试|验证|核对|测定|检测|评估)")
+
+
+def lexical_text(text):
+    """Only neutral occurrences of the negation character 别 are masked."""
+    for word in _NEUTRAL_BIE:
+        text=text.replace(word,word.replace("别","辨"))
+    return text
+
+
+def embedded_check(text):
+    """A single check action can contain an indirect yes/no complement."""
+    return bool(_CHECK_COMPLEMENT.fullmatch(text.strip().rstrip("。！!")))
+
+
+def cautious_input(text):
+    """Broaden retrieval, not automatic permission, for newly admitted forms."""
+    text=text.strip().rstrip("。！!")
+    return bool(embedded_check(text) or _OBSERVATION.match(text)
+                or re.match(r"^(?:我想|我要|我准备|我打算|我希望|我决定|我选择)?先",text))
+
+
+def action_rank(text, record):
+    """Stable lexical evidence only; all candidates remain available.
+
+    Common characters get no credit on their own; typed effect labels
+    contribute less than the reviewed action name. No invented synonyms.
+    """
+    def grams(s):
+        s=re.sub(r"[^\w\u4e00-\u9fff]","",s.casefold())
+        return {s[i:i+2] for i in range(len(s)-1)}
+    q=grams(text)
+    label=record["label"]
+    score=4*len(q & grams(label))
+    for e in (*record.get("success_effects",[]),*record.get("costs",[])):
+        score+=len(q & grams(e["attribute"]["label"]))
+    return score
