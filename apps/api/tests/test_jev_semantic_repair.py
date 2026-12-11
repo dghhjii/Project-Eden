@@ -56,10 +56,38 @@ def test_bounded_route(mode, expected, monkeypatch):
 def test_repair_never_widens_protected_original_intent(text, monkeypatch):
     monkeypatch.setenv("EDEN_BUDGET_ENABLED", "false")
     world, state = fixture()
-    jev = MockJevClient([])
-    primary = MockDeepSeekClient([])
+    jev = MockJevClient([choice("deepseek", .99), choice("local_0", .99)])
+    primary = MockDeepSeekClient([_reply("玩家明确希望进行练习")])
     route = asyncio.run(route_with_semantic_repair(
         GameTurnRequest(world=world, world_state=state, player_action=text),
         jev_client=jev, completion_client=primary))
     assert route.mode == "deepseek" and not route.action_id
-    assert not jev.calls and not primary.calls
+    assert route.semantic_unresolved
+    assert len(jev.calls) == 2 and len(primary.calls) == 1
+    assert all(not any(k.startswith("local_") for k in c.questions["route"]["criteria"])
+               for c in jev.calls)
+
+
+def test_unsupported_does_not_call_deepseek(monkeypatch):
+    monkeypatch.setenv("EDEN_BUDGET_ENABLED", "false")
+    world, state = fixture()
+    jev = MockJevClient([choice("none", .99)])
+    primary = MockDeepSeekClient([])
+    route = asyncio.run(route_with_semantic_repair(
+        GameTurnRequest(world=world, world_state=state, player_action="练习还是休息"),
+        jev_client=jev, completion_client=primary))
+    assert route.semantic_unresolved and not route.action_id
+    assert len(jev.calls) == 1 and not primary.calls
+
+
+def test_narrative_only_is_explicit_jev_decision(monkeypatch):
+    monkeypatch.setenv("EDEN_BUDGET_ENABLED", "false")
+    world, state = fixture()
+    jev = MockJevClient([choice("narrative", .99)])
+    primary = MockDeepSeekClient([])
+    route = asyncio.run(route_with_semantic_repair(
+        GameTurnRequest(world=world, world_state=state, player_action="回顾一下已经发生的事情"),
+        jev_client=jev, completion_client=primary))
+    assert route.semantic_narrative_only and not route.semantic_unresolved
+    assert len(jev.calls) == 1 and not primary.calls
+

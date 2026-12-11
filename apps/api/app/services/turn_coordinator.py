@@ -44,7 +44,7 @@ from app.services.creative_pair_proposals import resolve_creative_pair
 from app.services.task_routing import RouteMode, classify_player_task
 from app.services.rule_engine import GradedActionRule, DirectedContestActionRule
 from app.services.structured_actions import semantic_intent_options
-from app.services.semantic_repair import runtime_semantic_options
+from app.services.semantic_repair import runtime_semantics_enabled
 from app.services.urc_institution import planning_request as institution_planning_request
 from app.services.routing_telemetry import record
 from app.services.usage_tracking import append_model_usage, append_runtime_usage
@@ -583,11 +583,10 @@ async def coordinate_turn(
     elif ephemeral_semantic_route is not None and (
             institution_planning_request(request)
             or _explicit_graded_intent(request) or semantic_intent_options(request)
-            or runtime_semantic_options(request)
+            or runtime_semantics_enabled()
             or _explicit_recipe_request(request.player_action)):
-        # Explicit opt-in graded actions and the admitted paraphrase pool only.
-        # The exact local rule route does not require a provider, even when
-        # execution is blocked. Legacy free text retains direct-story behavior.
+        # Configured runtime uses the same JEV-first policy as saved turns.
+        # With both providers disabled, preserve the offline demo route.
         route = await ephemeral_semantic_route(request, runtime_metadata=None)
         if (route.eligibility_reason == "dedicated_authority_required"
                 or (cohort_promotion_rule_id is not None
@@ -614,9 +613,32 @@ async def coordinate_turn(
         record("initial_route", "direct_story")
         record("selected_route", "deepseek")
 
-    if route is not None and route.semantic_unresolved:
-        # No StoryDirector execution or extra social/model pass after a failed
-        # semantic repair. Use the existing zero-time F3 acceptance path.
+    if route is not None and (route.semantic_unresolved or route.semantic_narrative_only):
+        # Neither an unresolved request nor a literary-only response grants
+        # DeepSeek authority to change state or run a social/director pass.
+        turn = None
+        proposed = StateDelta(time_advance_minutes=0)
+        model, cache = "local-fallback", CacheMetrics()
+        if route.semantic_narrative_only and not route.semantic_unresolved:
+            director_request = _story_director_request(request, cohort_promotion_rule_id)
+            if runtime is None:
+                turn, proposed, model, cache = await direct_story(director_request, narrative_only=True)
+            else:
+                turn, proposed, model, cache = await direct_story(
+                    director_request, runtime_metadata=runtime, narrative_only=True)
+            attempts = cache.attempts if isinstance(cache, StoryCompletionMetrics) else ()
+            if attempts or model not in {"local-fallback", "budget-fallback"}:
+                for attempt in attempts or (None,):
+                    usage = dict(turn_index=turn_index, provider="primary", task_type="story_turn",
+                        model=attempt.model if attempt is not None else model,
+                        usage=attempt.usage if attempt is not None else cache.model_dump(),
+                        estimated_cost_usd=attempt.estimated_cost_usd if attempt is not None else cache.estimated_cost_usd)
+                    if runtime is None:
+                        append_model_usage(current_state, **usage)
+                    else:
+                        append_runtime_usage(runtime, **usage)
+            if runtime is not None:
+                current_state = project_runtime_metadata_to_legacy_state(current_state, runtime)
         outcome = StateTransitionService.apply_with_outcome(
             request.world, current_state, StateDelta(time_advance_minutes=0),
             turn_index, player_action="", replay_scope=replay_scope,
@@ -626,18 +648,25 @@ async def coordinate_turn(
         state = outcome.state
         if runtime is not None:
             state = project_runtime_metadata_to_legacy_state(state, runtime)
-        turn = StoryTurn(chapter="行动尚未识别",
-                         narration="尚未找到与原意一致且可执行的规则，本次请求没有执行。",
-                         speaker_name=request.world.protagonist_name,
-                         speaker_role=request.world.protagonist_role,
-                         dialogue="请换一种说法或选择已有行动。", choices=[])
+        if turn is None:
+            turn = StoryTurn(chapter="行动尚未识别",
+                             narration="尚未找到与原意一致且可执行的规则，本次请求没有执行。",
+                             speaker_name=request.world.protagonist_name,
+                             speaker_role=request.world.protagonist_role,
+                             dialogue="请换一种说法或选择已有行动。", choices=[])
+        else:
+            context = AcceptedNarrativeContext(
+                world=request.world, current_state=current_state, proposed_delta=proposed,
+                accepted_state=state, accepted_proposal_event_ids=frozenset(), proposal_receipts=())
+            turn = reconcile_story_turn(turn, context).model_copy(update={"choices": []})
         turn = turn.model_copy(update={"story_result": StateTransitionService.project_story_result(request.world, state)})
         turn = normalize_scene_plan(request.world, state, turn)
+        final_route = "fallback" if model in {"local-fallback", "budget-fallback"} else "deepseek"
         record("primary_acceptance", "accepted", 0)
-        record("final_route", "fallback")
+        record("final_route", final_route)
         record("candidate", "ready")
-        return CandidateTurn(turn, state, list(outcome.warnings), "local-fallback",
-                             CacheMetrics(), runtime, route_decision=route, final_route="fallback")
+        return CandidateTurn(turn, state, list(outcome.warnings), model,
+                             cache, runtime, route_decision=route, final_route=final_route)
 
     institution_planning = route is not None and route.institution_planning_only
     planning_only = route is not None and (route.recipe_planning_only or institution_planning)

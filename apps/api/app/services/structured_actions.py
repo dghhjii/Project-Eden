@@ -448,7 +448,8 @@ def semantic_intent_options(request, *, extended=False):
     trusted button. The pool uses the same complete snapshot and detached F2
     eligibility as structured submission. Overflow is withheld, not truncated.
     """
-    if classify_player_task(request).category != "unknown":
+    category = classify_player_task(request).category
+    if category != "unknown" and not (extended and category == "narrative"):
         return ()
     text = request.player_action.strip().casefold()
     if extended:
@@ -456,9 +457,9 @@ def semantic_intent_options(request, *, extended=False):
         text = text.rstrip("。.!！").strip()
         prefixes = (*_SEMANTIC_PREFIXES, "我准备", "我打算", "帮我", "请帮我", "请", "去", "开始")
         prefix = next((p for p in prefixes if text.startswith(p)), None)
-        if prefix is None or len(text) > 180:
+        if len(text) > 180:
             return ()
-        phrase = text[len(prefix):].strip()
+        phrase = text[len(prefix):].strip() if prefix else text
         if not re.fullmatch(r"[\u4e00-\u9fff]{1,80}|[a-z]+(?: [a-z]+){0,23}", phrase):
             return ()
     else:

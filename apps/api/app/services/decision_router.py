@@ -66,6 +66,7 @@ class ActionRoute:
     institution_planning_only: bool = False
     semantic_extended: bool = False
     semantic_unresolved: bool = False
+    semantic_narrative_only: bool = False
     # Invocation-local billing evidence; never an executable or persisted rule.
     semantic_attempts: tuple[tuple[str, str, dict[str, Any] | None, float | None], ...] = ()
 
@@ -121,7 +122,8 @@ async def route_player_action(
         recipe_requested = False
     semantic_options = ()
     semantic_text = request.player_action
-    if eligibility.category == "unknown" and not institution_requested:
+    if (eligibility.category == "unknown" or
+            (extended_semantics and eligibility.category == "narrative")) and not institution_requested:
         # Lazy import avoids the existing structured action / ActionRoute cycle.
         from app.services.structured_actions import semantic_intent_options
         semantic_options = semantic_intent_options(request, extended=extended_semantics)
@@ -138,7 +140,7 @@ async def route_player_action(
                            action_label=candidate.label, confidence=1.0,
                            model="local-rule-engine", **metadata)
     elif eligibility.route == "deepseek" or candidate is None:
-        if not recipe_requested:
+        if not recipe_requested and not extended_semantics:
             return ActionRoute(mode="deepseek", reason="no_unambiguous_local_rule", **metadata)
         actions = []
     else:
@@ -181,7 +183,13 @@ async def route_player_action(
     criteria = {
         "deepseek": "需要解释复杂动机、处理人际关系、目标冲突、陌生行动或叙事推理，必须交给高能力叙事模型。",
     }
-    if semantic_options:
+    if extended_semantics and not institution_requested and not recipe_world:
+        criteria = {
+            "deepseek": "无法准确理解原意，或存在语义歧义，需要忠实澄清原文。",
+            "none": "原意明确但没有符合授权与能力范围的候选，或未明确授权即时执行；不猜测。",
+            "narrative": "玩家明确仅要求描述、回顾或文学表达，不要求任何世界事实、行动、时间或关系发生变化。",
+        }
+    elif semantic_options:
         criteria.update({
             "none": "没有候选动作准确匹配玩家请求，不猜测或选择最相近的动作。",
             "ambiguous": "有多个可能的动作或意图仍不明确，需要主叙事处理。",
@@ -225,6 +233,13 @@ async def route_player_action(
         ],
     }
     questions = {}
+    if extended_semantics:
+        state["routing_policy"] = [
+            "仅当原文明确授权一个候选即时动作、语义完整等价且无额外条件时选 local_*。",
+            "无法理解或存在语义歧义选 deepseek；原意明确但无候选或没有即时执行授权选 none。",
+            "只有明确要求纯描述或回顾才选 narrative；对话、交易、人物互动等改变状态的请求不是纯描述。",
+            "不得创造规则、目标、参数或成功结果。",
+        ]
     if semantic_rewrite is not None:
         state["clarified_player_action"] = semantic_rewrite
         state["routing_policy"].append(
@@ -236,10 +251,12 @@ async def route_player_action(
         questions["institution"] = {"type":"choice",
             "instructions":"仅推荐一个符合玩家请求的现有组织行动。推荐不是授权，不执行；不确定选 none。不得编造参数。",
             "criteria":{"none":"没有明确合适的候选", **{row.option:row.description for row in institution_options}}}
-    if action_map:
+    if action_map or (extended_semantics and not institution_requested and not recipe_world):
         questions["route"] = {
             "type": "choice",
             "instructions": (
+                "按照 routing_policy 识别原意，只有完整等价的已授权即时动作才选 local_*。"
+                if extended_semantics else
                 "判断当前玩家输入能否安全地直接映射到一个候选本地行动。"
                 "只有明确、单一、无需目标人物的行动才选对应 local_*；"
                 "所有复杂、含糊、否定或需要叙事推理的情况选 deepseek。"
@@ -269,8 +286,9 @@ async def route_player_action(
         location = next((loc for loc in request.world.world_bible.locations
                          if loc.id == request.world_state.current_location_id), None)
         state["scene"] = {"location": location.name if location is not None else ""}
-        state["routing_policy"].append(
-            "仅选择语义完整等价的一个已授权普通动作；无匹配选 none，歧义选 ambiguous，复杂情况选 deepseek。不得创造目标、参数、成功结果或候选 ID。")
+        if not extended_semantics:
+            state["routing_policy"].append(
+                "仅选择语义完整等价的一个已授权普通动作；无匹配选 none，歧义选 ambiguous，复杂情况选 deepseek。不得创造目标、参数、成功结果或候选 ID。")
     # Local port validation is not a provider attempt or a billable call.
     try:
         prepare_jev_batch(state, questions)
@@ -334,12 +352,21 @@ async def route_player_action(
                     (request.player_action != semantic_text or
                      semantic_intent_options(request, extended=extended_semantics) != semantic_options)):
                 selected, confidence = None, 0.0
-        elif semantic_rewrite is not None:
+        elif semantic_rewrite is not None or extended_semantics:
             selected, confidence = _strict_semantic_answer(answer, criteria)
         else:
             selected, confidence, _ = read_choice_answer(answer)
     else:
         selected, confidence = None, 0.0
+    if extended_semantics and confidence >= MIN_LOCAL_ROUTE_CONFIDENCE and selected in {"none", "narrative"}:
+        return ActionRoute(
+            mode="deepseek", reason="jev_escalated", confidence=confidence,
+            model=result.model, usage=result.usage,
+            estimated_cost_usd=budget_decision.estimated_cost_usd,
+            semantic_unresolved=selected == "none",
+            semantic_narrative_only=selected == "narrative",
+            **metadata,
+        )
     if selected not in action_map or confidence < MIN_LOCAL_ROUTE_CONFIDENCE:
         return ActionRoute(
             mode="deepseek",

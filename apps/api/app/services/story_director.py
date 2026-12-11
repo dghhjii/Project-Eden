@@ -74,6 +74,7 @@ async def direct_story_turn(
     *,
     runtime_metadata: SessionRuntimeMetadata | None = None,
     completion_client: CompletionPort | None = None,
+    narrative_only: bool = False,
 ) -> tuple[StoryTurn, StateDelta, str, CacheMetrics]:
     """One bounded retry only for a received, priced, unusable completion.
 
@@ -83,6 +84,11 @@ async def direct_story_turn(
     client=completion_client if completion_client is not None else OpenAICompatibleClient()
     # Construct the expensive stable/dynamic context only once for this turn.
     messages=build_story_messages(request) if client.configured else None
+    if narrative_only and messages is not None:
+        messages = list(messages)
+        messages.insert(-1, {"role": "system", "content":
+            "本轮仅允许依据已知事实进行文学描述或回顾，不得声称新行动、新关系、新事件、资源或时间变化发生。"
+            "state_delta 必须为空且 time_advance_minutes 为0；不得提出新执行方案。"})
     first=await _direct_story_attempt(request,runtime_metadata=runtime_metadata,completion_client=client,_messages=messages)
     cache=first[3]
     if (not isinstance(cache,StoryCompletionMetrics) or not cache._retryable_response

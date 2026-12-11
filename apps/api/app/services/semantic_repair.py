@@ -18,10 +18,8 @@ from app.services.usage_tracking import append_runtime_usage
 _MAX_TOKENS = 256
 
 
-def runtime_semantic_options(request):
-    if not decision_router.JevClient().configured or not OpenAICompatibleClient().configured:
-        return ()
-    return semantic_intent_options(request, extended=True)
+def runtime_semantics_enabled():
+    return decision_router.JevClient().configured or OpenAICompatibleClient().configured
 
 
 def _labels(request):
@@ -75,16 +73,17 @@ async def route_with_semantic_repair(request, *, runtime_metadata=None,
         return await route_call(request, runtime_metadata=runtime_metadata)
     jev = jev_client if jev_client is not None else decision_router.JevClient()
     primary = completion_client if completion_client is not None else OpenAICompatibleClient()
-    if not (jev.configured and primary.configured):
+    if not (jev.configured or primary.configured):
         return await route_call(request, runtime_metadata=runtime_metadata, jev_client=jev)
     first = await route_call(request, runtime_metadata=runtime_metadata,
                              jev_client=jev, extended_semantics=True)
     if (first.mode == "local" or first.recipe_planning_only or first.institution_planning_only
-            or first.reason not in {"jev_escalated", "jev_low_confidence"} or first.usage is None):
+            or first.semantic_unresolved or first.semantic_narrative_only):
         return first
+    if (not primary.configured or first.usage is None or
+            first.reason not in {"jev_escalated", "jev_low_confidence"}):
+        return replace(first, semantic_unresolved=True)
     labels = _labels(request)
-    if not labels:
-        return first
     ledger = (runtime_metadata.model_copy(deep=True) if runtime_metadata is not None
               else runtime_metadata_from_legacy_state(request.world_state))
     attempts = []
@@ -125,4 +124,4 @@ async def route_with_semantic_repair(request, *, runtime_metadata=None,
     if second.usage is not None or second.estimated_cost_usd is not None:
         account("jev", second.model, second.usage, second.estimated_cost_usd)
     return replace(second, semantic_unresolved=second.mode != "local",
-                   semantic_attempts=tuple(attempts))
+                   semantic_narrative_only=False, semantic_attempts=tuple(attempts))
