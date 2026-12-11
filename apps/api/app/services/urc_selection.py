@@ -66,6 +66,26 @@ def template_batch(task):
     enriched=jse_enabled()
     mapping={}
     questions={}
+    # Full-domain interpretation is independent of temporary availability.
+    # A single exact field/value question replaces two correlated votes.
+    # Distinguish concepts, not just units or coincident numeric values.
+    contrasts={
+        "organization.governance_interval":"既有机构内部提案、任免、治理检查的调度周期；不是创建、分裂或演化子组织的周期，也不是单次表决的开放期限。",
+        "organization.formation_interval":"创建、分裂、成立、扩展子组织或组织自主演化条件的检查周期；不是既有机构的内部治理检查周期，也不是表决期限。",
+        "organization.voting_duration":"单次议案开放投票的时长；不是治理或组织演化的检查频率。",
+        "organization.approval_threshold":"通过议案所需的赞成权重比例；不是参与表决的最低人数或权重。",
+        "organization.quorum":"表决有效所需的参与权重比例；不是赞成票通过比例。",
+        "organization.ballot_visibility":"个人选票的可见性；不是自治权限或投票门槛。",
+        "organization.governance_autonomy":"是否可自行发起既有机构治理行动；不是秘密投票，也不是自行成立新组织。",
+        "organization.formation_autonomy":"是否可自行创建或演化子组织；不是既有机构内部治理行动的自主性。",
+        "organization.formation_capacity":"直属子组织数量上限；不是成员人数、成立频率或自治权限。",
+        "organization.merit_visibility":"功绩报告的可见范围；不是晋升门槛。",
+        "organization.merit_nomination":"发起功绩提名的最低功绩；不是报告范围或直接升职。",
+        "market.cadence":"市场结算周期；不是信用还款等待周期数。",
+        "market.credit_delay":"首次信用还款等待的结算周期数；不是市场每周期的时间长度。",
+        "rights.transfer_policy":"权益转让的制度要求；不是某一次交易的签名、价格或授权。",
+    }
+    names={r["id"]:r["name"] for r in [*state["draft_targets"],*state["markets"],*state["rights"]]}
     for i,r in enumerate(records):
         key=f"q{i+1}"
         mapping[key]=r
@@ -73,21 +93,18 @@ def template_batch(task):
         options=r["options"]
         if enriched:
             dimension=template_record(TEMPLATES[r["template_id"]])
-            instruction+=f' 精确字段：{dimension["field_path"]}（{dimension["scope"]}）。只判断这一字段，其他字段即使数值相同也不能替代。无完全匹配档位时选择 {ABSTAIN}，不得取近似值。'
-            values={o["id"]:o["value"] for o in dimension["options"]}
-            options={k:f'{label}（审核固定值：{values[k]}）' for k,label in options.items()}
+            field=r["description"]
+            target=names.get(r["target_id"],r["target_id"])
+            distinction=contrasts.get(r["template_id"],"只判断该字段，不代替其他制度字段。")
+            instruction=(f'从世界设定中识别目标【{target}】（ID {r["target_id"]}）的明确字段要求。'
+                f'字段：【{field}】；{distinction} '
+                '仅当玩家确实明确指定该目标的这个字段时，选择与其原意完全一致的固定值。'
+                f'若指定的是其他目标、其他字段、非预设值，或没有明确设定，选 {ABSTAIN}。'
+                '不推断默认值，不用相同时间单位、相同数字或近义字段替代。所有预设值都用于理解原意，能否实际配置由本地程序检查。')
+            options={o["id"]:f'{target} 的 {field} = {o["label"]}（固定值：{o["value"]}）' for o in dimension["options"]}
+            mapping[key]={**r,"full_domain":True}
         questions[key]={"type":"choice","instructions":instruction,
-                        "criteria":{**options,ABSTAIN:"信息不足或没有完全匹配档位，保留原有默认值，不新增配置" if enriched else "信息不足，保留原有默认值，不新增配置"}}
-        if enriched:
-            # Ask for the intended value over the complete reviewed domain,
-            # not just the currently admitted options. Missing exact options
-            # cannot be replaced by a different legal value.
-            verify_key="intent_"+key
-            mapping[key]={**r,"verify_key":verify_key}
-            questions[verify_key]={"type":"choice",
-                "instructions":f'独立判断玩家对目标 {r["target_id"]} 的 {r["description"]}（字段 {dimension["field_path"]}）明确要求的原始值。不要根据当前可用档位推测；即使该值暂时不可用，也按原意选择。没有明确要求或不属于下列值时选 {ABSTAIN}。',
-                "criteria":{**{o["id"]:f'{o["label"]}（固定值：{o["value"]}）' for o in dimension["options"]},
-                            ABSTAIN:"没有明确原值，或要求不属于此字段的预设范围"}}
+                        "criteria":{**options,ABSTAIN:"未明确指定此目标的此字段，或值不属于预设范围；不新增配置" if enriched else "信息不足，保留原有默认值，不新增配置"}}
     return prepare_jev_batch(state,questions),mapping
 
 
@@ -143,6 +160,10 @@ def admit(task,kind,batch,mapping,answers):
             product["capabilities"]=list(dict.fromkeys([*product.get("capabilities",[]),key]))
             row["status"]="selected"
         elif kind=="urc_templates":
+            if r.get("full_domain") and selected not in r["options"]:
+                row["status"]="abstained"
+                report["rows"].append(row)
+                continue
             verify_key=r.get("verify_key")
             if verify_key is not None:
                 verify=batch.questions.get(verify_key)
