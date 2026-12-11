@@ -22,6 +22,37 @@ _TRADE = re.compile(
 _MEETING = re.compile(rf"在{_NAME}召开会议")
 _INVITE = re.compile(rf"邀请{_NAME}加入{_NAME}")
 _APPOINT = re.compile(rf"在{_NAME}提名{_NAME}为{_NAME}")
+_MECHANISM = re.compile(rf"(使用|启动|暂停|恢复){_NAME}机制")
+
+
+def resolve_mechanism(world,state,action):
+    """Exact owned, acquired NPL3 presentation name, no generated power."""
+    if not enabled() or len(action)>180 or UNSAFE.search(action):
+        return None
+    match=_MECHANISM.fullmatch(_body(action))
+    if not match:
+        return None
+    from app.services import npl3_mechanism as m
+    from app.services.npl3_presentation import name
+    try:
+        matches=[]
+        for key,(entity,spec,_,fingerprint) in m.configs(world,state).items():
+            cursor=m.cursor_for(state,entity,fingerprint)
+            if (m.effective_owner(spec,cursor)==m.player(world) and name(entity,spec)==match[2]
+                    and (spec.acquire_event_id is None or cursor.acquired_turn is not None)):
+                matches.append((key,spec,cursor))
+        if len(matches)!=1:
+            return None
+        key,spec,cursor=matches[0]
+        if cursor.retired or m.expires(spec,cursor,state):
+            return None
+        action="使用" if match[1]=="启动" else match[1]
+        if action=="使用" and (not cursor.enabled or cursor.count>=spec.max_executions):
+            return None
+        return f"机制 {key} {action}"
+    except (ValueError,TypeError,KeyError,AttributeError):
+        return None
+
 
 
 def _body(action):
@@ -37,7 +68,7 @@ def reserved_input(action):
     if not enabled():
         return False
     body=_body(action)
-    return (body.startswith(_MOVE) or body.startswith(("去「","去“"))
+    return (body.startswith(_MOVE) or body.startswith(("去「","去“","使用「","使用“","启动「","启动“","暂停「","暂停“","恢复「","恢复“"))
             or body.startswith(("以「","以“","邀请「","邀请“"))
             or (body.startswith(("在「","在“")) and any(x in body for x in ("召开会议","提名"))))
 
