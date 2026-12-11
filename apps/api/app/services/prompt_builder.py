@@ -237,6 +237,26 @@ def _plan_interruption_context(request: GameTurnRequest) -> list[dict[str, Any]]
     return contexts
 
 
+def director_preflight_ids(world, state) -> frozenset[str]:
+    """Bounded read-only availability on a complete canonical world.
+
+    The director's filtered rule definition view is not a valid substitute
+    for the canonical cohort/contest review contract during preflight.
+    """
+    package = resolve_world_profile(world.world_bible).rule_package
+    if package is None:
+        return frozenset()
+    from app.services.structured_actions import catalogue_page
+    ids = set()
+    try:
+        for page in range(min(4, (len(package.actions) + 15) // 16)):
+            ordinary, _, _ = catalogue_page(world, state, ("director-preview", "detached"), page=page)
+            ids.update(option.selection.action_id for option in ordinary)
+    except (ValueError, TypeError, KeyError, StopIteration, AttributeError):
+        return frozenset()
+    return frozenset(ids)
+
+
 def build_story_messages(request: GameTurnRequest) -> list[dict[str, str]]:
     world_context: dict[str, Any] = request.world.model_dump(mode="json")
     # Initial allocation is review metadata, not current balance or actor knowledge.
@@ -282,15 +302,9 @@ def build_story_messages(request: GameTurnRequest) -> list[dict[str, str]]:
     validated_mechanics = resolve_world_profile(request.world.world_bible).rule_package
     # Ordinary definition presence is not actual executability. Reuse the
     # existing detached action preflight and do not hand a model scope tokens.
-    executable_ids=set()
-    if validated_mechanics is not None:
-        from app.services.structured_actions import catalogue_page
-        try:
-            for page in range(min(4,(len(validated_mechanics.actions)+15)//16)):
-                ordinary,promotions,_=catalogue_page(request.world,state,("director-preview","detached"),page=page)
-                executable_ids.update(o.selection.action_id for o in ordinary)
-        except (ValueError,TypeError,KeyError,StopIteration,AttributeError):
-            executable_ids.clear()
+    executable_ids = (request._director_preflight_ids
+                      if request._director_preflight_ids is not None
+                      else director_preflight_ids(request.world, state))
     available_rule_actions = [
         {"action_id": key, "label": action.label, "requires_target": action.requires_target,
          "same_location": action.same_location, "minutes": action.minutes}
