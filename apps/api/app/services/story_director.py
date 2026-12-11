@@ -33,12 +33,19 @@ class StoryCompletionAttempt:
     """Invocation evidence, not a world fact and not an API/persistence schema."""
     model: str
     usage: dict[str, Any]
+    estimated_cost_usd: float | None = None
 
 
 class StoryCompletionMetrics(CacheMetrics):
     # Keep the existing four-tuple and public CacheMetrics wire contract.
     _attempt: StoryCompletionAttempt | None = PrivateAttr(default=None)
     _creative_pair: BoundCreativePair | None = PrivateAttr(default=None)
+    _prior_attempts: tuple[StoryCompletionAttempt, ...] = PrivateAttr(default=())
+    _retryable_response: bool = PrivateAttr(default=False)
+
+    @property
+    def attempts(self) -> tuple[StoryCompletionAttempt, ...]:
+        return self._prior_attempts + ((self._attempt,) if self._attempt is not None else ())
 
     @property
     def creative_pair(self) -> BoundCreativePair | None:
@@ -58,7 +65,7 @@ def _attempt_metrics(
         **cache_metrics_from_usage(raw),
         estimated_cost_usd=cost if cost is not None else estimated_cost_usd,
     )
-    cache._attempt = StoryCompletionAttempt(model or "unknown", raw)
+    cache._attempt = StoryCompletionAttempt(model or "unknown", raw, cache.estimated_cost_usd)
     return cache
 
 
@@ -68,18 +75,65 @@ async def direct_story_turn(
     runtime_metadata: SessionRuntimeMetadata | None = None,
     completion_client: CompletionPort | None = None,
 ) -> tuple[StoryTurn, StateDelta, str, CacheMetrics]:
+    """One bounded retry only for a received, priced, unusable completion.
+
+    Retry never submits a partial delta or changes the first turn snapshot.
+    The coordinator records each actual invocation independently.
+    """
+    client=completion_client if completion_client is not None else OpenAICompatibleClient()
+    first=await _direct_story_attempt(request,runtime_metadata=runtime_metadata,completion_client=client)
+    cache=first[3]
+    if (not isinstance(cache,StoryCompletionMetrics) or not cache._retryable_response
+            or cache.attempt is None):
+        return first
+    budget=runtime_metadata.budget if runtime_metadata is not None else budget_metadata_from_legacy_state(request.world_state)
+    config=load_budget_config()
+    # Never make a speculative second paid request when pricing/usage is
+    # unknown or budget protection is disabled.
+    cost=estimate_usage_cost("primary",cache.attempt.usage)
+    if not config.enabled or not budget.enabled or cost is None:
+        return first
+    retry_budget=budget.model_copy(update={"spent_usd":round(float(budget.spent_usd)+cost,8)})
+    second=await _direct_story_attempt(request,runtime_metadata=runtime_metadata,completion_client=client,
+                                      _repair=True,_budget_override=retry_budget)
+    repaired=second[3]
+    if not isinstance(repaired,StoryCompletionMetrics) or repaired.attempt is None:
+        return first
+    repaired._prior_attempts=cache.attempts
+    # The public cache remains the last completion's metrics. The runtime
+    # ledger separately accumulates both calls, including failed output.
+    record("story_repair","succeeded" if second[2] not in {"local-fallback","budget-fallback"} else "failed")
+    return second
+
+
+async def _direct_story_attempt(
+    request: GameTurnRequest,
+    *,
+    runtime_metadata: SessionRuntimeMetadata | None = None,
+    completion_client: CompletionPort | None = None,
+    _repair: bool = False,
+    _budget_override=None,
+) -> tuple[StoryTurn, StateDelta, str, CacheMetrics]:
     client = completion_client if completion_client is not None else OpenAICompatibleClient()
     fallback_cache: CacheMetrics = CacheMetrics()
     if client.configured:
         messages = build_story_messages(request)
+        if _repair:
+            # Keep all authority/context. Reduce redundant prose and optional
+            # effects, not required validation, and never echo the failed output.
+            messages.insert(-1,{"role":"system","content":
+                "上次模型响应未完整闭合。仅输出一个合法JSON对象，保持当前行动与真实世界状态。"
+                "旁白与对白简短，优先完成当前行动；仅提交必要且有证据的少量状态提案，"
+                "无依据的可选数组留空，不输出分析、代码块或额外解释。"})
         creative_refs = authorized_creative_pairs(request.world)
         creative_turn = request.world_state.turn_index
         narrative_refs = authorized_narrative_programs(request.world)
         creative_digest = snapshot_digest(request.world_state) if creative_refs or narrative_refs else ""
         budget_config = load_budget_config()
         budget_decision = check_runtime_budget(
-            runtime_metadata.budget if runtime_metadata is not None
-            else budget_metadata_from_legacy_state(request.world_state),
+            _budget_override if _budget_override is not None else (
+                runtime_metadata.budget if runtime_metadata is not None
+                else budget_metadata_from_legacy_state(request.world_state)),
             "primary",
             json.dumps(messages, ensure_ascii=False, separators=(",", ":")),
             budget_config.max_primary_output_tokens,
@@ -101,16 +155,19 @@ async def direct_story_turn(
                 ),
             )
         result: ModelResult | None = None
+        parsing_json=False
         record("story_port", "attempted", 1)
         try:
-            if request.world_state.budget_enabled:
+            if request.world_state.budget_enabled or _repair:
                 result = await client.complete(
                     messages, max_tokens=budget_config.max_primary_output_tokens
                 )
             else:
                 result = await client.complete(messages)
             record("story_port", "received")
+            parsing_json=True
             payload = parse_json_content(result.content)
+            parsing_json=False
             # F11 mood is optional cosmetic metadata, not a world-state claim.
             # A provider synonym must not discard valid narration or rule
             # proposals. Omit only the invalid mood; all other fields retain
@@ -159,10 +216,10 @@ async def direct_story_turn(
             elif isinstance(error, CompletionResponseError):
                 model, usage = error.model, error.usage
             fallback_cache = _attempt_metrics(model, usage, budget_decision.estimated_cost_usd)
-            logger.warning(
-                "Story direction fell back to local turn (%s): %s",
-                type(error).__name__, error,
-            )
+            fallback_cache._retryable_response=(isinstance(error,CompletionResponseError)
+                or (parsing_json and isinstance(error,ValueError)))
+            # Raw validation errors can embed provider output or private state.
+            logger.warning("Story direction fell back to local turn (%s)",type(error).__name__)
     else:
         record("story_port", "disabled")
         record("story_fallback", "disabled")
