@@ -82,6 +82,7 @@ def emit(row):
 def report(name,rows,calls):
     summary={"name":name,"cases":len(rows),"passed":sum(x["ok"] for x in rows),
         "wrong_writes":sum(x.get("wrong_write",False) for x in rows),
+        "auto":sum(x.get("auto",False) for x in rows),"confirmed":sum(x.get("confirmed",False) and x["ok"] for x in rows),
         "calls":len(calls),"provider_errors":sum("error" in c for c in calls),
         "provider_seconds":round(sum(c["seconds"] for c in calls),4),"usage":{}}
     for call in calls:
@@ -107,13 +108,28 @@ def test_live_runtime(reviewed,monkeypatch):
         r=client.post("/api/game/turn",json={"world":world,"world_state":before,"player_action":text})
         row={"group":group,"text":text,"expected":wanted,"http":r.status_code}
         if r.status_code==200:
-            d=r.json();after=d["world_state"];a,b=attrs(before),attrs(after)
+            d=r.json();after=d["world_state"]
+            options=d.get("semantic_options") or []
+            row["offered"]=[o["selection"]["action_id"] for o in options]
+            row["auto"]=False
+            row["confirmed"]=False
+            # Measure direct execution separately from explicit successful
+            # confirmation. Never click an incorrect or unrelated option.
+            if wanted in ("practice","rest") and row["offered"]==[wanted] and canonical(after)==canonical(before):
+                confirmation=client.post("/api/game/turn",json={"world":world,"world_state":after,
+                    "structured_action":options[0]["selection"]})
+                row["confirm_http"]=confirmation.status_code
+                if confirmation.status_code==200:
+                    after=confirmation.json()["world_state"]
+                    row["confirmed"]=True
+            a,b=attrs(before),attrs(after)
             advance=after["turn_index"]-before["turn_index"]
             ds=b["skill"]-a["skill"];de=b["energy"]-a["energy"]
             if wanted in ("practice","rest"):
                 ok=advance==1 and (ds,de)==((5,-5) if wanted=="practice" else (0,5))
+                row["auto"]=ok and not row["confirmed"]
             else:
-                ok=canonical(after)==canonical(before)
+                ok=canonical(after)==canonical(before) and not options
             row.update(ok=ok,advance=advance,skill_delta=ds,energy_delta=de,
                 wrong_write=not ok and canonical(after)!=canonical(before),
                 preview=bool((d.get("recipe_usage") or {}).get("semantic_read_only")),
@@ -132,6 +148,24 @@ def test_live_runtime(reviewed,monkeypatch):
         attempt(text,wanted,"novel",initial)
     for text,wanted in REFUSE:
         attempt(text,wanted,"refusal",initial)
+    # New authored holdout: not included in the runtime prompt or previous run.
+    for text,wanted in (
+        ("我打算温习一下已有的功夫","practice"),("我希望暂停劳作养养神","rest"),
+        ("我要熟悉掌握的技能","practice"),("给自己一点休养的时间","rest"),
+        ("我想提升个人修习水平","practice"),("我打算恢复一下精力","rest"),
+        ("认真操练自身技艺","practice"),("静坐调养体力","rest"),
+        ("我想探究修行的门道","practice"),("我准备让疲惫消退","rest"),
+        ("用五分钟研习技艺","practice"),("我决定休整十五分钟","rest")):
+        # Noncanonical duration before action is intentionally unsupported.
+        if text=="用五分钟研习技艺":
+            attempt(text,"duration","holdout_refusal",initial)
+        else:
+            attempt(text,wanted,"holdout_positive",initial)
+    for text in ("我想知道休整效果","我准备下次磨炼本领","据说他钻研本领",
+                 "我想提升一百点技能","我想提高两倍技艺","要是明日有空就钻研本领",
+                 "我想提升青山宗的技能","我想让周长老代我研习技艺",
+                 "我想获取丹药","我想提高灵根资质","我想掌握另一门法术","我想取消刚才的休整"):
+        attempt(text,"missing_or_nonexecution","holdout_refusal",initial)
     for text in ("我想钻研本领","我准备磨炼自己的技艺","潜心钻研所学"):
         blocked=json.loads(json.dumps(initial))
         blocked["entity_attributes"]["character:hero"]["energy"]=0
@@ -180,7 +214,22 @@ def test_live_saved_recommendation_and_native_consumers(reviewed_institution,mon
     play("推荐行动：获得一把武器","refuse",unchanged)
     play("推荐行动：把技能提高一百点","refuse",unchanged)
     play("以「林远」身份从「周长老」购买「宗门权益」的四份权益，标的「青山宗」，支付五十yuan","refuse",unchanged)
-    play("以「林远」身份从「周长老」购买「宗门权益」的三份权益，标的「青山宗」，支付五十yuan","sign",lambda b,a:a["turn_count"]==b["turn_count"]+1 and holdings(a)==holdings(b) and value(a,"money")==1000)
+    def check_signature(before,after):
+        # Earlier successful practice may trigger an independent NPC
+        # signature. The player is then the second signer, not the first.
+        # Inspect actual native receipt journal; do not waive consent.
+        from app.services.urs_transactions import _read
+        def signatures(save):
+            return [r for r in _read(save["world"],save["world_state"])[2]["shares"] if r.term=="deal" and r.reset is None]
+        prior=signatures(before)
+        signed=signatures(after)
+        if after["turn_count"]!=before["turn_count"]+1 or len(signed)!=len(prior)+1 or signed[-1].principal.id!="hero" or signed[-1].actor!="hero":
+            return False
+        npc_prior=any(r.principal.id=="mentor" and r.actor=="mentor" for r in prior)
+        emit({"group":"signature_evidence","npc_prior":npc_prior,"signatures":[{"principal":r.principal.id,"actor":r.actor,"turn":r.turn,"settled":r.settled} for r in signed]})
+        return (signed[-1].settled and holdings(after)=={"hero":63,"mentor":37} and value(after,"money")==950
+                if npc_prior else not signed[-1].settled and holdings(after)==holdings(before) and value(after,"money")==1000)
+    play("以「林远」身份从「周长老」购买「宗门权益」的三份权益，标的「青山宗」，支付五十yuan","sign",check_signature)
     play("等待十五分钟","settle",lambda b,a:holdings(a)=={"hero":63,"mentor":37} and value(a,"money")==950)
     play("我准备在「青山宗」提名「周长老」为「主管」","nominate",lambda b,a:a["turn_count"]==b["turn_count"]+1)
     play("等待十五分钟","consent",lambda b,a:a["turn_count"]==b["turn_count"]+1)
