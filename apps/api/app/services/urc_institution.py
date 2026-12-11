@@ -11,12 +11,16 @@ PREFIXES=("推荐组织行动","请推荐组织行动","推荐权益行动","请
 MAX_OPTIONS=17
 
 
-def planning_request(request):
-    text=request.player_action.strip()
+def planning_text(value):
+    text=value.strip()
     if len(text)>180:
         return False
     return any(text==p or any(text.startswith(p+sep) and text[len(p+sep):].strip()
         for sep in ("：",":"," ")) for p in PREFIXES)
+
+
+def planning_request(request):
+    return planning_text(request.player_action)
 
 
 @dataclass(frozen=True)
