@@ -239,6 +239,8 @@ def _plan_interruption_context(request: GameTurnRequest) -> list[dict[str, Any]]
 
 def build_story_messages(request: GameTurnRequest) -> list[dict[str, str]]:
     world_context: dict[str, Any] = request.world.model_dump(mode="json")
+    # Initial allocation is review metadata, not current balance or actor knowledge.
+    world_context.pop("initial_accounts",None)
     # The confirmed F5 U05 binding is backend authority, not model context.
     # Filter only the detached JSON projection: the original world, receipt,
     # source digest and historical replay must retain the complete definition.
