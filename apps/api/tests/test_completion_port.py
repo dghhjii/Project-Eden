@@ -224,7 +224,20 @@ def test_both_real_story_api_paths(monkeypatch, case):
         monkeypatch.setenv("EDEN_BUDGET_ENABLED", "true")
         monkeypatch.setenv("EDEN_SESSION_BUDGET_USD", "0.000001" if case == "budget" else "10")
         monkeypatch.setenv("EDEN_PRIMARY_MAX_OUTPUT_TOKENS", "512")
-    mock = MockDeepSeekClient([script(case), script(case)], configured=case != "disabled")
+    retry = case == "budget_allowed_json"
+    expected_calls = 0 if case in {"disabled", "budget"} else 2 if retry else 1
+    mock = MockDeepSeekClient([script(case)] * (2 * max(1, expected_calls)), configured=case != "disabled")
+    # The saved path includes accepted scene history; preflight estimates must
+    # reflect each actual prompt rather than artificially matching an ephemeral one.
+    from app.services import story_director as director
+    from app.services.budget_manager import estimate_call_cost, load_budget_config
+    real_budget_check = director.check_runtime_budget
+    preflights = []
+    def capture_budget(budget, provider, prompt, limit, **kwargs):
+        result = real_budget_check(budget, provider, prompt, limit, **kwargs)
+        preflights.append((prompt, limit, result))
+        return result
+    monkeypatch.setattr(director, "check_runtime_budget", capture_budget)
     social_calls = []
     jev = wire_clients(monkeypatch, mock, social_calls)
     client = TestClient(main_module.app)
@@ -237,17 +250,37 @@ def test_both_real_story_api_paths(monkeypatch, case):
     saved = client.post(f"/api/sessions/{sid}/turns", json=request)
     assert ephemeral.status_code == saved.status_code == 200, (ephemeral.text, saved.text)
     e, s = ephemeral.json(), saved.json()
-    for field in ("turn", "model", "cache", "world_state"):
+    for field in ("turn", "model"):
         assert e[field] == s[field], field
+    estimated_cases = {"timeout", "exception", "missing_usage", "total_only", "partial_usage", "budget"}
+    if case in estimated_cases:
+        for response, preflight in zip((e, s), preflights, strict=True):
+            prompt, limit, decision = preflight
+            assert response["cache"]["estimated_cost_usd"] == estimate_call_cost("primary", prompt, limit)
+            assert response["cache"]["estimated_cost_usd"] == decision.estimated_cost_usd
+        assert {k:v for k,v in e["cache"].items() if k!="estimated_cost_usd"} == {k:v for k,v in s["cache"].items() if k!="estimated_cost_usd"}
+        cost_fields={"model_usage","total_estimated_cost_usd","budget_spent_usd"}
+        assert {k:v for k,v in e["world_state"].items() if k not in cost_fields} == {k:v for k,v in s["world_state"].items() if k not in cost_fields}
+        for response in (e,s):
+            state_row=response["world_state"]
+            expected=0 if case=="budget" else response["cache"]["estimated_cost_usd"]
+            assert state_row["total_estimated_cost_usd"]==pytest.approx(expected)
+            if case!="budget":
+                assert len(state_row["model_usage"])==1
+                assert state_row["model_usage"][0]["estimated_cost_usd"]==pytest.approx(expected)
+        assert [{k:v for k,v in row.items() if k!="estimated_cost_usd"} for row in e["world_state"]["model_usage"]] == [{k:v for k,v in row.items() if k!="estimated_cost_usd"} for row in s["world_state"]["model_usage"]]
+    else:
+        assert e["cache"]==s["cache"]
+        assert e["world_state"]==s["world_state"]
     assert set(s["cache"]) == set(CacheMetrics().model_dump())
     assert len(s["state_warnings"]) == len(e["state_warnings"]) + 1
     assert not jev.calls
     no_call = case in {"disabled", "budget"}
-    assert len(mock.calls) == (0 if no_call else 2)
+    assert len(mock.calls) == 2 * expected_calls
     final_route = "fallback" if no_call or case in FAILURE_CASES else "deepseek"
     for trace, path, end in zip(traces, ("ephemeral", "saved"), ("ephemeral_returned", "saved_committed")):
-        assert_trace(trace, path, end, int(not no_call), final_route)
-        assert count(trace, "story_port", "attempted") == int(not no_call)
+        assert_trace(trace, path, end, expected_calls, final_route)
+        assert count(trace, "story_port", "attempted") == expected_calls
         if case == "budget":
             assert codes(trace, "story_fallback") == ["budget_denied"]
             assert codes(trace, "dispatch") == ["budget_denied"]
@@ -256,18 +289,24 @@ def test_both_real_story_api_paths(monkeypatch, case):
         elif case in FAILURE_CASES:
             assert codes(trace, "story_fallback") == [
                 "timeout" if "timeout" in case else "error" if case == "exception" else "invalid_response"
-            ]
+            ] * expected_calls
         else:
             assert codes(trace, "story_port") == ["attempted", "received", "parsed"]
         assert codes(trace, "primary_acceptance") == ["accepted"]
     assert len(traces) == 2
-    assert social_calls == ([] if case == "budget" else [0, 0] if no_call else [1, 1])
+    assert social_calls == ([] if case == "budget" else [expected_calls, expected_calls])
     state, cache = s["world_state"], s["cache"]
-    assert state["model_usage_total_calls"] == (0 if no_call else 1)
+    assert state["model_usage_total_calls"] == expected_calls
     if not no_call:
-        assert mock.calls[0].messages[:2] == mock.calls[1].messages[:2]
+        assert mock.calls[0].messages[:2] == mock.calls[expected_calls].messages[:2]
+        if retry:
+            assert mock.calls[0].messages[:2]==mock.calls[1].messages[:2]
+            assert mock.calls[2].messages[:2]==mock.calls[3].messages[:2]
         assert all(call.max_tokens == (512 if case in {"budget_allowed", "budget_allowed_json"} else None) for call in mock.calls)
-        entry, = state["model_usage"]
+        assert len(state["model_usage"])==expected_calls
+        entry = state["model_usage"][-1]
+        if retry:
+            assert all(row["cost_source"]=="reported_usage" and row["estimated_cost_usd"]==pytest.approx(cache["estimated_cost_usd"]) for row in state["model_usage"])
         assert entry["model"] == "mock-deepseek" and entry["task_type"] == "story_turn"
         assert entry["usage_reported"] == cache["usage_reported"]
         assert entry["estimated_cost_usd"] == cache["estimated_cost_usd"]
@@ -300,7 +339,7 @@ def test_both_real_story_api_paths(monkeypatch, case):
     if case == "rejected":
         assert "不能确认执行成功" in s["turn"]["narration"]
     if case in {"budget_allowed", "budget_allowed_json"}:
-        assert state["budget_spent_usd"] == cache["estimated_cost_usd"]
+        assert state["budget_spent_usd"] == pytest.approx(expected_calls * cache["estimated_cost_usd"])
     if case in FAILURE_CASES or no_call:
         assert s["model"] == ("budget-fallback" if case == "budget" else "local-fallback")
         assert s["turn"]["narration"] != "练习已经完成。"
@@ -315,7 +354,7 @@ def test_both_real_story_api_paths(monkeypatch, case):
         assert cache["budget_blocked"]
     loaded = get_session(sid)
     assert loaded["world_state"].model_dump(mode="json") == state
-    assert loaded["runtime_metadata"].total_calls == (0 if no_call else 1)
+    assert loaded["runtime_metadata"].total_calls == expected_calls
     assert loaded["turn_count"] == 1
     call_count = len(mock.calls)
     assert client.post(f"/api/sessions/{sid}/turns", json=request).status_code == 409
