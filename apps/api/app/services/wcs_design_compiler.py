@@ -17,6 +17,7 @@ from app.services.oae2_lifecycle import RootPolicy, LifecyclePolicy, Organizatio
 from app.services.urs_foundation import FormationPolicy
 from app.services import ame_market as ame, urs_rights as urs, uwe_evolution as uwe
 from app.schemas import ReviewedInitialAccount
+from app.services.urc_catalogue import TemplateSelection, MAX_SELECTIONS, apply_templates
 
 
 class OrdinaryDesign(DomainModel):
@@ -97,7 +98,7 @@ class MarketDesign(DomainModel):
     name: StrictStr=Field(min_length=1,max_length=160)
     resource: StrictStr
     cash_attribute: StrictStr|None=None
-    period_minutes: StrictInt=Field(ge=15,le=5256000)
+    period_minutes: StrictInt=Field(default=1440,ge=15,le=5256000)
     initial_cash: StrictInt=Field(ge=0,le=10**9)
     cash_capacity: StrictInt=Field(ge=0,le=10**9)
     initial_stock: StrictInt=Field(ge=0,le=10**9)
@@ -139,6 +140,7 @@ class WorldDesign(DomainModel):
     markets: list[MarketDesign]=Field(default_factory=list,max_length=16)
     rights: list[RightsDesign]=Field(default_factory=list,max_length=16)
     initial_accounts: list[ReviewedInitialAccount]=Field(default_factory=list,max_length=256)
+    template_selections: list[TemplateSelection]=Field(default_factory=list,max_length=MAX_SELECTIONS)
 
 
 def _dump(value):
@@ -159,6 +161,12 @@ def compile_design(design):
     """
     if not isinstance(design,WorldDesign):
         design=WorldDesign.model_validate(design)
+    if design.template_selections:
+        raw=design.model_dump(mode="json",exclude_unset=True,exclude={"template_selections"})
+        expanded=apply_templates(raw,design.template_selections)
+        # Reuse complete typed validation after template resolution; selections
+        # never bypass any native configuration or explicit review consumer.
+        design=WorldDesign.model_validate(expanded)
     from app.services.oae_organization import CONFIG as OAE
     from app.services.oae2_lifecycle import CONFIG as LIFE
     mechanics={}
