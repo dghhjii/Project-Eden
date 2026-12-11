@@ -1,5 +1,11 @@
 # Project Eden — ACTIVE_WORK
 
+## 2026-12-11 — URC-02 targeted PASS; URC-03 first runtime slice
+
+- URC-02 tested exact SHA `2e7a4c2322795d23c5a1e4668153892394064793`, [run 48724347036](https://github.com/dghhjii/Project-Eden/actions/runs/48724347036), job 149778111628, 57 passed / 0 failed / 1 warning (6.61s). Prior 48716032474 54/2: fake answer selected two distinct hourly policies; temporary DB fixture reused previous in-memory review draft. Fixed test targeting and generation isolation without weakening runtime assertions. Review also exposes retained versus superseded historical JEV selections; raw decision audit preserved.
+- URC-03 first implementation `93b0747b4eae606b4c5dc6cde336394eda222513`: prefilter semantic candidates before F8 capacity probe, allow reviewed bounded actor-only Work-v1 progress/production with no separate gate and existing F4 classification; exclude special subclasses, protected writes, target requirements, promotion, opportunities, separate evidence and gates; use existing F8 eligibility and snapshot revalidation and F3 settlement. No new provider or state writer. Test candidate `1352ef7be7b33b0049c3cfaa96b317cadcca5be5`, [run 48724850010](https://github.com/dghhjii/Project-Eden/actions/runs/48724850010), initially in progress; verify result before claiming PASS. New tests cover actual WCS review/confirm then F3 work, abstention/malformed answer, stale snapshot, insufficient resources, overflow and exact local bypass.
+- Next: fix any real targeted failures, then continue URC03 native institutional and URE/NPL bindings using current reviewed authority and independent consent. No arbitrary transaction parameter invention, no paid call, no full regression or main merge. URC04 pending.
+
 ## 2026-12-11 — URC-01 first core slice targeted PASS; next URC-02
 
 - User approved the four-package URC development route after discussing DeepSeek semantic interpretation -> JEV finite rule/configuration selection -> local typed compilation and existing F2/F3 execution. [URC architecture](docs/URC_ARCHITECTURE.md). Continue existing repair branch f10/wcr-700-repair-20261211; no main merge or paid run. WCS R1-R4 candidate 9f9544c5331dfaeb40db3c5403dd51f4e2df5b54 passed 36 offline tests and frontend typecheck ([run 48709859406](https://github.com/dghhjii/Project-Eden/actions/runs/48709859406)).
