@@ -1,0 +1,193 @@
+"""URC-01: a read-only catalogue and finite, reviewed configuration selections.
+
+The existing F1/F2/F3, NPL, URE, OAE, AME, URS and UWE contracts own
+semantics and authority. This module does not execute actions, add a
+state writer, grant permissions or invent participants/resources.
+"""
+from __future__ import annotations
+
+from copy import deepcopy
+from dataclasses import dataclass
+from hashlib import sha256
+import json
+from types import MappingProxyType
+from typing import Literal
+
+from pydantic import Field, StrictStr
+from app.domain.entities import DomainModel
+
+CATALOGUE_VERSION=1
+MAX_SELECTIONS=64
+
+
+class TemplateSelection(DomainModel):
+    template_id: StrictStr=Field(min_length=1,max_length=64)
+    target_id: StrictStr=Field(min_length=1,max_length=64)
+    option_id: StrictStr=Field(min_length=1,max_length=64)
+
+
+@dataclass(frozen=True)
+class Template:
+    id: str
+    family: str
+    description: str
+    scope: str
+    key: str
+    path: tuple[str,...]
+    options: tuple[tuple[str,str,int|str|bool],...]
+    dependencies: tuple[str,...]
+
+    def record(self):
+        return {"id":self.id,"family":self.family,"description":self.description,
+                "scope":self.scope,"target_key":self.key,"field_path":list(self.path),
+                "options":[{"id":k,"label":label} for k,label,_ in self.options],
+                "dependencies":list(self.dependencies),"review_required":True}
+
+
+def _template(id,family,description,scope,key,path,options,deps):
+    return Template(id,family,description,scope,key,tuple(path.split(".")),tuple(options),tuple(deps))
+
+
+# Fixed choices alter only a single declared field of an explicitly designed
+# entity. These are parameter presets, not prebuilt genre worlds. Values are
+# deliberately a small subset of native legal ranges. No grant/holding/actor,
+# market balance or rule outcome can be selected through these presets.
+_TEMPLATES=(
+    _template("market.cadence","market","市场周期结算频率","markets","id","period_minutes",
+        (("hour","每小时",60),("day","每日",1440),("week","每周",10080)),("market.base",)),
+    _template("organization.governance_mode","organization","已设计治理机构的决策方式","organizations","faction_id","governance.mode",
+        (("vote","表决", "vote"),("appointment","任命","appointment"),("strength","实力竞争","strength")),("organization.governance",)),
+    _template("organization.governance_autonomy","organization","治理机构是否自主提出治理行动","organizations","faction_id","governance.autonomous",
+        (("manual","显式行动",False),("autonomous","允许自主行动",True)),("organization.governance",)),
+    _template("organization.governance_interval","organization","治理自主检查周期","organizations","faction_id","governance.interval_minutes",
+        (("hour","每小时",60),("quarter_day","每六小时",360),("day","每日",1440)),("organization.governance",)),
+    _template("organization.ballot_visibility","organization","表决内容公开方式","organizations","faction_id","governance.secret_ballot",
+        (("secret","秘密投票",True),("open","公开投票",False)),("organization.governance",)),
+    _template("organization.formation_autonomy","organization","已有生命周期根组织是否允许自主演化","organizations","faction_id","formation.autonomous",
+        (("manual","显式创建请求",False),("autonomous","允许自主演化",True)),("organization.formation",)),
+    _template("organization.formation_interval","organization","生命周期自主检查周期","organizations","faction_id","formation.interval_minutes",
+        (("hour","每小时",60),("quarter_day","每六小时",360),("day","每日",1440)),("organization.formation",)),
+    _template("rights.transfer_policy","rights","已设计权益池的转让规则；不代替交易同意","rights","id","transfer_rule",
+        (("none","禁止转让","none"),("consent","独立同意","consent"),("approved","审核批准","approved")),("rights.pool",)),
+)
+TEMPLATES=MappingProxyType({t.id:t for t in _TEMPLATES})
+
+
+def template_catalogue():
+    return [t.record() for t in _TEMPLATES]
+
+
+def apply_templates(design, selections):
+    """Compile a finite list of named selections onto a detached explicit design.
+
+    Only a pre-existing typed target and pre-existing nested policy may be
+    configured. Explicit authored values must agree, not be silently replaced.
+    The caller must run WorldDesign and the native consumers afterwards.
+    """
+    if not isinstance(design,dict) or len(selections)>MAX_SELECTIONS:
+        raise ValueError("invalid URC selection batch")
+    out=deepcopy(design)
+    seen=set()
+    for raw in selections:
+        sel=TemplateSelection.model_validate(raw)
+        t=TEMPLATES.get(sel.template_id)
+        if t is None:
+            raise ValueError("unknown URC template")
+        options={key:value for key,_,value in t.options}
+        if sel.option_id not in options:
+            raise ValueError("unknown URC option")
+        rows=out.get(t.scope,[])
+        matches=[r for r in rows if isinstance(r,dict) and r.get(t.key)==sel.target_id]
+        if len(matches)!=1:
+            raise ValueError("URC target missing or ambiguous")
+        key=(t.scope,sel.target_id,t.path)
+        if key in seen:
+            raise ValueError("duplicate URC field selection")
+        seen.add(key)
+        node=matches[0]
+        for field in t.path[:-1]:
+            node=node.get(field)
+            if not isinstance(node,dict):
+                raise ValueError("URC prerequisite policy absent")
+        field=t.path[-1]
+        value=options[sel.option_id]
+        if field in node and (type(node[field]) is not type(value) or node[field]!=value):
+            raise ValueError("URC selection conflicts with explicit design")
+        node[field]=value
+    return out
+
+
+def capability_catalogue():
+    """Inventory from actual native schema classes and the existing NPL registry.
+
+    An inventory row is not an executable permission. 'compact' means the
+    current WCS compiler can author this portion of the contract; 'native'
+    means its existing native reviewed path is required. NPL rows are sourced
+    directly from CAPABILITIES and retain their declared authority/version.
+    """
+    from app.services import rule_engine as rules, ame_market as ame, urs_rights as urs, uwe_evolution as uwe
+    from app.services import oae_organization as org, oae2_lifecycle as life, oae2_governance as gov
+    from app.services import npl3_mechanism as custom, npl3_spawn as spawn, npl3_life as living
+    from app.services.npl_capability_registry import CAPABILITIES
+    from app.services.wcs_design_compiler import OrdinaryDesign,OrganizationDesign,FormationDesign,MarketDesign,RightsDesign,ResearchDesign
+    from app.schemas import ReviewedInitialAccount
+    entries=[]
+    def add(key,family,label,model,mode,deps=()):
+        entries.append({"id":key,"family":family,"label":label,
+                        "contract":model.__module__+"."+model.__name__,
+                        "fields":list(model.model_fields),
+                        "authoring":mode,"dependencies":list(deps),
+                        "review_required":True,"runtime_authority":"existing_consumer"})
+    add("attribute.base","foundation","类型化属性及上下界",rules.AttributeSpec,"compact")
+    add("attribute.typed","foundation","带单位和尺度的属性",rules.TypedAttributeSpec,"native")
+    add("account.opening","foundation","明确实体初始账户",ReviewedInitialAccount,"compact",("attribute.base",))
+    add("action.ordinary","action","有界普通行动",OrdinaryDesign,"compact",("attribute.base",))
+    add("ure.check","objective","分级检定",rules.GradedActionRule,"native",("attribute.base",))
+    add("ure.contest","objective","有界对抗",rules.DirectedContestActionRule,"native",("attribute.base",))
+    add("ure.progress","objective","持续项目进度",rules.ActionRule,"native",("attribute.base",))
+    add("ure.production","objective","投入产出生产",rules.ReviewedProductionActionRule,"native",("attribute.base",))
+    add("ure.allocation","objective","多方资源分配",rules.ReviewedAllocationActionRule,"native",("attribute.base",))
+    add("ure.evolution","objective","状态增长与衰减",rules.ReviewedEvolutionActionRule,"native",("attribute.base",))
+    add("ure.composition","objective","有界组合配方",rules.ReviewedCompositionActionRule,"native")
+    add("organization.base","organization","组织职位、成员及权限",OrganizationDesign,"compact")
+    add("organization.governance","organization","已审核治理",gov.GovernancePolicy,"compact",("organization.base",))
+    add("organization.formation","organization","已审核组织生命周期",FormationDesign,"compact",("organization.base",))
+    add("organization.advanced","organization","完整组织政策及高级自治",org.OrganizationPolicy,"native",("organization.base",))
+    add("organization.lifecycle_native","organization","完整生命周期根政策",life.RootPolicy,"native",("organization.base",))
+    add("market.base","market","资金库存与供需",MarketDesign,"compact")
+    add("market.macro","market","宏观与市场冲击",ame.MacroPolicy,"native",("market.base",))
+    add("market.import","market","跨市场贸易路径",ame.ImportRoute,"native",("market.base",))
+    add("market.native","market","完整市场政策",ame.Market,"native",("market.base",))
+    add("rights.pool","rights","权益池、持有、转让及治理",RightsDesign,"compact")
+    add("rights.native","rights","完整权益配置",urs.RightsPool,"native",("rights.pool",))
+    add("rights.distribution","rights","常设分配",urs.StandingDistribution,"native",("rights.pool",))
+    add("rights.investment","rights","审核投资策略",urs.InvestmentPolicy,"compact",("rights.pool",))
+    add("world.research","evolution","知识与研究项目",ResearchDesign,"compact",("market.base",))
+    add("world.society","evolution","人口抽象与社会演化",uwe.Society,"native",("market.base",))
+    add("world.credit","evolution","审核信用",uwe.CreditPolicy,"compact",("market.base",))
+    add("world.obligation","evolution","审核履行义务",uwe.ObligationPolicy,"native",("market.base",))
+    add("special.mechanism","special","自定义条件、触发和效果",custom.Mechanism,"native")
+    add("special.spawn","special","审核实体生成模板",spawn.Template,"native")
+    add("special.life","special","审核生命状态机制",living.Policy,"native")
+    for (family,operation),definition in sorted(CAPABILITIES.items()):
+        entries.append({"id":f"npl.{family}.{operation}","family":"narrative_primitive",
+                        "label":family+"/"+operation,"contract":"npl_capability_registry.CAPABILITIES",
+                        "authoring":"existing_registry","enabled":definition.enabled,
+                        "versions":list(definition.versions),"parameter":definition.parameter,
+                        "dependencies":[],"review_required":True,
+                        "runtime_authority":definition.authority})
+    return entries
+
+
+def catalogue_digest():
+    """Version/content identity for future JEV selection and cache invalidation."""
+    payload={"version":CATALOGUE_VERSION,"capabilities":capability_catalogue(),
+             "templates":[{**t.record(),"values":[v for _,_,v in t.options]} for t in _TEMPLATES]}
+    return sha256(json.dumps(payload,ensure_ascii=False,sort_keys=True,separators=(",",":")).encode()).hexdigest()
+
+
+def choice_records(scope, target_id):
+    """Bounded model-facing options, no callable handles or authority tokens."""
+    return [{"template_id":t.id,"target_id":target_id,
+             "description":t.description,"options":{k:label for k,label,_ in t.options}}
+            for t in _TEMPLATES if t.scope==scope]
