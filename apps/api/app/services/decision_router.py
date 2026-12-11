@@ -64,6 +64,10 @@ class ActionRoute:
     # URC03 read-only institution suggestion, never an execution route.
     institution_proposal: str | None = None
     institution_planning_only: bool = False
+    semantic_extended: bool = False
+    semantic_unresolved: bool = False
+    # Invocation-local billing evidence; never an executable or persisted rule.
+    semantic_attempts: tuple[tuple[str, str, dict[str, Any] | None, float | None], ...] = ()
 
 
 def _explicit_recipe_request(text: str) -> bool:
@@ -100,8 +104,10 @@ async def route_player_action(
     *,
     runtime_metadata: SessionRuntimeMetadata | None = None,
     jev_client: JevDecisionPort | None = None,
+    extended_semantics: bool = False,
+    semantic_rewrite: str | None = None,
 ) -> ActionRoute:
-    """One deterministic prefilter, at most one JEV decision, no retry loop."""
+    """One JEV decision per invocation. A rewrite never grants new authority."""
     eligibility = classify_player_task(request)
     metadata = dict(task_category=eligibility.category, initial_route=eligibility.route,
                     eligibility_reason=eligibility.reason)
@@ -118,14 +124,14 @@ async def route_player_action(
     if eligibility.category == "unknown" and not institution_requested:
         # Lazy import avoids the existing structured action / ActionRoute cycle.
         from app.services.structured_actions import semantic_intent_options
-        semantic_options = semantic_intent_options(request)
+        semantic_options = semantic_intent_options(request, extended=extended_semantics)
     if institution_requested:
         if not institution_options:
             return ActionRoute(mode="deepseek", reason="no_unambiguous_local_rule", **metadata)
         actions = []
     elif semantic_options:
         metadata = dict(task_category="structured_intent", initial_route="jev",
-                        eligibility_reason="structured_rule_intent")
+                        eligibility_reason="structured_rule_intent", semantic_extended=extended_semantics)
         actions = [(o.selection.action_id, o.label, o.minutes) for o in semantic_options]
     elif eligibility.route == "local":
         return ActionRoute(mode="local", reason="deterministic_rule", action_id=candidate.action_id,
@@ -219,6 +225,12 @@ async def route_player_action(
         ],
     }
     questions = {}
+    if semantic_rewrite is not None:
+        state["clarified_player_action"] = semantic_rewrite
+        state["routing_policy"].append(
+            "原始 player_action 是唯一玩家授权；clarified_player_action 只是辅助。"
+            "两者必须完整等价，不得遗漏否定、限制、对象、条件或增加行动。"
+            "不等价、仍有歧义、非即时行动或候选不覆盖时选 deepseek。")
     if institution_options:
         state["institution_options"] = [row.prompt_record() for row in institution_options]
         questions["institution"] = {"type":"choice",
@@ -319,8 +331,11 @@ async def route_player_action(
         if semantic_options:
             selected, confidence = _strict_semantic_answer(answer, criteria)
             if (selected in action_map and
-                    (request.player_action != semantic_text or semantic_intent_options(request) != semantic_options)):
+                    (request.player_action != semantic_text or
+                     semantic_intent_options(request, extended=extended_semantics) != semantic_options)):
                 selected, confidence = None, 0.0
+        elif semantic_rewrite is not None:
+            selected, confidence = _strict_semantic_answer(answer, criteria)
         else:
             selected, confidence, _ = read_choice_answer(answer)
     else:

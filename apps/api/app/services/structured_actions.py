@@ -440,7 +440,7 @@ _SEMANTIC_UNSAFE = (
 )
 
 
-def semantic_intent_options(request):
+def semantic_intent_options(request, *, extended=False):
     """Read-only ordinary candidates for an affirmative unrecognized phrase.
 
     Preserve all old exact, ambiguous, complex and narrative classifications.
@@ -451,12 +451,23 @@ def semantic_intent_options(request):
     if classify_player_task(request).category != "unknown":
         return ()
     text = request.player_action.strip().casefold()
-    prefix = next((p for p in _SEMANTIC_PREFIXES if text.startswith(p)), None)
-    if prefix is None:
-        return ()
-    phrase = text[len(prefix):].strip()
-    if not re.fullmatch(r"[\u4e00-\u9fff]{1,24}|[a-z]+(?: [a-z]+){0,7}", phrase):
-        return ()
+    if extended:
+        # Widen only the surface grammar, not authority or the candidate pool.
+        text = text.rstrip("。.!！").strip()
+        prefixes = (*_SEMANTIC_PREFIXES, "我准备", "我打算", "帮我", "请帮我", "请", "去", "开始")
+        prefix = next((p for p in prefixes if text.startswith(p)), None)
+        if prefix is None or len(text) > 180:
+            return ()
+        phrase = text[len(prefix):].strip()
+        if not re.fullmatch(r"[\u4e00-\u9fff]{1,80}|[a-z]+(?: [a-z]+){0,23}", phrase):
+            return ()
+    else:
+        prefix = next((p for p in _SEMANTIC_PREFIXES if text.startswith(p)), None)
+        if prefix is None:
+            return ()
+        phrase = text[len(prefix):].strip()
+        if not re.fullmatch(r"[\u4e00-\u9fff]{1,24}|[a-z]+(?: [a-z]+){0,7}", phrase):
+            return ()
     padded = " " + phrase + " "
     if any(marker in padded for marker in _SEMANTIC_UNSAFE):
         return ()

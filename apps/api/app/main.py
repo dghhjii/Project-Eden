@@ -57,6 +57,7 @@ from app.repositories.sessions import (
     list_sessions,
 )
 from app.services.story_director import direct_story_turn
+from app.services.semantic_repair import route_with_semantic_repair
 from app.services.decision_router import (ActionRoute, route_player_action, is_recipe_planning_request,
                                           _explicit_recipe_request)
 from app.services.ure_recipe_preview_usage import (
@@ -845,7 +846,7 @@ async def game_turn_endpoint(request: GameTurnRequest) -> GameTurnResponse:
         candidate = await coordinate_turn(
             request, direct_story=direct_story_turn, run_social=run_jev_social_simulation,
             recipe_port=_configured_npl_recipe_port(),
-            ephemeral_semantic_route=route_player_action,
+            ephemeral_semantic_route=_route_runtime_player,
             replay_scope=("ephemeral", "ephemeral"),
             **({"structured_route": structured_route} if structured_route is not None else {}),
         )
@@ -864,6 +865,11 @@ async def game_turn_endpoint(request: GameTurnRequest) -> GameTurnResponse:
     )
     record("turn_end", "ephemeral_returned")
     return response
+
+
+async def _route_runtime_player(request, *, runtime_metadata=None):
+    return await route_with_semantic_repair(request, runtime_metadata=runtime_metadata,
+                                            route_call=route_player_action)
 
 
 @app.post("/api/sessions", response_model=SessionCreateResponse)
@@ -1146,7 +1152,7 @@ async def _create_session_turn(session_id, request):
             game_request,
             direct_story=direct_story_turn,
             run_social=run_jev_social_simulation,
-            route_player=route_player_action,
+            route_player=_route_runtime_player,
             runtime_metadata=pending_runtime,
             recipe_port=_configured_npl_recipe_port(),
             replay_scope=("saved", session_id),

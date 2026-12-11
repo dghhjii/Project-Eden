@@ -44,6 +44,7 @@ from app.services.creative_pair_proposals import resolve_creative_pair
 from app.services.task_routing import RouteMode, classify_player_task
 from app.services.rule_engine import GradedActionRule, DirectedContestActionRule
 from app.services.structured_actions import semantic_intent_options
+from app.services.semantic_repair import runtime_semantic_options
 from app.services.urc_institution import planning_request as institution_planning_request
 from app.services.routing_telemetry import record
 from app.services.usage_tracking import append_model_usage, append_runtime_usage
@@ -70,6 +71,14 @@ class CandidateTurn:
     contest_audits: tuple[ContestAuditCapture, ...] = field(default=(), repr=False)
     composition_audits: tuple = field(default=(), repr=False)
     npl_composition_observations: tuple[NplCompositionObservation, ...] = ()
+
+
+def _route_usage(route):
+    if route.semantic_attempts:
+        return route.semantic_attempts
+    if route.usage is not None or route.estimated_cost_usd is not None:
+        return (("jev", route.model, route.usage, route.estimated_cost_usd),)
+    return ()
 
 
 def _observe_n08_attempt(plan, before, result):
@@ -563,21 +572,18 @@ async def coordinate_turn(
                 or (cohort_promotion_rule_id is not None
                     and route.action_id == cohort_promotion_rule_id)):
             raise TurnRejected("primary_rejected") from None
-        if route.usage is not None or route.estimated_cost_usd is not None:
+        for provider, route_model, route_usage, cost in _route_usage(route):
             append_runtime_usage(
-                runtime,
-                turn_index=turn_index,
-                provider="jev",
-                task_type="action_routing",
-                model=route.model,
-                usage=route.usage,
-                estimated_cost_usd=route.estimated_cost_usd,
+                runtime, turn_index=turn_index, provider=provider,
+                task_type="action_routing", model=route_model,
+                usage=route_usage, estimated_cost_usd=cost,
             )
         current_state = project_runtime_metadata_to_legacy_state(current_state, runtime)
         request.world_state = current_state
     elif ephemeral_semantic_route is not None and (
             institution_planning_request(request)
             or _explicit_graded_intent(request) or semantic_intent_options(request)
+            or runtime_semantic_options(request)
             or _explicit_recipe_request(request.player_action)):
         # Explicit opt-in graded actions and the admitted paraphrase pool only.
         # The exact local rule route does not require a provider, even when
@@ -587,15 +593,13 @@ async def coordinate_turn(
                 or (cohort_promotion_rule_id is not None
                     and route.action_id == cohort_promotion_rule_id)):
             raise TurnRejected("primary_rejected") from None
-        if route.usage is not None or route.estimated_cost_usd is not None:
-            # prepare_budget_state returned a detached snapshot. Account for
-            # this attempt before the primary model checks the same budget.
+        for provider, route_model, route_usage, cost in _route_usage(route):
             append_model_usage(
-                current_state, turn_index=turn_index, provider="jev",
-                task_type="action_routing", model=route.model,
-                usage=route.usage, estimated_cost_usd=route.estimated_cost_usd,
+                current_state, turn_index=turn_index, provider=provider,
+                task_type="action_routing", model=route_model,
+                usage=route_usage, estimated_cost_usd=cost,
             )
-            request.world_state = current_state
+        request.world_state = current_state
 
     if route is not None:
         if route.initial_route is not None:
@@ -609,6 +613,31 @@ async def coordinate_turn(
     else:
         record("initial_route", "direct_story")
         record("selected_route", "deepseek")
+
+    if route is not None and route.semantic_unresolved:
+        # No StoryDirector execution or extra social/model pass after a failed
+        # semantic repair. Use the existing zero-time F3 acceptance path.
+        outcome = StateTransitionService.apply_with_outcome(
+            request.world, current_state, StateDelta(time_advance_minutes=0),
+            turn_index, player_action="", replay_scope=replay_scope,
+        )
+        if outcome.status != "accepted":
+            raise TurnRejected("primary_rejected")
+        state = outcome.state
+        if runtime is not None:
+            state = project_runtime_metadata_to_legacy_state(state, runtime)
+        turn = StoryTurn(chapter="行动尚未识别",
+                         narration="尚未找到与原意一致且可执行的规则，本次请求没有执行。",
+                         speaker_name=request.world.protagonist_name,
+                         speaker_role=request.world.protagonist_role,
+                         dialogue="请换一种说法或选择已有行动。", choices=[])
+        turn = turn.model_copy(update={"story_result": StateTransitionService.project_story_result(request.world, state)})
+        turn = normalize_scene_plan(request.world, state, turn)
+        record("primary_acceptance", "accepted", 0)
+        record("final_route", "fallback")
+        record("candidate", "ready")
+        return CandidateTurn(turn, state, list(outcome.warnings), "local-fallback",
+                             CacheMetrics(), runtime, route_decision=route, final_route="fallback")
 
     institution_planning = route is not None and route.institution_planning_only
     planning_only = route is not None and (route.recipe_planning_only or institution_planning)
@@ -698,7 +727,8 @@ async def coordinate_turn(
         rule = package.actions.get(route.action_id) if package else None
         if rule is not None and rule.objective_work is not None:
             probe_request = request.model_copy(update={"world_state": current_state})
-            matches = [o for o in semantic_intent_options(probe_request)
+            matches = [o for o in semantic_intent_options(
+                       probe_request, extended=route.semantic_extended)
                        if o.selection.action_id == route.action_id and o.label == route.action_label
                        and o.target is None]
             if (len(matches) != 1 or not 0.75 <= route.confidence <= 1
