@@ -20,12 +20,12 @@ def _norm(value):
     return " ".join(value.strip().rstrip("。！!").strip().split()).casefold()
 
 
-def _panel(world,state):
+def _panel(world,state,*,focus=""):
     from app.services.ui_actions import catalogue
     try:
-        return catalogue(world,state,all_information=False,institutions=True)
+        return catalogue(world,state,all_information=False,institutions=True,focus=focus)
     except (ValueError,TypeError,KeyError,StopIteration,AttributeError):
-        return {"actions":[],"terms":[],"forms":[]}
+        return {"actions":[],"terms":[],"forms":[],"institution_targets":{}}
 
 
 def rights_alias(term):
@@ -64,8 +64,7 @@ def rights_trade_aliases(term):
     return []
 
 
-def visible_intent_menu(world,state):
-    panel=_panel(world,state)
+def _menu_rows(panel):
     rows=[]
     terms={t["command"]:t for t in panel.get("terms",[]) if isinstance(t,dict) and "command" in t}
     for item in panel.get("actions",[]):
@@ -83,6 +82,41 @@ def visible_intent_menu(world,state):
             "members":f.get("members",[])}
            for f in panel.get("forms",[])][:12]
     return rows[:96],forms
+
+
+def visible_intent_menu(world,state):
+    return _menu_rows(_panel(world,state))
+
+
+def _focused_intent_menu(world,state,action):
+    """Use the existing UI2 selector to recover exact explicitly named actions.
+
+    The global shortcut list is bounded; focused pages can expose additional
+    admitted operations. Only a literally named unique visible institution
+    is searched, never a guessed target, hidden principal or invented amount.
+    Keep the old broad menu for existing exact aliases. Do not truncate
+    ambiguous focused targets into a single guess.
+    """
+    base=_panel(world,state)
+    rows,forms=_menu_rows(base)
+    targets=base.get("institution_targets",{})
+    named=[]
+    text=_norm(action)
+    for field,prefix in (("organizations","organization:"),("pools","rights:")):
+        for item in targets.get(field,[]):
+            name=_norm(item["name"])
+            if name and name in text:
+                named.append((name,prefix+item["id"]))
+    # Names shared by two known targets cannot authorize focused lookup.
+    if not 1<=len(named)<=3 or len({name for name,_ in named})!=len(named):
+        return rows,forms
+    for _,focus in named:
+        extra,extra_forms=_menu_rows(_panel(world,state,focus=focus))
+        rows.extend(extra)
+        forms.extend(extra_forms)
+    # Unique commands/forms, not first-match selection. The caller checks
+    # the complete input against the exact displayed aliases.
+    return rows,forms
 
 
 def resolve_native_intent(world,state,action):
@@ -112,7 +146,7 @@ def resolve_native_intent(world,state,action):
     from app.services.urs_rights import CONFIG as RIGHTS
     if CONFIG not in world.world_bible.mechanics and not any(RIGHTS in e.components for e in world.world_bible.entities):
         return None
-    rows,forms=visible_intent_menu(world,state)
+    rows,forms=_focused_intent_menu(world,state,action)
     matches={r["command"] for r in rows if any(_norm(a) in forms_of_text for a in [r["alias"],*r["aliases"]])}
     # Use original capitalization/characters for the new organization name.
     match=CREATE.fullmatch(action.strip().rstrip("。！!"))
