@@ -166,8 +166,8 @@ class ReviewWorkspace:
             from app.services.ure_composition_review import (
                 has_composition_review_marker,
             )
-            if origin != "manual_edit" and world.initial_relations:
-                raise ReviewConflict("初始关系必须由玩家明确修订。")
+            if origin != "manual_edit" and (world.initial_relations or world.initial_accounts):
+                raise ReviewConflict("初始关系与账户必须由玩家明确修订。")
             if origin != "manual_edit" and (has_contest_review_marker(world)
                                             or has_composition_review_marker(world)):
                 raise ReviewConflict("模型不能提交已审核的竞赛/组合绑定记录。")
