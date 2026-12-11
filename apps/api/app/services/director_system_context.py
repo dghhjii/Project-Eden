@@ -634,3 +634,48 @@ def confirmed_ordinary_suggestions(world,before,after,choices):
             if len(accepted)>=3:
                 break
     return accepted
+
+
+def continuity_milestones(world,state,semantics):
+    """Small read-only index of completed player work, and actor-owned native work.
+
+    Completed task state remains authoritative even after its event is pruned.
+    Native projects are private director planning information; their audience
+    remains exactly the retained receipt audience. Never use these rows as a
+    source event, an entitlement, or a claim of completed payment.
+    """
+    from app.services.opportunity_rules import protagonist
+    from app.services.oae_operations import clock
+    from app.services.oae_organization import policies
+    from app.services import oae2_opportunity as work,oae2_order_opportunity as orders
+    player=protagonist(world)
+    if player is None:
+        return {}
+    known={r.event_id for r in semantics if player.id in r.known_by_character_ids}
+    completed=sorted((t for t in state.tasks if player.id in t.owner_character_ids
+                      and t.status in {"completed","cancelled"}),
+                     key=lambda t:(-t.updated_turn,t.id))[:12]
+    done=[{"task_id":t.id,"title":t.title[:100],"status":t.status,
+           "progress":t.progress,"updated_turn":t.updated_turn,
+           "event_id":t.last_event_id if t.last_event_id in known else None} for t in completed]
+    active=[]
+    try:
+        configured=policies(world)
+        now=clock(state)
+        for module,family,field,key_field in ((work,"work","opportunities","opportunity"),(orders,"order","order_opportunities","contract")):
+            starts,ends=module.history(state)
+            for key,r in starts.items():
+                if key in ends or r.faction not in configured:
+                    continue
+                rule=getattr(configured[r.faction],field).get(getattr(r,key_field))
+                if rule is None:
+                    continue
+                active.append({"actor_id":r.actor,"organization_id":r.faction,
+                               "family":family,"project_id":key,"stage":"started",
+                               "minutes_until_eligible":max(0,r.minute+rule.minutes-now),
+                               "known_by_character_ids":r.audience,
+                               "player_knows":key in known and player.id in r.audience})
+    except (ValueError,TypeError,KeyError,AttributeError,StopIteration):
+        active=[]
+    active.sort(key=lambda row:(row["minutes_until_eligible"],row["actor_id"],row["project_id"]))
+    return {"completed_player_tasks":done,"active_native_projects":active[:12]}
