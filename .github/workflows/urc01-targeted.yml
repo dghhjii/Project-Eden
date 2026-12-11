@@ -1,4 +1,4 @@
-name: URC01-03 targeted offline
+name: URC01-04 integrated offline
 on:
   push:
     branches: ["f10/wcr-700-repair-20261211"]
@@ -16,12 +16,24 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install -r apps/api/requirements.txt
-      - name: Offline URC03 coordinator, focused native actions and construction consumers
+      - name: Offline URC01-04 integrated rule configuration and existing consumers
         working-directory: apps/api
         env:
           LLM_API_KEY: ""
           JEV_API_KEY: ""
           JEV_ENABLED: "false"
         run: |
-          python -m py_compile app/services/urc_catalogue.py app/services/urc_selection.py app/services/wcs_tasks.py app/services/wcs_design_compiler.py app/services/wcs_pipeline.py app/services/structured_actions.py app/services/decision_router.py app/services/turn_coordinator.py app/services/native_intent.py
+          python -m py_compile app/services/urc_catalogue.py app/services/urc_selection.py app/services/wcs_tasks.py app/services/wcs_design_compiler.py app/services/wcs_pipeline.py app/services/structured_actions.py app/services/decision_router.py app/services/turn_coordinator.py app/services/native_intent.py app/services/urc_institution.py app/services/npl_dynamic_recipe.py app/services/ure_dynamic_recipe.py app/services/ure_recipe_dependencies.py app/main.py
           python -m pytest -q tests/test_urc01.py tests/test_urc02.py tests/test_urc03.py tests/test_wcs_r12.py tests/test_wcs_r34.py tests/test_wcs_tasks.py
+  web:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - working-directory: apps/web
+        run: |
+          npm install --no-audit --no-fund
+          npm run typecheck
+          npm test
