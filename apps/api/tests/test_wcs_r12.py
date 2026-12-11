@@ -150,7 +150,8 @@ def test_compact_design_real_wcs_review_and_local_execution(fake,monkeypatch,gen
     assert out.status=="accepted",out.warnings
     settled=F3.apply_ame_market_periods(world,state,out.state)
     entity,spec,_,fp=ame.configurations(world)["market_port"]
-    assert ame._pool(settled,entity,spec,fp).period>=1
+    pool=ame._pool(settled,entity,spec,fp)
+    assert pool.last is not None and pool.last.turn==settled.turn_index
     assert len(calls)==7
 
 
