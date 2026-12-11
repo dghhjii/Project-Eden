@@ -9,6 +9,17 @@ import os
 
 
 def enabled() -> bool:
+    """Server-owned runtime mode, old boolean retained for compatibility.
+
+    Invalid explicitly configured values fail closed rather than silently
+    restoring primary-model decision authority.
+    """
+    mode=os.getenv("EDEN_RUNTIME_MODE")
+    if mode is not None:
+        mode=mode.strip().lower()
+        if mode not in {"legacy","jev"}:
+            raise ValueError("EDEN_RUNTIME_MODE must be legacy or jev")
+        return mode=="jev"
     return os.getenv("EDEN_JSE_ENABLED", "false").strip().lower() in {"1", "true", "yes", "on"}
 
 
@@ -43,6 +54,42 @@ def action_record(package, action_id: str) -> dict:
                           "base_rate": work.base_rate,
                           "inputs": [{"attribute": attr(x.attribute), "amount": x.amount}
                                      for x in work.inputs]}
+    # Public reviewed mathematical descriptions only. Never expose predicted
+    # RNG, NPC valuations, secret ballots, or arbitrary model-owned parameters.
+    production=getattr(rule,"reviewed_production",None)
+    if production is not None:
+        record["native"]={"family":"production","batches":production.requested_batches,
+                          "minutes_per_batch":production.minutes_per_batch}
+        if production.version==1:
+            record["native"].update(input=attr(production.input_attribute),
+                input_per_batch=production.input_per_batch,
+                output=attr(production.output_attribute),
+                outcomes=[{"grade":g.grade,"yield_per_batch":g.yield_per_batch} for g in production.grades])
+        else:
+            record["native"]["outcomes"]=[{"grade":g.grade,
+                "inputs":[{"attribute":attr(x.attribute),"amount":x.amount,"loss":x.loss} for x in g.inputs],
+                "outputs":[{"attribute":attr(x.attribute),"amount":x.amount,"kind":x.kind} for x in g.outputs]}
+                for g in production.outcomes]
+    evolution=getattr(rule,"reviewed_evolution",None)
+    if evolution is not None:
+        record["native"]={"family":"evolution","attribute":attr(evolution.attribute),
+            "direction":evolution.direction,"lower":evolution.lower_ticks,"upper":evolution.upper_ticks,
+            "rate_ticks_per_minute":evolution.rate_ticks_per_minute,"rate_scale":evolution.rate_scale}
+    allocation=getattr(rule,"reviewed_allocation",None)
+    if allocation is not None:
+        record["native"]={"family":"allocation","resource":attr(allocation.resource_attribute),
+            "policy":allocation.policy,"stock_ticks":allocation.stock_ticks,
+            "capacity_ticks":allocation.capacity_ticks,"claimant_count":len(allocation.claimants)}
+    graded=getattr(rule,"graded_check",None)
+    if graded is not None:
+        record["native"]={"family":"graded_check","mode":graded.mode,
+            "outcomes":{name:{"minutes":getattr(graded,name).minutes,
+                "costs":[effect(x) for x in getattr(graded,name).costs],
+                "effects":[effect(x) for x in getattr(graded,name).effects]}
+                for name in ("executed_failure","partial","success")}}
+    check=rule.objective_check
+    if check is not None:
+        record["check"]={"capability":attr(check.capability_attribute),"unit":check.unit}
     return record
 
 
@@ -79,7 +126,7 @@ def clarification_turn(request, route):
                      narration=messages.get(reason,"未找到可确认的匹配行动，世界状态没有改变。"),
                      speaker_name=request.world.protagonist_name,
                      speaker_role=request.world.protagonist_role,
-                     dialogue="请明确行动、对象和必要参数，或选择界面中当前可用的行动。",
+                     dialogue="请明确行动、对象和必要参数，或输入“查找行动：规则名称”“推荐行动：目标”再确认。",
                      choices=[])
 
 
