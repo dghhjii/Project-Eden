@@ -313,6 +313,7 @@ async def compile_world_candidate(request: WorldCompileRequest) -> CompilationCa
                 extraction = bind_extraction(source_input, None)
                 world_payload = payload
             world_payload.pop("initial_relations", None)
+            world_payload.pop("initial_accounts", None)
             review_reported, review_raw = take_review_proposal(world_payload)
             proposals = take_evidence_proposals(world_payload)
             # Typed preferences are explicitly authored via review/edit, not
