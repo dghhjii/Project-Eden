@@ -16,13 +16,13 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install -r apps/api/requirements.txt
-      - name: Offline syntax and affected consumers (account, pacing, completion repair)
+      - name: Offline syntax and affected consumers (native intent and dual-call ledger)
         working-directory: apps/api
         env:
           LLM_API_KEY: ""
           JEV_API_KEY: ""
         run: |
-          python -m py_compile app/services/wcr_construction.py app/services/wcs_tasks.py app/services/wcs_pipeline.py app/services/director_system_context.py app/services/prompt_builder.py app/services/state_transition.py app/services/narrative_consistency.py app/services/turn_coordinator.py app/services/story_director.py app/services/state_engine.py app/services/world_compiler.py app/services/world_review.py app/schemas.py
+          python -m py_compile app/services/native_intent.py app/services/wcr_construction.py app/services/wcs_tasks.py app/services/wcs_pipeline.py app/services/director_system_context.py app/services/prompt_builder.py app/services/state_transition.py app/services/narrative_consistency.py app/services/turn_coordinator.py app/services/story_director.py app/services/state_engine.py app/services/world_compiler.py app/services/world_review.py app/schemas.py
           python -m pytest -q tests/test_wcr_700_repair.py tests/test_wcs_tasks.py tests/test_f10_story_continuity.py tests/test_oae2_lifecycle.py tests/test_oae2_governance.py
   review-ui:
     runs-on: ubuntu-24.04
