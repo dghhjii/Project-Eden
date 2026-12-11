@@ -236,6 +236,7 @@ async def route_player_action(
             ),
             "criteria": criteria,
         }
+    jse_requested_map = {}
     if jse_ordinary:
         # One batch, two independent typed answers: current execution intent
         # and exact reviewed action. Neither grants any additional authority.
@@ -263,6 +264,23 @@ async def route_player_action(
             "instructions": "独立判断玩家现在是否明确要求执行自身单步行动；不要因为存在候选就推定同意执行。",
             "criteria": INTENT_CRITERIA,
         }
+        # Separate reviewed semantics from present affordability/eligibility.
+        # If a known action is blocked, do not treat a different available
+        # action as its substitute. Include only the existing bounded actor-
+        # only structural pool, never dedicated targets or protected rules.
+        from app.services.structured_actions import _semantic_rule_keys
+        full_keys = sorted(_semantic_rule_keys(request, package))
+        if len(full_keys) > 17:
+            return ActionRoute(mode="deepseek", reason="no_unambiguous_local_rule", **metadata)
+        if set(full_keys) != {a[0] for a in action_map.values()}:
+            jse_requested_map = {f"wanted_{i}": key for i, key in enumerate(full_keys)}
+            questions["requested_action"] = {
+                "type": "choice",
+                "instructions": "独立判断玩家原本要求哪一个已审核动作，不考虑当前是否可执行。即使不可执行也不要改选别的动作。没有完全对应项选择 none。",
+                "criteria": {"none": "没有明确对应的动作",
+                    **{option: json.dumps(action_record(package, key), ensure_ascii=False, separators=(",", ":"))
+                       for option, key in jse_requested_map.items()}},
+            }
     recipe_dependencies = None
     if recipe_requested and player_entity_id:
         if recipe_capabilities:
@@ -300,7 +318,7 @@ async def route_player_action(
         else budget_metadata_from_legacy_state(request.world_state),
         "jev",
         json.dumps({"state": state, "questions": questions}, ensure_ascii=False, separators=(",", ":")),
-        (240 if jse_ordinary else 24) + (2400 if recipe_capabilities else 0),
+        (120 * len(questions) if jse_ordinary else 24) + (2400 if recipe_capabilities else 0),
     )
     if not budget_decision.allowed:
         record("route_port", "budget_denied")
@@ -355,6 +373,14 @@ async def route_player_action(
                     selected, confidence = None, 0.0
                 else:
                     confidence = min(confidence, intent_confidence)
+                if selected in action_map and jse_requested_map:
+                    wanted, wanted_confidence = _strict_semantic_answer(
+                        result.answers.get("requested_action"), questions["requested_action"]["criteria"])
+                    if (jse_requested_map.get(wanted) != action_map[selected][0]
+                            or wanted_confidence < MIN_LOCAL_ROUTE_CONFIDENCE):
+                        selected, confidence = None, 0.0
+                    else:
+                        confidence = min(confidence, wanted_confidence)
             if (selected in action_map and
                     (request.player_action != semantic_text or semantic_intent_options(request) != semantic_options)):
                 selected, confidence = None, 0.0
