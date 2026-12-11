@@ -157,6 +157,7 @@ export interface WorldDefinition {
   opening_location_id?: string | null;
   opening_speaker_id?: string | null;
   opening_present_ids?: string[];
+  initial_accounts?: { entity_kind: "character" | "faction"; entity_id: string; attribute_id: string; value: number; note: string }[];
   initial_relations?: { kind: "player" | "npc" | "faction"; source_id: string; target_id: string; label: string; score: number; note: string }[];
   title: string;
   tagline: string;
