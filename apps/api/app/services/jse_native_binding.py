@@ -17,7 +17,7 @@ _MOVE = ("前往", "去往", "移动到", "走到")
 _NAME = r"[「“]([^」”\n\r]{1,80})[」”]"
 _NUM = r"([0-9]{1,9}|[零一二两三四五六七八九十]{1,3})"
 _TRADE = re.compile(
-    rf"以{_NAME}身份(从|向){_NAME}(购买|出售){_NAME}的{_NUM}份权益[，,]标的{_NAME}[，,](支付|收取){_NUM}([^，,。！？；;\s]{1,30})"
+    rf"以{_NAME}身份(从|向){_NAME}(购买|出售){_NAME}的{_NUM}份权益[，,]标的{_NAME}[，,](支付|收取){_NUM}([^，,。！？；;\s]{{1,30}})"
 )
 _MEETING = re.compile(rf"在{_NAME}召开会议")
 _INVITE = re.compile(rf"邀请{_NAME}加入{_NAME}")
