@@ -1,4 +1,4 @@
-name: JSE R3 real JEV interactive admission and URC retest
+name: JSE R4 real JEV idiom duration and URC full-domain retest
 on:
   push:
     branches: [jse/independent-semantic-engine-20261211]
