@@ -657,8 +657,10 @@ def continuity_milestones(world,state,semantics):
                      key=lambda t:(-t.updated_turn,t.id))[:12]
     done=[{"task_id":t.id,"title":t.title[:100],"status":t.status,
            "progress":t.progress,"updated_turn":t.updated_turn,
-           "event_id":t.last_event_id if t.last_event_id in known else None} for t in completed]
+           "event_id":next((key for key in reversed(t.related_event_ids) if key in known),None)} for t in completed]
     active=[]
+    if not any(row.ref.kind in {work.KIND,orders.KIND} for row in state.entity_states):
+        return {"completed_player_tasks":done,"active_native_projects":active}
     try:
         configured=policies(world)
         now=clock(state)
