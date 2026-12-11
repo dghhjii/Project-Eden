@@ -68,6 +68,9 @@ class ActionRoute:
 
 def _explicit_recipe_request(text: str) -> bool:
     """Require an explicit multi-step planning request; ordinary prose stays on its old route."""
+    from app.services.jse_composition import explicit_plan
+    if explicit_plan(text):
+        return True
     normalized = text.strip().casefold()
     markers = (
         "配方", "工序", "生产流程", "制作流程", "生产计划", "制作计划",
@@ -79,6 +82,9 @@ def _explicit_recipe_request(text: str) -> bool:
 
 def is_recipe_planning_request(request: GameTurnRequest) -> bool:
     """Explicit opt-in; exact local and dedicated authority routes retain priority."""
+    from app.services.jse_composition import explicit_plan
+    if explicit_plan(request.player_action):
+        return True  # malformed explicit plan still stays read-only
     if not _explicit_recipe_request(request.player_action):
         return False
     eligibility = classify_player_task(request)
@@ -105,6 +111,11 @@ async def route_player_action(
     eligibility = classify_player_task(request)
     metadata = dict(task_category=eligibility.category, initial_route=eligibility.route,
                     eligibility_reason=eligibility.reason)
+    from app.services.jse_composition import explicit_plan,plan_view
+    if explicit_plan(request.player_action):
+        view=plan_view(request,saved=runtime_metadata is not None)
+        return ActionRoute(mode="deepseek",reason="no_unambiguous_local_rule",
+            model="local-rule-engine",recipe_planning_only=True,recipe_proposal=view,**metadata)
     candidate = eligibility.candidate
     recipe_requested = is_recipe_planning_request(request)
     from app.services.urc_institution import planning_request, candidate_options
