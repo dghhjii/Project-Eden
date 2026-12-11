@@ -1,4 +1,4 @@
-name: JSE A B saved settlement and runtime targeted offline
+name: JSE R1 R2 interactive admission and confirmation targeted offline
 on:
   push:
     branches: [jse/independent-semantic-engine-20261211]
