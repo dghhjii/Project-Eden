@@ -297,6 +297,15 @@ async def coordinate_turn(
         record("candidate", "ready")
         return CandidateTurn(turn, state, command_warnings, "local-rule-engine", CacheMetrics(), runtime, final_route="local")
 
+    # Bind only explicit whole-input, current player-visible native aliases.
+    # The saved API keeps the original player_action for request identity and
+    # history; only this detached execution request uses the canonical command.
+    if structured_route is None:
+        from app.services.native_intent import resolve_native_intent
+        command_alias=resolve_native_intent(request.world,current_state,request.player_action)
+        if command_alias is not None:
+            request=request.model_copy(update={"player_action":command_alias})
+            record("native_intent","bound")
     from app.services.oae_management import parse_command, render_view, command_choices, visible_shift_notices
     if structured_route is None and (request.player_action.strip()=="组织权限" or request.player_action.strip().startswith("组织权限 ")):
         baseline=StateTransitionService.apply_with_outcome(request.world,current_state,
