@@ -122,6 +122,10 @@ def clarification_turn(request, route):
         "jev_low_confidence": "尚不能确认行动与可用规则完全一致，未执行行动。",
         "jev_escalated": "无法确认完整匹配的行动，未执行行动。",
     }
+    if route is not None and route.semantic_confirmation:
+        return StoryTurn(chapter="行动待确认",narration="找到可能符合要求的已审核行动，尚未执行，世界状态没有改变。",
+                         speaker_name=request.world.protagonist_name,speaker_role=request.world.protagonist_role,
+                         dialogue="请核对具体行动及固定参数，选择确认后才会执行。",choices=[])
     return StoryTurn(chapter="行动待明确",
                      narration=messages.get(reason,"未找到可确认的匹配行动，世界状态没有改变。"),
                      speaker_name=request.world.protagonist_name,
@@ -185,3 +189,56 @@ def split_duration(text):
         return None
     minutes=duration_minutes(match["duration"])
     return (action,minutes) if minutes is not None else None
+
+
+# R1: reuse the existing F4 effect bound, adding a relative cap for
+# automatic execution. Unknown/unbounded or probabilistic effects require
+# a normal F8 confirmation, not a model's assertion of low risk.
+MIN_CONFIRMATION_CONFIDENCE = 0.50
+
+
+def automatic_ordinary(package, action_id):
+    from app.services.rule_engine import ActionRule
+    from app.services.task_routing import _high_impact
+    rule=package.actions[action_id]
+    if (type(rule) is not ActionRule or rule.success_percent!=100
+            or not 1<=rule.minutes<=60 or _high_impact(rule,rule.label.casefold())):
+        return False
+    amounts={}
+    for e in (*rule.costs,*rule.success_effects,*rule.failure_effects):
+        if e.role!="actor" or e.op!="add" or type(e.value) is not int:
+            return False
+        amounts[e.attribute]=amounts.get(e.attribute,0)+abs(e.value)
+    work=rule.objective_work
+    if work is not None:
+        # A conservative per-attribute bound, never an outcome estimate.
+        bound=work.effect_bound(rule.minutes)
+        for key in (work.output_attribute,*(x.attribute for x in work.inputs)):
+            amounts[key]=amounts.get(key,0)+bound
+    if not amounts:
+        return False
+    for key,amount in amounts.items():
+        spec=package.attributes.get(key)
+        if (spec is None or spec.kind!="integer" or spec.minimum is None
+                or spec.maximum is None or 5*amount>spec.maximum-spec.minimum):
+            return False
+    return True
+
+
+def interactive_criteria(records):
+    import json
+    return {
+        "none":"当前没有完全满足玩家所提交要求的规则；不得用近似规则代替",
+        "ambiguous":"无法区分多个可能的行动，或要求的对象、数量、效果不清楚",
+        "nonexecution":"玩家在询问、否定、转述、假设、回顾、未来计划，或者明确表示不在本回合实施",
+        **{key:json.dumps(record,ensure_ascii=False,separators=(",",":")) for key,record in records.items()},
+    }
+
+
+def confirmation_options(world,state,route,*,scope,contest_review=None):
+    """Translate only a previously admitted suggestion into current F8 tokens."""
+    if route is None or not route.semantic_confirmation:
+        return None
+    from app.services.jse_discovery import rebind_recommendation
+    return list(rebind_recommendation(world,state,route.semantic_confirmation,
+        scope=scope,contest_review=contest_review))
