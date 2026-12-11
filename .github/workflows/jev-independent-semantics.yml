@@ -1,0 +1,31 @@
+name: JEV independent Chinese semantics benchmark
+on:
+  push:
+    branches: [test/jev-independent-semantics-20261211]
+    paths: ['.github/workflows/jev-independent-semantics.yml']
+permissions:
+  contents: read
+jobs:
+  jev-only:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install httpx
+      - name: Run real JEV only (six bounded batches)
+        working-directory: apps/api
+        env:
+          JEV_ENABLED: 'true'
+          JEV_MODEL: typesafe/jev-1.14.0
+          JEV_API_KEY: ${{ secrets.EDEN_TEST_API_KEY }}
+          LLM_API_KEY: ''
+          LLM_BASE_URL: ''
+        run: python jev_independent_semantics_benchmark.py
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: jev-independent-semantics-result
+          path: apps/api/jev-benchmark-result.json
