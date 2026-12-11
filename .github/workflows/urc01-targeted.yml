@@ -16,7 +16,7 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install -r apps/api/requirements.txt
-      - name: Offline URC01 and existing construction consumer checks
+      - name: Offline URC01 and existing construction consumer checks (authored-field persistence)
         working-directory: apps/api
         env:
           LLM_API_KEY: ""
