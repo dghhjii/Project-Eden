@@ -269,6 +269,11 @@ async def coordinate_turn(
     # Explicit auto-action commands are player opt-in for one real turn, not
     # a background clock or an extra action layered on ordinary player intent.
     automation_key=None
+    if structured_route is None and independent_semantics:
+        from app.services.jse_native_binding import resolve_mechanism
+        command_alias=resolve_mechanism(request.world,current_state,request.player_action)
+        if command_alias is not None:
+            request=request.model_copy(update={"player_action":command_alias})
     if structured_route is None and request.player_action.strip().startswith("机制 "):
         from app.services.npl3_mechanism import parse_command,configs
         from app.services.npl3_automation import select
