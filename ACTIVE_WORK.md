@@ -1,5 +1,12 @@
 # Project Eden — ACTIVE_WORK
 
+## 2026-12-11 — JSE seventh bounded slice / strict registered intent and F3 composition
+
+- Branch `jse/independent-semantic-engine-20261211`; previous 97 backend / 16 frontend passing. Code `49123636a75df46e3bf84e6cffdf167532710861` applies strict typed choice and current execution intent to formerly legacy prefixed exact-label JEV routes, probes exact actor-only rule using F8 before requesting, and rechecks snapshot-bound options and task classification before admission. No substitute action, no invented parameters, no dedicated authority change.
+- Expanded confirmed U11 composition test from offer binding to actual F3 local coordinator settlement: skill +5 and energy +5 in one successor turn, no provider. First [run 48747463107](https://github.com/dghhjii/Project-Eden/actions/runs/48747463107) 100 passed / 1 failed, frontend 16/0. Both effects and revision passed; failed assertion incorrectly expected saved-only private audit on ephemeral turn. Corrected assertion to authoritative composition parent receipt and intentionally absent private audit in `525ee80adb4dd7747cc99307765b6202b63e7aab`.
+- Retest candidate `7e2da253c7562e1a2b3d73fa48caf221c7b37c89`, [run 48747729384](https://github.com/dghhjii/Project-Eden/actions/runs/48747729384): jse 149855486497 in_progress; web 149855487052 completed success: 2026-12-11T08:45:53.5079079Z # pass 16 2026-12-11T08:45:53.5079527Z # fail 0. Documentation `3dbeb30d7947a683175fbc7631b60233be8f413c`.
+- Next: confirm exact retest evidence, then extend native target/rights settlement coverage and broader JEV real-model blind/long-turn verification. Still opt-in; no paid model, real save, full acceptance or merge. Do not claim full JSE completion.
+
 ## 2026-12-11 — JSE sixth bounded slice / explicit composition and isolated literature
 
 - Branch `jse/independent-semantic-engine-20261211`, previous verified 89 backend/15 frontend. Exact code/workflow candidate `0539912e863177dd6c5a2a2d75c4ded15d1fdf60`; [targeted run 48746784789](https://github.com/dghhjii/Project-Eden/actions/runs/48746784789): jse 149852318603 completed success: 97 passed / 0 failed / 1 warning in 55.52s; web 149852319160 completed success: 2026-12-11T08:39:52.9395874Z # pass 16 2026-12-11T08:39:52.9396294Z # fail 0.
