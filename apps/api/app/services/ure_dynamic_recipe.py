@@ -230,6 +230,16 @@ def issue_recipe_offer(world, state, view, *, scope):
                    "nodes": [{"node_id": n["node_id"], "capability_id": n["capability_id"],
                               "repeat": n["repeat"]} for n in view["nodes"]],
                    "edges": view["edges"]}
+        if "dependency_commitment" in view:
+            # The original F4 proposal uses world identity, while its issued
+            # execution binding uses the exact save/ephemeral scope below.
+            actor=player_actor(world)
+            package=resolve_world_profile(world.world_bible).rule_package
+            caps=_catalog(world,state,package,actor)
+            deps=build_recipe_dependencies(world,state,actor_key=actor,
+                scope=(scope[0],str(world.id)),capabilities=caps)
+            if view.get("revision")!=state.turn_index or view["dependency_commitment"]!=deps.commitment():
+                return None
         live = bind_dynamic_recipe(world, state, payload, scope=replay_scope_for(scope))
         # A changed capability fingerprint is a stale proposal, not permission
         # to silently substitute another graph after the initial model call.
