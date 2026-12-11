@@ -857,7 +857,7 @@ async def game_turn_endpoint(request: GameTurnRequest) -> GameTurnResponse:
         after=runtime_metadata_from_legacy_state(candidate.world_state)
         return GameTurnResponse(turn=candidate.turn, world_state=candidate.world_state,
             model=candidate.model, cache=candidate.cache,
-            recipe_usage=usage_summary(after,prior))
+            recipe_usage={**usage_summary(after,prior),"semantic_read_only":True})
     response = GameTurnResponse(
         turn=candidate.turn,
         world_state=candidate.world_state,
@@ -1185,7 +1185,8 @@ async def _create_session_turn(session_id, request):
             raise HTTPException(status_code=409,detail="语义判断期间存档已更新。")
         return SessionTurnResponse(turn=candidate.turn,world_state=session["world_state"],
             model=candidate.model,cache=candidate.cache,session_id=session_id,
-            turn_index=session["turn_count"],recipe_usage=usage_summary(runtime,session["runtime_metadata"]))
+            turn_index=session["turn_count"],recipe_usage={**usage_summary(runtime,session["runtime_metadata"]),
+                                                             "semantic_read_only":True})
     # Only the saved-turn caller commits. Never fall back to legacy runtime
     # metadata here: the captured typed authority must survive the candidate.
     if candidate.route_decision is not None and (candidate.route_decision.recipe_planning_only or candidate.route_decision.institution_planning_only):
