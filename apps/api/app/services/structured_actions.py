@@ -448,11 +448,25 @@ def semantic_intent_options(request):
     trusted button. The pool uses the same complete snapshot and detached F2
     eligibility as structured submission. Overflow is withheld, not truncated.
     """
-    if classify_player_task(request).category != "unknown":
-        return ()
-    text = request.player_action.strip().casefold()
-    from app.services.jse_semantics import enabled as jse_enabled
+    from app.services.jse_semantics import enabled as jse_enabled, split_duration
     experimental = jse_enabled()
+    bound = split_duration(request.player_action) if experimental else None
+    policy = classify_player_task(request)
+    bound_rule = None
+    if bound is not None:
+        # Only a single exact duration may broaden admission. All other
+        # quantities, targets, ambiguity and dedicated authorities remain fenced.
+        if policy.category not in {"unknown", "narrative"}:
+            return ()
+        stripped = request.model_copy(update={"player_action":bound[0]})
+        stripped_policy = classify_player_task(stripped)
+        if stripped_policy.category not in {"unknown","deterministic_rule","structured_intent"}:
+            return ()
+        if stripped_policy.candidate is not None:
+            bound_rule = stripped_policy.candidate.action_id
+    elif policy.category != "unknown":
+        return ()
+    text = (bound[0] if bound else request.player_action).strip().casefold()
     prefixes = _SEMANTIC_PREFIXES + (
         ("我打算", "我准备", "我希望", "我决定", "请让我", "让我") if experimental else ()
     )
@@ -461,6 +475,10 @@ def semantic_intent_options(request):
         return ()
     phrase = text[len(prefix):].strip() if prefix else text
     if experimental:
+        # An unconsumed numeral before the parsed duration could be part of
+        # a malformed quantity (e.g. 一百二十). Do not guess its meaning.
+        if bound and re.search(r"[零一二两三四五六七八九十百千万半]$",phrase):
+            return ()
         # Broaden only the read-only pool, not the execution authority.
         # JSE adds an independent current-action intent check in F4.
         phrase = phrase.rstrip("。！.!").strip()
@@ -484,6 +502,9 @@ def semantic_intent_options(request):
     # otherwise valid special-purpose button must not crowd ordinary rules out
     # of this pool, nor become an implicitly authorized model selection.
     keys = _semantic_rule_keys(request, package)
+    if bound is not None:
+        keys = {key for key in keys if package.actions[key].minutes == bound[1]
+                and (bound_rule is None or key == bound_rule)}
     if not keys:
         return ()
     options = tuple(option for option in _action_options(
