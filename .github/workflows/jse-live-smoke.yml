@@ -1,4 +1,4 @@
-name: JSE C real JEV smoke
+name: JSE R3 real JEV interactive admission and URC retest
 on:
   push:
     branches: [jse/independent-semantic-engine-20261211]
