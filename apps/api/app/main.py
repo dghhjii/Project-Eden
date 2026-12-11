@@ -877,8 +877,10 @@ async def game_turn_endpoint(request: GameTurnRequest) -> GameTurnResponse:
     if candidate.semantic_read_only:
         prior=runtime_metadata_from_legacy_state(current_state)
         after=runtime_metadata_from_legacy_state(candidate.world_state)
+        from app.services.jse_semantics import confirmation_options
+        options=confirmation_options(request.world,candidate.world_state,candidate.route_decision,scope=("ephemeral",))
         return GameTurnResponse(turn=candidate.turn, world_state=candidate.world_state,
-            model=candidate.model, cache=candidate.cache,
+            model=candidate.model, cache=candidate.cache,semantic_options=options,
             recipe_usage={**usage_summary(after,prior),"semantic_read_only":True})
     from app.services.jse_literary import render as render_literary
     candidate,literary_text=await render_literary(candidate,current_state)
@@ -1242,8 +1244,11 @@ async def _create_session_turn(session_id, request):
                 or fresh["runtime_metadata"]!=session["runtime_metadata"]
                 or fresh["turn_count"]!=session["turn_count"]):
             raise HTTPException(status_code=409,detail="语义判断期间存档已更新。")
+        from app.services.jse_semantics import confirmation_options
+        options=confirmation_options(session["world"],session["world_state"],route,
+            scope=_saved_option_scope(session_id,session),contest_review=session["world_review"])
         return SessionTurnResponse(turn=candidate.turn,world_state=session["world_state"],
-            model=candidate.model,cache=candidate.cache,session_id=session_id,
+            model=candidate.model,cache=candidate.cache,session_id=session_id,semantic_options=options,
             turn_index=session["turn_count"],recipe_usage={**usage_summary(runtime,session["runtime_metadata"]),
                                                              "semantic_read_only":True})
     # Only the saved-turn caller commits. Never fall back to legacy runtime
