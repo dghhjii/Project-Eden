@@ -1,0 +1,54 @@
+name: JEV second-round stress and local runtime
+on:
+  push:
+    branches: [test/jev-independent-semantics-20261211]
+    paths: ['.github/workflows/jev-semantic-stress.yml']
+permissions:
+  contents: read
+jobs:
+  stress:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r apps/api/requirements.txt
+      - name: Real JEV 1000 cases (maximum 20 requests, no retry)
+        working-directory: apps/api
+        env:
+          JEV_ENABLED: 'true'
+          JEV_MODEL: typesafe/jev-1.14.0
+          JEV_API_KEY: ${{ secrets.EDEN_TEST_API_KEY }}
+          LLM_API_KEY: ''
+          LLM_BASE_URL: ''
+        run: python jev_semantic_stress_benchmark.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: jev-stress-result
+          path: apps/api/jev-stress-result.json
+  runtime:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r apps/api/requirements.txt
+      - name: Live JEV with native F4 and F3 (12 sequential turns)
+        working-directory: apps/api
+        env:
+          JEV_ENABLED: 'false'
+          JEV_MODEL: typesafe/jev-1.14.0
+          JEV_API_KEY: ${{ secrets.EDEN_TEST_API_KEY }}
+          LLM_API_KEY: ''
+          LLM_BASE_URL: ''
+        run: python -m pytest -q -s tests/test_jev_live_runtime_stress.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: jev-runtime-result
+          path: apps/api/jev-runtime-result.json
