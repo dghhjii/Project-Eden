@@ -1383,6 +1383,9 @@ class GameTurnRequest(PlayerIntentInput):
     # Server-attached read-only presentation history. Not an HTTP input,
     # serialized state, model-controlled evidence, or source of new knowledge.
     _accepted_scene_history: tuple[dict[str, Any], ...] = PrivateAttr(default_factory=tuple)
+    # Server-only read projection computed on the canonical world before a
+    # director-specific rule definition is hidden. Never execution authority.
+    _director_preflight_ids: frozenset[str] | None = PrivateAttr(default=None)
     world: WorldDefinition
     world_state: WorldState = Field(default_factory=WorldState)
     source_context: list[SourceExcerpt] = Field(default_factory=list, max_length=3)
