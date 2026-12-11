@@ -448,7 +448,7 @@ def semantic_intent_options(request):
     trusted button. The pool uses the same complete snapshot and detached F2
     eligibility as structured submission. Overflow is withheld, not truncated.
     """
-    from app.services.jse_semantics import enabled as jse_enabled, split_duration
+    from app.services.jse_semantics import enabled as jse_enabled, split_duration, lexical_text, embedded_check
     experimental = jse_enabled()
     from app.services.jse_native_binding import reserved_input
     if experimental and reserved_input(request.player_action):
@@ -498,16 +498,23 @@ def semantic_intent_options(request):
         # Broaden only the read-only pool, not the execution authority.
         # JSE adds an independent current-action intent check in F4.
         phrase = phrase.rstrip("。！.!").strip()
-        if any(marker in phrase for marker in (
+        fence_phrase=lexical_text(phrase)
+        if embedded_check(phrase):
+            fence_phrase=fence_phrase.replace("是否","")
+        # Single initial 先 does not by itself specify a second action.
+        # Retain every subsequent sequence/conditional marker.
+        if fence_phrase.startswith("先"):
+            fence_phrase=fence_phrase[1:]
+        if any(marker in fence_phrase for marker in (
                 "考虑", "假设", "想象", "听说", "告诉我", "询问", "查询",
-                "了解", "查看", "计划书", "是否", "他说", "她说", "他们说",
+                "了解", "计划书", "是否", "他说", "她说", "他们说",
                 "明天", "昨天", "以后", "未来", "上回", "下回", "明日", "下次",
                 "假使", "假定", "要是", "曾经", "刚才", "想知道", "想问",
                 "听闻", "据说", "他说过", "她说过", "打听", "多少", "如何")):
             return ()
     if not re.fullmatch(r"[\u4e00-\u9fff]{1,24}|[a-z]+(?: [a-z]+){0,7}", phrase):
         return ()
-    padded = " " + phrase + " "
+    padded = " " + (fence_phrase if experimental else phrase) + " "
     if any(marker in padded for marker in _SEMANTIC_UNSAFE):
         return ()
     # "一点" can express degree or a small indefinite interval, rather
@@ -531,6 +538,13 @@ def semantic_intent_options(request):
     package = resolve_world_profile(request.world.world_bible).rule_package
     if package is None:
         return ()
+    if experimental and phrase.startswith(("查看","观察")):
+        subject=phrase[2:]
+        # Reading an existing attribute is not an action. Allow world-action
+        # retrieval for observations only, with the router requiring review.
+        if not subject or any(subject==a.label or subject==a.label+suffix
+                for a in package.attributes.values() for suffix in ("值","状态","数值","余额","详情")):
+            return ()
     # Filter semantic authority before the shared bounded F8 preflight. An
     # otherwise valid special-purpose button must not crowd ordinary rules out
     # of this pool, nor become an implicitly authorized model selection.
