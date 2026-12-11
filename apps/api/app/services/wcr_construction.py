@@ -134,3 +134,50 @@ def native_examples():
         "finance":{"credit":{"faction":"org_a","actor":"person_a","principal":10,
             "draw_below_cash":21,"interest_bp":2000,"delay_periods":1,"installment":7}},
     }
+
+
+def validate_initial_accounts(world):
+    """Only reviewed ordinary integer monetary attributes, exact initial entities."""
+    from app.services.director_system_context import monetary_attributes
+    from app.services.world_profile import validated_rule_package
+    from app.services.rule_engine import protected_layered_keys
+    if not world.initial_accounts:
+        return
+    package=validated_rule_package(world.world_bible)
+    allowed=monetary_attributes(world)
+    protected=protected_layered_keys(package)
+    refs={"character":{c.id for c in world.world_bible.characters},
+          "faction":{f.id for f in world.world_bible.factions}}
+    seen=set()
+    for row in world.initial_accounts:
+        key=(row.entity_kind,row.entity_id,row.attribute_id)
+        if (key in seen or row.entity_id not in refs[row.entity_kind]
+                or row.attribute_id not in allowed or row.attribute_id in protected):
+            raise ValueError("invalid, duplicate or protected initial account")
+        allowed[row.attribute_id].check(row.value)
+        if row.value<0:
+            raise ValueError("negative opening monetary account")
+        seen.add(key)
+
+
+def apply_initial_accounts(world,state):
+    """Only called from fresh initialization, before native market/right setup."""
+    validate_initial_accounts(world)
+    for row in world.initial_accounts:
+        state.entity_attributes[row.entity_kind+":"+row.entity_id][row.attribute_id]=row.value
+
+
+def opening_account_issues(world):
+    """Do not treat a positive shared default as intentional player-only wealth."""
+    from app.services.director_system_context import monetary_attributes
+    specs=monetary_attributes(world)
+    rows=world.initial_accounts
+    refs={("character",c.id) for c in world.world_bible.characters}|{("faction",f.id) for f in world.world_bible.factions}
+    issues=[]
+    for key,spec in specs.items():
+        if spec.default<=0 or len(refs)<2:
+            continue
+        covered={(r.entity_kind,r.entity_id) for r in rows if r.attribute_id==key}
+        if refs-covered:
+            issues.append("正数货币默认值会分配给所有未单独配置的初始实体: "+key)
+    return issues[:8]
