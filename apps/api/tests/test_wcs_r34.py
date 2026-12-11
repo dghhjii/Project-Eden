@@ -1,0 +1,144 @@
+"""R3/R4: explicit continuation, bounded repair, real SQLite ledger, prompt size."""
+import json
+from copy import deepcopy
+from types import SimpleNamespace
+import pytest
+from app.services import wcs_tasks as wcs, wcs_pipeline as pipeline
+from app.database import get_connection
+from test_wcs_tasks import fake,start,req
+
+
+def test_stage_six_malformed_repair_is_retried_without_replaying_prefix(fake,monkeypatch):
+    client,calls,_=fake
+    original=wcs.OpenAICompatibleClient
+    failures=[]
+    class Port(original):
+        async def complete(self,messages,*,max_tokens):
+            result=await super().complete(messages,max_tokens=max_tokens)
+            body=json.loads(messages[-1]["content"])
+            if "issues" not in body["schema"]["properties"]:
+                return result
+            failures.append(messages)
+            if len(failures)==1:
+                output={"issues":[],"repair_stage":4,"repair_fields":{"design":{
+                    "actions":{"private_key_not_to_display":{"label":"秘密内容","minutes":"bad"}}}}}
+            else:
+                output={"issues":[],"repair_stage":2,"repair_fields":{"era":"审核后时代"}}
+            return SimpleNamespace(content=json.dumps(output),usage=result.usage,model=result.model)
+    monkeypatch.setattr(wcs,"OpenAICompatibleClient",Port)
+    t=start(client)
+    assert t["status"]=="completed",t["error"]
+    assert [c["stage"] for c in t["budget"]["charges"]]==[1,2,3,4,5,6,6,7]
+    charge=t["budget"]["charges"][5]
+    assert charge["failure_code"]=="schema"
+    assert any("minutes" in p and "design" in p for p in charge["error_paths"]),charge
+    assert "private_key_not_to_display" not in json.dumps(t,ensure_ascii=False)
+    assert "秘密内容" not in json.dumps(t,ensure_ascii=False)
+    assert "minutes" in failures[1][0]["content"]
+    assert t["budget"]["charged_usd"]==0.0016 and t["budget"]["reserved_usd"]==0
+    assert t["stages"][1]["product"]["era"]=="古代"
+    assert t["stages"][5]["product"]["repair_fields"]=={"era":"审核后时代"}
+    assert all(c["elapsed_ms"]>=0 for c in t["budget"]["charges"])
+    draft=client.post("/api/worlds/construction/"+t["task_id"]+"/review",json={}).json()
+    assert draft["world"]["world_bible"]["era"]=="审核后时代"
+    assert len(calls)==8
+
+
+def test_explicit_resume_keeps_prefix_and_charges_and_does_not_repeat_completed_task(fake):
+    client,calls,options=fake
+    options["invalid_stage"]=6
+    failed=start(client)
+    assert failed["status"]=="failed" and failed["resume_stage"]==6
+    assert len(calls)==7
+    saved_prefix=deepcopy(failed["stages"][:5])
+    charges=deepcopy(failed["budget"]["charges"])
+    # Simulate process loss between stages: durable validated prefix and all
+    # historical settled charges survive, no provider invocation on GET.
+    with get_connection() as db:
+        t=wcs._load(db,failed["task_id"])
+        t.status="stage_ready"
+        t.stages[5]="pending"
+        t.owner="0"*32 if wcs.INSTANCE!="0"*32 else "1"*32
+        wcs._write(db,t)
+    path="/api/worlds/construction/"+failed["task_id"]
+    interrupted=client.get(path).json()
+    assert interrupted["status"]=="interrupted" and interrupted["resume_stage"]==6
+    assert len(calls)==7
+    del options["invalid_stage"]
+    r=client.post(path+"/resume",json={})
+    assert r.status_code==200,r.text
+    final=client.get(path).json()
+    assert final["status"]=="completed",final["error"]
+    assert final["resume_count"]==1 and final["resume_stage"] is None
+    assert final["stages"][:5]==saved_prefix
+    assert final["budget"]["charges"][:7]==charges
+    assert [c["stage"] for c in final["budget"]["charges"]]==[1,2,3,4,5,6,6,6,7]
+    assert final["budget"]["charged_usd"]==0.0018
+    assert client.post(path+"/resume",json={}).status_code==409
+    assert len(calls)==9
+    with get_connection() as db:
+        assert db.execute("SELECT COUNT(*) FROM game_sessions").fetchone()[0]==0
+
+
+def test_stage_attempt_cap_prevents_unbounded_paid_repair(fake):
+    client,calls,options=fake
+    options["invalid_stage"]=3
+    t=start(client)
+    assert t["resume_stage"]==3 and len(calls)==4
+    path="/api/worlds/construction/"+t["task_id"]
+    assert client.post(path+"/resume",json={}).status_code==200
+    final=client.get(path).json()
+    assert final["status"]=="failed" and final["resume_stage"] is None
+    assert [c["stage"] for c in final["budget"]["charges"]]==[1,2,3,3,3]
+    assert client.post(path+"/resume",json={}).status_code==409
+    assert len(calls)==5
+
+
+def test_unknown_usage_blocks_automatic_and_manual_resume(fake):
+    client,calls,options=fake
+    options["usage"]={}
+    t=start(client)
+    assert t["status"]=="budget_stopped" and t["resume_stage"] is None
+    assert t["budget"]["charges"][0]["failure_code"]=="missing_usage"
+    assert client.post("/api/worlds/construction/"+t["task_id"]+"/resume",json={}).status_code==409
+    assert len(calls)==1
+
+
+def test_partial_audit_repair_revalidates_downstream_and_never_mutates_raw(fake):
+    client,_,_=fake
+    t=start(client)
+    products={str(row["number"]):row["product"] for row in t["stages"] if row["number"]<7}
+    products.pop("6")
+    original=deepcopy(products)
+    with pytest.raises(ValueError):
+        pipeline._validate({**products,"6":{"issues":[],"repair_stage":4,
+            "repair_fields":{"factions":[]}}})
+    with pytest.raises(ValueError):
+        pipeline._validate({**products,"6":{"issues":[],"repair_stage":2,
+            "repair_fields":{"unexpected_field":True}}})
+    p={**products,"6":{"issues":[],"repair_stage":2,"repair_fields":{"era":"新纪元"}}}
+    pipeline._validate(p)
+    assert pipeline._effective(p)["2"]["era"]=="新纪元"
+    assert products==original
+
+
+def test_compact_schema_preserves_title_property_and_bounds(fake):
+    from app.services.ame_market import Market
+    from app.services.urs_rights import RightsPool
+    from app.services.oae_organization import OrganizationPolicies
+    from app.services.oae2_lifecycle import LifecyclePolicy
+    client,calls,_=fake
+    start(client)
+    stage4=json.loads(calls[3][0][-1]["content"])
+    actual=stage4["schema"]
+    assert "title" in pipeline.compact_schema(pipeline.Foundation.model_json_schema())["properties"]
+    assert actual["$defs"]["MarketDesign"]["properties"]["period_minutes"]["minimum"]==15
+    old_schema=pipeline.Institutions.model_json_schema()
+    # Compare just schema payload bytes with the earlier duplicate native
+    # schema strategy, not a claim about live tokenizer latency.
+    old= len(json.dumps(old_schema))+sum(len(json.dumps(m.model_json_schema())) for m in (Market,RightsPool,OrganizationPolicies,LifecyclePolicy))
+    new=len(json.dumps(actual))+len(json.dumps(stage4["review_candidate_contracts"]))
+    assert new<old
+    stage7=json.loads(calls[-1][0][-1]["content"])
+    assert set(stage7["previous_products"]["4"])=={"factions","conflicts"}
+    assert set(stage7["previous_products"]["6"])=={"issues"}
