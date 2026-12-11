@@ -488,15 +488,21 @@ def semantic_intent_options(request):
         if any(marker in phrase for marker in (
                 "考虑", "假设", "想象", "听说", "告诉我", "询问", "查询",
                 "了解", "查看", "计划书", "是否", "他说", "她说", "他们说",
-                "明天", "昨天", "以后", "未来", "上回", "下回")):
+                "明天", "昨天", "以后", "未来", "上回", "下回", "明日", "下次",
+                "假使", "假定", "要是", "曾经", "刚才", "想知道", "想问",
+                "听闻", "据说", "他说过", "她说过", "打听", "多少", "如何")):
             return ()
     if not re.fullmatch(r"[\u4e00-\u9fff]{1,24}|[a-z]+(?: [a-z]+){0,7}", phrase):
         return ()
     padded = " " + phrase + " "
     if any(marker in padded for marker in _SEMANTIC_UNSAFE):
         return ()
+    if experimental and (re.search(r"[零一二两三四五六七八九十百千万亿]+(?:点|元|块|成|倍|级|枚|件|把|斤|米|年|月|秒|%|％)",phrase)
+            or any(marker in phrase for marker in ("百分之","千分之","万分之","全部","立刻获得"))):
+        return ()
+    entities=(*request.world.world_bible.characters,*request.world.world_bible.factions) if experimental else request.world.world_bible.characters
     if any(c.name.strip() and c.name.strip().casefold() in phrase
-           for c in request.world.world_bible.characters):
+           for c in entities):
         return ()
     package = resolve_world_profile(request.world.world_bible).rule_package
     if package is None:
