@@ -335,6 +335,8 @@ def review_alternatives(task):
     choice to the effective design automatically. A final edit and confirmation
     through the existing WCS review protocol remain mandatory.
     """
+    if not any(row.get("status")=="review_required" for report in getattr(task,"urc_decisions",[]) for row in report.get("rows",[])):
+        return []
     from types import SimpleNamespace
     from app.services import wcs_pipeline as pipeline
     from app.services.urc_binding import target_binding,permitted
