@@ -58,6 +58,8 @@ class Audit(StrictProduct):
     # One bounded targeted replacement; no arbitrary patch paths.
     repair_stage: Literal[2,3,4,5]|None=None
     repair: dict[str,Any]|None=None
+    # Alternative to a whole-stage replacement: only named stage fields.
+    repair_fields: dict[str,Any]|None=Field(default=None,max_length=8)
 
 class Opening(StrictProduct):
     player_id: str
@@ -75,7 +77,7 @@ GUIDES={
 3:"建立实际地点层级。location_level 为 world/region/city/building/floor/room，parent_location_id 引用上层地点；connections 为已有地点ID。不要输出坐标。",
 4:"组织与经济：使用通用组织/资源/利益描述，列 factions/conflicts；mechanics/entities 仅为待审核的现有 WorldBible 配置建议，不得声称已授权。新组织参加市场须有已审核的生命周期根制度、权益成立规则及 formation_traders 具名代表模板；未确认前不得生成账户或交易权限。世界演化按题材需要采用现有 AME society 聚合群体、承载量、技术、信用、义务及 adaptive 条件政策，避免逐人模拟或新增引擎。所有资源、地点、组织、权益及具名代表须使用稳定ID；后续人物阶段须提供对应成员/目标。catchup_limit>1 仅用于孤立纯聚合市场。无把握留空。",
 5:"构筑符合意图的人物、人格、目标、日程和所属组织。包含真实玩家角色档案，不添加默认引路人。relationships 单列候选边，端点必须存在。关系证据为描述而非已验证事实。核对上一阶段市场代表、观察者、战略目标等稳定ID；不得将玩家冒充自动交易代表。",
-6:"检查前述增量与玩家意图。issues 记录问题；如需定向修复，仅选一个 repair_stage 2-5 并输出该阶段完整替代对象 repair，其他阶段不得改写；核查市场、技术、权属和社会演化的真实跨阶段引用及有界配置；无修复时两个字段为 null。",
+6:"检查前述增量与玩家意图。issues 记录问题；如需定向修复，仅选一个 repair_stage 2-5，优先用 repair_fields 仅替换该阶段合法的顶层字段；必须替换整个阶段时才用 repair，两者互斥。其他阶段不得改写；核查市场、技术、权属和社会演化的真实跨阶段引用及有界配置；无修复时 repair_stage、repair、repair_fields 为 null。",
 7:"生成具体可玩开局。player_id 对应玩家身份，location_id 指向实际地点，speaker_id 和 present_ids 对应已有角色，包含玩家和发言者，恰好三项切合当前场景的行动。不使用固定信件或默认引路人。",
 }
 
@@ -137,10 +139,25 @@ def _effective_raw(products):
     out=dict(products)
     if "6" in out:
         audit=Audit.model_validate(out["6"])
-        if (audit.repair_stage is None)!=(audit.repair is None):
-            raise ValueError("incomplete repair")
-        if audit.repair_stage is not None:
-            out[str(audit.repair_stage)]=PRODUCTS[audit.repair_stage].model_validate(audit.repair).model_dump(mode="json")
+        if audit.repair_stage is None:
+            if audit.repair is not None or audit.repair_fields is not None:
+                raise ValueError("incomplete repair")
+        else:
+            if (audit.repair is None)==(audit.repair_fields is None):
+                raise ValueError("choose exactly one repair representation")
+            key=str(audit.repair_stage)
+            model=PRODUCTS[audit.repair_stage]
+            if key not in out:
+                raise ValueError("repair target absent")
+            if audit.repair_fields is not None:
+                fields=audit.repair_fields
+                if not fields or not set(fields)<=set(model.model_fields):
+                    raise ValueError("unknown or empty stage repair fields")
+                replacement={**out[key],**fields}
+            else:
+                replacement=audit.repair
+            # Revalidate the complete target and all downstream products.
+            out[key]=model.model_validate(replacement).model_dump(mode="json")
     return out
 
 
