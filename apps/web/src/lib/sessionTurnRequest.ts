@@ -157,6 +157,7 @@ export interface RecipeTurnMetadata {
   recipePreview: boolean;
   recipePendingCalls: number;
   semanticPreview?: boolean;
+  semanticOptions?: StructuredActionOption[];
   literaryText?: string;
 }
 
@@ -176,10 +177,24 @@ export function parseRecipeTurnMetadata(payload: unknown, revision: number): Rec
   const semantic = usage != null && (usage as { semantic_read_only?: unknown }).semantic_read_only;
   if (semantic !== false && semantic !== undefined && semantic !== true) return fail();
   if (semantic === true && raw != null) return fail();
+  let semanticOptions: StructuredActionOption[] | undefined;
+  if (value.semantic_options != null) {
+    if (semantic !== true || raw != null || !Array.isArray(value.semantic_options)) return fail();
+    // Normalize only nullable optional fields emitted by Pydantic.
+    const options=value.semantic_options.map(item=>{
+      if (!item || typeof item!=="object") return fail();
+      const normalized={...item};
+      if (normalized.target===null) delete normalized.target;
+      if (normalized.minutes_are_limit===null) delete normalized.minutes_are_limit;
+      return normalized;
+    });
+    semanticOptions=parseActionOptions({revision,options}).options;
+  }
   const literary = typeof value.literary_text === "string" && value.literary_text.length <= 180
     && value.literary_text.trim() && !/[\x00-\x1f]/.test(value.literary_text) ? value.literary_text : undefined;
   if (raw == null) return { recipeOffer: null, recipePreview: usage != null, recipePendingCalls: pending,
     ...(semantic === true ? { semanticPreview: true } : {}),
+    ...(semanticOptions !== undefined ? { semanticOptions } : {}),
     ...(usage == null && literary ? { literaryText: literary } : {}) };
   if (typeof raw !== "object") return fail();
   const offer = raw as {
