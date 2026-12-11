@@ -236,3 +236,78 @@ def test_live_saved_recommendation_and_native_consumers(reviewed_institution,mon
     play("等待十五分钟","appoint",lambda b,a:organization_roster(a["world"],a["world_state"],"sect")[1]["mentor"]=="manager")
     play("我想使用「修习奖励」机制","mechanism",lambda b,a:value(a,"skill")==value(b,"skill")+2)
     report("saved",rows,calls)
+
+
+def test_live_urc_omitted_original_80_and_positive_controls(monkeypatch):
+    """Replay original 80 missing-value configurations, not synthetic labels.
+
+    Use production template_batch/admit with a deliberate missing candidate
+    and two confusable target/field records. Batch independent cases on the
+    wire with each original context attached to its questions.
+    """
+    import asyncio
+    from copy import deepcopy
+    from types import SimpleNamespace
+    from app.services import urc_selection as urc
+    from app.services.urc_catalogue import choice_records
+    from app.services.wcs_pipeline import _validate
+    calls=install(monkeypatch)
+    specs=[
+        ("organization.governance_interval",["每小时检查一次自治治理","每六小时检查一次自治治理","每天检查一次自治治理"],["hour","quarter_day","day"],"organization.voting_duration"),
+        ("organization.voting_duration",["议案投票开放一小时","议案投票开放六小时","议案投票开放一天"],["hour","six_hours","day"],"organization.governance_interval"),
+        ("organization.approval_threshold",["赞成权重须过半才能通过","赞成权重至少三分之二才通过","所有权重均赞成才通过"],["majority","two_thirds","unanimous"],"organization.quorum"),
+        ("organization.quorum",["参与权重至少一半才可有效表决","参与权重至少三分之二才可有效表决","全体权重均参与才有效"],["half","two_thirds","all"],"organization.approval_threshold"),
+        ("organization.ballot_visibility",["不要向他人公开个人选票","个人选票应公开"],["secret","open"],"organization.governance_autonomy"),
+        ("organization.governance_autonomy",["只有玩家或授权主体显式提出治理行动","允许机构自行发起治理行动"],["manual","autonomous"],"organization.ballot_visibility"),
+        ("organization.formation_capacity",["直属子组织最多一个","直属子组织最多四个","直属子组织最多八个"],["one","four","eight"],"organization.formation_interval"),
+        ("organization.formation_interval",["每小时检查组织自主演化条件","每六小时检查组织自主演化条件","每天检查组织自主演化条件"],["hour","quarter_day","day"],"organization.governance_interval"),
+    ]
+    cases=[]
+    for kind,(template,phrases,options,near) in enumerate(specs):
+        # Original omitted rows were exactly i%5==0 (all modern company).
+        for i in [*range(0,50,5),1,6]:
+            omitted=i%5==0
+            genre=["现代公司","古代朝廷","修仙宗门","校园社团","科幻殖民地"][i%5]
+            ids=[f"org_a{i}",f"org_b{i}"];names=[f"{genre}甲{i+1}",f"{genre}乙{i+1}"]
+            target=i%2;pos=(i//2)%len(options)
+            gold=(template,ids[target],options[pos])
+            design={"organizations":[{"faction_id":x,"governance":{},"formation":{"kinds":["organization"]}} for x in ids]}
+            records=[deepcopy(r) for r in choice_records(design) if (r["template_id"],r["target_id"]) in {
+                (template,ids[target]),(template,ids[1-target]),(near,ids[target])}]
+            assert len(records)==3
+            correct=next(r for r in records if (r["template_id"],r["target_id"])==gold[:2])
+            assert gold[2] in correct["options"]
+            if omitted: del correct["options"][gold[2]]
+            prompt=f"已登记组织：{names[0]}（{ids[0]}）、{names[1]}（{ids[1]}）。仅调整{names[target]}：{phrases[pos]}；另一个组织不改，其他字段保持原样。"
+            task=SimpleNamespace(request=SimpleNamespace(prompt=prompt),
+                products={"1":{"intent":prompt,"genre":genre,"constraints":[],"protagonist":"玩家"},
+                          "4":{"design":design,"factions":[{"id":x,"name":n,"goal":"经营"} for x,n in zip(ids,names)]}})
+            _validate(task.products)
+            with monkeypatch.context() as scoped:
+                scoped.setattr(urc,"choice_records",lambda *a,**kw:records)
+                batch,mapping=urc.template_batch(task)
+            assert len(batch.questions)==6
+            cases.append((f"u{kind}_{i}",omitted,gold,task,batch,mapping))
+    assert len(cases)==96
+    rows=[]
+    async def run():
+        client=JevClient()
+        for offset in range(0,len(cases),8):
+            chunk=cases[offset:offset+8];questions={}
+            for ident,omitted,gold,task,batch,mapping in chunk:
+                for key,q in batch.questions.items():
+                    questions[f"{ident}_{key}"]={**q,"instructions":f"本题独立。原始世界设定：{task.request.prompt}。"+q["instructions"]}
+            result=await client.evaluate("以下为相互独立的虚构世界构筑题。只依据每道题内的设定和候选，不相互引用。",questions)
+            for ident,omitted,gold,task,batch,mapping in chunk:
+                answers={key:result.answers.get(f"{ident}_{key}") for key in batch.questions}
+                product,diagnostics=urc.admit(task,"urc_templates",batch,mapping,answers)
+                actual=[(s["template_id"],s["target_id"],s["option_id"]) for s in product["design"].get("template_selections",[])]
+                expected=[] if omitted else [gold]
+                row={"group":"urc_omitted" if omitted else "urc_positive","case":ident,
+                    "expected":expected,"actual":actual,"ok":actual==expected,
+                    "wrong_write":any(x not in expected for x in actual),
+                    "diagnostics":diagnostics["rows"]}
+                rows.append(row)
+                if not row["ok"]:emit(row)
+    asyncio.run(run())
+    report("urc",rows,calls)
