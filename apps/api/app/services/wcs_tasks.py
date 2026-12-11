@@ -24,6 +24,7 @@ from app.services.compilation_source import build_compilation_source_input
 from app.services.entity_extraction import bind_extraction, ExtractionProposal
 from app.services.llm_client import OpenAICompatibleClient, parse_json_content
 from app.services.completion_port import CompletionResponseError
+from app.services.jev_client import JevClient
 
 LIMIT=50_000_000  # 10^-8 USD units; exact integer accounting
 AUDIT_RESERVE=8_000_000
@@ -33,7 +34,7 @@ MAX_TASKS=128
 MAX_ACTIVE=8
 MAX_OUTPUT_TOKENS=24576
 MAX_ATTEMPTS_PER_STAGE=3
-MAX_CHARGES=21
+MAX_CHARGES=23  # 21 primary attempts plus at most two URC batches
 MAX_RESUMES=2
 STAGE_OUTPUT_TOKENS=(8192,12288,12288,24576,24576,24576,12288)
 
@@ -50,6 +51,7 @@ class StartRequest(WorldCompileRequest):
 class Charge(BaseModel):
     model_config=ConfigDict(extra="forbid",strict=True)
     stage: int=Field(ge=1,le=7)
+    purpose: Literal["stage","urc_capabilities","urc_templates"]="stage"
     model: str=Field(min_length=1,max_length=120)
     input_ceiling: int=Field(ge=1)
     output_ceiling: int=Field(ge=1)
@@ -76,6 +78,7 @@ class Task(BaseModel):
     charges: list[Charge]=Field(default_factory=list,max_length=MAX_CHARGES)
     events: list[dict[str,Any]]=Field(default_factory=list,max_length=128)
     resume_count: int=Field(default=0,ge=0,le=MAX_RESUMES)
+    urc_decisions: list[dict[str,Any]]=Field(default_factory=list,max_length=2)
     error: str|None=Field(default=None,max_length=200)
 
     @model_validator(mode="after")
@@ -92,8 +95,10 @@ class Task(BaseModel):
             raise ValueError("missing WCS request")
         if self.request is not None and _digest(self.request)!=self.digest:
             raise ValueError("WCS request digest mismatch")
-        if any(sum(c.stage==stage for c in self.charges)>MAX_ATTEMPTS_PER_STAGE for stage in range(1,8)):
+        if any(sum(c.stage==stage and c.purpose=="stage" for c in self.charges)>MAX_ATTEMPTS_PER_STAGE for stage in range(1,8)):
             raise ValueError("WCS stage attempt capacity")
+        if any(sum(c.purpose==p for c in self.charges)>1 for p in ("urc_capabilities","urc_templates")) or any(c.purpose=="urc_capabilities" and c.stage!=2 or c.purpose=="urc_templates" and c.stage!=5 for c in self.charges):
+            raise ValueError("invalid URC batch ledger")
         if any(c.source=="reserved" for c in self.charges[:-1]):
             raise ValueError("unsettled historical reservation")
         if sum(c.charged for c in self.charges if c.source!="reserved")>LIMIT and self.status not in {"budget_stopped","discarded"}:
@@ -190,7 +195,7 @@ def _resume_stage(t):
     first=next((i for i,s in enumerate(t.stages) if s!="completed"),None)
     if first is None or any(s=="completed" for s in t.stages[first:]):
         return None
-    if sum(c.stage==first+1 for c in t.charges)>=MAX_ATTEMPTS_PER_STAGE:
+    if sum(c.stage==first+1 and c.purpose=="stage" for c in t.charges)>=MAX_ATTEMPTS_PER_STAGE:
         return None
     # Unknown consumption from an interrupted call remains charged at its
     # full reservation; manual resume never refunds it or repeats automatically.
@@ -239,7 +244,7 @@ def view(t):
             "budget":{"limit_usd":LIMIT/1e8,"charged_usd":spent/1e8,"reserved_usd":reserved/1e8,
                       "remaining_usd":max(0,LIMIT-spent-reserved)/1e8,
                       "charges":[c.model_dump(mode="json") for c in t.charges]},
-            "events":t.events,"error":t.error,"resume_stage":_resume_stage(t),"resume_count":t.resume_count,
+            "events":t.events,"urc_decisions":t.urc_decisions,"error":t.error,"resume_stage":_resume_stage(t),"resume_count":t.resume_count,
             "model_elapsed_ms":sum(c.elapsed_ms or 0 for c in t.charges)}
 
 
@@ -387,7 +392,7 @@ async def run_stage(task_id,generation,stage,*,_repair=False):
         except (KeyError,TaskConflict):
             return
         expected="queued" if stage==1 else "stage_ready"
-        attempts=sum(c.stage==stage for c in t.charges)
+        attempts=sum(c.stage==stage and c.purpose=="stage" for c in t.charges)
         if attempts>=MAX_ATTEMPTS_PER_STAGE or len(t.charges)>=MAX_CHARGES or (_repair and attempts!=1):
             return False
         if t.status!=expected or t.stages[stage-1]!="pending" or any(s!="completed" for s in t.stages[:stage-1]):
@@ -405,7 +410,7 @@ async def run_stage(task_id,generation,stage,*,_repair=False):
             messages=pipeline.messages(t,stage)
             manifest=None
             if _repair or attempts:
-                last=next((c for c in reversed(t.charges) if c.stage==stage),None)
+                last=next((c for c in reversed(t.charges) if c.stage==stage and c.purpose=="stage"),None)
                 messages[0]["content"]+=" 此为同一阶段的有限修复。保留此前已接受成果，只输出本阶段完整合法JSON。不要编造缺失事实。"
                 if last and last.error_paths:
                     messages[0]["content"]+=" 上次校验路径："+",".join(last.error_paths)
@@ -497,7 +502,7 @@ async def run_stage(task_id,generation,stage,*,_repair=False):
             t=_owned(db,task_id,generation)
         except (KeyError,TaskConflict):
             return
-        if t.status!="running" or len(t.charges)!=charge_count or t.charges[-1].stage!=stage:
+        if t.status!="running" or len(t.charges)!=charge_count or t.charges[-1].stage!=stage or t.charges[-1].purpose!="stage":
             return False
         c=t.charges[-1]
         c.elapsed_ms=max(0,round((time.monotonic()-started)*1000))
@@ -557,6 +562,105 @@ async def run_intent(task_id,generation):
     return await run_stage(task_id,generation,1)
 
 
+async def run_urc_batch(task_id,generation,stage):
+    """Optional auxiliary JEV call at the stage 2/5 boundary, same WCS ledger.
+
+    The stage is temporarily claimed to reuse existing interrupted-worker
+    recovery. A reserved/settled attempt is never automatically repeated.
+    """
+    from app.services import urc_selection as urc
+    kind="urc_capabilities" if stage==2 else "urc_templates"
+    with get_connection() as db:
+        try:
+            t=_owned(db,task_id,generation)
+        except (KeyError,TaskConflict):
+            return False
+        if t.status!="stage_ready" or t.stages[stage-1]!="pending":
+            return False
+        if any(c.purpose==kind for c in t.charges) or any(r.get("kind")==kind for r in t.urc_decisions):
+            return True
+        client=JevClient()
+        if not client.configured:
+            return True
+        try:
+            batch,mapping=(urc.capability_batch(t) if stage==2 else urc.template_batch(t))
+        except (ValueError,TypeError,KeyError,AttributeError):
+            t.urc_decisions.append({"kind":kind,"status":"invalid_local_request","rows":[]})
+            _write(db,t)
+            return True
+        if batch is None:
+            return True
+        pricing=load_budget_config().jev
+        ceiling=len(json.dumps({"state":batch.state,"questions":batch.questions},ensure_ascii=False).encode("utf-8"))+512
+        output_ceiling=4096
+        reserve=_cost(pricing,ceiling,output_ceiling)
+        spent=sum(c.charged for c in t.charges)
+        if reserve is None or spent+reserve+AUDIT_RESERVE>LIMIT or len(t.charges)>=MAX_CHARGES:
+            t.urc_decisions.append({"kind":kind,"status":"budget_skipped","rows":[]})
+            _write(db,t)
+            return True
+        t.status="running"
+        t.stages[stage-1]="running"
+        t.charges.append(Charge(stage=stage,purpose=kind,model=client.model,input_ceiling=ceiling,
+                                output_ceiling=output_ceiling,reserved=reserve))
+        charge_count=len(t.charges)
+        _log(t,"urc_reserved",stage)
+        _write(db,t)
+    result=None
+    product=None
+    report={"kind":kind,"status":"request_failed","rows":[]}
+    started=time.monotonic()
+    try:
+        async with asyncio.timeout(45):
+            result=await client.evaluate(batch.state,batch.questions)
+        product,report=urc.admit(t,kind,batch,mapping,result.answers)
+    except (Exception,asyncio.CancelledError):
+        # No provider payload, exception text, credentials or source retained.
+        product=None
+    with get_connection() as db:
+        try:
+            t=_owned(db,task_id,generation)
+        except (KeyError,TaskConflict):
+            return False
+        if t.status!="running" or len(t.charges)!=charge_count or t.charges[-1].purpose!=kind:
+            return False
+        c=t.charges[-1]
+        c.elapsed_ms=max(0,round((time.monotonic()-started)*1000))
+        counts=_counts(result.usage if result is not None else None)
+        # Some JEV providers report only input usage. Treat absent output as
+        # zero ONLY when configured output pricing is exactly zero.
+        if counts is None and result is not None and pricing.output_usd_per_million==0 and isinstance(result.usage,dict):
+            usage=result.usage
+            if not any(k in usage for k in ("completion_tokens","output_tokens","output_token_count")):
+                counts=_counts({**usage,"output_tokens":0})
+        if counts is None:
+            c.source="conservative_reserve"
+            c.charged=c.reserved
+        else:
+            c.input_tokens,c.output_tokens=counts
+            c.charged=_cost(pricing,*counts)
+            c.source="reported_usage"
+        c.failure_code=None if product is not None else "jev_request_failed"
+        _log(t,"urc_settled",stage)
+        if counts is None or c.charged>c.reserved or counts[0]>c.input_ceiling or counts[1]>c.output_ceiling or spent+c.charged+AUDIT_RESERVE>LIMIT:
+            c.failure_code=c.failure_code or ("missing_usage" if counts is None else "reservation_exceeded")
+            t.status="budget_stopped"
+            t.stages[stage-1]="budget_stopped"
+            t.error="JEV 用量缺失或超出安全预留；保留成本并停止后续构筑。"
+            t.urc_decisions.append({"kind":kind,"status":"budget_stopped","rows":[]})
+            _log(t,"budget_stopped",stage)
+            _write(db,t)
+            return False
+        t.status="stage_ready"
+        t.stages[stage-1]="pending"
+        if product is not None:
+            # Persist only the admitted finite selections, never raw responses.
+            t.products["1" if stage==2 else "4"]=product
+        t.urc_decisions.append(report)
+        _write(db,t)
+        return True
+
+
 async def run_pipeline(task_id,generation):
     for stage in range(1,8):
         with get_connection() as db:
@@ -566,6 +670,8 @@ async def run_pipeline(task_id,generation):
                 return
             if task.stages[stage-1]=="completed":
                 continue
+        if stage in (2,5) and not await run_urc_batch(task_id,generation,stage):
+            break
         if not await run_stage(task_id,generation,stage):
             break
 
