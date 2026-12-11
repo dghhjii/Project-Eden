@@ -1,5 +1,10 @@
 # Project Eden — ACTIVE_WORK
 
+## 2026-12-11 — JEV V3 P3/P4/P5 candidate
+
+- P0–P2 targeted run 48802186860: 122 offline passed, 66/118 first correct, 73/118 final, all 24 clarifications reached recheck.
+- Current candidate on test/jev-semantic-v3-20261211; nonexecution-only runtime calibration, conservative benchmark read-only calibration, shared declarative paraphrase, confirmation rejection, bounded call avoidance and explicit strict/raw/policy metrics. No state-changing threshold reduction. Fixed 118-case recheck, max 24 DeepSeek calls; no full regression, no merge. Pending actual verification.
+
 ## 2026-12-11 — JEV V3 P0/P1/P2 repair candidate
 
 - Prior run [48796671469](https://github.com/dghhjii/Project-Eden/actions/runs/48796671469): 882/1000 at gate, 94 invalid, 18 low-confidence, 6 high-confidence wrong; 100 primary response failures, zero rechecks. No raw answer diagnostics in prior report.

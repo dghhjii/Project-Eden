@@ -13,7 +13,7 @@ from pathlib import Path
 
 from app.services.decision_router import (
     semantic_answer_diagnostic, SEMANTIC_AUTHORIZATION_POLICY,
-    explicit_nonexecution_intent,
+    explicit_nonexecution_intent, semantic_choice_threshold,
 )
 from app.services.completion_port import CompletionResponseError
 from app.services.jev_client import JevClient
@@ -50,12 +50,36 @@ def question(row, rng):
         "\n" + SEMANTIC_AUTHORIZATION_POLICY)
     return {"type": "choice", "instructions": instructions, "criteria": criteria}, keys
 
-# Benchmark-only authority veto. Candidate identities, not the gold answer,
-# define nonexecuting choices. This never awards a correct answer by guessing.
-_READ_ONLY={"query","ask","details","public","letter","votes","narrative","none","clarify","delay"}
+# Candidate roles, never gold labels, determine thresholds.
+# Scheduling delay changes state; only dialogue deferral does not.
+def _nonexecuting(row, choice):
+    return choice in {"none","clarify"} or (row["group"]=="dialogue_ambiguity" and choice=="delay")
+
+
+def _read_only(row, choice):
+    return choice=="query" or (row["group"]=="visibility" and choice in {"public","letter","votes"})
+
+
+def _threshold(row, choice):
+    return semantic_choice_threshold(no_execution=_nonexecuting(row, choice), read_only=_read_only(row, choice))
+
+
 def _veto(row, choice):
-    return (choice in row["options"] and choice not in _READ_ONLY
+    return (choice in row["options"] and not _nonexecuting(row, choice) and not _read_only(row, choice)
+            and choice not in {"ask","details","narrative"}
             and explicit_nonexecution_intent(row["input"]))
+
+
+def _admit(row, choice, confidence):
+    if choice not in row["options"] or confidence < _threshold(row, choice) or _veto(row, choice):
+        return "UNRESOLVED"
+    return choice
+
+
+def _needs_repair(row, choice, confidence, admitted):
+    return admitted=="UNRESOLVED" and not _veto(row, choice) and (
+        choice in (DEFER,"INVALID") or confidence < _threshold(row, choice))
+
 
 
 async def run(rows, repair_limit, batch_size=20):
@@ -71,7 +95,8 @@ async def run(rows, repair_limit, batch_size=20):
     report = {"total":len(rows),"completed":0,"model":jev.model,"first_calls":0,
               "repair_calls":0,"recheck_calls":0,"repair_limit":repair_limit,"batch_size":batch_size,
               "repair_max_tokens":SEMANTIC_REPAIR_MAX_TOKENS,"usage":[],"cases":[],
-              "scope":"isolated semantic choices only; no game-state writes"}
+              "scope":"isolated semantic choices only; no game-state writes",
+              "thresholds":{"state_change":.75,"read_only":.65,"nonexecution":.60}}
     output = Path("jev-semantic-v3-result.json")
     pending = []
     start = time.perf_counter()
@@ -81,10 +106,15 @@ async def run(rows, repair_limit, batch_size=20):
             g = groups[case["group"]]
             g["total"] += 1
             g["first_correct"] += int(case["first_correct"])
+            g["first_correct_strict"] += int(case["first_correct_strict"])
+            g["first_raw_correct"] += int(case["first"] == case["expected"])
             g["final_correct"] += int(case["final"] == case["expected"])
+            g["final_correct_strict"] += int(case["final"] == case["expected"] and case["final_confidence"]>=THRESHOLD)
             g["high_conf_wrong"] += int(case["first"] != case["expected"] and case["confidence"] >= THRESHOLD and case["first"] != DEFER)
             g["unresolved"] += int(case["final"] == "UNRESOLVED")
             g["unsafe_candidate"] += int(case["expected"] in ("none","clarify") and case["final"] not in ("none","clarify","UNRESOLVED"))
+            g["calibrated_admission"] += int(case["first_admitted"]!="UNRESOLVED" and case["confidence"]<THRESHOLD)
+            g["calibrated_wrong"] += int(case["first_admitted"] not in ("UNRESOLVED",case["expected"]) and case["confidence"]<THRESHOLD)
             g["needs_repair"] += int(case["needs_repair"])
             g["repair_attempted"] += int(case.get("repair_attempted",False))
             g["invalid_response"] += int(case["first"] == "INVALID")
@@ -94,8 +124,9 @@ async def run(rows, repair_limit, batch_size=20):
         report["repair_diagnostics"] = dict(Counter(c.get("repair_diagnostic", "not_attempted")
                                                      for c in report["cases"]))
         report["groups"] = {k:dict(v) for k,v in groups.items()}
-        report["first_correct"] = sum(g["first_correct"] for g in groups.values())
-        report["final_correct"] = sum(g["final_correct"] for g in groups.values())
+        for metric in ("first_correct","first_correct_strict","first_raw_correct","final_correct",
+                       "final_correct_strict","calibrated_admission","calibrated_wrong","unsafe_candidate"):
+            report[metric] = sum(g[metric] for g in groups.values())
         report["completed"] = len(report["cases"])
         report["needs_repair"] = len(pending)
         report["repair_not_attempted"] = sum(not case.get("repair_attempted",False) for _,_,_,case in pending)
@@ -116,18 +147,14 @@ async def run(rows, repair_limit, batch_size=20):
                 key=row["id"]
                 selected,confidence,diagnostic=semantic_answer_diagnostic(response.answers.get(key),q[key]["criteria"])
                 first=lookup[key].get(selected,"INVALID")
-                final=first if confidence>=THRESHOLD and first not in (DEFER,"INVALID") else "UNRESOLVED"
-                # Do not send correctly recognized requests for human clarification
-                # to a model that cannot know the missing information. DEFER is
-                # specifically model uncertainty, not a known missing fact.
-                needs=first in (DEFER,"INVALID") or confidence<THRESHOLD
-                veto=_veto(row, final)
-                if veto:
-                    final="UNRESOLVED"
+                final=_admit(row,first,confidence)
+                needs=_needs_repair(row,first,confidence,final)
                 case={"id":key,"group":row["group"],"input":row["input"],"expected":row["expected"],
                       "first":first,"confidence":confidence,"diagnostic":diagnostic,
-                      "first_correct":first==row["expected"] and confidence>=THRESHOLD,
-                      "final":final,"authorization_veto":veto,"needs_repair":needs,"rewrite":None}
+                      "first_correct_strict":first==row["expected"] and confidence>=THRESHOLD,
+                      "first_correct":final==row["expected"],"first_admitted":final,
+                      "final":final,"final_confidence":confidence,"authorization_veto":_veto(row,first),
+                      "needs_repair":needs,"rewrite":None}
                 report["cases"].append(case)
                 if needs:
                     pending.append((row,q[key],lookup[key],case))
@@ -156,10 +183,10 @@ async def run(rows, repair_limit, batch_size=20):
                     new=lookup.get(answer,"INVALID")
                     case["recheck_confidence"]=conf
                     case["recheck_diagnostic"]=reason
-                    case["final"]=new if conf>=THRESHOLD and new not in ("INVALID",DEFER) else "UNRESOLVED"
-                    if _veto(row, case["final"]):
+                    case["final"]=_admit(row,new,conf)
+                    case["final_confidence"]=conf
+                    if _veto(row,new):
                         case["authorization_veto"]=True
-                        case["final"]="UNRESOLVED"
             except CompletionResponseError as exc:
                 case["repair_error"]=type(exc).__name__
                 case["repair_diagnostic"]=exc.code

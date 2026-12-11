@@ -140,3 +140,47 @@ def test_deepseek_repair_limit_and_rejected_usage(monkeypatch):
 def test_nonexecution_veto(text,expected):
     from app.services.decision_router import explicit_nonexecution_intent
     assert explicit_nonexecution_intent(text)==expected
+
+
+@pytest.mark.parametrize("text,expected", [
+    ("玩家要求立即练习", "玩家要求立即练习"),
+    ("无法明确。", None),
+    ("请确认您是否想练习", None),
+    ("玩家想练习，对吗？", None),
+    ("玩家想练习，对吗", None),
+    ("我想练习。", None),
+    ("玩家只查询报价，未授权交易", "玩家只查询报价，未授权交易"),
+])
+def test_repair_statement_not_confirmation(text,expected):
+    from app.services.semantic_repair import _wording
+    assert _wording(text,"我想练习")==expected
+
+
+@pytest.mark.parametrize("choice_name,confidence,repair_expected", [
+    ("none",.60,False), ("none",.59,True), ("narrative",.70,True),
+    ("local_0",.74,True), ("local_0",.75,False),
+])
+def test_runtime_nonexecution_calibration(choice_name,confidence,repair_expected,monkeypatch):
+    monkeypatch.setenv("EDEN_BUDGET_ENABLED","false")
+    world,state=fixture()
+    request=GameTurnRequest(world=world,world_state=state,player_action="我想练习")
+    jev=MockJevClient([choice(choice_name,confidence)])
+    primary=MockDeepSeekClient([_reply("无法明确")])
+    route=asyncio.run(route_with_semantic_repair(request,jev_client=jev,completion_client=primary))
+    assert len(jev.calls)==1
+    assert len(primary.calls)==int(repair_expected)
+    assert (route.mode=="local")== (choice_name=="local_0" and confidence>=.75)
+
+
+def test_benchmark_calibration_does_not_read_gold():
+    from jev_semantic_v3_benchmark import _admit, _needs_repair
+    row={"group":"scheduling","options":{"delay":"推迟","query":"查询","none":"不执行"},
+         "input":"办理推迟手续"}
+    assert _admit(row,"delay",.74)=="UNRESOLVED"
+    assert _admit(row,"delay",.75)=="delay"
+    assert _admit(row,"query",.65)=="query"
+    assert _admit(row,"none",.60)=="none"
+    assert not _needs_repair(row,"none",.60,"none")
+    assert _needs_repair(row,"delay",.74,"UNRESOLVED")
+    row["group"]="dialogue_ambiguity"
+    assert _admit(row,"delay",.60)=="delay"

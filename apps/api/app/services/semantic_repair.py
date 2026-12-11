@@ -21,11 +21,15 @@ from app.services.usage_tracking import append_runtime_usage
 SEMANTIC_REPAIR_MAX_TOKENS = 4096
 _MAX_TOKENS = SEMANTIC_REPAIR_MAX_TOKENS
 SEMANTIC_REPAIR_SYSTEM = (
-    "仅忠实澄清玩家原文。直接输出最终澄清句，不输出推理过程、候选编号、JSON、"
-    "执行方案或结果。保留主体、目标、否定、时态、数量、前置条件、权限和限制。"
-    "愿望、询问、试探、引用、不确定意图不得改为即时执行。"
-    "原意明确但无对应候选时仍保留原意，不替换成近似动作。"
-    "一行不超过180字；不能忠实澄清时只输出无法明确。"
+    "只把玩家原文改成直白的陈述句，供另一个模型理解；不回答玩家、不提问、不裁决规则。"
+    "只改表达，不改原意。保留主体、对象、目标、否定、数量、时态、条件、权限和限制。"
+    "通常20至60字，必要时可至180字；不要添加礼貌语、候选解释、当前系统能否执行或确认问题。"
+    "例如：『先看看报价再说』改为『只查询报价，尚未授权交易』。"
+    "『我希望将来成为掌门』改为『表达未来愿望，未要求立即任命』。"
+    "『把他那件事办了』若上下文不能确定他是谁及何事，只输出『无法明确』。"
+    "询问、假设、试探、引用、愿望不能变成行动；明确要求也不能改成待确认的反问。"
+    "候选描述只是辅助，不因缺少候选而曲解原文，不选择规则或生成执行结果。"
+    "最终只输出一行陈述；缺少必须由玩家提供的信息时仅输出无法明确。"
 )
 
 
@@ -62,8 +66,11 @@ def _wording(content, original):
     if not isinstance(content, str):
         return None
     text = content.strip()
-    if (not text or text == original.strip() or text == "无法明确" or len(text) > 180
-            or any(ch in text for ch in ("\n", "\r", "`", "{", "}", "[", "]"))):
+    if (not text or text.rstrip("。.!！") == original.strip().rstrip("。.!！")
+            or text.rstrip("。.!！") == "无法明确" or len(text) > 180
+            or any(ch in text for ch in ("\n", "\r", "`", "{", "}", "[", "]", "？", "?"))
+            or text.startswith(("请澄清", "请确认", "请明确", "请补充", "请选择"))
+            or text.rstrip("。.!！").endswith(("对吗", "是吗", "可以吗", "是否正确"))):
         return None
     return text
 
@@ -91,6 +98,10 @@ async def route_with_semantic_repair(request, *, runtime_metadata=None,
             first.reason not in {"jev_escalated", "jev_low_confidence"}):
         return replace(first, semantic_unresolved=True)
     labels = _labels(request)
+    if not labels and decision_router.explicit_nonexecution_intent(request.player_action):
+        # No state-changing candidate can be admitted, and the original text
+        # expressly withholds execution. A paid rewrite cannot grant authority.
+        return replace(first, semantic_unresolved=True)
     ledger = (runtime_metadata.model_copy(deep=True) if runtime_metadata is not None
               else runtime_metadata_from_legacy_state(request.world_state))
     attempts = []
@@ -132,5 +143,7 @@ async def route_with_semantic_repair(request, *, runtime_metadata=None,
         jev_client=jev, extended_semantics=True, semantic_rewrite=wording)
     if second.usage is not None or second.estimated_cost_usd is not None:
         account("jev", second.model, second.usage, second.estimated_cost_usd)
-    return replace(second, semantic_unresolved=second.mode != "local",
-                   semantic_narrative_only=False, semantic_attempts=tuple(attempts))
+    # The coordinator separately validates literary-only output, discarding
+    # every model-authored state proposal.
+    return replace(second, semantic_unresolved=second.mode != "local" and not second.semantic_narrative_only,
+                   semantic_attempts=tuple(attempts))

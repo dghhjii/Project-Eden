@@ -35,6 +35,16 @@ from app.services.narrative_consistency import (
 logger = logging.getLogger(__name__)
 
 MIN_LOCAL_ROUTE_CONFIDENCE = 0.75
+# Provisional calibration only for decisions that cannot authorize writes.
+MIN_NONEXECUTION_CONFIDENCE = 0.60
+MIN_READONLY_CONFIDENCE = 0.65
+
+def semantic_choice_threshold(*, no_execution=False, read_only=False):
+    if no_execution:
+        return MIN_NONEXECUTION_CONFIDENCE
+    if read_only:
+        return MIN_READONLY_CONFIDENCE
+    return MIN_LOCAL_ROUTE_CONFIDENCE
 MAX_LOCAL_ACTION_CANDIDATES = 18  # legacy public constant; semantic pool reserves three JEV criteria
 
 
@@ -185,8 +195,8 @@ async def route_player_action(
     }
     if extended_semantics and not institution_requested and not recipe_world:
         criteria = {
-            "deepseek": "无法准确理解原意，或存在语义歧义，需要忠实澄清原文。",
-            "none": "原意明确但没有符合授权与能力范围的候选，或未明确授权即时执行；不猜测。",
+            "deepseek": "原文含可通过措辞或已知上下文解决的理解困难；需要忠实改写。",
+            "none": "原意明确但无合法候选、没有即时执行授权，或必须由玩家补充缺失事实或作选择；停止执行，不猜测。",
             "narrative": "玩家明确仅要求描述、回顾或文学表达，不要求任何世界事实、行动、时间或关系发生变化。",
         }
     elif semantic_options:
@@ -236,7 +246,7 @@ async def route_player_action(
     if extended_semantics:
         state["routing_policy"] = [
             "仅当原文明确授权一个候选即时动作、语义完整等价且无额外条件时选 local_*。",
-            "无法理解或存在语义歧义选 deepseek；原意明确但无候选或没有即时执行授权选 none。",
+            "已知缺少对象、数量、必要事实或玩家尚未决定时选 none，等待玩家，不让改写模型猜测；仅可由措辞和已知上下文消解的困难选 deepseek。",
             "只有明确要求纯描述或回顾才选 narrative；对话、交易、人物互动等改变状态的请求不是纯描述。",
             "不得创造规则、目标、参数或成功结果。",
             SEMANTIC_AUTHORIZATION_POLICY,
@@ -359,7 +369,8 @@ async def route_player_action(
             selected, confidence, _ = read_choice_answer(answer)
     else:
         selected, confidence = None, 0.0
-    if extended_semantics and confidence >= MIN_LOCAL_ROUTE_CONFIDENCE and selected in {"none", "narrative"}:
+    if (extended_semantics and selected in {"none", "narrative"}
+            and confidence >= semantic_choice_threshold(no_execution=selected == "none")):
         return ActionRoute(
             mode="deepseek", reason="jev_escalated", confidence=confidence,
             model=result.model, usage=result.usage,
@@ -443,7 +454,9 @@ SEMANTIC_AUTHORIZATION_POLICY = (
     "愿望、反问、礼貌回应和假设本身不授权状态变更；不把询价当成交、不把希望获赠当借用。"
     "只有玩家原文与已列候选在对象、数量、时态、条件、权限、效果上完全相符才能选执行。"
     "不把尚未发生的事实直接标记完成，不擅自实现长期目标或消除费用。"
-    "原意明确但没有等价候选选无匹配；确实不能理解才选需要澄清。"
+    "已知缺少关键事实、指代对象或玩家没有作决定时选无匹配或请求玩家补充；不要猜。"
+    "区分模型自己没理解与玩家确实没有说清楚：只有前者才需要语义改写。"
+    "原意明确但没有等价候选选无匹配，不因规则缺失而质疑清楚的原意。"
     "只返回要求的 choice 类型、已列选项键、真实数值置信度；如返回概率，所选项必须唯一最大。"
 )
 
