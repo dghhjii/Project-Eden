@@ -190,3 +190,27 @@ def resolve_reviewed_ordinary_intent(world,state,action):
     except (ValueError,TypeError,KeyError,StopIteration):
         return None
     return rule.label if any(o.selection.action_id==key and o.target is None and o.label==rule.label for o in options) else None
+
+
+def resolve_explicit_wait(world,state,action):
+    """Bound an explicit time interval to the existing local clock action.
+
+    Do not infer a duration from 'later', 'tomorrow', 'until success', rest,
+    or a multi-action instruction. Never change the clock in this parser.
+    """
+    if len(action)>180 or UNSAFE.search(action):
+        return None
+    match=re.fullmatch(r"(?:我要|我决定|请)?(?:等待|等候|等)\s*([0-9]{1,3})\s*(分钟|小时|天)[。！!]?",action.strip())
+    if match is None:
+        return None
+    amount=int(match.group(1))
+    minutes=amount*{"分钟":1,"小时":60,"天":1440}[match.group(2)]
+    if not 1<=minutes<=720:
+        return None
+    command=f"界面行动 {state.turn_index} 等待 {minutes}"
+    from app.services.ui_actions import local_turn
+    try:
+        local_turn(world,state,command)
+    except (ValueError,TypeError,KeyError,StopIteration,AttributeError):
+        return None
+    return command
