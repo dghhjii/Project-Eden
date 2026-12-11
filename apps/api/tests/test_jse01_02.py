@@ -222,3 +222,80 @@ def test_jse_natural_institution_preview_retains_confirm_and_scope(institution,m
     assert after["turn_count"]==before["turn_count"]+1
     assert any(e.id.startswith("oae-player-") and "会议" in e.summary for e in after["world_state"].events)
     assert port.calls==1
+
+
+def test_jse_readonly_ephemeral_rejects_unmatched_without_story_or_social(reviewed,monkeypatch):
+    import app.main as main
+    from fastapi.testclient import TestClient
+    monkeypatch.setenv("EDEN_JSE_ENABLED","true")
+    port=IntentPort(intent="nonexecution")
+    monkeypatch.setattr(router,"check_runtime_budget",lambda *a,**kw:
+                        SimpleNamespace(allowed=True,estimated_cost_usd=.00001))
+    async def wrapped(req,**kw):
+        return await router.route_player_action(req,jev_client=port,**kw)
+    async def forbidden(*a,**kw):
+        pytest.fail("unmatched JSE must not run story or social")
+    monkeypatch.setattr(main,"route_player_action",wrapped)
+    monkeypatch.setattr(main,"direct_story_turn",forbidden)
+    monkeypatch.setattr(main,"run_jev_social_simulation",forbidden)
+    from app.services.ure_dynamic_recipe import RUNTIME_FIELDS
+    before=reviewed.world_state.model_dump(mode="json",exclude=RUNTIME_FIELDS)
+    response=TestClient(main.app).post("/api/game/turn",json=reviewed.model_dump(mode="json"))
+    assert response.status_code==200,response.text
+    data=response.json()
+    assert "未执行" in data["turn"]["narration"] or "没有改变" in data["turn"]["narration"]
+    from app.schemas import WorldState
+    after=WorldState.model_validate(data["world_state"])
+    assert after.model_dump(mode="json",exclude=RUNTIME_FIELDS)==before
+    assert data["recipe_usage"]["pending_calls"]==1
+    assert len(port.calls)==1
+
+
+def test_jse_readonly_saved_usage_replays_only_on_real_commit(institution,monkeypatch):
+    import app.main as main
+    from app.repositories.sessions import get_session
+    from app.services.decision_router import ActionRoute
+    monkeypatch.setenv("EDEN_JSE_ENABLED","true")
+    client,sid=institution
+    calls=[]
+    async def refuse(req,**kw):
+        calls.append(req.player_action)
+        return ActionRoute(mode="deepseek",reason="jev_low_confidence",
+                           model="synthetic-jev",usage={"input_tokens":20,"output_tokens":1},
+                           estimated_cost_usd=.00001)
+    async def forbidden(*a,**kw):
+        pytest.fail("unmatched JSE must not run story or social")
+    monkeypatch.setattr(main,"route_player_action",refuse)
+    monkeypatch.setattr(main,"direct_story_turn",forbidden)
+    monkeypatch.setattr(main,"run_jev_social_simulation",forbidden)
+    before=get_session(sid)
+    url="/api/sessions/"+sid+"/turns"
+    payload={"player_action":"我想做一个无法匹配的行动","request_id":"jse-unmatched"}
+    response=client.post(url,json=payload)
+    assert response.status_code==200,response.text
+    data=response.json()
+    assert data["turn_index"]==before["turn_count"]
+    assert data["recipe_usage"]["pending_calls"]==1
+    assert "未执行" in data["turn"]["narration"]
+    unchanged=get_session(sid)
+    for field in ("world_state","history","turn_count","runtime_metadata"):
+        assert unchanged[field]==before[field]
+    assert client.post(url,json=payload).status_code==409
+    assert len(calls)==1
+    accepted=client.post(url,json={"player_action":"组织 sect 会议","request_id":"jse-real"})
+    assert accepted.status_code==200,accepted.text
+    saved=get_session(sid)
+    assert saved["turn_count"]==before["turn_count"]+1
+    assert saved["runtime_metadata"].total_calls==before["runtime_metadata"].total_calls+1
+    assert len(calls)==1
+
+
+def test_jse_unmatched_no_port_does_not_enter_f3(reviewed,monkeypatch):
+    monkeypatch.setenv("EDEN_JSE_ENABLED","true")
+    async def forbidden(*a,**kw):
+        pytest.fail("no story or social for unmatched independent input")
+    before=reviewed.world_state.model_dump(mode="json")
+    result=asyncio.run(coordinate_turn(reviewed,direct_story=forbidden,run_social=forbidden))
+    assert result.semantic_read_only and result.final_route=="fallback"
+    assert result.world_state.turn_index==reviewed.world_state.turn_index
+    assert reviewed.world_state.model_dump(mode="json")==before
