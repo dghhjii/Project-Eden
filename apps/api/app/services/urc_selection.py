@@ -326,3 +326,69 @@ def review_diagnostics(task,effective_product,coverage):
         "reported_usage_calls":sum(c.source=="reported_usage" for c in calls),
         "missing_capabilities":[r["capability"] for r in coverage if r["status"]!="candidate_present"],
         "status":"pending_review"}
+
+
+def review_alternatives(task):
+    """At most four single-field alternatives, compiled against final audit.
+    
+    These are separate, detached revision imports. Never add a low-confidence
+    choice to the effective design automatically. A final edit and confirmation
+    through the existing WCS review protocol remain mandatory.
+    """
+    from types import SimpleNamespace
+    from app.services import wcs_pipeline as pipeline
+    from app.services.urc_binding import target_binding,permitted
+    from app.services.urc_catalogue import TEMPLATES
+    raw={k:v for k,v in pipeline._effective_raw(task.products).items() if k!="6"}
+    product=raw.get("4",{})
+    design=product.get("design")
+    if design is None:
+        return []
+    records=choice_records(design)
+    available={(r["template_id"],r["target_id"]):r["options"] for r in records}
+    binding=target_binding(SimpleNamespace(request=task.request,products=raw))
+    base=pipeline._effective(raw)["4"]
+    options=[]
+    seen=set()
+    for report in getattr(task,"urc_decisions",[]):
+        if report.get("kind")!="urc_templates":
+            continue
+        for row in report.get("rows",[]):
+            if row.get("status")!="review_required":
+                continue
+            field,target,value=(row.get("template_id"),row.get("target_id"),row.get("choice"))
+            key=(field,target,value)
+            if (field not in TEMPLATES or key in seen or value not in available.get((field,target),{})
+                    or not permitted(binding,TEMPLATES[field].scope,target)):
+                continue
+            seen.add(key)
+            candidate=deepcopy(product)
+            candidate["design"].setdefault("template_selections",[]).append(
+                {"template_id":field,"target_id":target,"option_id":value})
+            try:
+                products={**raw,"4":candidate}
+                pipeline._validate(products)
+                compiled=pipeline._effective(products)["4"]
+                if pipeline.institution_candidate_issues(products):
+                    continue
+            except (ValueError,TypeError,KeyError,AttributeError):
+                continue
+            mechanics={k:v for k,v in compiled["mechanics"].items() if base["mechanics"].get(k)!=v}
+            def identity(e):
+                return e["ref"]["kind"],e["ref"]["id"]
+            previous={identity(e):e for e in base.get("entities",[])}
+            entities=[e for e in compiled.get("entities",[]) if previous.get(identity(e))!=e]
+            if not mechanics and not entities:
+                continue
+            # Avoid large duplicate payloads and never offer implicit deletion.
+            if set(base["mechanics"])-set(compiled["mechanics"]) or set(previous)-{identity(e) for e in compiled.get("entities",[])}:
+                continue
+            import json
+            if len(json.dumps({"mechanics":mechanics,"entities":entities},ensure_ascii=False).encode("utf-8"))>96_000:
+                continue
+            options.append({"template_id":field,"target_id":target,"option_id":value,
+                "label":TEMPLATES[field].description+"："+available[field,target][value],
+                "confidence":row["confidence"],"mechanics":mechanics,"entities":entities})
+            if len(options)>=4:
+                return options
+    return options
