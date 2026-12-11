@@ -1419,6 +1419,7 @@ class NplCompositionObservation(BaseModel):
 class GameTurnResponse(BaseModel):
     # Optional non-authoritative transient presentation, never part of stored StoryTurn.
     literary_text: str | None = Field(default=None,max_length=180)
+    semantic_options: list[StructuredActionOption] | None = Field(default=None,max_length=18)
     turn: StoryTurn
     world_state: WorldState = Field(default_factory=WorldState)
     state_warnings: list[str] = Field(default_factory=list)
