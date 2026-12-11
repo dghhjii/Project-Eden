@@ -717,20 +717,24 @@ async def coordinate_turn(
 
     # Raw attempt evidence is independent of the displayed fallback model.
     # Legacy injected StoryCall adapters still use their original metrics seam.
-    attempt = cache.attempt if isinstance(cache, StoryCompletionMetrics) else None
+    attempts = cache.attempts if isinstance(cache, StoryCompletionMetrics) else ()
     if (route is None or route.mode != "local") and (
-        attempt is not None or model not in {"local-fallback", "budget-fallback"}
+        attempts or model not in {"local-fallback", "budget-fallback"}
     ):
-        usage = dict(
-            turn_index=turn_index, provider="primary", task_type="story_turn",
-            model=attempt.model if attempt is not None else model,
-            usage=attempt.usage if attempt is not None else cache.model_dump(),
-            estimated_cost_usd=cache.estimated_cost_usd,
-        )
-        if runtime is None:
-            append_model_usage(next_state, **usage)
-        else:
-            append_runtime_usage(runtime, **usage)
+        # Each actual provider invocation gets an independent runtime row.
+        # Failed output is never a fictional event; its cost is not erased
+        # by a successful repair or a second unusable completion.
+        for attempt in attempts or (None,):
+            usage = dict(
+                turn_index=turn_index, provider="primary", task_type="story_turn",
+                model=attempt.model if attempt is not None else model,
+                usage=attempt.usage if attempt is not None else cache.model_dump(),
+                estimated_cost_usd=attempt.estimated_cost_usd if attempt is not None else cache.estimated_cost_usd,
+            )
+            if runtime is None:
+                append_model_usage(next_state, **usage)
+            else:
+                append_runtime_usage(runtime, **usage)
     if runtime is not None:
         next_state = project_runtime_metadata_to_legacy_state(next_state, runtime)
 
