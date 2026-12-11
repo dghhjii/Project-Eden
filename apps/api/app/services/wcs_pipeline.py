@@ -8,6 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from app.schemas import (WorldDefinition,WorldBible,WorldLocation,WorldRule,HistoricalEvent,WorldFaction,
     CharacterProfile,WorldConflict,StoryHook,Choice,StoryTurn,ScenePlan,SceneCharacterPlan,Provenance)
 from app.domain.entities import EntityDefinition, LEGACY_ENTITY_KINDS
+from app.schemas import ReviewedInitialAccount
 from app.services.compilation_source import build_compilation_source_input
 from app.services.entity_extraction import bind_extraction
 
@@ -34,6 +35,8 @@ class Institutions(StrictProduct):
     # Explicit candidate only: existing reviewed WorldBible contracts, not live effects.
     mechanics: dict[str,Any]=Field(default_factory=dict)
     entities: list[EntityDefinition]=Field(default_factory=list,max_length=64)
+    # Detached proposals; reviewed WorldDefinition is the only authority.
+    initial_accounts: list[ReviewedInitialAccount]=Field(default_factory=list,max_length=256)
 
 class Edge(StrictProduct):
     source_kind: Literal["character","faction"]
@@ -97,6 +100,8 @@ def validate_locations(locations):
 def validate_opening(world):
     b=world.world_bible
     validate_initial_relations(world)
+    from app.services.wcr_construction import validate_initial_accounts
+    validate_initial_accounts(world)
     if not (world.opening_location_id or world.opening_speaker_id or world.opening_present_ids or any(l.location_level or l.parent_location_id or l.connections for l in b.locations)):
         return
     locations=validate_locations(b.locations)
@@ -232,7 +237,13 @@ def institution_candidate_issues(products):
                     issues.append(name+": "+".".join(str(part) for part in error["loc"])+" "+error["type"])
             else:
                 issues.append(name+": "+str(exc)[:240])
-    from app.services.wcr_construction import capability_coverage, recovery_candidates
+    from app.services.wcr_construction import capability_coverage, recovery_candidates, validate_initial_accounts, opening_account_issues
+    trial.initial_accounts=org.initial_accounts
+    try:
+        validate_initial_accounts(trial)
+        issues.extend(opening_account_issues(trial))
+    except (ValueError,TypeError,KeyError):
+        issues.append("初始账户候选存在未知实体、非法属性、重复或越界数值")
     for row in capability_coverage(p.get("1",{}).get("capabilities",[]),trial):
         if row["status"]!="candidate_present":
             issues.append("核心玩法尚缺合法候选配置: "+row["capability"])
@@ -327,7 +338,7 @@ def messages(task,stage):
     compact={
         2:"基础设定采用1–4条关键规则和0–3条必要历史，每项文字简明；不要展开百科或重复玩家原文。",
         3:"优先4–8个可直接游玩的地点；每处说明简短。确保父级与连通ID真实存在。",
-        4:"若题材需要数值玩法，mechanics 用 version:1、attributes 字典、actions 字典，键为稳定英文ID；至少2项有实际作用的属性和2项开局即可执行的普通规则。按 initial_player_action_limits 至少设计两条无需目标、无需他人权限、无需特殊地点、1–60分钟、初始默认数值足够的行动，效果仅作用于 actor 的整数属性，全部效果绝对值之和不超过20，成功率100，结果不超属性边界。其他复杂行动仍可按合法契约提出。示例 attributes.energy={kind:integer,label:精力,default:50,minimum:0,maximum:100}，actions.practice={label:练习,minutes:15,costs:[{role:actor,attribute:energy,op:add,value:-1}]}。具体能力按题材选择。普通规则只用 ordinary_action_fields 中字段；属性只能 integer/boolean/label，条件 op 只能 eq/ne/gte/lte，效果 op 只能 set/add/transfer。unit 如需使用必须 ASCII 英文标识。禁止增加 mechanics_keys 以外顶层字段、初始值地图、公式、说明字段或自创求解器。根据阶段1 capabilities 实际配置玩家所需的本地系统：组织创建使用已审核根组织和具名权限，市场使用真实 AME 实体及资源账户，权益使用 URS 实体或成立权益模板，技术/融资/长期项目使用现有市场演化契约。native_minimal_examples 仅是合法形状示例，替换所有ID和数值并明确后续人物成员引用。不能以文字设定或简单属性加钱代替已请求的市场交易、股权、技术与融资。不得凭空授予玩家不合理的初始组织控制权。消耗精力等体力的普通规则必须包含可执行且消耗游戏时间的恢复规则；不能以休息的叙事替代数值恢复。机构、市场和权益配置仅在能满足真实契约时提出。entities 只用于非原生扩展实体；绝对不得把已有 character、faction、location 再放进 entities，不得重复 (kind,id)。市场和权益必须使用 entity_component_binding 给出的精确 kind、component key、type_id 和 data 对象，不能自创类型或把组件塞进 mechanics。",
+        4:"若题材需要数值玩法，mechanics 用 version:1、attributes 字典、actions 字典，键为稳定英文ID；至少2项有实际作用的属性和2项开局即可执行的普通规则。按 initial_player_action_limits 至少设计两条无需目标、无需他人权限、无需特殊地点、1–60分钟、初始默认数值足够的行动，效果仅作用于 actor 的整数属性，全部效果绝对值之和不超过20，成功率100，结果不超属性边界。其他复杂行动仍可按合法契约提出。示例 attributes.energy={kind:integer,label:精力,default:50,minimum:0,maximum:100}，actions.practice={label:练习,minutes:15,costs:[{role:actor,attribute:energy,op:add,value:-1}]}。具体能力按题材选择。普通规则只用 ordinary_action_fields 中字段；属性只能 integer/boolean/label，条件 op 只能 eq/ne/gte/lte，效果 op 只能 set/add/transfer。unit 如需使用必须 ASCII 英文标识。禁止增加 mechanics_keys 以外顶层字段、初始值地图、公式、说明字段或自创求解器。根据阶段1 capabilities 实际配置玩家所需的本地系统：组织创建使用已审核根组织和具名权限，市场使用真实 AME 实体及资源账户，权益使用 URS 实体或成立权益模板，技术/融资/长期项目使用现有市场演化契约。native_minimal_examples 仅是合法形状示例，替换所有ID和数值并明确后续人物成员引用。不能以文字设定或简单属性加钱代替已请求的市场交易、股权、技术与融资。不得凭空授予玩家不合理的初始组织控制权。货币属性 default 为所有人物和组织共享的默认值，通常设为0（或合法下界）；个人启动资金、组织资本等必须使用 Institutions.initial_accounts 单独列明 entity_kind、entity_id、attribute_id、整数 value、note，使用后续人物阶段一致的真实ID；不得把玩家本金复制给每个实体。初始账户仍待明确审核。消耗精力等体力的普通规则必须包含可执行且消耗游戏时间的恢复规则；不能以休息的叙事替代数值恢复。机构、市场和权益配置仅在能满足真实契约时提出。entities 只用于非原生扩展实体；绝对不得把已有 character、faction、location 再放进 entities，不得重复 (kind,id)。市场和权益必须使用 entity_component_binding 给出的精确 kind、component key、type_id 和 data 对象，不能自创类型或把组件塞进 mechanics。",
         5:"优先玩家加2–4位有明确动机的角色，除非真实组织绑定要求更多；先输出必需的角色字段、简短动机与有效地点日程，每人1–2个目标、至多2段日程，关系边只记录关键联系，不重复全部背景；没有必要时省略可选复杂字段，保留足够空间完整闭合JSON。日程与地点相符；simulation_tier 只能 core/supporting/background；不熟悉 psychology 等可选字段的完整枚举与边界时省略而非猜测。不要生成未经确认的来源证据或重复人物；简短但具体。",
         6:"local_candidate_issues 来自真实本地校验器，必须优先修复其中问题；核对 ordinary_rule_example、ordinary_action_fields 和 mechanics_keys，逐项修复具体路径，不允许仅删除整个 attributes/actions 或将数值规则改为描述。逐项检查阶段1 capabilities 与 local_candidate_issues 中的缺项，优先用真实 native_minimal_examples 和现有契约修复；若仍无法合法配置则如实列为未支持，不能假称完成。核对消耗属性的恢复途径、长期项目和真实结算。只依据实际校验问题，不凭空指控不存在的字段。如果 initial_rule_preview 为 no_initial_action 或 count 不足2，补齐题材相关的两条可执行普通行动，核对 initial_player_action_limits；不要靠虚构属性、放宽权限或提高初始资源绕过约束。若问题属于组织/经济/权益实体或规则，选择 repair_stage=4 并完整返回修订的 Institutions；不篡改人物、地点或数值权限，不用虚假 schema，不重复其他阶段。仅必要时完整修复一个阶段。",
         7:"简明且贴合玩家身份，三个行动应具体可执行。"
@@ -435,6 +446,13 @@ def candidate(task):
     trial.world_bible.mechanics.update(org.mechanics)
     trial.world_bible.entities.extend(org.entities)
     _adopt_memberships(trial.world_bible,memberships)
+    from app.services.wcr_construction import validate_initial_accounts
+    trial.initial_accounts=org.initial_accounts
+    try:
+        validate_initial_accounts(trial)
+        account_status="pending_review"
+    except (ValueError,TypeError,KeyError):
+        account_status="needs_revision"
     rule_preview=opening_rule_preview(trial)
     effective_candidate={k:v for k,v in p.items() if k!="6"}
     effective_candidate["4"]=org.model_dump(mode="json")
@@ -444,6 +462,8 @@ def candidate(task):
                    "entities":[e.model_dump(mode="json") for e in org.entities],"issues":p["6"]["issues"],
                    "local_candidate_issues":institution_candidate_issues(effective_candidate),
                    "capability_coverage":coverage,"recovery_candidates":recovery,
+                   "initial_accounts":[r.model_dump(mode="json") for r in org.initial_accounts],
+                   "initial_accounts_status":account_status,
                    **({"world_evolution":evolution} if evolution else {}),
                    "status":"pending_review"}
 
