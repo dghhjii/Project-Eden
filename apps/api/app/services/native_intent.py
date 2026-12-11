@@ -9,7 +9,7 @@ import re
 
 PREFIXES=("组织 ","组织治理 ","组织关系 ","组织权限 ","组织演化 ","权益 ")
 KINDS={"组织":"organization","部门":"department","派系":"faction","联盟":"alliance"}
-INTENT_PREFIXES=("我要","我选择","我决定","请执行","执行")
+INTENT_PREFIXES=("我要","我选择","我决定","请执行","执行","我想要执行","我要执行","我决定执行","请帮我执行")
 UNSAFE=re.compile(r"不|别|不要|拒绝|取消|停止|撤销|撤回|如果|假如|是否|能否|怎么|为何|为什么|可否|能不能|可不可以|先.+再|然后|同时|或者|还是|[？?；;\n\r]")
 # Creation parameters are literal input, never chosen by the model. Quotation
 # makes the name boundary explicit; no inferred partners or capital amounts.
@@ -103,3 +103,55 @@ def resolve_native_intent(world,state,action):
                 if len(command)<=180:
                     matches.add(command)
     return next(iter(matches)) if len(matches)==1 else None
+
+
+def resolve_reviewed_ordinary_intent(world,state,action):
+    """Explicit whole-label execution, not semantic similarity.
+
+    Covers deterministic reviewed actions including objective work,
+    production and economic rules. Never authorize a target, special
+    structured selection, opportunity, composition, or high-impact action
+    through this alias. F2/F3 still settle the canonical label.
+    """
+    from app.schemas import GameTurnRequest
+    from app.services.task_routing import classify_player_task
+    from app.services.world_profile import resolve_world_profile
+    from app.services.opportunity_rules import is_opportunity_rule
+    from app.services.rule_engine import ReviewedCompositionActionRule,DirectedContestActionRule
+    if (len(action)>180 or UNSAFE.search(action) or not action.strip()):
+        return None
+    text=_norm(action)
+    labels={text}
+    for prefix in (*INTENT_PREFIXES,"我想","请"):
+        if text.startswith(prefix) and len(text)>len(prefix):
+            labels.add(text[len(prefix):].strip())
+    package=resolve_world_profile(world.world_bible).rule_package
+    if package is None:
+        return None
+    matches=[(key,rule) for key,rule in package.actions.items() if _norm(rule.label) in labels]
+    if len(matches)!=1:
+        return None
+    key,rule=matches[0]
+    if (text==_norm(rule.label) and action.strip()==rule.label
+            or rule.requires_target or rule.same_location
+            or rule.objective_contest is not None or rule.objective_allocation_gate is not None
+            or isinstance(rule,(ReviewedCompositionActionRule,DirectedContestActionRule))
+            or is_opportunity_rule(world,key)):
+        return None
+    from app.services.npl_composition_executor import player_plan_for_rule
+    try:
+        if player_plan_for_rule(world,key) is not None:
+            return None
+        policy=classify_player_task(GameTurnRequest(world=world,world_state=state,player_action=rule.label))
+    except (ValueError,TypeError,KeyError,StopIteration):
+        return None
+    if policy.route!="local" or policy.candidate is None or policy.candidate.action_id!=key:
+        return None
+    # The same existing finite catalogue probes all conditions, costs and
+    # protected capabilities; no guessed label/amount is ever executed.
+    from app.services.structured_actions import catalogue_page
+    try:
+        options,_,_=catalogue_page(world,state,("native-ordinary","detached"),query=key)
+    except (ValueError,TypeError,KeyError,StopIteration):
+        return None
+    return rule.label if any(o.selection.action_id==key and o.target is None and o.label==rule.label for o in options) else None
