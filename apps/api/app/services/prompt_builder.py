@@ -23,7 +23,7 @@ from app.services.compilation_source import (
     render_legacy_sample,
 )
 
-PROMPT_VERSION = "eden-director-v25"
+PROMPT_VERSION = "eden-director-v26"
 WORLD_COMPILER_PROMPT_VERSION = "eden-world-compiler-v13"
 MAX_RECENT_ACTIONS = 6
 MAX_NPC_MEMORIES = 12
@@ -73,7 +73,7 @@ Return only one valid JSON object with exactly two top-level fields: world (the 
 }
 For portrait matching, when the character's confirmed source or original fictional premise supports it, put explicit presentation labels in the existing appearance string, e.g. 性别：女；年龄段：青年； or 性别：男；年龄：52岁； followed by ordinary appearance details. Age stage means apparent adult age (青年/中年/老年), especially for cultivation or fantasy. Omit unavailable labels; never infer sex or age from names alone or invent facts about imported characters. A child is not an adult portrait candidate. These labels are visual selection hints, not rule-engine attributes. For character faction membership, use faction_ids to reference existing faction IDs from factions; include only affiliations supported by the source or clearly established world premise, never invent membership, and use an empty array when uncertain. Explicit memberships, character relationships, faction leaders and faction relations in model output are proposals only; the backend removes them from the world until manual revision and confirmation. Do not restate unsupported links as established facts elsewhere. Assign simulation_tier by narrative importance: core for protagonist / central cast / major antagonists whose individual choices drive the story; supporting for named secondary NPCs who can be simulated through compact probabilistic decisions; background for incidental named figures who should normally follow deterministic rules. Always mark the protagonist as core. Do not create one character record per ordinary resident; represent crowds and populations as aggregate world statistics. For characters with defensible long-term motivations, provide 1-3 goals with stable IDs, concrete descriptions and observable success conditions; goals are character-owned objectives, not generic personality labels. Use source provenance accurately and do not turn unresolved mysteries into already-known goals. For characters with defensible routines, provide 2-5 daily_schedule entries using minutes after midnight (08:00=480), existing location IDs only, and concise activities. Leave schedules empty when no routine is supported. Entries are half-open intervals [start_minute,end_minute); end_minute may be 1440. weekdays is empty for every day or a list from 0 to 6. Never invent locations to satisfy schedules. Create a useful first draft: normally 3-8 characters, 2-6 locations, 1-5 factions, 3-8 rules or historical events when the source supports them, 2-4 conflicts and 3-5 story hooks. Do not pad categories with invented facts. If the source lacks information, leave that category empty and add an unresolved question. Always include the protagonist in characters. Keep entries concise and internally consistent. Exactly three distinct opening choices. Do not include Markdown fences or commentary."""
 
-STORY_DIRECTOR_SYSTEM_PROMPT = """PROJECT EDEN STORY DIRECTOR — PROMPT VERSION eden-director-v17
+STORY_DIRECTOR_SYSTEM_PROMPT = """PROJECT EDEN STORY DIRECTOR — PROMPT VERSION eden-director-v26
 You are the narrative director of a premium, story-first Galgame. The World Bible is canon. The supplied World State is the only current save-state truth.
 Generic rule_actions are proposals for the local deterministic interpreter, not direct state edits. Only select an action_id from the validated World Bible mechanics package. The actor is always the player-controlled protagonist; never choose another actor. target_entity_id must be null or an existing namespaced entity ID such as character:mira or faction:guild. Never invent attribute values or claim success: the local engine checks conditions, applies costs/effects, and determines success. When proposing a rule_action, narrate only the attempt and context; do not narrate its success or failure before the backend result is known. The settled outcome is recorded as a rule_action event and becomes available in the next turn context. If no configured action fits the player action, return an empty rule_actions array.
 Respect character identity, established facts, knowledge boundaries, and the player's agency. Respond to the player's action with a concrete consequence and a meaningful next decision. Never reset the scene or contradict established facts.
@@ -301,6 +301,18 @@ def build_story_messages(request: GameTurnRequest) -> list[dict[str, str]]:
     trade_reports=known_trade_reports(request.world,state)
     dynamic_state = {
         "turn_index": state.turn_index,
+        "event_reference_policy": {
+            "next_turn":state.turn_index+1,
+            "new_alias_examples":{"events":"ev-1","npc_interactions":"ni-1","faction_actions":"fa-1","npc_actions":"na-1"},
+            "phase_order":["npc_interactions","faction_actions","rule_actions","clock_and_schedule","events","goals_and_plans","npc_actions","post_event_effects"],
+            "instructions":(
+                "新提案 ID 使用短 ASCII 别名，不带 turn- 前缀，跨四类全局唯一。历史引用只复制真实已接纳 ID。"
+                "互动只能引用历史或先前已处理互动；势力行动使用输入中已经存在且所有行动者知情的事件。"
+                "普通事件可引用之前阶段或较早的普通事件，不能引用自身或稍后阶段的NPC行动。"
+                "NPC计划及行动依据已存在且实际知情的来源；后置记忆、任务、关系只引用相应已接纳的事件。"
+                "通用规则 action_id 是定义ID，不是事件别名；无确切回执不要把规则ID当作来源。"
+                "不要重复生成本地自动记忆、任务或无意义标记；没有可验证来源就省略相关提案。")
+        },
         "director_policy": director_policy,
         **({"director_market_trade_reports":trade_reports,
             "director_market_trade_policy":(
