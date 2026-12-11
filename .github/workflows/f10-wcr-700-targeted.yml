@@ -16,7 +16,7 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install -r apps/api/requirements.txt
-      - name: Offline syntax and affected consumers (native intent and dual-call ledger)
+      - name: Offline native intent and dual-call ledger (duplicate-request contract)
         working-directory: apps/api
         env:
           LLM_API_KEY: ""
