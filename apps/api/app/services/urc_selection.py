@@ -61,13 +61,23 @@ def template_batch(task):
                       for r in design.get("markets",[])]
     state["rights"]=[{"id":r["id"],"name":r["name"],"target":r["target"],"mode":r["mode"]}
                      for r in design.get("rights",[])]
+    from app.services.jse_semantics import enabled as jse_enabled, template_record
+    from app.services.urc_catalogue import TEMPLATES
+    enriched=jse_enabled()
     mapping={}
     questions={}
     for i,r in enumerate(records):
         key=f"q{i+1}"
         mapping[key]=r
-        questions[key]={"type":"choice","instructions":f'仅针对已设计目标 {r["target_id"]}：{r["description"]}。选择与明确设定相符的档位；信息不足选择 {ABSTAIN}。不改变既定权限、事实或数值。',
-                        "criteria":{**r["options"],ABSTAIN:"信息不足，保留原有默认值，不新增配置"}}
+        instruction=f'仅针对已设计目标 {r["target_id"]}：{r["description"]}。选择与明确设定相符的档位；信息不足选择 {ABSTAIN}。不改变既定权限、事实或数值。'
+        options=r["options"]
+        if enriched:
+            dimension=template_record(TEMPLATES[r["template_id"]])
+            instruction+=f' 精确字段：{dimension["field_path"]}（{dimension["scope"]}）。只判断这一字段，其他字段即使数值相同也不能替代。无完全匹配档位时选择 {ABSTAIN}，不得取近似值。'
+            values={o["id"]:o["value"] for o in dimension["options"]}
+            options={k:f'{label}（审核固定值：{values[k]}）' for k,label in options.items()}
+        questions[key]={"type":"choice","instructions":instruction,
+                        "criteria":{**options,ABSTAIN:"信息不足或没有完全匹配档位，保留原有默认值，不新增配置" if enriched else "信息不足，保留原有默认值，不新增配置"}}
     return prepare_jev_batch(state,questions),mapping
 
 
