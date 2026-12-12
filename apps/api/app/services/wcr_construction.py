@@ -105,6 +105,28 @@ def capability_coverage(requested,world):
              "authority":"pending_review"} for key in dict.fromkeys(requested) if key in checks]
 
 
+
+def requirement_coverage(intent, world):
+    """Map proposed requirements to validated candidate families, not receipts.
+
+    A family match cannot prove a specific scenario, entry or consent. An
+    unmapped request stays explicit. Legacy tasks retain their family coverage.
+    """
+    requirements = intent.get("requirements", [])
+    requested = [*intent.get("capabilities", []),
+                 *(row["capability"] for row in requirements if row.get("capability"))]
+    coverage = capability_coverage(requested, world)
+    by_capability = {row["capability"]: row["status"] for row in coverage}
+    checks = []
+    for row in requirements:
+        capability = row["capability"]
+        status = ("unmapped" if capability is None
+                  else by_capability.get(capability, "missing"))
+        checks.append({**row, "status": status, "authority": "pending_review",
+                       "execution_verified": False})
+    return coverage, checks
+
+
 def native_examples():
     """Compact illustrative contracts; replace every example ID/value in context.
 

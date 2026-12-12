@@ -286,16 +286,20 @@ def institution_candidate_issues(products):
                     issues.append(name+": "+".".join(str(part) for part in error["loc"])+" "+error["type"])
             else:
                 issues.append(name+": "+str(exc)[:240])
-    from app.services.wcr_construction import capability_coverage, recovery_candidates, validate_initial_accounts, opening_account_issues
+    from app.services.wcr_construction import requirement_coverage, recovery_candidates, validate_initial_accounts, opening_account_issues
     trial.initial_accounts=org.initial_accounts
     try:
         validate_initial_accounts(trial)
         issues.extend(opening_account_issues(trial))
     except (ValueError,TypeError,KeyError):
         issues.append("初始账户候选存在未知实体、非法属性、重复或越界数值")
-    for row in capability_coverage(p.get("1",{}).get("capabilities",[]),trial):
+    coverage, requirements = requirement_coverage(p.get("1", {}), trial)
+    for row in coverage:
         if row["status"]!="candidate_present":
             issues.append("核心玩法尚缺合法候选配置: "+row["capability"])
+    for row in requirements:
+        if row["required"] and row["status"] != "candidate_present":
+            issues.append("必需玩法待映射或配置: "+row["description"])
     _, recovery=recovery_candidates(org.mechanics)
     for row in recovery:
         issues.append("消耗型属性缺少恢复行动: "+row["attribute"])
@@ -380,7 +384,9 @@ def messages(task,stage):
         context["4"]={k:context.get("4",{}).get(k,[]) for k in ("factions","conflicts")}
         if "6" in context:
             context["6"]={"issues":context["6"].get("issues",[])}
-    requested=prior.get("1",{}).get("capabilities",[])
+    intent=prior.get("1",{})
+    requested=list(dict.fromkeys([*intent.get("capabilities",[]),
+        *(row["capability"] for row in intent.get("requirements",[]) if row.get("capability"))]))
     # Provide small, real contract schemas, not invented executable syntax.
     contracts={}
     if stage in (4,6):
@@ -545,7 +551,7 @@ def candidate(task):
             edges.append({"source_kind":"character","source_id":cid,"target_kind":"faction","target_id":fid,
                           "relation_type":"成员","evidence":"人物档案提出的组织隶属，尚待玩家审核。","status":"pending_review"})
     from app.services.urc_selection import effective_decisions, review_diagnostics
-    from app.services.wcr_construction import recovery_candidates, capability_coverage
+    from app.services.wcr_construction import recovery_candidates, requirement_coverage
     candidate_mechanics,recovery=recovery_candidates(org.mechanics)
     org=org.model_copy(update={"mechanics":candidate_mechanics})
     evolution=evolution_review(preview,org,memberships)
@@ -563,12 +569,12 @@ def candidate(task):
     rule_preview=opening_rule_preview(trial)
     effective_candidate={k:v for k,v in p.items() if k!="6"}
     effective_candidate["4"]=org.model_dump(mode="json")
-    coverage=capability_coverage(p.get("1",{}).get("capabilities",[]),trial)
+    coverage, requirements = requirement_coverage(p.get("1", {}), trial)
     return result,{"relationships":edges,"mechanics":org.mechanics,
                    "opening_rule_preview":rule_preview,
                    "entities":[e.model_dump(mode="json") for e in org.entities],"issues":p["6"]["issues"],
                    "local_candidate_issues":institution_candidate_issues(effective_candidate),
-                   "capability_coverage":coverage,"recovery_candidates":recovery,
+                   "capability_coverage":coverage,"gameplay_requirements":requirements,"recovery_candidates":recovery,
                    "reference_binding":binding_report,
                    "configuration_source":"compact_design" if _effective_raw(task.products).get("4",{}).get("design") is not None else "legacy_native",
                    "urc_template_selections":(_effective_raw(task.products).get("4",{}).get("design") or {}).get("template_selections",[]),

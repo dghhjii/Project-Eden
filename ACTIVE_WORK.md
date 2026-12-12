@@ -1,5 +1,13 @@
 # Project Eden — ACTIVE_WORK
 
+## 2026-12-12 — W3 IN_PROGRESS: requirement mapping and stage dependency checkpoints
+
+- Resumed W3 from W1/W2 bounded offline exit at branch base `63a3c79de53abd5971d4471b2fdb55081c58b5ad`; no W1/W2 reimplementation. Use the current branch head as the W3 candidate.
+- WCS intent keeps up to 12 explicit gameplay requirements, including unmapped ones; detached native coverage feeds stage-six diagnostics and the world-review proposal. A matching family is only a candidate, not proof of the requested action, permission, settlement, or persistence.
+- Construction tasks persist a bounded prefix fingerprint chained to the request and seven products, including normal audit/template mutations. A changed persisted prefix cannot be treated as verified; older tasks without fingerprints still use their existing review/continuation validation.
+- Isolated offline run: `pytest -q tests/test_wcs_tasks.py tests/test_wcs_r12.py` from `apps/api`, 32 passed, 1 warning. No paid call, real save, full acceptance, or merge.
+- W3 remains open: audited concrete consumer preflight and linked play through confirmation and settlement, visible requirement results at review, targeted cross-genre proof, optional reviewed old-save upgrade and consolidated exit evidence. W4 and real-model acceptance remain deferred.
+
 ## 2026-12-12 — W1/W2 OFFLINE_ACCEPTED / PHASE_EXITED; W3 READY
 
 - Latest user decision: "把 w1 和 w2 都验收，退出，等到全部开发完成后，统一用真实模型验收". W1 and W2 are formally exited at the **bounded offline work-package gate**. W3 is READY, not started; W4 follows. This supersedes earlier entries blocking downstream work on standalone paid W1 retest. Preserve original W1–W4 scope and final acceptance requirements. DEVELOPMENT_ENTRY V1.14 is authoritative for this change.

@@ -39,6 +39,8 @@ def fake(tmp_path,monkeypatch):
                 5:{"characters":[{"id":"hero","name":"林远","role":"外门弟子","faction_ids":["sect"]},{"id":"mentor","name":"周长老","role":"长老"}],"relationships":[{"source_kind":"character","source_id":"hero","target_kind":"faction","target_id":"sect","relation_type":"成员"},{"source_kind":"character","source_id":"hero","target_kind":"character","target_id":"missing","relation_type":"友谊"}]},
                 6:{"issues":["时代说明待补充"],"repair_stage":2,"repair":{"title":"青山宗","tagline":"资源竞争","premise":"宗门弟子成长","setting":"山门内外","genre":"修仙","era":"修仙古代","tone":"严肃","rules":[{"id":"r1","title":"宗门规章","description":"弟子按功绩分配资源"}]}},
                 7:{"player_id":"hero","location_id":"hall","speaker_id":"mentor","present_ids":["hero","mentor"],"narration":"林远抵达山门议事厅。","dialogue":"周长老请你选择修行方向。","choices":[{"id":"train","label":"练功"},{"id":"work","label":"领取任务"},{"id":"ask","label":"询问规章"}]}}
+            if stage==1 and options.get("requirements"):
+                body["requirements"]=options["requirements"]
             if stage in products:
                 body=products[stage]
             if stage==4 and options.get("opening_accounts"):
@@ -569,4 +571,51 @@ def test_wcr_opening_capital_review_handoff_is_detached_until_confirmed(fake):
     assert values["character:hero"]["money"]==5000
     assert values["character:mentor"]["money"]==0
     assert values["faction:sect"]["money"]==20000
+    assert len(calls)==7
+
+
+
+def test_w3_identifies_unmapped_and_unconfigured_required_play(fake):
+    client,calls,options=fake
+    options["requirements"]=[
+        {"description":"核心玩法：迁移意识","capability":None,"required":True},
+        {"description":"开办区域商品交易","capability":"market","required":True},
+    ]
+    task=start(client)
+    assert task["status"]=="completed"
+    result=client.post("/api/worlds/construction/"+task["task_id"]+"/review",json={})
+    assert result.status_code==200,result.text
+    proposals=result.json()["candidates"]["wcs_proposals"]
+    requirements=proposals["gameplay_requirements"]
+    assert [row["status"] for row in requirements]==["unmapped","missing"]
+    assert all(row["required"] and not row["execution_verified"] for row in requirements)
+    stage4=json.loads(calls[3][0][1]["content"])
+    assert "market" in stage4["requested_capabilities"]
+    stage6=json.loads(calls[5][0][1]["content"])
+    assert any("迁移意识" in issue for issue in stage6["local_candidate_issues"])
+    assert len(calls)==7
+
+
+def test_w3_stage_dependency_chain_covers_legacy_and_modified_prefix(fake):
+    client,calls,_=fake
+    task=start(client)
+    with get_connection() as db:
+        stored=wcs._load(db,task["task_id"])
+        raw=stored.model_dump(mode="json")
+        assert len(raw["stage_fingerprints"])==7
+        assert raw["stage_fingerprints"]==wcs._stage_fingerprints(raw["digest"],raw["products"])
+        # A valid-shaped but substituted prefix may change the meaning of
+        # later stages and must not be reused as verified.
+        original=raw["products"]["2"]["title"]
+        raw["products"]["2"]["title"]="另一世界"
+        with pytest.raises(ValueError,match="dependency fingerprint mismatch"):
+            wcs._decode(json.dumps(raw))
+        # Old tasks had no fingerprint. Keep their existing validation and
+        # populate the chain on the next legitimate write.
+        raw["products"]["2"]["title"]=original
+        raw.pop("stage_fingerprints")
+        legacy=wcs._decode(json.dumps(raw))
+        assert legacy.stage_fingerprints is None
+        wcs._write(db,legacy)
+        assert wcs._load(db,task["task_id"]).stage_fingerprints is not None
     assert len(calls)==7
