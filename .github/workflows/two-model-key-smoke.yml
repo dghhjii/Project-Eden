@@ -1,0 +1,72 @@
+name: Exact two-model credential smoke
+on:
+  push:
+    branches: [diagnostic/two-model-key-smoke-20261212]
+    paths: ['.github/workflows/two-model-key-smoke.yml']
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - name: One tiny direct probe per approved model, no retries
+        env:
+          EDEN_F10_KEY: ${{ secrets.EDEN_TEST_API_KEY }}
+        shell: bash
+        run: |
+          set +x
+          python3 - <<'PY'
+          import http.client
+          import json
+          import os
+
+          key = os.environ.get("EDEN_F10_KEY", "").strip()
+          if not key:
+              print("Configured secret unavailable; sent zero requests.")
+              raise SystemExit(1)
+          targets = (
+              ("/provider/v1/chat/completions", "deepseek/deepseek-v4.1-flash", {
+                  "messages": [{"role": "user", "content": "Reply with only OK."}],
+                  "max_tokens": 128, "stream": False,
+              }),
+              ("/provider/v1/systemone", "typesafe/jev-1.14.0", {
+                  "state": '{"purpose":"connectivity"}',
+                  "questions": {"probe": {"type": "choice", "instructions": "Choose two.",
+                                           "criteria": {"two": "two", "three": "three"}}},
+              }),
+          )
+          ok = True
+          for path, model, body in targets:
+              connection = http.client.HTTPSConnection("api.commandcode.ai", timeout=35)
+              try:
+                  connection.request("POST", path, json.dumps({"model": model, **body}),
+                                     {"Authorization": "Bearer " + key, "Content-Type": "application/json"})
+                  response = connection.getresponse()
+                  if response.status != 200:
+                      print(f"{model}: HTTP {response.status}")
+                      ok = False
+                      continue
+                  raw = response.read(131073)
+                  result = json.loads(raw) if len(raw) <= 131072 else {}
+                  reported = result.get("model") if isinstance(result, dict) else None
+                  normalized = model.split("/", 1)[1]
+                  matches = reported in (None, model, normalized) or (
+                      model == "typesafe/jev-1.14.0" and reported == "typesafe/jev")
+                  if path.endswith("systemone"):
+                      answers = result.get("answers") if isinstance(result, dict) else None
+                      usable = isinstance(answers, dict) and isinstance(answers.get("probe"), dict)
+                  else:
+                      choices = result.get("choices") if isinstance(result, dict) else None
+                      usable = bool(choices and isinstance(choices, list) and isinstance(choices[0], dict)
+                                    and isinstance(choices[0].get("message"), dict)
+                                    and str(choices[0]["message"].get("content") or "").strip())
+                  print(f"{model}: HTTP 200; model_match={matches}; usable_response={usable}")
+                  ok &= matches and usable
+              except Exception as exc:
+                  print(f"{model}: diagnostic error {type(exc).__name__}")
+                  ok = False
+              finally:
+                  connection.close()
+          raise SystemExit(0 if ok else 1)
+          PY
