@@ -132,7 +132,22 @@ def _rewrite_preserves_constraints(original, rewritten):
 
 
 def _wording(content, original):
-    if not isinstance(content, str):
+    if not isinstance(content, str) or not isinstance(original, str):
+        return None
+    original = original.strip()
+    # Do not use paraphrase repair to convert speculation, a question, a
+    # hypothetical, a negation, an alternative or a compound sequence into
+    # an executable imperative.
+    if (decision_router.explicit_nonexecution_intent(original)
+            or any(marker in original for marker in (
+                "吗", "是否", "能否", "可以吗", "为什么", "怎么", "是不是",
+                "能不能", "可不可以", "?", "？",
+                "如果", "假如", "假设", "要是", "万一", "设想",
+                "不", "没", "未", "无", "不要", "禁止", "不能", "不可",
+                "不是", "尚未", "没有", "别", "不得",
+                "还是", "或者", "或", "要么",
+                "然后", "之后", "再", "同时", "并且", "以及", "先",
+            ))):
         return None
     text = content.strip()
     if (not text or text.rstrip("。.!！") == original.strip().rstrip("。.!！")
