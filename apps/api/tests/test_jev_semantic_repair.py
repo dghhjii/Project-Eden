@@ -63,7 +63,8 @@ def test_repair_never_widens_protected_original_intent(text, monkeypatch):
         jev_client=jev, completion_client=primary))
     assert route.mode == "deepseek" and not route.action_id
     assert route.semantic_unresolved
-    assert len(jev.calls) == 2 and len(primary.calls) == 1
+    # Unsafe paraphrase is rejected before a second JEV interpretation.
+    assert len(jev.calls) == 1 and len(primary.calls) == 1
     assert all(not any(k.startswith("local_") for k in c.questions["route"]["criteria"])
                for c in jev.calls)
 
