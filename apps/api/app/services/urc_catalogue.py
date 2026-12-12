@@ -242,3 +242,61 @@ def choice_records(design, *, limit=64):
             if len(result)>=limit:
                 return result
     return result
+
+
+def player_entry_coverage(world,state,scope,*,contest_review=None):
+    """WP1 offline audit: derive actual configured player-entry rows.
+
+    Do not treat registry membership as player permission or a test result.
+    Runtime receipt/persistence evidence must come from real consumer tests;
+    this detached scan intentionally leaves those fields unverified.
+    """
+    from app.services.structured_actions import _action_options,resolve_selection,registered_consumer_for_rule
+    from app.services.world_profile import resolve_world_profile
+    from app.services.npl_composition_executor import player_plan_for_rule
+    from app.services.npl_capability_registry import CAPABILITIES
+    from app.services.decision_router import native_action_binding_for_command
+    from app.services.ui_actions import catalogue
+    from app.services.npl3_configuration import panel as mechanism_panel
+    package=resolve_world_profile(world.world_bible).rule_package
+    rows=[]
+    def row(**data):
+        return {**data,"executed":None,"settled":None,"persisted":None}
+    if package is not None:
+        for key,rule in sorted(package.actions.items()):
+            plan=player_plan_for_rule(world,key)
+            consumer=registered_consumer_for_rule(rule,player_entry_present=plan is not None)
+            options=_action_options(world,state,scope,contest_review=contest_review,
+                include_cohort_promotions=True,rule_keys={key},catalogue=True)
+            options=[o for o in options if o.selection.action_id==key]
+            bindings=[r.binding for o in options
+                if (r:=resolve_selection(world,state,o.selection,scope,
+                    contest_review=contest_review)) is not None and r.binding is not None]
+            rows.append(row(kind="configured_rule",id=key,registered=consumer is not None,
+                configured=True,enabled=consumer is not None,consumer=consumer,
+                discoverable=bool(options),bound=bool(bindings),
+                authorized_preflight=bool(bindings),
+                player_entry="structured_reviewed_option" if bindings else None,
+                natural_language_entry="exact_reviewed_discovery" if bindings else None))
+    native=catalogue(world,state,all_information=False,institutions=True)
+    commands={a["command"] for a in native.get("actions",[])}
+    commands.update(loc["move"] for loc in native.get("locations",[]) if loc.get("move"))
+    for item in mechanism_panel(world,state)["items"]:
+        commands.update(f"机制 {item['key']} {op}" for op in item["commands"])
+    for command in sorted(commands):
+        binding=native_action_binding_for_command(world,state,command,command,scope=scope)
+        rows.append(row(kind="visible_native_command",id=command,
+            registered=binding is not None,configured=True,enabled=binding is not None,
+            consumer=binding.consumer_id if binding else None,discoverable=True,
+            bound=binding is not None,authorized_preflight=binding is not None,
+            player_entry="native_command",natural_language_entry=None))
+    for (family,operation),definition in sorted(CAPABILITIES.items()):
+        rows.append(row(kind="npl_registry",id=f"npl.{family}.{operation}",
+            registered=True,configured=None,enabled=definition.enabled,
+            authority=definition.authority,versions=list(definition.versions),
+            consumer="npl_capability_registry" if definition.enabled else None,
+            discoverable=None,bound=None,authorized_preflight=None,
+            player_entry=("reviewed_program" if definition.enabled else None),
+            natural_language_entry=None))
+    return {"revision":state.turn_index,"scope_kind":scope[0],
+            "rows":rows,"evidence":"detached_preflight_only"}

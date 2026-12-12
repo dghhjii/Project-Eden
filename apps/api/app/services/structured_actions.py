@@ -81,7 +81,8 @@ def registered_consumer_for_rule(rule, *, player_entry_present=False):
     if isinstance(rule, DirectedContestActionRule):
         return "f2.rule_package_action_handler.directed_contest"
     if type(rule) is ActionRule:
-        return "f2.rule_package_action_handler"
+        return ("npl_composition_executor.complete_player_stage" if player_entry_present
+                else "f2.rule_package_action_handler")
     return None
 
 

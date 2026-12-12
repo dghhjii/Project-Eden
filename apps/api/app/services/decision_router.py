@@ -188,7 +188,8 @@ def action_binding_for_option(
     rule=package.actions[action_id]
     parameters = {"minutes": option.minutes,
         "rule_id":action_id,
-        "fixed_rule_digest":sha256(rule.model_dump_json().encode("utf-8")).hexdigest()}
+        "fixed_rule_digest":sha256(json.dumps(rule.model_dump(mode="json"),
+            sort_keys=True,ensure_ascii=False,separators=(",",":")).encode("utf-8")).hexdigest()}
     if option.minutes_are_limit is not None:
         parameters["minutes_are_limit"] = bool(option.minutes_are_limit)
     if target is not None:
@@ -263,7 +264,27 @@ def native_action_binding_for_command(world, state, source_text, command, *, sco
     tokens=command.split()
     parameters={"command":command}
     target_id=None
-    if parts[0]=="界面行动" and len(tokens)==4:
+    if parts[0]=="权益" and len(tokens)==5 and tokens[1] in {"同意","撤回"}:
+        from app.services.urs_transactions import parse_command
+        from app.services.ui_institutions import term_details
+        try:
+            parsed=parse_command(command)
+            details=term_details(world,state,actors[0].id,[command])
+            if parsed is None or len(details)!=1:
+                return None
+            term=details[0]
+            target_id=parsed[0]
+            parameters.update(operation=tokens[1],target_kind="rights_pool",
+                term_id=parsed[1],principal_entity_id=parsed[2].storage_key,
+                units=term["units"],cash=term["cash"],cash_unit=term["cash_unit"],
+                quote_period=term.get("quote_period"),deadline_minute=term.get("deadline_minute"))
+        except (ValueError,TypeError,KeyError,AttributeError,StopIteration):
+            return None
+    elif parts[0]=="界面行动" and len(tokens)==4:
+        if not tokens[1].isascii() or not tokens[1].isdigit():
+            return None
+        if tokens[2]=="等待" and (not tokens[3].isascii() or not tokens[3].isdigit()):
+            return None
         if tokens[2]=="移动":
             target_id=tokens[3]
             parameters.update(operation="move",target_kind="location",revision=int(tokens[1]))
