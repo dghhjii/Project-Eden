@@ -2,7 +2,7 @@
 import pytest
 
 from app import main as api
-from app.schemas import CacheMetrics, StateDelta, WorldState
+from app.schemas import StateDelta, WorldState
 from app.repositories.sessions import create_session,get_session
 from app.services.world_integration import settle_economic_tail,validate_economic_tail
 from app.services import urs_capital as cap
@@ -45,11 +45,8 @@ def test_ordered_market_and_rights_replay():
 
 
 @pytest.mark.parametrize("saved",[False,True])
-def test_continuous_market_does_not_starve_rights(offline,monkeypatch,saved):
+def test_continuous_market_does_not_starve_rights(offline,saved):
     world,state=case(period_minutes=15)
-    async def story(*args,**kwargs):
-        return OPENING,StateDelta(time_advance_minutes=15),"local-fallback",CacheMetrics()
-    monkeypatch.setattr(api,"direct_story_turn",story)
     if saved:
         sid=create_session(world,OPENING)["session_id"]
         state=get_session(sid)["world_state"]
@@ -58,13 +55,19 @@ def test_continuous_market_does_not_starve_rights(offline,monkeypatch,saved):
         endpoint="/api/game/turn"
     initial=amount(state,H)
     money=total(world,state)
-    for period in (1,2):
-        body={"player_action":"观察","director_preference":"no_intervention"}
+    def submit(action):
+        body={"player_action":action,"director_preference":"no_intervention"}
         if not saved:
             body.update(world=world.model_dump(mode="json"),world_state=state.model_dump(mode="json"))
         response=offline.post(endpoint,json=body)
         assert response.status_code==200,response.text
-        state=WorldState.model_validate(response.json()["world_state"])
+        return response.json()
+
+    observed=submit("观察")
+    assert observed["execution_status"]=="read_only"
+    assert WorldState.model_validate(observed["world_state"])==state
+    for period in (1,2):
+        state=WorldState.model_validate(submit("等待15分钟")["world_state"])
         assert pool(world,state).last.period==period
         assert total(world,state)==money
     assert cap._payment(state,"equity").amount==24
@@ -145,7 +148,7 @@ def test_market_payment_has_real_scoped_causal_edge():
 
 
 @pytest.mark.parametrize("saved",[False,True])
-def test_market_npl_rights_and_zero_time_command_real_flow(offline,monkeypatch,saved):
+def test_market_npl_rights_and_zero_time_command_real_flow(offline,saved):
     from app.domain.entities import EntityDefinition,EntityRef,ComponentInstance,EntityProvenance
     from app.services import npl3_mechanism as npl
     from app.services.state_engine import create_initial_world_state
@@ -159,9 +162,6 @@ def test_market_npl_rights_and_zero_time_command_real_flow(offline,monkeypatch,s
         name="审核市场应对",provenance=EntityProvenance(note="synthetic reviewed condition"),
         components={npl.CONFIG:ComponentInstance(type_id=npl.CONFIG,data=spec)}))
     state=create_initial_world_state(world,OPENING)
-    async def story(*args,**kwargs):
-        return OPENING,StateDelta(time_advance_minutes=15),"local-fallback",CacheMetrics()
-    monkeypatch.setattr(api,"direct_story_turn",story)
     if saved:
         sid=create_session(world,OPENING)["session_id"]
         state=get_session(sid)["world_state"]
@@ -179,19 +179,22 @@ def test_market_npl_rights_and_zero_time_command_real_flow(offline,monkeypatch,s
     initial=amount(state,H)
     skill=state.entity_attributes["character:worker"]["skill"]
     cash_total=total(world,state)
+    before_observation=state
     call("观察")
-    call("观察")
+    assert state==before_observation
+    call("等待15分钟")
+    call("等待15分钟")
     assert pool(world,state).last.unmet==2
     minute=(state.day_index,state.minute_of_day)
     call("权益 查看")
     assert (state.day_index,state.minute_of_day)==minute
     assert state.entity_attributes["character:worker"]["skill"]==skill
-    call("观察")
+    call("等待15分钟")
     assert state.entity_attributes["character:worker"]["skill"]==skill+3
     assert amount(state,H)==initial+24
     assert pool(world,state).last.period==3
     assert total(world,state)==cash_total
-    call("观察")
+    call("等待15分钟")
     assert state.entity_attributes["character:worker"]["skill"]==skill+3
     if saved:
         assert get_session(sid)["world_state"]==state

@@ -134,6 +134,16 @@ def test_compact_design_real_wcs_review_and_local_execution(fake,monkeypatch,gen
     w["world_bible"]["mechanics"]=proposals["mechanics"]
     w["world_bible"]["entities"]=proposals["entities"]
     w["initial_accounts"]=proposals["initial_accounts"]
+    linked=genre in {"现代商业","古代朝堂"}
+    if linked:
+        organization=w["world_bible"]["mechanics"][OAE]["organizations"]["faction_sect"]
+        organization["offices"]["convener"]={"title":"议事召集人","actions":["internal_reform"]}
+        organization["assignments"]["hero"]="convener"
+        rights=next(e for e in w["world_bible"]["entities"] if e["ref"]["id"]=="rights_sect")
+        rights["components"][urs.CONFIG]["data"]["terms"]={
+            "w3_sale":{"operation":"transfer","source":{"kind":"character","id":"mentor"},
+                       "recipient":{"kind":"character","id":"hero"},"units":10,"cash":8,
+                       "npc_values":{"mentor":50}}}
     for c in w["world_bible"]["characters"]:
         c["faction_ids"]=["faction_sect"]
     path="/api/worlds/review/"+draft["draft_id"]
@@ -164,6 +174,29 @@ def test_compact_design_real_wcs_review_and_local_execution(fake,monkeypatch,gen
     # and only explicit confirmation may execute and persist the action.
     from test_structured_actions import natural_confirmation, saved_options, saved_turn
     sid=confirmed.json()["session_id"]
+    if linked:
+        from fractions import Fraction
+        from app.domain.entities import EntityRef
+        hero=EntityRef(kind="character",id="hero")
+        mentor=EntityRef(kind="character",id="mentor")
+        faction=EntityRef(kind="faction",id="faction_sect")
+        endpoint=f"/api/sessions/{sid}"
+        def submit(action, token, code=200):
+            response=client.post(endpoint+"/turns",json={"player_action":action,"request_id":token})
+            assert response.status_code==code,response.text
+            return response.json()
+
+        # Impersonation must not sign the other party's clause or move resources.
+        submit("权益 同意 rights_sect w3_sale character:mentor","w3-forged",409)
+        assert get_session(sid)["world_state"]==state
+        sign=submit("权益 同意 rights_sect w3_sale character:hero","w3-human-sign")
+        pending=get_session(sid)["world_state"]
+        assert sign["world_state"]["turn_index"]==state.turn_index+1
+        assert (pending.day_index,pending.minute_of_day)==(state.day_index,state.minute_of_day)
+        assert urs.direct_fraction(world,pending,hero,faction,"ownership")==Fraction(3,5)
+        assert pending.entity_attributes==state.entity_attributes
+        state=pending
+
     option=next(row for row in saved_options(client,sid)["options"]
                 if row["selection"]["action_id"]=="practice")
     selection=natural_confirmation(client,world,state.model_dump(mode="json"),option,sid=sid,request_id="w3-preview")
@@ -178,6 +211,44 @@ def test_compact_design_real_wcs_review_and_local_execution(fake,monkeypatch,gen
     assert any(event.id==f"turn-{after.turn_index}-rule-practice" for event in after.events)
     assert saved_turn(client,sid,selection,request_id="w3-repeat").status_code==409
     assert get_session(sid)["world_state"]==after
+
+    if linked:
+        # The exact action actually reached the AME clock and independent
+        # rights consumer in this same F5-reviewed save, not a detached probe.
+        actual=ame._pool(after,entity,spec,fp).last
+        assert actual is not None and actual.period==1
+        assert actual.turn==after.turn_index
+        assert urs.direct_fraction(world,after,hero,faction,"ownership")==Fraction(7,10)
+        assert urs.direct_fraction(world,after,mentor,faction,"ownership")==Fraction(3,10)
+        assert after.entity_attributes[hero.storage_key]["money"]==4992
+        assert after.entity_attributes[mentor.storage_key]["money"]==8
+        from app.services import urs_transactions
+        _,_,journals=urs_transactions._read(world,after)
+        receipts=[entry for entry in journals["rights_sect"] if entry.term=="w3_sale"]
+        assert [(entry.actor,entry.settled) for entry in receipts]==[("hero",False),("mentor",True)]
+
+        # The separate player role provides meeting authority; being a rights
+        # holder did not provide the mentor's signature or trading authority.
+        submit("组织 faction_sect 会议","w3-convene")
+        final=get_session(sid)["world_state"]
+        assert final.turn_index==after.turn_index+1
+        assert any(e.id.startswith("oae-player-") and "会议" in e.summary for e in final.events)
+        restored=client.get(endpoint)
+        assert restored.status_code==200,restored.text
+        assert restored.json()["world_state"]==final.model_dump(mode="json")
+        assert urs.direct_fraction(world,final,hero,faction,"ownership")==Fraction(7,10)
+        assert final.entity_attributes[hero.storage_key]["money"]==4992
+        # Exercise real restore, not merely a reread in the same SQLite
+        # generation. The review receipt and replay fences must survive.
+        from app.database import create_database_backup, restore_database_backup
+        reviewed_receipt=get_session(sid)["world_review"]
+        assert reviewed_receipt.confirmed_revision_id==edit.json()["revision"]["revision_id"]
+        restore_database_backup(create_database_backup())
+        reloaded=get_session(sid)
+        assert reloaded["world_state"]==final
+        assert reloaded["world_review"]==reviewed_receipt
+        submit("权益 同意 rights_sect w3_sale character:hero","w3-human-sign",409)
+        assert get_session(sid)["world_state"]==final
 
 
 def test_compiler_rejects_unsupported_parameters_without_silent_fallback():
