@@ -10,6 +10,7 @@ from app.domain.runtime import SessionRuntimeMetadata, UsageLedgerEntry
 from app.schemas import WorldState
 from app.services.llm_client import cache_metrics_from_usage
 from app.services.budget_manager import estimate_usage_cost
+from app.services.model_attempts import projection_receipt
 
 
 def append_runtime_usage(
@@ -39,11 +40,32 @@ def append_runtime_usage(
         else "unavailable"
     )
 
+    receipt = projection_receipt(raw_usage, provider)
+    if receipt is not None:
+        # The current invocation's actual receipt owns pricing and identity.
+        # The same receipt can appear in a detached semantic repair ledger and
+        # the eventual coordinator ledger, but never twice in one projection.
+        receipt_id = raw_usage["_eden_attempt_id"]
+        if any(entry.id == receipt_id for entry in metadata.usage_ledger):
+            return
+        cost = receipt["charged_usd"]
+        usage_reported = receipt["input_tokens"] is not None and receipt["output_tokens"] is not None
+        metrics = {
+            "input_tokens": receipt["input_tokens"] or 0,
+            "output_tokens": receipt["output_tokens"] or 0,
+            "total_tokens": (receipt["input_tokens"] or 0) + (receipt["output_tokens"] or 0),
+            "cached_input_tokens": receipt["cached_tokens"] or 0,
+        }
+        cost_source = ("reported_usage" if receipt["status"] == "reported"
+                       else "preflight_estimate" if cost is not None else "unavailable")
+        model = receipt["model"]
+    else:
+        receipt_id = None
     base_id=f"usage-{turn_index}-{task_type}"
     # Replaying a fictional turn may incur a distinct real call. Preserve
     # historical IDs and allocate a new identity when the index is reused.
     used={entry.id for entry in metadata.usage_ledger}
-    entry_id=base_id if base_id not in used else f"{base_id}-{metadata.total_calls+1}"
+    entry_id=receipt_id or (base_id if base_id not in used else f"{base_id}-{metadata.total_calls+1}")
     while entry_id in used:
         entry_id += "x"
     entry = UsageLedgerEntry(
