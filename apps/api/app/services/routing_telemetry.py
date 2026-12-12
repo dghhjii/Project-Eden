@@ -26,6 +26,7 @@ Stage = Literal[
     "recipe_port", "story_fallback", "dispatch", "claim", "schedule", "scheduled_candidates",
     "primary_acceptance", "primary_receipts", "background_batch",
     "background_events", "final_events", "story_patterns", "candidate", "turn_end",
+    "reason_code", "disposition", "provider_attempted", "execution_status", "native_intent",
 ]
 Code = (
     EligibilityReason | RouteDecisionReason | RouteMode | TaskCategory | Literal[
@@ -37,6 +38,9 @@ Code = (
         "faction_action", "npc_interaction", "npc_relationship", "accepted",
         "rejected", "not_evaluated", "retained", "ready", "revision_mismatch",
         "saved_committed", "ephemeral_returned", "aborted",
+        "execute", "display", "interact", "preview", "confirm", "need_input",
+        "reject", "unresolved", "unavailable", "not_attempted", "not_applicable",
+        "read_only", "saved_read_only", "ephemeral_read_only", "bound",
     ]
 )
 TurnPath = Literal["saved", "ephemeral", "internal"]

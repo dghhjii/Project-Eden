@@ -706,7 +706,7 @@ async def coordinate_turn(
             record("reason_code", route.reason_code)
         if route.disposition is not None:
             record("disposition", route.disposition)
-        record("provider_attempted", route.provider_attempted)
+        record("provider_attempted", "attempted" if route.provider_attempted else "not_attempted")
         if route.initial_route is not None:
             record("initial_route", route.initial_route)
         if route.task_category is not None:

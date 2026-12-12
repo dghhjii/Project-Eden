@@ -5,7 +5,7 @@
 ## 2026-12-12 — F10 architecture remediation / WP1 initial repair slice IN_PROGRESS
 
 - Source: user-supplied “Project Eden 全系统架构审查与最终修复方案”; follow its four-work-package order and preserve the stated no-real-save/no-real-provider boundary. Single writer: this ordinary ChatGPT conversation. No Work/Codex.
-- Base: `test/jev-gameplay-v4-20261211` at `40652a364a8cabe9768e966c88acb8d2addf02c5`. Active branch: `f10/architecture-remediation-20261212`. Current code/test candidate: `6f1b79b10f9c3c7a96ef1e8b70359ff592ba8ed6`. No PR, no main merge.
+- Base: `test/jev-gameplay-v4-20261211` at `40652a364a8cabe9768e966c88acb8d2addf02c5`. Active branch: `f10/architecture-remediation-20261212`. Source-review candidate before final trace/document correction: `e9497c3ff52a0cf902ce9d57caec8a0aa44df4fe`; branch HEAD is authoritative. No PR, no main merge.
 - Implemented WP1 candidate scope:
   1. `semantic_unresolved` and `semantic_narrative_only` return before F3 settlement, clock advancement and NPC dispatch. Narrative-only prose is reconciled against accepted state; proposed world deltas are discarded. Unresolved intent cannot fall through into StoryDirector action execution.
   2. Ephemeral read-only responses preserve only usage projection. Saved read-only responses append actual route/story attempts to the preview-usage sidecar, deduplicate request IDs, leave `session_turns`/`turn_count`/world facts untouched, and let the next accepted turn commit pending usage. Bounded preflight reserves up to four calls.
@@ -15,7 +15,8 @@
   6. Consumer registry points to existing F2/URE/NPL settlement paths. F8 preflight includes detached allocation, production-v1, evolution and composition solver checks; production-v2 and graded/contest rules retain their specialized preflight paths. Unsupported/unbound candidates remain unavailable.
 - Added or extended tests in `test_turn_coordinator.py`, `test_structured_actions.py` and `test_jev_semantic_repair.py`: saved/ephemeral read-only invariants, narrative delta discard, usage-sidecar preservation and next-turn flush, duplicate request rejection, snapshot/scope binding, native wait alias revalidation, consumer registry, 16/17/18/32/64 candidate ranking, semantic rewrite constraints, and confirmation without a second provider call.
 - Verification status: **the expanded candidate has not been run through pytest or a local OpenCode syntax check**. Commit messages include `[skip ci]`; no GitHub Actions were triggered. No real provider calls or real player saves. Do not describe WP1 as passed.
-- Next action: finish source-level review of the WP1 bindings/preflight and resolve any static contract mismatches; then run the focused WP1 test set once on the intended acceptance environment. Do not start WP2–WP4 or create a PR until WP1's required slice is verified and closed.
+- Follow-up source review: corrected stale route dispositions/reason codes, provider-attempt accounting, request-only preview journals and duplicate identities, sparse large-pool ranking, exact-key lookup independent of catalogue pagination, and allowlisted routing diagnostics. New tests are still unexecuted. Legacy assertions expecting unresolved requests to commit a fallback turn must be checked against the new read-only contract; do not suppress legitimate regressions.
+- Next action: run a single focused offline WP1 acceptance pass in local OpenCode against this branch HEAD; inspect actual failures before changing additional logic. Do not start WP2–WP4 or create a PR until WP1's required slice is verified and closed.
 
 ## 2026-12-12 — Bounded confidence adjustment
 
