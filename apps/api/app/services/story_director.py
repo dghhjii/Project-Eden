@@ -155,7 +155,7 @@ async def _direct_story_attempt(
                 else budget_metadata_from_legacy_state(request.world_state)),
             "primary",
             json.dumps(messages, ensure_ascii=False, separators=(",", ":")),
-            budget_config.max_primary_output_tokens,
+            budget_config.max_primary_output_tokens, purpose="story_repair" if _repair else "story_turn",
         )
         if not budget_decision.allowed:
             record("story_port", "budget_denied")
