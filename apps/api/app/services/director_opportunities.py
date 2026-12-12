@@ -456,9 +456,13 @@ async def select_jev_opportunity(world, final, candidates: tuple[ActionProposal,
         if not isinstance(result, JevResult):
             raise ValueError("invalid director response")
     except Exception as error:
+        from app.services.model_attempts import AttemptAdmissionError
+        if isinstance(error, AttemptAdmissionError):
+            record("director_port", "budget_denied")
+            return None
         record_port_error("director_port", error)
         append_runtime_usage(runtime, turn_index=turn_index, provider="jev",
-                             task_type="director_selection", model=port.model, usage=None,
+                             task_type="director_selection", model=port.model, usage=getattr(error, "eden_attempt_usage", None),
                              estimated_cost_usd=budget.estimated_cost_usd)
         return None
     record("director_port", "received")
