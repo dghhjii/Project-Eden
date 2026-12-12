@@ -148,7 +148,8 @@ test("F8 live browser: import, review, play, feedback, save and restore", { time
     const observation=await observed.json();
     assert.equal(observation.execution_status,"read_only");
     assert.deepEqual(observation.world_state,second.world_state);
-    await page.getByText(/预览未推进剧情回合/).waitFor();
+    await page.getByText("只读反馈 · 未推进回合", {exact:true}).waitFor();
+    await page.locator(".narration-text").filter({hasText:second.turn.narration}).waitFor();
     assert.deepEqual((await read(sessionPath)).world_state,second.world_state);
     const third=await clickTurn(page.getByRole("button",{name:/与在场人物交流/}),3);
     assert.ok(third.world_state.events.some(e=>e.id==="turn-3-help"&&e.summary==="玩家与米拉讨论港口库存"));
