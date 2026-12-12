@@ -2104,7 +2104,7 @@ def test_action_binding_is_gameplay_snapshot_bound_not_usage_ledger_bound():
 
     # A real gameplay snapshot change invalidates the same old selection.
     changed = state.model_copy(deep=True)
-    changed.flags["binding_probe"] = "changed"
+    changed.entity_attributes["character:hero"]["supply"] = 3
     assert resolve_selection(world, changed, option.selection, scope) is None
 
 
@@ -2125,7 +2125,7 @@ def test_coordinator_revalidates_action_binding_before_f3():
     assert route is not None and route.binding is not None
 
     changed = state.model_copy(deep=True)
-    changed.flags["binding_probe"] = "changed"
+    changed.entity_attributes["character:hero"]["supply"] = 3
     request = GameTurnRequest(world=world, world_state=changed, player_action=option.label)
 
     async def forbidden(*args, **kwargs):
