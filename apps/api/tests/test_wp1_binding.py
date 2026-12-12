@@ -99,3 +99,29 @@ def test_wp1_coverage_is_actual_preflight_not_fabricated_acceptance():
     blocked=player_entry_coverage(world,state,("ephemeral",))
     row=next(row for row in blocked["rows"] if row["kind"]=="configured_rule" and row["id"]==RULE)
     assert row["configured"] and row["registered"] and not row["bound"]
+
+
+@pytest.mark.parametrize("saved",[False,True])
+def test_wp1_duration_exact_binding_executes_real_reviewed_rule(offline,monkeypatch,saved):
+    world=semantic_world()
+    sid,before=saved_fixture(world)
+    fake,calls=configure_api(monkeypatch,{"time_advance_minutes":0})
+    def submit(phrase,request_id):
+        body={"player_action":phrase}
+        if saved:
+            return ok(offline.post(f"/api/sessions/{sid}/turns",json={
+                **body,"request_id":request_id}))
+        return ok(offline.post("/api/game/turn",json={**body,
+            "world":world.model_dump(mode="json"),"world_state":before}))
+    refused=submit("休息十一分钟","wp1-duration-reject")
+    assert refused["execution_status"]=="read_only"
+    assert refused["world_state"]["turn_index"]==before["turn_index"]
+    assert refused["world_state"]["entity_attributes"]==before["entity_attributes"]
+    accepted=submit("休息十分钟","wp1-duration-accept")
+    assert accepted["execution_status"]=="accepted"
+    assert accepted["world_state"]["turn_index"]==before["turn_index"]+1
+    assert accepted["world_state"]["minute_of_day"]==before["minute_of_day"]+10
+    assert accepted["world_state"]["entity_attributes"]["character:hero"]["supply"]==3
+    assert not fake.calls
+    if saved:
+        assert get_session(sid)["world_state"].model_dump(mode="json")==accepted["world_state"]

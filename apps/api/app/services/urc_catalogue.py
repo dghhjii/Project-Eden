@@ -258,6 +258,7 @@ def player_entry_coverage(world,state,scope,*,contest_review=None):
     from app.services.decision_router import native_action_binding_for_command
     from app.services.ui_actions import catalogue
     from app.services.npl3_configuration import panel as mechanism_panel
+    from app.services.jse_discovery import discover
     package=resolve_world_profile(world.world_bible).rule_package
     rows=[]
     def row(**data):
@@ -272,12 +273,24 @@ def player_entry_coverage(world,state,scope,*,contest_review=None):
             bindings=[r.binding for o in options
                 if (r:=resolve_selection(world,state,o.selection,scope,
                     contest_review=contest_review)) is not None and r.binding is not None]
+            # Only advertise an actual natural-language entry when the
+            # same reviewed option can be recovered through that entry.
+            natural_entry=None
+            for option in options:
+                query=f"查找行动：「{rule.label}」"
+                if option.target is not None:
+                    query+=f"，对象「{option.target.name}」"
+                discovered=discover(world,state,query,scope=scope,contest_review=contest_review)
+                if len(discovered)==1 and discovered[0].selection==option.selection and any(
+                        b.selection==option.selection for b in bindings):
+                    natural_entry="exact_reviewed_discovery"
+                    break
             rows.append(row(kind="configured_rule",id=key,registered=consumer is not None,
                 configured=True,enabled=consumer is not None,consumer=consumer,
                 discoverable=bool(options),bound=bool(bindings),
                 authorized_preflight=bool(bindings),
                 player_entry="structured_reviewed_option" if bindings else None,
-                natural_language_entry="exact_reviewed_discovery" if bindings else None))
+                natural_language_entry=natural_entry))
     native=catalogue(world,state,all_information=False,institutions=True)
     commands={a["command"] for a in native.get("actions",[])}
     commands.update(loc["move"] for loc in native.get("locations",[]) if loc.get("move"))
@@ -288,13 +301,14 @@ def player_entry_coverage(world,state,scope,*,contest_review=None):
         rows.append(row(kind="visible_native_command",id=command,
             registered=binding is not None,configured=True,enabled=binding is not None,
             consumer=binding.consumer_id if binding else None,discoverable=True,
-            bound=binding is not None,authorized_preflight=binding is not None,
-            player_entry="native_command",natural_language_entry=None))
+            bound=binding is not None,authorized_preflight=None,
+            player_entry="native_command",natural_language_entry=None,
+            evidence="visible_menu_and_binding_only"))
     for (family,operation),definition in sorted(CAPABILITIES.items()):
         rows.append(row(kind="npl_registry",id=f"npl.{family}.{operation}",
             registered=True,configured=None,enabled=definition.enabled,
             authority=definition.authority,versions=list(definition.versions),
-            consumer="npl_capability_registry" if definition.enabled else None,
+            consumer=None,dispatch_registry="npl_capability_registry" if definition.enabled else None,
             discoverable=None,bound=None,authorized_preflight=None,
             player_entry=("reviewed_program" if definition.enabled else None),
             natural_language_entry=None))

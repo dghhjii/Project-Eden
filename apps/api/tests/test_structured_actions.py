@@ -1044,14 +1044,20 @@ def test_semantic_saved_actual_multi_candidate_router(offline, monkeypatch, repl
     assert context["player_action"] == body["player_action"]
     assert state["entity_attributes"]["character:hero"]["supply"] == (3 if local else 2)
     assert any(e["id"] == "turn-1-rule-rest" for e in state["events"]) is local
-    assert state["turn_index"] == snapshot["turn_index"] + 1
-    assert len(fake.calls) == int(not local) and calls == [1]
-    assert sum(e["task_type"] == "action_routing" for e in state["model_usage"]) == 1
+    assert state["turn_index"] == snapshot["turn_index"] + int(local)
+    assert not fake.calls and calls == ([1] if local else [])
     committed = get_session(sid)
     assert committed["world_state"].model_dump(mode="json") == state
-    assert committed["history"][-1] == body["player_action"]
+    if local:
+        assert sum(e["task_type"] == "action_routing" for e in state["model_usage"]) == 1
+        assert committed["history"][-1] == body["player_action"]
+    else:
+        assert state == snapshot
+        assert result["execution_status"] == "read_only"
+        assert result["recipe_usage"]["pending_calls"] == 1
+        assert body["player_action"] not in committed["history"]
     assert offline.post(f"/api/sessions/{sid}/turns", json=body).status_code == 409
-    assert len(jev.calls) == 1 and len(fake.calls) == int(not local)
+    assert len(jev.calls) == 1 and not fake.calls
 
 
 @pytest.mark.parametrize("phrase", [
@@ -1137,17 +1143,25 @@ def test_semantic_ephemeral_actual_router_and_ledger(offline, monkeypatch, reply
     assert [c["id"] for c in json.loads(jev.calls[0].state)["candidate_actions"]] == ["inspect", "rest"]
     assert state["entity_attributes"]["character:hero"]["supply"] == (3 if local else 2)
     assert any(e["id"] == "turn-1-rule-rest" for e in state["events"]) is local
-    assert state["turn_index"] == snapshot["turn_index"] + 1
-    assert len(fake.calls) == int(not local) and calls == [1]
+    assert state["turn_index"] == snapshot["turn_index"] + int(local)
+    assert not fake.calls and calls == ([1] if local else [])
     entries = [e for e in state["model_usage"] if e["task_type"] == "action_routing"]
     assert len(entries) == 1 and entries[0]["turn_index"] == 1
-    assert state["model_usage_total_calls"] == 1 + int(not local)
-    # The separate saved turn must consume the same bounded semantic policy.
+    assert state["model_usage_total_calls"] == 1
+    # Read-only usage is projected in an ephemeral response but journaled
+    # separately from the saved world until an actual accepted turn.
     saved = ok(offline.post(f"/api/sessions/{sid}/turns", json={
         "player_action": body["player_action"], "request_id": "semantic-ep-compare"}))
-    assert saved["world_state"] == state and saved["turn"] == ephemeral["turn"]
-    assert len(jev.calls) == 2 and len(fake.calls) == 2 * int(not local)
-    assert calls == [1, 1]
+    if local:
+        assert saved["world_state"] == state and saved["turn"] == ephemeral["turn"]
+    else:
+        assert saved["world_state"] == snapshot
+        assert saved["execution_status"] == ephemeral["execution_status"] == "read_only"
+        assert saved["recipe_usage"]["pending_calls"] == ephemeral["recipe_usage"]["pending_calls"] == 1
+        for field in ("entity_attributes", "events", "minute_of_day", "turn_index"):
+            assert state[field] == snapshot[field]
+    assert len(jev.calls) == 2 and not fake.calls
+    assert calls == ([1, 1] if local else [])
 
 
 @pytest.mark.parametrize("phrase", [
