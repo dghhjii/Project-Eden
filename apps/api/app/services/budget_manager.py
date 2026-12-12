@@ -230,12 +230,13 @@ def check_runtime_budget(
     output_tokens: int,
     *,
     reserve_story_budget: bool = False,
+    purpose: str = "unspecified",
 ) -> BudgetDecision:
     config = load_budget_config()
     estimated = estimate_call_cost(provider, prompt_text, output_tokens)
     from app.services.model_attempts import authorize_budget
     if not config.enabled or not budget.enabled:
-        authorize_budget(provider, float(budget.spent_usd), None, estimated)
+        authorize_budget(provider, float(budget.spent_usd), None, estimated, purpose=purpose)
         return BudgetDecision(True, estimated, None)
 
     pricing = _pricing_for(provider, config)
@@ -256,7 +257,7 @@ def check_runtime_budget(
         else Decimal("0")
     )
     effective, unpriced = authorize_budget(provider, float(budget.spent_usd),
-        float(limit), estimated, float(reserve))
+        float(limit), estimated, float(reserve), purpose=purpose)
     remaining = max(Decimal("0"), limit - Decimal(str(effective)))
     if unpriced:
         return BudgetDecision(False, estimated, float(remaining),
