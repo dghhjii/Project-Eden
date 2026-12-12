@@ -88,7 +88,10 @@ class JevClient:
 
             attempt.observe(payload)
 
-            return parse_jev_batch_response(batch, payload, self.model)
+            result = parse_jev_batch_response(batch, payload, self.model)
+            if attempt.scope.kind in {"saved", "ephemeral", "preview"}:
+                result.usage = attempt.tagged_usage(result.usage)
+            return result
 
     async def test_connection(self) -> JevResult:
         return await self.evaluate(
