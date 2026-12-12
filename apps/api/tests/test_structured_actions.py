@@ -2391,3 +2391,61 @@ def test_wp1_discovery_keeps_blocked_intent_without_substitution(confidence):
     assert route.semantic_unresolved and not route.semantic_confirmation_required
     assert route.binding is None and not route.action_id
     assert request.model_dump_json() == before
+
+
+@pytest.mark.parametrize("phrase,confidence,requires_confirmation", [
+    ("我想让自己缓一缓", .71, True),
+    ("我想暂且歇一会儿", .74, True),
+    ("我希望继续打磨自己的技艺", .99, False),
+    ("我不想歇一会儿", .99, False),
+])
+def test_w1_product_saved_route_uses_read_only_confirmation(
+    offline, monkeypatch, phrase, confidence, requires_confirmation,
+):
+    from app.services import decision_router, semantic_repair
+    from app.services.mock_jev_client import MockJevClient
+    from types import SimpleNamespace
+
+    world = semantic_world()
+    sid, snapshot = saved_fixture(world)
+    before = get_session(sid)
+    fake, calls = configure_api(monkeypatch, {"time_advance_minutes": 0})
+    monkeypatch.setattr(main_module, "route_player_action", decision_router.route_player_action)
+    jev = MockJevClient([{"answers": {"route": {"type": "choice",
+                                               "choice": "local_1",
+                                               "confidence": confidence}},
+                         "usage": {"input_tokens": 12, "output_tokens": 2}}])
+    monkeypatch.setattr(decision_router, "JevClient", lambda: jev)
+    monkeypatch.setattr(semantic_repair, "OpenAICompatibleClient",
+                        lambda: SimpleNamespace(configured=False))
+    response = ok(offline.post(f"/api/sessions/{sid}/turns", json={
+        "player_action": phrase, "request_id": "live-phrase-probe",
+    }))
+
+    assert response["execution_status"] == "read_only"
+    assert response["world_state"] == snapshot
+    preview_session = get_session(sid)
+    assert preview_session["world_state"] == before["world_state"]
+    assert preview_session["history"] == before["history"]
+    assert not calls and not fake.calls
+    assert (response["confirmation_option"] is not None) is requires_confirmation
+    if not requires_confirmation:
+        return
+
+    assert len(jev.calls) == 1
+    assert response["recipe_usage"]["pending_calls"] == 1
+    selection = response["confirmation_option"]["selection"]
+    assert selection["action_id"] == "rest"
+    confirmed = ok(saved_turn(offline, sid, selection, request_id="live-phrase-confirm"))
+    state = confirmed["world_state"]
+    assert state["entity_attributes"]["character:hero"]["supply"] == 3
+    assert state["turn_index"] == snapshot["turn_index"] + 1
+    assert sum(e["id"] == "turn-1-rule-rest" for e in state["events"]) == 1
+    assert calls == [1] and not fake.calls and len(jev.calls) == 1
+    assert sum(e["task_type"] == "action_routing" for e in state["model_usage"]) == 1
+    committed = get_session(sid)
+    assert committed["world_state"].model_dump(mode="json") == state
+    for request_id in ("live-phrase-confirm", "live-phrase-token-replay"):
+        assert saved_turn(offline, sid, selection, request_id=request_id).status_code == 409
+        assert_session_unchanged(sid, committed)
+    assert len(jev.calls) == 1
