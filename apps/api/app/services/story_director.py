@@ -229,12 +229,18 @@ async def _direct_story_attempt(
             delta=normalize_director_event_ids(output.state_delta,request.world_state)
             return normalized_turn, delta, result.model, metrics
         except Exception as error:
+            from app.services.model_attempts import AttemptAdmissionError
+            if isinstance(error, AttemptAdmissionError):
+                record("story_port", "budget_denied")
+                fallback_turn = normalize_scene_plan(request.world, request.world_state, build_fallback_turn(request))
+                return (fallback_turn, StateDelta(time_advance_minutes=15), "budget-fallback",
+                        CacheMetrics(budget_blocked=True))
             record_port_error("story_port", error)
             record_port_error("story_fallback", error)
             # A completion attempt remains attributable even if the transport,
             # envelope or story parser fails. The coordinator owns the ledger.
             model = getattr(client, "model", "") or "unknown"
-            usage: object = {}
+            usage: object = getattr(error, "eden_attempt_usage", {})
             if result is not None:
                 model, usage = result.model, result.usage
             elif isinstance(error, CompletionResponseError):
