@@ -302,6 +302,14 @@ def test_semantic_rewrite_cannot_drop_protected_intent(original, rewritten):
     assert _wording(rewritten, original) is None
 
 
+
+def test_semantic_rewrite_preserves_person_and_target_references():
+    from app.services.semantic_repair import _rewrite_preserves_constraints
+    assert not _rewrite_preserves_constraints("我想让她练习", "玩家希望让他练习")
+    assert _rewrite_preserves_constraints("我想让她练习", "玩家希望让她练习")
+    assert not _rewrite_preserves_constraints("我让下属准备报告", "玩家让董事准备报告")
+
+
 def test_low_confidence_safe_candidate_requires_confirmation_without_second_provider(monkeypatch):
     monkeypatch.setenv("EDEN_BUDGET_ENABLED", "false")
     world, state = fixture()

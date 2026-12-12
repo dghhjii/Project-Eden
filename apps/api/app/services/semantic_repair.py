@@ -91,6 +91,39 @@ def _rewrite_preserves_constraints(original, rewritten):
         after = any(marker in rewritten for marker in markers)
         if before != after:
             return False
+    def person_references(value):
+        refs = set()
+        if "我们" in value or "我方" in value:
+            refs.add("first_plural")
+        elif "我" in value or "本人" in value or "玩家" in value:
+            refs.add("player_self")
+        if "你们" in value:
+            refs.add("second_plural")
+        elif "你" in value:
+            refs.add("second_singular")
+        if "她们" in value:
+            refs.add("third_female_plural")
+        elif "她" in value:
+            refs.add("third_female")
+        if "他们" in value:
+            refs.add("third_male_plural")
+        elif "他" in value:
+            refs.add("third_male")
+        if "它们" in value:
+            refs.add("third_neutral_plural")
+        elif "它" in value:
+            refs.add("third_neutral")
+        if "对方" in value:
+            refs.add("counterparty")
+        if "自己" in value:
+            refs.add("self")
+        roles = ("下属", "董事会", "董事", "总经理", "经理", "掌门", "皇帝",
+                 "宗主", "宗门", "同事", "员工", "学生", "老师", "股东", "NPC", "npc")
+        refs.update("role:" + marker for marker in roles if marker in value)
+        return refs
+
+    if person_references(original) != person_references(rewritten):
+        return False
     temporal = ("今天", "明天", "后天", "现在", "立即", "马上", "将来",
                 "未来", "以后", "本周", "下周", "本月", "下个月", "今年", "明年")
     if {m for m in temporal if m in original} != {m for m in temporal if m in rewritten}:
