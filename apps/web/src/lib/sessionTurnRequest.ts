@@ -156,6 +156,7 @@ export interface RecipeTurnMetadata {
   recipeOffer: RecipeOffer | null;
   recipePreview: boolean;
   recipePendingCalls: number;
+  confirmationOption?: StructuredActionOption | null;
 }
 
 export function parseRecipeTurnMetadata(payload: unknown, revision: number): RecipeTurnMetadata {
@@ -164,6 +165,19 @@ export function parseRecipeTurnMetadata(payload: unknown, revision: number): Rec
   const value = payload as Record<string, unknown>;
   const raw = value.recipe_proposal;
   const usage = value.recipe_usage;
+  let confirmationOption: StructuredActionOption | null = null;
+  if (value.confirmation_option != null) {
+    if (value.disposition !== "confirm" || value.execution_status !== "read_only" || usage == null ||
+        typeof value.confirmation_option !== "object" || raw != null) return fail();
+    const supplied = value.confirmation_option as StructuredActionOption;
+    // GameTurnResponse serializes optional fields as null; the F8 pool parser
+    // expects them omitted. Do not change the actual server selection token.
+    const {target, minutes_are_limit, ...rest} = supplied;
+    const parsed = parseActionOptions({revision, options:[{...rest,
+      ...(target == null ? {} : {target}),
+      ...(minutes_are_limit == null ? {} : {minutes_are_limit})}]});
+    confirmationOption = parsed.options[0];
+  }
   let pending = 0;
   if (usage != null) {
     if (typeof usage !== "object") return fail();
@@ -171,7 +185,8 @@ export function parseRecipeTurnMetadata(payload: unknown, revision: number): Rec
     if (typeof calls !== "number" || !Number.isSafeInteger(calls) || calls < 0) return fail();
     pending = calls;
   }
-  if (raw == null) return { recipeOffer: null, recipePreview: usage != null, recipePendingCalls: pending };
+  if (raw == null) return { recipeOffer: null, recipePreview: usage != null, recipePendingCalls: pending,
+    ...(confirmationOption ? {confirmationOption} : {}) };
   if (typeof raw !== "object") return fail();
   const offer = raw as {
     version: number; recipe_id: string; revision: number; structure_digest: string; dependency_commitment: string;

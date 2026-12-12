@@ -13,6 +13,7 @@ from app.schemas import (
     StateDelta,
     StoryTurn,
     StructuredActionSelection,
+    StructuredActionOption,
 )
 from app.services.jev_client import JevClient
 from app.services.jev_port import JevDecisionPort, read_choice_answer, prepare_jev_batch
@@ -101,6 +102,7 @@ class ActionRoute:
     semantic_candidate_confidence: float | None = None
     semantic_confirmation_required: bool = False
     semantic_first_candidate_id: str | None = None
+    semantic_confirmation_option: StructuredActionOption | None = None
 
     def __post_init__(self):
         if self.reason_code is None:

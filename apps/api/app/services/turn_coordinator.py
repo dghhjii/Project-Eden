@@ -746,6 +746,23 @@ async def coordinate_turn(
             )
         request.world_state = current_state
 
+    if route is not None and route.semantic_confirmation_required:
+        # A suggestion carries no execution authority. Recompute the exact
+        # F8 option in this save/snapshot namespace before giving it to UI.
+        from app.services.structured_actions import _action_options, resolve_selection
+        key=route.semantic_candidate_id
+        options=(_action_options(request.world,current_state,request._action_scope,
+            rule_keys={key},include_cohort_promotions=False,catalogue=True) if key else ())
+        matches=[o for o in options if o.selection.action_id==key and o.target is None
+                 and o.label==route.semantic_candidate_label]
+        option=matches[0] if len(matches)==1 else None
+        if option is not None and resolve_selection(request.world,current_state,option.selection,
+                request._action_scope) is not None:
+            route=replace(route,semantic_confirmation_option=option)
+        else:
+            route=replace(route,semantic_confirmation_required=False,
+                semantic_unresolved=True,disposition="unresolved",semantic_confirmation_option=None)
+
     if route is not None:
         if route.reason_code is not None:
             record("reason_code", route.reason_code)
@@ -814,7 +831,7 @@ async def coordinate_turn(
                 chapter = "行动待确认"
                 narration = (f"可能匹配到已审核行动“{route.semantic_candidate_label}”，"
                              "但识别置信度不足，本次没有执行，也没有改变世界状态。")
-                dialogue = "请在行动菜单中核对该行动的固定条件和参数，再明确选择；系统不会自动替你执行。"
+                dialogue = "请核对该行动的固定条件和参数，再点击确认；系统不会自动替你执行。"
             else:
                 chapter = "行动待明确"
                 narration = messages.get(reason, "尚未找到与原意一致且可执行的规则，本次请求没有执行。")

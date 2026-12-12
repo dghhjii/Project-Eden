@@ -1437,6 +1437,8 @@ class GameTurnResponse(BaseModel):
     provider_attempted: bool = False
     recognized_action: str | None = None
     required_arguments: list[str] = Field(default_factory=list, max_length=24)
+    # A read-only suggestion using the existing F8 snapshot/scope identity.
+    confirmation_option: StructuredActionOption | None = None
 
 
 class SessionCreateRequest(BaseModel):

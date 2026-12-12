@@ -807,6 +807,8 @@ def _turn_response_fields(route, *, final_route="deepseek", read_only=False, pre
         "provider_attempted": provider_attempted,
         "recognized_action": recognized_action,
         "required_arguments": [],
+        "confirmation_option": (route.semantic_confirmation_option
+                                if route is not None and read_only and disposition=="confirm" else None),
     }
 
 

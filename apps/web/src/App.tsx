@@ -363,7 +363,8 @@ export default function App() {
     if(pendingRaw&&!pendingRaw.selection&&pendingRaw.action!==action){setError("上次行动结果尚未确认。请先重试同一行动或重新载入存档。");return;}
     if (option && (!worldState || (option !== structuredRetry &&
         !currentOptions?.includes(option) && !currentCohortPromotions?.includes(option) &&
-        currentRecipe?.metadata.recipeOffer?.option !== option))) return;
+        currentRecipe?.metadata.recipeOffer?.option !== option &&
+        currentRecipe?.metadata.confirmationOption !== option))) return;
     if (/^(界面行动|组织|组织权限|组织治理|组织演化|组织关系|权益)(?: |$)/.test(action)) serverContactRef.current=true;
     // React state may not have rendered yet when a second click arrives.
     submittingRef.current = true;
@@ -431,6 +432,7 @@ export default function App() {
             recipeOffer: metadata.recipeOffer ?? null,
             recipePreview: metadata.recipePreview ?? false,
             recipePendingCalls: metadata.recipePendingCalls ?? 0,
+            confirmationOption: metadata.confirmationOption ?? null,
           },
           notice: metadata.recipePreview ? nextTurn.narration + " " + nextTurn.dialogue : "",
           institutionConfirmation: metadata.recipePreview && !metadata.recipeOffer
@@ -1923,7 +1925,7 @@ function GameView(props: GameViewProps) {
                 : props.options.map(option => <button type="button" className="choice-button" key={option.selection.option_id} disabled={props.busy} onClick={() => void props.onStructuredAction(option)}><span>{option.label}{optionTarget(option)}</span><small>{optionDuration(option)}</small></button>)}
             </div>
             {props.recipePanel && !props.structuredRetry && <div className="choice-list" aria-label="组合提议">
-              <div className="choice-heading"><span>{props.recipePanel.institutionConfirmation?"制度行动建议":"组合提议"} · 尚未执行</span></div>
+              <div className="choice-heading"><span>{props.recipePanel.metadata.confirmationOption?"行动待确认":props.recipePanel.institutionConfirmation?"制度行动建议":"组合提议"} · 尚未执行</span></div>
               {props.recipePanel.notice && <p role="status">{props.recipePanel.notice}</p>}
               {props.recipePanel.metadata.recipePreview && <small>预览未推进剧情回合；规划用量（模型调用）：{props.recipePanel.metadata.recipePendingCalls}</small>}
               {props.recipePanel.metadata.recipeOffer && <>
@@ -1937,6 +1939,11 @@ function GameView(props: GameViewProps) {
                   <span>确认组合提议</span><small>{optionDuration(props.recipePanel.metadata.recipeOffer.option)}</small>
                 </button>
               </>}
+              {props.recipePanel.metadata.confirmationOption && <button type="button" className="choice-button" disabled={props.busy}
+                  onClick={()=>void props.onStructuredAction(props.recipePanel!.metadata.confirmationOption!)}>
+                <span>确认：{props.recipePanel.metadata.confirmationOption.label}</span>
+                <small>{optionDuration(props.recipePanel.metadata.confirmationOption)} · 执行前重新核验</small>
+              </button>}
               {props.recipePanel.institutionConfirmation && <button type="button" className="choice-button" disabled={props.busy} onClick={()=>void props.onAction(props.recipePanel!.institutionConfirmation!)}><span>确认制度行动</span><small>重新核验当前权限及条款</small></button>}
               <button type="button" className="button-quiet" disabled={props.busy} onClick={props.onDiscardRecipe}>关闭提议（不执行）</button>
             </div>}
