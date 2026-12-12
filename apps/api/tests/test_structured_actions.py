@@ -289,7 +289,12 @@ def test_structured_sqlite_rollback_retry_and_restore_epoch(offline, monkeypatch
     assert saved_turn(client, sid, selection).status_code == 409
     fresh = choose(saved_options(client, sid))
     assert fresh["option_id"] != selection["option_id"]
-    assert ok(saved_turn(client, sid, fresh))["world_state"]["entity_attributes"]["character:hero"]["supply"] == 0
+    # W2 preserves committed request IDs across restores; a newly issued
+    # option still requires a new request identity, not a replay of "option".
+    assert saved_turn(client, sid, fresh).status_code == 409
+    assert get_session(sid)["world_state"].model_dump(mode="json") == snapshot
+    assert saved_turn(client, sid, selection, "after-restore-stale").status_code == 409
+    assert ok(saved_turn(client, sid, fresh, "after-restore-fresh"))["world_state"]["entity_attributes"]["character:hero"]["supply"] == 0
     assert not fake.calls
 
 
