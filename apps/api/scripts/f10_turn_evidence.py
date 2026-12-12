@@ -97,9 +97,13 @@ def has_move_receipt(saved, command):
         return False
     target=parts[3]
     state=saved["world_state"]
-    return state.get("current_location_id")==target and any(
-        event.get("id")==f"ui-action-{saved['turn_count']}"
-        and event.get("location_id")==target for event in state.get("events",[]))
+    revision=saved["turn_count"]
+    world=saved["world"]
+    actor=[row["id"] for row in world["world_bible"]["characters"] if row["name"]==world["protagonist_name"]]
+    return len(actor)==1 and state.get("current_location_id")==target and any(
+        event.get("id")==f"turn-{revision}-ui-action-{revision}" and event.get("turn_index")==revision
+        and event.get("location_id")==target and actor[0] in event.get("participant_character_ids",[])
+        for event in state.get("events",[]))
 
 
 def story_record(case, kind, revision, turn, *, player_input=None, receipt_ids=()):

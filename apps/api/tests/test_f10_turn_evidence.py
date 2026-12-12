@@ -96,7 +96,9 @@ def test_driver_does_not_spend_on_narrative_in_place_of_missing_rule(monkeypatch
 def test_move_needs_the_expected_destination_and_canonical_event():
     from scripts.f10_turn_evidence import has_move_receipt
     s=saved(5)
-    s["world_state"].update(current_location_id="hall",events=[{"id":"ui-action-5","location_id":"hall"}])
+    s["world"]={"protagonist_name":"甲","world_bible":{"characters":[{"name":"甲","id":"hero"}]}}
+    s["world_state"].update(current_location_id="hall",events=[{"id":"turn-5-ui-action-5","location_id":"hall",
+                                                              "turn_index":5,"participant_character_ids":["hero"]}])
     assert has_move_receipt(s,"界面行动 4 移动 hall")
     assert not has_move_receipt(s,"界面行动 4 移动 other")
     s["world_state"]["events"][0]["id"]="ui-action-4"

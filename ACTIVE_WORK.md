@@ -1,5 +1,12 @@
 # Project Eden — ACTIVE_WORK
 
+## 2026-12-12 — W4 integrated offline delivery candidate
+
+- Canonical institution evidence already passed [48992480713](https://github.com/dghhjii/Project-Eden/actions/runs/48992480713) after Astra review.
+- Real driver rehearsals use actual reviewed HTTP application and temporary SQLite with fake JEV/story ports: opening, local and natural actions, move, exact settlement, narrative, read-only, full transcript reconciliation, reload/continue with exact save and replay rejection in the actual F10 driver; exact full checkpoint with only runtime projection retained, unchanged independent attempt account, discarded-request rejection and backup reload after rewind. The rehearsal corrected the movement witness to use the authoritative F3 event ID and selects single clearly affirmative story prompts. Both rehearsals passed locally. No paid providers.
+- One consolidated offline candidate gate runs full API, web builds and actual browser paths, clean Windows launch/restart/restore, and five independent 200-action saved API endurance workloads. Smoke across every fixture and one full 200-action pilot passed locally. The endurance metric counts accepted rules, time advances and durable continuation, not 1000 distinct capabilities or 1000 model calls.
+- Real final acceptance is still gated on this candidate passing. Use only DeepSeek 4.1 Flash and JEV; keep the full synthetic story, not raw provider payloads or actual player saves. Separate mechanics from narrative quality and only label playable after the gate evidence.
+
 ## 2026-12-12 — W4 IN_PROGRESS: bounded institution receipts
 
 - Archive and parity checks ran on `2ae3971331596553cbd2a82e2dca30b5946173c9`: [48992195402](https://github.com/dghhjii/Project-Eden/actions/runs/48992195402) passed after Astra review. Five genre fixtures exercise one ordinary rule consumer through the structured option and exact natural-language confirmation, backup/restoration and serialized replay protection; this is not broad language coverage.

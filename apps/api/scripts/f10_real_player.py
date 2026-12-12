@@ -396,7 +396,7 @@ def play(client,sid,result,target):
                 result["turns"].append({"n":n,"kind":"institution","outcome":"uncovered","reason":"no_available_institution_command"})
                 save()
                 continue
-        else:body["player_action"]="我根据已经发生的事情和掌握的事实，与身边的人商量下一步可行的计划。"
+        else:body["player_action"]="我想找在场的同伴谈谈眼下的处境。"
         if "player_action" not in body and "structured_action" not in body:body["player_action"]="观察当前情况"
         response=client.post(path+"/turns",json=body)
         command=body.get("player_action","")
@@ -516,6 +516,54 @@ def play(client,sid,result,target):
         e=result["integration_evidence"]
         if not(e["formation_receipts"] and e["market_period"] and e["ownership_consumed"] and e["growth"]>0 and e["cash_conserved"]):
             result["status"]="findings"
+
+
+def resume_saved(client, sid, result):
+    """Reopen the same save from SQLite and prove one actual continued action."""
+    from app.database import create_database_backup, restore_database_backup
+    from app.repositories.sessions import get_session
+    from scripts.f10_turn_evidence import classify_saved
+
+    global phase
+    phase="save-reload-continue"
+    path="/api/sessions/"+sid
+    before=get(client,path)
+    runtime=get_session(sid)["runtime_metadata"]
+    count=restore_database_backup(create_database_backup())
+    reopened=get(client,path)
+    durable=(count==1 and all(reopened[k]==before[k] for k in
+            ("session_id","world_id","world","world_state","current_turn","history","turn_count"))
+            and get_session(sid)["runtime_metadata"]==runtime)
+    result["save_reload"]={"restored":durable,"continued":False,"replay_rejected":False}
+    if not durable:
+        result["status"]="findings"
+        return
+    command=f"界面行动 {before['turn_count']} 等待 15"
+    request="f10-resume-after-reload"
+    body={"player_action":command,"request_id":request}
+    response=client.post(path+"/turns",json=body)
+    after=get(client,path)
+    payload=response.json() if response.status_code==200 else None
+    outcome=classify_saved(before,after,response.status_code,payload)
+    result["turns"].append({"kind":"resume","outcome":outcome.kind,"before_revision":before["turn_count"],
+                            "revision":after["turn_count"],"http":response.status_code})
+    if outcome.kind=="committed":
+        archive_story(result["case"],"committed",after,after["current_turn"],old=before["world_state"],
+                      player_input=command,request_id=request)
+        result["committed"]=result.get("committed",0)+1
+        clock=lambda snapshot: (snapshot["world_state"]["day_index"]-1)*1440+snapshot["world_state"]["minute_of_day"]
+        result["save_reload"]["continued"]=clock(after)-clock(before)==15
+        replay=client.post(path+"/turns",json=body)
+        detail=replay.json().get("detail") if replay.status_code==409 else None
+        result["save_reload"]["replay_rejected"]=(isinstance(detail,dict)
+            and detail.get("code")=="request_already_committed" and get(client,path)==after)
+    elif outcome.kind in ("read_only","preview","not_executed","rejected"):
+        archive_story(result["case"],outcome.kind,after,(payload or {}).get("turn"),
+                      player_input=command,request_id=request)
+    if not all(result["save_reload"].values()):
+        result["status"]="findings"
+    save()
+
 
 def build_jev_consumer_fixture():
     from app.schemas import (
@@ -841,6 +889,7 @@ def run():
                     if os.environ.get("EDEN_F10_BROAD_AUDIT")=="1":
                         target=max(1,min(50,int(os.environ["EDEN_F10_TARGET_TURNS"])))
                     play(client,sid,result,target)
+                    resume_saved(client,sid,result)
         RESULT["status"]=result["status"]
     except Exception as e:
         result["status"]="findings";result["failure"]={"phase":phase,"type":type(e).__name__,"code":str(e) if type(e) is RuntimeError and (str(e).startswith(("GET HTTP ","POST HTTP ","WCS not completed","WCS candidate review rejected"))) else "sanitized"}

@@ -5,20 +5,23 @@ import json, os, logging, tempfile, time, uuid
 from pathlib import Path
 from collections import Counter
 from types import SimpleNamespace
-import f10_real_player as audit
+if __package__:
+    from . import f10_real_player as audit
+else:
+    import f10_real_player as audit
 
 DIAGNOSTIC=os.environ.get("EDEN_F10_SHORT_DIAGNOSTIC")=="1"
 TARGET=30 if DIAGNOSTIC else 300
 MAX_ATTEMPTS=40 if DIAGNOSTIC else 390
 PROMPTS=[
- "我向同事询问他们的真实职责、工作进展以及目前遇到的困难，听取独立意见。",
- "我了解市场供需和实际资金、货物情况，制定下一阶段的经营计划，不虚构成交。",
- "我与管理者讨论董事会决策和各自利益，尝试争取合作，但由对方独立决定。",
- "我调查项目进度，检查技术研究投入与产出，了解竞争优势。",
- "我跟同事讨论个人发展、信任和未来分工，记住此前已经发生的事情。",
- "我盘点公司经营风险、信用债务与库存，要求区分已发生事实和计划。",
- "我回顾此前已完成的工作与未完成的任务，询问负责人是否需要调整计划。",
- "我观察办公室及附近情况，听取其他人主动提出的机会和问题。",
+ "我想找在场的同伴谈谈眼下的处境。",
+ "我找在场的同事谈谈最近的工作。",
+ "我想同在场的人聊聊彼此的顾虑。",
+ "我同在场同事交流研发的近况。",
+ "我找在场的人谈谈上次的分歧。",
+ "我同在场的同事谈谈接下来的打算。",
+ "我找在场的人聊聊对现状的感受。",
+ "我向在场的同事打招呼。",
 ]
 
 def reviewed_world():
@@ -161,6 +164,8 @@ def play(client,sid,result,db,*,target=TARGET,max_attempts=MAX_ATTEMPTS,prompts=
     milestones=[]; findings=[]; attempts=0; committed=0; rejected_previous=False
     consecutive_rejections=0
     blocked_revision=None
+    checkpoint=None
+    last_accepted_body=None
     result.update(target=target,committed=0,attempted=0,checkpoints=milestones,findings=findings,
                   coverage={},groups={},offered_groups={},event_types={})
     while committed<target and attempts<max_attempts:
@@ -306,6 +311,7 @@ def play(client,sid,result,db,*,target=TARGET,max_attempts=MAX_ATTEMPTS,prompts=
             if not anchor:
                 findings.append({"kind":"anchor_missing_checkpoint","before":old["turn_index"]})
                 break
+            checkpoint={key:saved[key] for key in ("turn_count","current_turn","history","world_state")}
             result["anchor_created"]=True
             coverage["anchor"]+=1
             before_saved=saved
@@ -334,6 +340,7 @@ def play(client,sid,result,db,*,target=TARGET,max_attempts=MAX_ATTEMPTS,prompts=
         audit.archive_story(result["case"],"committed",saved,saved["current_turn"],old=old,
                             player_input=input_text,request_id=body["request_id"])
         committed+=1
+        last_accepted_body=body.copy()
         if mode!="institution":
             coverage[mode]+=1
         if group and mode!="institution":groups[group]+=1
@@ -371,7 +378,8 @@ def play(client,sid,result,db,*,target=TARGET,max_attempts=MAX_ATTEMPTS,prompts=
             row["scenario"]=snapshot(world,current,old)
         if fallback or row["warnings"] or money!=initial_cash:
             findings.append({"turn":committed,"fallback":fallback,"warnings":row["warnings"],"warning_codes":row["warning_codes"],"cash_delta":money-initial_cash})
-        if mode=="anchor":result["anchor_created"]=True
+        if mode=="anchor":
+            findings.append({"kind":"anchor_advanced_fiction","before":old["turn_index"]})
         if committed%10==0:
             dup=client.post(p+"/turns",json=body)
             row["duplicate_http"]=dup.status_code
@@ -418,9 +426,13 @@ def play(client,sid,result,db,*,target=TARGET,max_attempts=MAX_ATTEMPTS,prompts=
     # Keep the 300-turn snapshot evidence before trying intentional rewind.
     # Never substitute post-rewind progress for the 300 accepted turns.
     audit.save()
-    if committed==target and result.get("anchor_created"):
+    if committed==target and checkpoint is not None:
         audit.phase="post-"+str(target)+"-rewind"
         original=before
+        from app.compat.legacy_runtime import project_runtime_metadata_to_legacy_state
+        from app.services.model_attempts import account_balance, recent_attempts
+        prior_runtime=get_session(sid)["runtime_metadata"]
+        independent_before=(account_balance("saved",sid,0),recent_attempts("saved",sid))
         response=client.post(p+"/turns",json={"player_action":"机制 career-anchor 回溯","request_id":request_prefix+"post-"+str(target)+"-rewind"})
         restored_save=audit.get(client,p)
         restored=restored_save["world_state"]
@@ -429,10 +441,39 @@ def play(client,sid,result,db,*,target=TARGET,max_attempts=MAX_ATTEMPTS,prompts=
         if rewind.kind=="timeline":
             audit.archive_story(result["case"],"timeline",restored_save,restored_save["current_turn"],
                                 player_input="机制 career-anchor 回溯",request_id=request_prefix+"post-"+str(target)+"-rewind",timeline_kind="rewind")
-        result["post_300_rewind"]={"http":response.status_code,"before":original["turn_index"],"after":restored["turn_index"],"outcome":rewind.kind}
-        if rewind.kind!="timeline" or restored["turn_index"]>=original["turn_index"]:findings.append({"kind":"post_target_rewind","http":response.status_code})
+        after_runtime=get_session(sid)["runtime_metadata"]
+        runtime_expected=prior_runtime.model_copy(deep=True)
+        if runtime_expected.budget.tracking_started_turn is not None:
+            runtime_expected.budget.tracking_started_turn=min(runtime_expected.budget.tracking_started_turn,
+                                                               checkpoint["turn_count"]+1)
+        same_runtime=after_runtime==runtime_expected
+        exact_checkpoint=(all(restored_save[key]==checkpoint[key] for key in ("turn_count","current_turn","history"))
+            and WorldState.model_validate(restored)==project_runtime_metadata_to_legacy_state(
+                WorldState.model_validate(checkpoint["world_state"]),runtime_expected))
+        persisted=False
+        if rewind.kind=="timeline" and exact_checkpoint and same_runtime:
+            persisted=(restore_database_backup(create_database_backup())==1
+                       and audit.get(client,p)["world_state"]==restored
+                       and get_session(sid)["runtime_metadata"]==after_runtime)
+        abandoned_replay=False
+        if persisted and last_accepted_body is not None:
+            original_calls=len(audit.CALLS)
+            replay=client.post(p+"/turns",json=last_accepted_body)
+            detail=replay.json().get("detail") if replay.status_code==409 else None
+            abandoned_replay=(isinstance(detail,dict) and detail.get("code")=="idempotency_conflict"
+                and audit.get(client,p)==restored_save and len(audit.CALLS)==original_calls)
+        independent_after=(account_balance("saved",sid,0),recent_attempts("saved",sid))
+        result["post_300_rewind"]={"http":response.status_code,"before":original["turn_index"],
+            "after":restored["turn_index"],"outcome":rewind.kind,"exact_checkpoint":exact_checkpoint,
+            "technical_ledger_retained":same_runtime,"restored_from_backup":persisted,
+            "independent_attempt_account_retained":independent_before==independent_after,
+            "abandoned_request_rejected":abandoned_replay}
+        if rewind.kind!="timeline" or not (exact_checkpoint and same_runtime and persisted and abandoned_replay and independent_before==independent_after):
+            findings.append({"kind":"post_target_rewind","http":response.status_code})
     else:
         result["post_300_rewind"]={"status":"not_exercised"}
+        if 1<=anchor_at<=target:
+            findings.append({"kind":"required_rewind_not_exercised"})
     result["status"]="completed" if committed==target and not findings and (DIAGNOSTIC or result.get("wcs",{}).get("status")=="completed") and result["real_story_turns"]>0 and result["real_jev_calls"]>0 else "findings"
 
 def run(*,case_name=None,opening_kwargs=None,play_kwargs=None,budget=None,call_limit=None):
