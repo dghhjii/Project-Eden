@@ -327,3 +327,19 @@ def test_low_confidence_safe_candidate_requires_confirmation_without_second_prov
     assert route.semantic_candidate_label == "练习"
     assert route.disposition == "confirm"
     assert len(jev.calls) == 1 and not primary.calls
+
+
+def test_repaired_same_candidate_in_confirmation_band_does_not_execute(monkeypatch):
+    monkeypatch.setenv("EDEN_BUDGET_ENABLED", "false")
+    world, state = fixture()
+    request = GameTurnRequest(world=world, world_state=state, player_action="我想练习")
+    jev = MockJevClient([choice("local_0", .50), choice("local_0", .65)])
+    primary = MockDeepSeekClient([_reply("玩家明确希望进行练习")])
+    route = asyncio.run(route_with_semantic_repair(
+        request, jev_client=jev, completion_client=primary))
+    assert route.semantic_unresolved and route.semantic_confirmation_required
+    assert route.semantic_candidate_id == "practice"
+    assert route.semantic_candidate_label == "练习"
+    assert route.disposition == "confirm"
+    assert len(jev.calls) == 2 and len(primary.calls) == 1
+    assert route.action_id == ""
