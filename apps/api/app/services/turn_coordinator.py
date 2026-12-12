@@ -356,16 +356,37 @@ async def coordinate_turn(
         raise TurnRejected("primary_rejected")
     from app.services.npl3_mechanism import definitions as mechanism_definitions, notices as mechanism_notices
     # Read-only reviewed action lookup; confirm a unique scoped F8 option.
-    from app.services.jse_discovery import requested as discovery_requested, discover, preview
+    from app.services.jse_discovery import requested as discovery_requested, discover, preview, diagnose_request
     if structured_route is None and discovery_requested(request.player_action):
         options=discover(request.world,current_state,request.player_action,
             scope=request._action_scope,contest_review=contest_review or world_review)
         option=options[0] if len(options)==1 else None
         turn=preview(request.world,options)
+        reason,required="local_read_only",()
+        disposition="confirm"
         if len(options)>1:
+            reason,required="no_unambiguous_local_rule",("action","target")
+            disposition="need_input"
             turn=turn.model_copy(update={"dialogue":"存在多个匹配行动；请指定更精确的规则名称及对象，再确认。"})
-        route=ActionRoute(mode="deepseek",reason="local_read_only",model="local-rule-engine",
-            semantic_unresolved=True,disposition="confirm" if option else "need_input",
+        elif option is None:
+            reason,required=diagnose_request(request)
+            disposition="need_input" if required else ("unavailable" if reason in {
+                "binding_configuration_unavailable","binding_consumer_unavailable"} else "reject")
+            messages={
+                "binding_configuration_unavailable":"当前世界没有可用的审核规则配置。",
+                "binding_rule_not_found":"没有找到名称完全一致的已审核规则。",
+                "binding_consumer_unavailable":"该配置没有可用的本地执行入口。",
+                "binding_missing_argument":"请指定行动所需的对象。",
+                "binding_target_unavailable":"指定对象未能唯一绑定到当前可用行动。",
+                "binding_invalid_argument":"指定时长、数量或单位不符合该审核规则，请核对。",
+                "binding_permission_or_ability_required":"当前角色的能力、权限或空间要求未满足。",
+                "binding_condition_failed":"当前行动的前置条件尚未满足。",
+                "binding_insufficient_resource":"当前角色的资源不足以支付行动成本。",
+                "binding_preflight_failed":"该行动未通过当前执行预检。",
+            }
+            turn=turn.model_copy(update={"dialogue":messages.get(reason,"请明确规则名称或对象后重试。")})
+        route=ActionRoute(mode="deepseek",reason=reason,model="local-rule-engine",
+            semantic_unresolved=True,disposition=disposition,required_arguments=required,
             semantic_confirmation_required=option is not None,semantic_confirmation_option=option,
             semantic_candidate_id=option.selection.action_id if option else None,
             semantic_candidate_label=option.label if option else None)

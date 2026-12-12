@@ -156,9 +156,9 @@ def test_wp1_confirmation_single_use_expiration_and_identity(monkeypatch):
     ("执行「休息」",True),
     ("我要执行「休息」，时长十分钟",True),
     ("执行「休息」，时长十一分钟",False),
-    ("执行「休息」，产出「补给」1份",True),
-    ("执行「休息」，产出「补给」2份",False),
-    ("执行「休息」，产出「补给」1元",False),
+    ("执行「休息」，产出「补给」1piece",True),
+    ("执行「休息」，产出「补给」2piece",False),
+    ("执行「休息」，产出「补给」1yuan",False),
     ("执行「休息」，对象「不存在的人」",False),
     ("执行「休」",False),
     ("执行「休息」然后去打听",False),
@@ -167,7 +167,7 @@ def test_wp1_explicit_reviewed_parameter_preview_is_exact(phrase,accepted):
     from app.services.jse_discovery import discover
     from app.services.state_engine import create_initial_world_state
     world=semantic_world()
-    world.world_bible.mechanics["attributes"]["supply"]["unit"]="份"
+    world.world_bible.mechanics["attributes"]["supply"]["unit"]="piece"
     state=create_initial_world_state(world,NEUTRAL)
     before=state.model_dump_json()
     found=discover(world,state,phrase,scope=("ephemeral",))
@@ -195,3 +195,22 @@ def test_wp1_named_rights_query_and_malformed_wait_do_not_advance(offline,monkey
         assert result["world_state"]["entity_attributes"]==before["entity_attributes"]
     assert not fake.calls and not calls
     assert get_session(sid)["turn_count"]==before["turn_index"]
+
+
+@pytest.mark.parametrize("phrase,reason",[
+    ("执行「不存在的规则」","binding_rule_not_found"),
+    ("执行「休息」，时长十一分钟","binding_invalid_argument"),
+    ("执行「休息」，对象「未知目标」","binding_target_unavailable"),
+    ("执行「休息」，产出「补给」2piece","binding_invalid_argument"),
+])
+def test_wp1_exact_discovery_diagnostics_are_not_execution(phrase,reason):
+    from app.schemas import GameTurnRequest
+    from app.services.jse_discovery import discover,diagnose_request
+    from app.services.state_engine import create_initial_world_state
+    world=semantic_world()
+    world.world_bible.mechanics["attributes"]["supply"]["unit"]="piece"
+    state=create_initial_world_state(world,NEUTRAL)
+    before=state.model_dump_json()
+    assert not discover(world,state,phrase,scope=("ephemeral",))
+    assert diagnose_request(GameTurnRequest(world=world,world_state=state,player_action=phrase))[0]==reason
+    assert state.model_dump_json()==before

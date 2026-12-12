@@ -52,38 +52,9 @@ def discover(world,state,text,*,scope,contest_review=None):
     if not keys or len(keys)>MAX_KEYS or len(exact)>1:
         return ()
     if duration is not None or effect_mode is not None:
-        from app.services.native_intent import duration_minutes, _integer
-        from app.services.rule_engine import ActionRule
-        if len(keys)!=1:
+        if len(keys)!=1 or not _parameters_match(package,package.actions[next(iter(keys))],
+                duration,effect_mode,attribute,amount,unit):
             return ()
-        rule=package.actions[next(iter(keys))]
-        if duration is not None:
-            minutes=duration_minutes(duration)
-            if minutes is None or rule.minutes!=minutes:
-                return ()
-        if effect_mode is not None:
-            # A quantity is only evidence of an exact fixed reviewed effect.
-            # Dynamic, probabilistic or target-dependent amounts are never
-            # equated to an authored constant or made into new parameters.
-            if type(rule) is not ActionRule or rule.success_percent!=100 or any((
-                    rule.objective_work,rule.objective_check,rule.objective_contest,
-                    rule.objective_work_gate,rule.objective_allocation_gate)):
-                return ()
-            attrs=[(key,spec) for key,spec in package.attributes.items()
-                   if spec.label==attribute and spec.unit==unit and spec.kind=="integer"]
-            if len(attrs)!=1:
-                return ()
-            try:
-                value=_integer(amount)
-            except ValueError:
-                return ()
-            attr=attrs[0][0]
-            effects=rule.costs if effect_mode=="成本" else rule.success_effects
-            matching=[e for e in effects if e.attribute==attr]
-            if (value<=0 or len(matching)!=1 or matching[0].role!="actor"
-                    or matching[0].op!="add" or type(matching[0].value) is not int
-                    or matching[0].value!=(-value if effect_mode=="成本" else value)):
-                return ()
     if target is not None and sum(x.name==target for x in (*world.world_bible.characters,*world.world_bible.factions))!=1:
         return ()
     from app.services.structured_actions import _action_options
@@ -98,6 +69,78 @@ def discover(world,state,text,*,scope,contest_review=None):
     if len({o.selection.action_id for o in result})!=len(result):
         return ()
     return result
+
+
+def _parameters_match(package,rule,duration,effect_mode,attribute,amount,unit):
+    if duration is not None or effect_mode is not None:
+        from app.services.native_intent import duration_minutes, _integer
+        from app.services.rule_engine import ActionRule
+        if duration is not None:
+            minutes=duration_minutes(duration)
+            if minutes is None or rule.minutes!=minutes:
+                return False
+        if effect_mode is not None:
+            # A quantity is only evidence of an exact fixed reviewed effect.
+            # Dynamic, probabilistic or target-dependent amounts are never
+            # equated to an authored constant or made into new parameters.
+            if type(rule) is not ActionRule or rule.success_percent!=100 or any((
+                    rule.objective_work,rule.objective_check,rule.objective_contest,
+                    rule.objective_work_gate,rule.objective_allocation_gate)):
+                return False
+            attrs=[(key,spec) for key,spec in package.attributes.items()
+                   if spec.label==attribute and spec.unit==unit and spec.kind=="integer"]
+            if len(attrs)!=1:
+                return False
+            try:
+                value=_integer(amount)
+            except ValueError:
+                return False
+            attr=attrs[0][0]
+            effects=rule.costs if effect_mode=="成本" else rule.success_effects
+            matching=[e for e in effects if e.attribute==attr]
+            if (value<=0 or len(matching)!=1 or matching[0].role!="actor"
+                    or matching[0].op!="add" or type(matching[0].value) is not int
+                    or matching[0].value!=(-value if effect_mode=="成本" else value)):
+                return False
+    return True
+
+
+def diagnose_request(request):
+    """Explain a failed exact lookup without granting or guessing authority.
+
+    Only current authored labels and explicit supplied values are inspected.
+    Do not disclose an unknown target, hidden NPC resources or private guards.
+    """
+    world,state=request.world,request.world_state
+    package=resolve_world_profile(world.world_bible).rule_package
+    if package is None:
+        return "binding_configuration_unavailable",()
+    text=request.player_action.strip().rstrip("。")
+    execution=next((p for p in _EXECUTION_PREFIXES if text.startswith(p)),None)
+    body=text[len(execution)-1:] if execution else text[5:].strip()
+    match=_EXACT.fullmatch(body)
+    if match is None:
+        if execution:
+            return "binding_invalid_argument",("action","parameters")
+        return "no_unambiguous_local_rule",("action",)
+    query,target,duration,effect_mode,attribute,amount,unit=match.groups()
+    keys=[k for k,r in package.actions.items() if r.label==query]
+    if not keys:
+        return "binding_rule_not_found",("action",)
+    if len(keys)!=1:
+        return "no_unambiguous_local_rule",("action",)
+    key=keys[0]
+    rule=package.actions[key]
+    from app.services.structured_actions import registered_consumer_for_rule,diagnose_rule_binding
+    if registered_consumer_for_rule(rule) is None:
+        return "binding_consumer_unavailable",()
+    if rule.requires_target and target is None:
+        return "binding_missing_argument",("target",)
+    if target is not None and sum(x.name==target for x in (*world.world_bible.characters,*world.world_bible.factions))!=1:
+        return "binding_target_unavailable",("target",)
+    if not _parameters_match(package,rule,duration,effect_mode,attribute,amount,unit):
+        return "binding_invalid_argument",("duration",) if duration is not None and not effect_mode else ("amount","unit")
+    return diagnose_rule_binding(request,key),()
 
 
 def preview(world,options):

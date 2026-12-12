@@ -353,7 +353,7 @@ def resolve(world,state,action):
             matches={t["command"] for t in panel.get("terms",[])
                      if t.get("command") in available and t.get("pool")==pool["id"]
                      and t.get("name")==pool_name and t.get("operation")=="转让"
-                     and not t.get("withdraw") and t.get("principal")==principal
+                     and t.get("quote_period") is None and not t.get("withdraw") and t.get("principal")==principal
                      and t.get("source")==source and t.get("recipient")==recipient
                      and t.get("target")==target and type(t.get("units")) is int
                      and t["units"]==units and type(t.get("cash")) is int and t["cash"]==cash

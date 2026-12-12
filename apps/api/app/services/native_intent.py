@@ -41,13 +41,40 @@ def rights_alias(term):
         return None
     source=term.get("source") or "无转出方"
     recipient=term.get("recipient") or "无接收方"
+    quote=f"，报价周期{term['quote_period']}" if term.get("quote_period") is not None else ""
     return (f"以{term['principal']}身份确认{term['name']}的{term['operation']}条款"
-            f"（标的{term['target']}，{source}至{recipient}，份额{term['units']}，金额{term['cash']}{term.get('cash_unit') or '资金单位'}）")
+            f"（标的{term['target']}，{source}至{recipient}，份额{term['units']}，金额{term['cash']}{term.get('cash_unit') or '资金单位'}{quote}）")
+
+
+def quoted_rights_alias(term):
+    """Round-trip only the complete currently displayed reviewed terms."""
+    fields=[term.get(k) for k in ("principal","name","target")]
+    fields.extend((term.get("source") or "无转出方",term.get("recipient") or "无接收方"))
+    if any(not isinstance(v,str) or not v or len(v)>80 or any(c in v for c in "「」“”\n\r") for v in fields):
+        return None
+    if term.get("operation") not in {"转让","授予","增发","继承","收益分配"}:
+        return None
+    if any(type(term.get(k)) is not int or not 0<=term[k]<=999999999 for k in ("units","cash")):
+        return None
+    unit=term.get("cash_unit")
+    if not isinstance(unit,str) or not unit or len(unit)>30 or re.search(r"[，,。！？；;\s]",unit):
+        return None
+    period=term.get("quote_period")
+    if period is not None and (type(period) is not int or not 0<=period<=999999999):
+        return None
+    principal,pool,target,source,recipient=fields
+    verb="撤回" if term.get("withdraw") else "确认"
+    value=(f"以「{principal}」身份{verb}「{pool}」的{term['operation']}条款，"
+           f"标的「{target}」，转出方「{source}」，接收方「{recipient}」，"
+           f"份额{term['units']}份，金额{term['cash']}{unit}")
+    if period is not None:
+        value+=f"，报价周期{period}"
+    return value if len(value)<=180 else None
 
 
 def rights_trade_aliases(term):
     """Exact existing transfer; no inferred party, cash or units."""
-    if term.get("withdraw") or term.get("operation")!="转让":
+    if term.get("withdraw") or term.get("quote_period") is not None or term.get("operation")!="转让":
         return []
     source,recipient,principal,target=(term.get(k) for k in ("source","recipient","principal","target"))
     units,cash=term.get("units"),term.get("cash")
@@ -73,10 +100,15 @@ def _menu_rows(panel):
             continue
         # A raw ID-filled command remains available through its normal path.
         # For financial consent only the fully specified alias is accepted.
-        alias=rights_alias(terms.get(command,{})) if command.startswith("权益 ") else item["label"]
-        if alias and len(alias)<=175 and _norm(alias)!=_norm(command):
+        term=terms.get(command,{})
+        quoted=quoted_rights_alias(term)
+        alias=(rights_alias(term) or quoted) if command.startswith("权益 ") else item["label"]
+        if alias and len(alias)<=180 and _norm(alias)!=_norm(command):
+            additional=rights_trade_aliases(term)
+            if quoted and quoted!=alias:
+                additional.append(quoted)
             rows.append({"command":command,"alias":alias,"group":item["group"],
-                         "aliases":[a for a in rights_trade_aliases(terms.get(command,{})) if len(a)<=175]})
+                         "aliases":[a for a in additional if len(a)<=180]})
     forms=[{"organization":f["organization"],"name":f["name"],
             "kinds":[k for k in f["kinds"] if k in KINDS.values()],
             "members":f.get("members",[])}

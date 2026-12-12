@@ -291,12 +291,32 @@ def player_entry_coverage(world,state,scope,*,contest_review=None):
                 authorized_preflight=bool(bindings),
                 player_entry="structured_reviewed_option" if bindings else None,
                 natural_language_entry=natural_entry))
-    from app.services.native_intent import _menu_rows,resolve_bound_native_intent
+    from app.services.native_intent import _menu_rows,resolve_bound_native_intent,quoted_rights_alias
     native=catalogue(world,state,all_information=False,institutions=True)
     commands={a["command"] for a in native.get("actions",[])}
     aliases={}
-    for entry in _menu_rows(native)[0]:
-        aliases.setdefault(entry["command"],[]).extend([entry["alias"],*entry["aliases"]])
+    def collect(menu,org=None):
+        commands.update(a["command"] for a in menu.get("actions",[]))
+        for entry in _menu_rows(menu)[0]:
+            aliases.setdefault(entry["command"],[]).extend([entry["alias"],*entry["aliases"]])
+        for term in menu.get("terms",[]):
+            phrase=quoted_rights_alias(term)
+            if phrase:
+                aliases.setdefault(term["command"],[]).append(phrase)
+        if org is not None:
+            for action in menu.get("actions",[]):
+                label=action.get("label","")
+                if label and "「" not in label and "」" not in label:
+                    phrase=f"在「{org['name']}」执行「{label}」"
+                    if len(phrase)<=180:
+                        aliases.setdefault(action["command"],[]).append(phrase)
+    collect(native)
+    # Audit only: enumerate known focused panels, not just the shortcut page.
+    targets=native.get("institution_targets",{})
+    for field,prefix in (("organizations","organization:"),("pools","rights:")):
+        for target in targets.get(field,[]):
+            menu=catalogue(world,state,all_information=False,institutions=True,focus=prefix+target["id"])
+            collect(menu,target if field=="organizations" else None)
     for loc in native.get("locations",[]):
         if loc.get("move"):
             commands.add(loc["move"])

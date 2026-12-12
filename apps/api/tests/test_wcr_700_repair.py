@@ -230,7 +230,8 @@ def test_explicit_formation_intent_real_saved_http(offline,genre):
     assert len(records(get_session(sid)["world_state"]))==1
 
 
-def test_known_rights_alias_preserves_exact_terms_and_independent_consent(offline):
+@pytest.mark.parametrize("quoted",[False,True])
+def test_known_rights_alias_preserves_exact_terms_and_independent_consent(offline,quoted):
     from app.repositories.sessions import create_session,get_session
     from app.services.native_intent import visible_intent_menu,resolve_native_intent
     from app.services.urs_rights import direct_fraction
@@ -255,7 +256,16 @@ def test_known_rights_alias_preserves_exact_terms_and_independent_consent(offlin
     assert resolve_native_intent(w,s,trade.replace("收取3","收取300")) is None
     assert resolve_native_intent(w,s,alias.replace("金额3","金额300")) is None
     assert resolve_native_intent(w,s,"我想买股权") is None
-    r=offline.post("/api/sessions/"+sid+"/turns",json={"player_action":trade,"request_id":"native-rights-intent"})
+    phrase=trade
+    if quoted:
+        from app.services.native_intent import quoted_rights_alias,resolve_bound_native_intent
+        from app.services.ui_actions import catalogue
+        terms=catalogue(w,s,institutions=True,focus="rights:equity")["terms"]
+        detail=next(t for t in terms if t["command"]==command)
+        phrase=quoted_rights_alias(detail)
+        assert phrase and resolve_bound_native_intent(w,s,phrase)==command
+        assert resolve_bound_native_intent(w,s,phrase.replace("金额3","金额300")) is None
+    r=offline.post("/api/sessions/"+sid+"/turns",json={"player_action":phrase,"request_id":"native-rights-intent"})
     assert r.status_code==200,r.text
     after=get_session(sid)["world_state"]
     assert direct_fraction(w,s,hero,guild,"ownership")==direct_fraction(w,after,hero,guild,"ownership")
