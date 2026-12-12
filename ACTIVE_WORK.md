@@ -1,5 +1,20 @@
 # Project Eden — ACTIVE_WORK
 
+
+
+## 2026-12-12 — F10 architecture remediation / WP1 initial repair slice IN_PROGRESS
+
+- Source: user-supplied “Project Eden 全系统架构审查与最终修复方案”; follow its four-work-package order and preserve the stated no-real-save/no-real-provider boundary. Single writer: this ordinary ChatGPT conversation. No Work/Codex.
+- Base: `test/jev-gameplay-v4-20261211` at `40652a364a8cabe9768e966c88acb8d2addf02c5`. Active branch: `f10/architecture-remediation-20261212`. Code/test candidate before this handoff-document update: `1b2c31f49866fa2bdbdee28ba8e0050096f12cf8`; subsequent commits in this checkpoint are documentation only. No PR, no main merge.
+- Implemented first WP1 slice:
+  1. `semantic_unresolved` and `semantic_narrative_only` now return before F3 settlement, clock advancement and NPC dispatch. Narrative-only prose is reconciled against the accepted state; its proposed world delta is discarded. Unresolved intent returns a clarification, not a StoryDirector action.
+  2. Ephemeral read-only responses preserve only usage projection. Saved read-only responses append all actual route/story attempts to the existing preview-usage sidecar, deduplicate request IDs, leave `session_turns`/`turn_count`/world facts untouched, and let the next accepted turn commit the pending ledger. Bounded preflight reserves up to four calls.
+  3. Added `ActionBinding`: capability/consumer IDs, target, normalized parameters, source entry, rule-package content revision, candidate fingerprint, permission preflight, missing fields, exact selection and scope. Structured UI and semantic rule candidates carry bindings; F3 coordination revalidates the binding immediately before local execution. Action fingerprints exclude provider-usage/budget bookkeeping and unstable derived NPC projection, but real gameplay snapshot changes invalidate old selections.
+  4. Added a consumer registry derived from actual settlement paths. F8 options no longer expose reviewed rule classes without a wired consumer: allocation rules, production-v1 rules, and composition rules without an executable NPL player plan are withheld. Existing F3, URE and NPL consumers remain explicit.
+- Added tests in `apps/api/tests/test_turn_coordinator.py` and `apps/api/tests/test_structured_actions.py`: saved/ephemeral read-only invariants, narrative delta discard, usage-sidecar preservation and next-turn flush, duplicate request rejection, binding stability across usage-only changes, stale gameplay binding rejection, and registered-consumer coverage.
+- Verification status: new code/test snippets received static Python AST syntax checks only. **The pytest suites have not been run**; do not mark this candidate passed. Commit messages include `[skip ci]`; no GitHub Actions were triggered. No real provider calls or real player saves.
+- Next action: run on the user's local OpenCode environment, from `apps/api`, `python -m pytest tests/test_turn_coordinator.py tests/test_structured_actions.py -q`. Fix actual failures without weakening assertions. Then finish WP1: explicit `disposition/reason_code` on ActionRoute/GameTurnResponse, native-intent binding, and complete consumer/candidate coverage across URC, F8, URE, NPL and existing native modules. Do not start WP2–WP4 or create a PR until WP1's required slice is verified and closed.
+
 ## 2026-12-12 — Bounded confidence adjustment
 
 - P6/P7 run 48820415544: 296 targeted tests passed; 60/60 commits, 20 local, 20 normal story, 20 fallback. Five runtime jobs still findings.
