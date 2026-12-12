@@ -751,6 +751,10 @@ async def route_player_action(
     try:
         result = await client.evaluate(state, questions)
     except Exception as error:
+        from app.services.model_attempts import AttemptAdmissionError
+        if isinstance(error, AttemptAdmissionError):
+            record("route_port", "budget_denied")
+            return ActionRoute(mode="deepseek", reason="budget_skipped_jev", **metadata)
         record_port_error("route_port", error)
         logger.warning("JEV player-action routing skipped (%s)", type(error).__name__)
         return ActionRoute(
@@ -758,7 +762,7 @@ async def route_player_action(
             reason="jev_request_failed",
             model=client.model,
             # An attempted invocation with no estimate still owns one unpriced ledger entry.
-            usage={},
+            usage=getattr(error, "eden_attempt_usage", {}),
             estimated_cost_usd=budget_decision.estimated_cost_usd,
             **metadata,
         )
