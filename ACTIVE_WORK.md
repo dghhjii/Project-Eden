@@ -1,5 +1,13 @@
 # Project Eden — ACTIVE_WORK
 
+## 2026-12-12 — WP2 implementation candidate / scoped offline PASS
+
+- Tested exact source commit `c58d1488ff3f9c4688677f933ee78341b1c283e6`: GitHub Actions run [48981529572](https://github.com/dghhjii/Project-Eden/actions/runs/48981529572), job 150655290998, completed successfully. Python compilation succeeded; 156 passed, 1 warning in 46.83 s. No live credentials or real player saves. Earlier run 48981228140 had 145 passed / 11 failed; corrected observation-versus-wait fixtures and fault-injection connection signature; subsequent same scoped suite is green.
+- WP2 candidate uses independent SQLite attempt journal, pre-transport reservation, purpose/pricing/attempt identity, validated usage, conservative unknown-cost treatment, durable saved/WCS budget floors, projection receipt deduplication, replay fences, restore preservation and separate game outcomes. Tests cover mock transport plus actual SQLite rollback, CAS conflict, F3 rejection, old backup restoration, existing NPL3 time loop/checkpoints, OAE compaction and URS integration.
+- This is scoped acceptance, not full-project acceptance or proof of every original WP2 exit condition. Do not silently assume cross-process crash-after-game-commit reconciliation, every transport entry, or long-test checkpoint/history reference coverage is exhaustive. The journal is outside fictional backups and must be retained separately. W1 formal exit remains outstanding as recorded below. No WP3/WP4, PR or main merge.
+- Next: close any remaining original-plan WP2 exit evidence and W1 gate before formal exit; reserve integrated full regression for the agreed closure. No additional live provider request without explicit authorization.
+
+
 ## 2026-12-12 — F10 architecture remediation / WP2 initial transport journal IN_PROGRESS
 
 - User explicitly requested starting WP2 on the existing remediation branch. WP1 is not formally exited: offline targeted acceptance 548 passed as previously recorded, live recheck and consumer-level coverage remain outstanding. Do not repeat WP1 or infer that WP2 supersedes its gate.
