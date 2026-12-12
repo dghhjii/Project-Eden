@@ -666,7 +666,7 @@ async def route_player_action(
     # Do not allow a model to turn an explicit wish or question into an
     # ordinary state-changing action, even at confidence 1.0. This gate does
     # not affect exact local commands or dedicated typed authority.
-    if extended_semantics and selected in action_map and explicit_nonexecution_intent(request.player_action):
+    if selected in action_map and explicit_nonexecution_intent(request.player_action):
         return ActionRoute(mode="deepseek", reason="semantic_non_execution_intent", confidence=confidence,
             model=result.model, usage=result.usage, estimated_cost_usd=budget_decision.estimated_cost_usd,
             semantic_unresolved=True, **metadata)
