@@ -71,7 +71,8 @@ from app.compat.legacy_runtime import (runtime_metadata_from_legacy_state,
 from app.services.ure_dynamic_recipe import issue_recipe_offer, resolve_recipe_offer
 from app.services.urc_institution import planning_request as institution_planning_request, planning_text as institution_planning_text, confirmed_proposal as confirmed_institution_proposal, issue_offer as issue_institution_offer, is_confirmation as is_institution_confirmation, resolve_offer as resolve_institution_offer
 from app.services.turn_coordinator import TurnRejected, coordinate_turn
-from app.services.model_attempts import attempt_scope, bind_revision, mark_game_outcome
+from app.services.model_attempts import (attempt_scope, bind_revision, mark_game_outcome,
+                                         bind_account, account_balance, check_request_replay)
 from app.services.routing_telemetry import record, trace_turn
 from app.services.llm_client import OpenAICompatibleClient, cache_metrics_from_usage
 from app.services.budget_manager import load_budget_config
@@ -769,8 +770,12 @@ async def design_saved_mechanism(session_id: str, request: npl3_configuration.De
                 raise ValueError("stale configuration preview")
             pending,journal=load_pending(session_id,session)
             check_preview_capacity(session,pending,journal,request.request_id)
-            result=await npl3_configuration.propose(world,state,request,
-                prepare_runtime_budget(pending,state.turn_index),JevClient())
+            with attempt_scope("saved", session_id, request.request_id):
+                bind_revision(session["turn_count"]+1, session["database_generation"])
+                bind_account(float(pending.budget.spent_usd))
+                check_request_replay()
+                result=await npl3_configuration.propose(world,state,request,
+                    prepare_runtime_budget(pending,state.turn_index),JevClient())
             runtime=store_preview_usage(session_id,session,pending,journal,request.request_id,result)
             fresh=get_session(session_id,read_only=True)
             if (fresh is None or fresh["database_generation"]!=session["database_generation"]
@@ -933,6 +938,7 @@ async def _game_turn_with_attempt_scope(request: GameTurnRequest) -> GameTurnRes
                          if candidate.route_decision is not None else None),
         **_turn_response_fields(candidate.route_decision, final_route=candidate.final_route),
     )
+    mark_game_outcome("committed")
     record("turn_end", "ephemeral_returned")
     return response
 
@@ -977,6 +983,23 @@ def get_session_endpoint(session_id: str) -> SessionDetail:
     if session is None:
         raise HTTPException(status_code=404, detail="存档不存在或已被删除。")
     return SessionDetail(**session)
+
+
+@app.get("/api/sessions/{session_id}/model-budget")
+def session_model_budget(session_id: str):
+    # Technical facts are separate from the immutable fictional snapshot.
+    session = get_session(session_id, read_only=True)
+    if session is None:
+        raise HTTPException(status_code=404, detail="存档不存在。")
+    metadata = session["runtime_metadata"]
+    pending, _ = load_pending(session_id, session)
+    effective, unknown, attempts = account_balance("saved", session_id, float(pending.budget.spent_usd))
+    config = prepare_runtime_budget(pending, session["turn_count"]).budget
+    return {"session_id": session_id, "projected_spent_usd": float(metadata.budget.spent_usd),
+            "effective_spent_usd": effective, "unpriced_attempts": unknown, "attempts": attempts,
+            "limit_usd": config.limit_usd, "budget_enabled": config.enabled,
+            "remaining_usd": (0.0 if unknown else round(max(0.0, float(config.limit_usd)-effective), 8))
+                if config.enabled and config.limit_usd is not None else None}
 
 
 from pydantic import BaseModel, Field, StrictInt
@@ -1143,6 +1166,8 @@ async def _create_session_turn(session_id, request):
                 raise HTTPException(status_code=409, detail="存档已更新。")
             pending, journal = load_pending(session_id, session)
             check_preview_capacity(session, pending, journal, request.request_id)
+            bind_account(float(pending.budget.spent_usd))
+            check_request_replay()
             route = await _read_only_recipe_route(preview, pending)
             runtime = store_preview_usage(session_id, session, pending, journal, request.request_id, route)
             fresh = get_session(session_id, read_only=True)
@@ -1163,6 +1188,7 @@ async def _create_session_turn(session_id, request):
             raise HTTPException(status_code=404, detail="存档不存在。")
     bind_revision(session["turn_count"] + 1, session["database_generation"])
     pending_runtime, pending_journal = load_pending(session_id, session)
+    bind_account(float(pending_runtime.budget.spent_usd))
     if pending_journal is not None and request.request_id is not None:
         from app.services.ure_recipe_preview_usage import _digest as preview_request_digest
         if preview_request_digest(request.request_id) in pending_journal["requests"]:
@@ -1184,6 +1210,7 @@ async def _create_session_turn(session_id, request):
                 )
         except TurnRequestIdentityError as error:
             raise _turn_identity_http_error(error) from None
+    check_request_replay()
     if session["world_state"].turn_index != session["turn_count"]:
         raise HTTPException(status_code=409, detail="存档回合编号不一致，本回合未提交。")
 
