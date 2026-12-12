@@ -418,3 +418,56 @@ def test_semantic_narrative_only_discards_proposed_world_delta(monkeypatch):
     assert result.world_state.events == state.events
     assert result.world_state.model_usage_total_calls == 1
     assert result.turn.narration == "当前场景信息已整理。"
+
+
+def test_native_wait_binding_rejects_a_changed_snapshot():
+    from app.services.decision_router import native_action_binding_for_command
+    from app.services.native_intent import resolve_explicit_wait
+    from app.services.turn_coordinator import TurnRejected, _revalidate_native_action_binding
+
+    world, state = fixture()
+    original = "等待15分钟"
+    command = resolve_explicit_wait(world, state, original)
+    assert command is not None
+    scope = ("ephemeral",)
+    binding = native_action_binding_for_command(
+        world, state, original, command, scope=scope,
+    )
+    assert binding is not None
+    request = GameTurnRequest(world=world, world_state=state, player_action=command)
+    request._action_scope = scope
+    _revalidate_native_action_binding(request, state, binding, original)
+
+    changed = state.model_copy(deep=True)
+    changed.minute_of_day = (state.minute_of_day + 1) % 1440
+    stale_request = GameTurnRequest(world=world, world_state=changed, player_action=command)
+    stale_request._action_scope = scope
+    with pytest.raises(TurnRejected):
+        _revalidate_native_action_binding(stale_request, changed, binding, original)
+
+
+def test_action_route_exposes_explicit_disposition_and_reason():
+    from app.services.decision_router import ActionRoute
+
+    execute = ActionRoute(mode="local", reason="deterministic_rule")
+    assert execute.disposition == "execute"
+    assert execute.reason_code == "deterministic_rule"
+    assert execute.provider_attempted is False
+
+    display = ActionRoute(mode="deepseek", reason="no_unambiguous_local_rule")
+    assert display.disposition == "display"
+
+    unavailable = ActionRoute(mode="deepseek", reason="jev_unavailable")
+    assert unavailable.disposition == "unavailable"
+
+    confirmation = ActionRoute(
+        mode="deepseek", reason="jev_low_confidence",
+        semantic_unresolved=True, semantic_confirmation_required=True,
+    )
+    assert confirmation.disposition == "confirm"
+    assert confirmation.provider_attempted is False
+
+    attempted = ActionRoute(
+        mode="deepseek", reason="jev_low_confidence", usage={"input_tokens": 2},
+    )
+    assert attempted.provider_attempted is True

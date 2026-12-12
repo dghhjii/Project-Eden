@@ -2081,7 +2081,8 @@ def test_action_binding_is_gameplay_snapshot_bound_not_usage_ledger_bound():
     assert route is not None and route.binding is not None
     binding = route.binding
     assert binding.capability_id == RULE
-    assert binding.consumer_id == "f3.rule_engine"
+    assert binding.consumer_id == "f2.rule_package_action_handler"
+    assert binding.actor_entity_id == "hero"
     assert binding.target_entity_id is None
     assert dict(binding.normalized_parameters)["minutes"] == 10
     assert binding.source_entry == "structured_ui"
@@ -2106,6 +2107,9 @@ def test_action_binding_is_gameplay_snapshot_bound_not_usage_ledger_bound():
     changed = state.model_copy(deep=True)
     changed.entity_attributes["character:hero"]["supply"] = 3
     assert resolve_selection(world, changed, option.selection, scope) is None
+    changed_world = world.model_copy(deep=True)
+    changed_world.world_bible.mechanics["actions"][RULE]["label"] = "重新审核的补给行动"
+    assert resolve_selection(changed_world, state, option.selection, scope) is None
 
 
 def test_coordinator_revalidates_action_binding_before_f3():
@@ -2148,17 +2152,54 @@ def test_action_capability_registry_exposes_only_wired_consumers():
     )
     from app.services.structured_actions import registered_consumer_for_rule
 
-    assert registered_consumer_for_rule(ActionRule.model_construct()) == "f3.rule_engine"
-    assert registered_consumer_for_rule(GradedActionRule.model_construct()) == "ure.check_settlement"
-    assert registered_consumer_for_rule(DirectedContestActionRule.model_construct()) == "ure.contest_runtime"
-    assert registered_consumer_for_rule(ReviewedEvolutionActionRule.model_construct()) == "ure.evolution_runtime"
+    assert registered_consumer_for_rule(ActionRule.model_construct()) == "f2.rule_package_action_handler"
+    assert registered_consumer_for_rule(GradedActionRule.model_construct()) == "f2.rule_package_action_handler.graded_check"
+    assert registered_consumer_for_rule(DirectedContestActionRule.model_construct()) == "f2.rule_package_action_handler.directed_contest"
+    assert registered_consumer_for_rule(ReviewedEvolutionActionRule.model_construct()) == "ure_composition_trusted.settle_reviewed_evolution"
     assert registered_consumer_for_rule(
         ReviewedProductionActionRule.model_construct(reviewed_production=SimpleNamespace(version=2))
-    ) == "ure.production_adapter"
+    ) == "ure_production_adapter.settle_production"
     assert registered_consumer_for_rule(
         ReviewedProductionActionRule.model_construct(reviewed_production=SimpleNamespace(version=1))
-    ) is None
-    assert registered_consumer_for_rule(ReviewedAllocationActionRule.model_construct()) is None
+    ) == "ure_production_adapter.settle_production"
+    assert registered_consumer_for_rule(ReviewedAllocationActionRule.model_construct()) == "ure_allocation_consumer.settle_allocation"
     composition = ReviewedCompositionActionRule.model_construct()
-    assert registered_consumer_for_rule(composition, player_entry_present=False) is None
-    assert registered_consumer_for_rule(composition, player_entry_present=True) == "npl.composition_executor"
+    assert registered_consumer_for_rule(composition, player_entry_present=False) == "ure_composition_trusted.settle_reviewed_composition"
+    assert registered_consumer_for_rule(composition, player_entry_present=True) == "npl_composition_executor+ure_composition_trusted.settle_reviewed_composition"
+
+
+def test_semantic_candidate_ranker_scales_to_64_and_refuses_tied_cutoffs():
+    from app.services.rule_engine import ActionRule
+    from app.services.structured_actions import _rank_semantic_rule_keys
+    from app.services.world_profile import resolve_world_profile
+
+    world = world_fixture()
+    base = resolve_world_profile(world.world_bible).rule_package
+    for count in (16, 17, 18, 32, 64):
+        actions = {
+            f"exact_{i}": ActionRule(label=f"训练力量{i}", minutes=10)
+            for i in range(min(count, 16))
+        }
+        if count > 16:
+            actions["weak"] = ActionRule(label="力量", minutes=10)
+        for i in range(count - len(actions)):
+            actions[f"other_{i}"] = ActionRule(label=f"其他动作{i}", minutes=10)
+        package = base.model_copy(update={"actions": actions})
+        ranked = _rank_semantic_rule_keys(package, set(actions), "训练力量")
+        assert ranked is not None
+        assert len(ranked) == min(count, 16)
+        if count > 16:
+            assert "weak" not in ranked
+
+    tied = {
+        f"tie_{i}": ActionRule(label=f"训练力量{i}", minutes=10)
+        for i in range(17)
+    }
+    assert _rank_semantic_rule_keys(base.model_copy(update={"actions": tied}),
+                                    set(tied), "训练力量") is None
+    irrelevant = {
+        f"other_{i}": ActionRule(label=f"其他动作{i}", minutes=10)
+        for i in range(20)
+    }
+    assert _rank_semantic_rule_keys(base.model_copy(update={"actions": irrelevant}),
+                                    set(irrelevant), "训练力量") is None

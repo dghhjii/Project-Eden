@@ -227,7 +227,8 @@ def _revalidate_native_action_binding(request, current_state, binding, original_
             or binding.missing_fields
             or binding.scope != tuple(getattr(request, "_action_scope", None) or binding.scope)
             or binding.rule_revision != rule_package_revision(request.world)
-            or binding.actor_entity_id is None
+            or binding.actor_entity_id != next((c.id for c in request.world.world_bible.characters
+                                                if c.name == request.world.protagonist_name), None)
             or binding.source_text_fingerprint != sha256(original_text.encode("utf-8")).hexdigest()):
         raise TurnRejected("primary_rejected") from None
     command = (resolve_explicit_wait(request.world, current_state, original_text)
