@@ -689,12 +689,12 @@ async def route_player_action(
     binding = _binding_for_local_candidate(
         request, action_id, binding_scope,
     ) if selected in action_map else None
-        if binding is None:
-            return ActionRoute(
-                mode="deepseek", reason="jev_invalid_request", semantic_unresolved=True,
-                model=result.model, usage=result.usage,
-                estimated_cost_usd=budget_decision.estimated_cost_usd, **metadata,
-            )
+    if binding is None:
+        return ActionRoute(
+            mode="deepseek", reason="jev_invalid_request", semantic_unresolved=True,
+            model=result.model, usage=result.usage,
+            estimated_cost_usd=budget_decision.estimated_cost_usd, **metadata,
+        )
     return ActionRoute(
         mode="local",
         reason="jev_confirmed_simple_action",
