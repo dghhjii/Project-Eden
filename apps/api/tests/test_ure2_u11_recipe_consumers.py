@@ -333,7 +333,7 @@ def test_actual_npc_f6_to_math_and_audit(offline, monkeypatch, saved_scope,growt
             payload.update(world=world.model_dump(mode="json"), world_state=snapshot.model_dump(mode="json"))
         return offline.post(endpoint, json=payload)
 
-    planned = call(state, "看看", "f6-create")
+    planned = call(state, "等待15分钟", "f6-create")
     assert planned.status_code == 200, planned.text
     accepted = WorldState.model_validate(planned.json()["world_state"])
     plan, = accepted.npc_plans
