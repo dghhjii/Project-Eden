@@ -346,7 +346,7 @@ async def propose(world,state,request,runtime,port):
         prepare_jev_batch(context,questions)
     except ValueError:
         return DesignResult(explanation="当前规则目录超出单次安全规划容量，请使用明确本地命令。")
-    budget=check_runtime_budget(runtime.budget,"jev",json.dumps([context,questions],ensure_ascii=False),2400)
+    budget=check_runtime_budget(runtime.budget,"jev",json.dumps([context,questions],ensure_ascii=False),2400,purpose="mechanism_design")
     if not budget.allowed:
         return DesignResult(explanation="当前预算不允许模型配置调用。")
     try:
