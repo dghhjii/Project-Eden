@@ -141,7 +141,11 @@ def load_pending(session_id, session):
         raise ValueError("preview usage belongs to another save revision")
     refreshed = prepare_runtime_budget(pending, session["turn_count"])
     if refreshed.budget != pending.budget:
-        raise ValueError("budget settings changed with pending preview usage")
+        if entries:
+            raise ValueError("budget settings changed with pending preview usage")
+        # Request-only journals contain no incurred charges. Refresh the
+        # detached budget and preserve the replay fence across setting changes.
+        pending=refreshed
     return pending, data
 
 
@@ -179,6 +183,8 @@ def store_preview_usage(session_id, session, pending, journal, request_id, route
                 entry.id = "u11-preview-" + token_hex(16)
         elif request_id is None:
             return pending
+        elif pending.total_calls==prior.total_calls:
+            candidate=prepare_runtime_budget(candidate,session["turn_count"])
     else:
         attempts = getattr(route, "semantic_attempts", ()) if route is not None else ()
         if not attempts and route is not None and (

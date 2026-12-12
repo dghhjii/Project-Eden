@@ -845,6 +845,20 @@ async def coordinate_turn(
             )
         request.world_state = current_state
 
+    from app.services.decision_router import explicit_scene_observation
+    # A verified observation does not become a story-advance merely because
+    # the model is offline, unavailable or a legacy adapter has no candidate.
+    if (structured_route is None and interface_turn is None and reviewed_alias_route is None
+            and explicit_scene_observation(request.player_action)
+            and (route is None or route.mode!="local")
+            and not (route and (route.recipe_planning_only or route.institution_planning_only))):
+        if route is None:
+            route=ActionRoute(mode="deepseek",reason="local_read_only",model="local-rule-engine",
+                semantic_unresolved=True,disposition="display")
+        elif not route.semantic_narrative_only:
+            route=replace(route,semantic_unresolved=True,semantic_story_interaction=False,
+                semantic_confirmation_required=False,semantic_confirmation_option=None,
+                disposition="display" if route.disposition!="unavailable" else "unavailable")
     if route is not None and route.semantic_confirmation_required:
         # A suggestion carries no execution authority. Recompute the exact
         # F8 option in this save/snapshot namespace before giving it to UI.
@@ -889,6 +903,11 @@ async def coordinate_turn(
         turn = None
         model = (route.model if route.provider_attempted else "local-fallback")
         cache = CacheMetrics()
+        read_only_warnings=[]
+        if route.reason in {"budget_skipped_jev","budget_skipped_semantic_repair"}:
+            read_only_warnings.append("当前预算不足以继续识别行动，未执行行动。")
+            model="budget-fallback"
+            cache=CacheMetrics(budget_blocked=True)
         if route.semantic_narrative_only and not route.semantic_unresolved:
             director_request = _story_director_request(request, cohort_promotion_rule_id)
             if runtime is None:
@@ -920,6 +939,8 @@ async def coordinate_turn(
                 "jev_escalated": "当前请求需要进一步解释，但尚未得到可安全执行的规则，本次未执行行动。",
                 "jev_unavailable": "JEV 暂不可用，未执行行动。",
                 "budget_skipped_jev": "当前预算不足以判断这个行动，未执行行动。",
+                "budget_skipped_semantic_repair": "当前预算不足以进行语义改写，未执行行动。",
+                "local_read_only": "当前观察不会推进时间或改变世界状态。",
                 "jev_request_failed": "JEV 请求未成功，未执行行动。",
                 "jev_invalid_request": "当前候选规则超出可安全判断的范围，未执行行动。",
                 "binding_preflight_failed": "已识别的行动未通过当前条件或绑定预检；没有执行，也不会改为其他行动。",
@@ -970,7 +991,7 @@ async def coordinate_turn(
         record("final_route", final_route)
         record("candidate", "ready")
         return CandidateTurn(
-            turn, current_state, [], model, cache, runtime,
+            turn, current_state, read_only_warnings, model, cache, runtime,
             route_decision=route, final_route=final_route, semantic_read_only=True,
         )
 

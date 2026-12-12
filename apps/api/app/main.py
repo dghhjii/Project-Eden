@@ -837,6 +837,14 @@ def _preview_turn(request, route, *, scope=("ephemeral",)):
 
 async def _read_only_recipe_route(request, metadata, *, saved_scope=True):
     runtime = prepare_runtime_budget(metadata, request.world_state.turn_index)
+    from app.services.jse_composition import explicit_plan, plan_view
+    if explicit_plan(request.player_action):
+        # Deterministic planning admission must not depend on the provider
+        # or a configured routing adapter. Unavailable plans are read-only.
+        from app.services.decision_router import ActionRoute
+        return ActionRoute(mode="deepseek",reason="local_read_only",
+            model="local-rule-engine",recipe_planning_only=True,disposition="preview",
+            recipe_proposal=plan_view(request,saved=saved_scope))
     if saved_scope:
         route = await route_player_action(request, runtime_metadata=runtime)
     else:
@@ -898,7 +906,7 @@ async def game_turn_endpoint(request: GameTurnRequest) -> GameTurnResponse:
         record("turn_end", "ephemeral_read_only")
         return GameTurnResponse(
             turn=candidate.turn, world_state=candidate.world_state,
-            model=candidate.model, cache=candidate.cache,
+            model=candidate.model, cache=candidate.cache, state_warnings=candidate.state_warnings,
             recipe_usage={**usage_summary(after_runtime, prior_runtime),
                           "semantic_read_only": True},
             **_turn_response_fields(candidate.route_decision, final_route=candidate.final_route,
@@ -1246,7 +1254,8 @@ async def _create_session_turn(session_id, request):
         record("turn_end", "saved_read_only")
         return SessionTurnResponse(
             turn=candidate.turn, world_state=session["world_state"], model=candidate.model,
-            cache=candidate.cache, session_id=session_id, turn_index=session["turn_count"],
+            cache=candidate.cache, state_warnings=candidate.state_warnings,
+            session_id=session_id, turn_index=session["turn_count"],
             recipe_usage={**usage_summary(runtime, session["runtime_metadata"]),
                           "semantic_read_only": True},
             **_turn_response_fields(candidate.route_decision, final_route=candidate.final_route,

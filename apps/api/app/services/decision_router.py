@@ -121,7 +121,7 @@ class ActionRoute:
                 value = "interact"
             elif self.recipe_planning_only or self.institution_planning_only:
                 value = "preview"
-            elif self.reason in {"jev_unavailable", "budget_skipped_jev", "jev_request_failed"}:
+            elif self.reason in {"jev_unavailable", "budget_skipped_jev", "budget_skipped_semantic_repair", "jev_request_failed"}:
                 value = "unavailable"
             elif (self.semantic_unresolved or self.reason in {
                     "no_unambiguous_local_rule", "jev_escalated",
@@ -813,7 +813,9 @@ async def route_player_action(
                                       else semantic_intent_options(request, scope=binding_scope))
                 expected_candidates = semantic_discovery or semantic_options
                 if request.player_action != semantic_text or current_candidates != expected_candidates:
-                    selected, confidence = None, 0.0
+                    return ActionRoute(mode="deepseek",reason="binding_snapshot_changed",
+                        model=result.model,usage=result.usage,estimated_cost_usd=budget_decision.estimated_cost_usd,
+                        semantic_unresolved=True,disposition="reject",**metadata)
         elif semantic_rewrite is not None or extended_semantics:
             selected, confidence = _strict_semantic_answer(answer, criteria)
         else:
@@ -979,6 +981,8 @@ SEMANTIC_AUTHORIZATION_POLICY = (
     "区分查询/估算/试探、未来愿望、引用他人、条件未满足、明确执行、纯叙述和无法判断。"
     "愿望、反问、礼貌回应和假设本身不授权状态变更；不把询价当成交、不把希望获赠当借用。"
     "只有玩家原文与已列候选在对象、数量、时态、条件、权限、效果上完全相符才能选执行。"
+    "单个即时动作的开头语气词不代表多步计划；同义复述仍可指同一动作。多个不同动作不得合并成一个执行。"
+    "玩家明确要休息、歇息等普通行为，只在现有候选规则等价时才匹配，不新增规则。"
     "不把尚未发生的事实直接标记完成，不擅自实现长期目标或消除费用。"
     "已知缺少关键事实、指代对象或玩家没有作决定时选无匹配或请求玩家补充；不要猜。"
     "区分模型自己没理解与玩家确实没有说清楚：只有前者才需要语义改写。"
@@ -994,6 +998,7 @@ def explicit_scene_observation(text):
         "观察当前情况", "观察当前地点", "观察当前场景", "查看当前情况",
         "我观察当前情况", "我观察当前地点", "我观察当前场景",
         "观察周围", "仔细观察周围", "看看周围的情况",
+        "观察", "观察周围的变化", "检查目前的情况", "查看当前场景",
     } or (
         normalized.startswith(("我观察当前地点，了解", "我观察当前场景，了解",
                                "我向在场人物了解", "我向在场的人了解"))
@@ -1037,10 +1042,17 @@ def explicit_nonexecution_intent(text):
         "不", "没", "未", "无", "不要", "禁止", "不能", "不可", "不是",
         "尚未", "没有", "别", "不得",
         "还是", "或者", "或", "要么",
-        "然后", "之后", "再", "同时", "并且", "以及", "和", "跟", "先",
+        "然后", "之后", "再", "同时", "并且", "以及", "和", "跟",
     )
     if any(marker in normalized for marker in non_execution):
         return True
+    # A single leading sequencing adverb can describe one immediate action
+    # (e.g. 我想先休息). Multiple explicit steps still fail closed.
+    import re
+    if "先" in normalized:
+        single=re.sub(r"^(?:我想|我要|我决定|我准备|我打算|请)?先", "", normalized, count=1)
+        if "先" in single or not single.strip():
+            return True
     # Reported, remembered and hypothetical instructions are not the
     # player's own current authorization, even if they contain 执行/申请.
     if any(marker in normalized for marker in (
@@ -1078,6 +1090,7 @@ def build_local_action_turn(
         choices=[
             Choice(id="continue-action", label="继续当前行动", intent="continue"),
             Choice(id="observe-change", label="观察周围的变化", intent="observe"),
+            Choice(id="interact-scene", label="与在场人物交流", intent="continue"),
             Choice(id="pause-action", label="暂时停下来", intent="pause"),
         ],
         scene=ScenePlan(

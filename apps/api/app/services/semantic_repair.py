@@ -230,7 +230,8 @@ async def route_with_semantic_repair(request, *, runtime_metadata=None,
     budget = check_runtime_budget(ledger.budget, "primary",
         json.dumps(messages, ensure_ascii=False, separators=(",", ":")), _MAX_TOKENS)
     if not budget.allowed:
-        return unresolved()
+        return _replace_route(first, reason="budget_skipped_semantic_repair",
+            semantic_unresolved=True,semantic_attempts=tuple(attempts))
     try:
         result = await primary.complete(messages, max_tokens=_MAX_TOKENS)
     except CompletionResponseError as error:
