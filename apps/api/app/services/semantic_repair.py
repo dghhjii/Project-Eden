@@ -239,8 +239,12 @@ async def route_with_semantic_repair(request, *, runtime_metadata=None,
         account("primary", error.model, error.usage, budget.estimated_cost_usd)
         return unresolved()
     except Exception as error:
+        from app.services.model_attempts import AttemptAdmissionError
+        if isinstance(error, AttemptAdmissionError):
+            return _replace_route(first, reason="budget_skipped_semantic_repair",
+                semantic_unresolved=True, semantic_attempts=tuple(attempts))
         decision_router.logger.warning("Semantic clarification transport failed: %s", type(error).__name__)
-        account("primary", primary.model, {}, budget.estimated_cost_usd)
+        account("primary", primary.model, getattr(error, "eden_attempt_usage", {}), budget.estimated_cost_usd)
         return unresolved()
     account("primary", result.model, result.usage, budget.estimated_cost_usd)
     wording = _wording(result.content, request.player_action)
