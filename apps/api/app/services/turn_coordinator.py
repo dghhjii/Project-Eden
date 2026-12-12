@@ -237,10 +237,15 @@ def _revalidate_action_binding(request, current_state, route, contest_review):
             request.world, current_state, binding.selection, binding.scope,
             contest_review=review, source_entry=binding.source_entry,
         )
-    except (ValueError, TypeError, KeyError):
+    except (ValueError, TypeError, KeyError, StopIteration, IndexError):
         raise TurnRejected("primary_rejected") from None
     if (verified is None or verified.binding != binding
-            or verified.action_id != route.action_id):
+            or verified.action_id != route.action_id
+            or verified.action_label != route.action_label
+            or verified.contest_target_key != route.contest_target_key
+            or verified.contest_disengage != route.contest_disengage
+            or verified.npl_player_program != route.npl_player_program
+            or verified.npl_player_target != route.npl_player_target):
         raise TurnRejected("primary_rejected") from None
 
 
