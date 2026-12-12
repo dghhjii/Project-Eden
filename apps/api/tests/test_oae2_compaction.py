@@ -33,7 +33,7 @@ def saved(offline, monkeypatch, world, initial):
     initial.turn_index = 1
     assert append_turn(sid, "fixture", OPENING, ["fixture"], initial, 0) == 1
     endpoint = f"/api/sessions/{sid}/turns"
-    def call(action="观察", expected=200, **extra):
+    def call(action="等待15分钟", expected=200, **extra):
         result = offline.post(endpoint, json={"player_action": action,
             "director_preference": "no_intervention", **extra})
         assert result.status_code == expected, result.text
