@@ -152,6 +152,16 @@ def _reviewed_boolean_gate_transition(world, package, action_id, rule):
     return bool(changed) and set(changed).issubset(reviewed_gate_attributes)
 
 
+def _reviewed_catalogue_action(world, package, action_id, rule):
+    """Allow structured discovery for reviewed rule types with real consumers."""
+    if isinstance(rule, (
+        GradedActionRule, DirectedContestActionRule, ReviewedAllocationActionRule,
+        ReviewedEvolutionActionRule, ReviewedCompositionActionRule, ReviewedProductionActionRule,
+    )):
+        return True
+    return _reviewed_boolean_gate_transition(world, package, action_id, rule)
+
+
 def _probe_reviewed_allocation(world, state, rule, actor_key):
     """Detached U08 preflight using the same reviewed stock and claim inputs as F2."""
     from app.services.ure_allocation import AllocationClaim, AllocationRequest, resolve_allocation, verify_allocation
@@ -382,7 +392,7 @@ def _action_options(world, state, scope, *, contest_review=None, include_cohort_
             policy.route in {"local", "jev"} and policy.candidate is not None
             and policy.candidate.action_id == key
         )
-        reviewed_gate_transition = _reviewed_boolean_gate_transition(world, package, key, rule)
+        reviewed_gate_transition = _reviewed_catalogue_action(world, package, key, rule)
         if not ordinary_candidate and not reviewed_gate_transition:
             continue
         # JEV is unnecessary for interpreting an exact server-authored option;
