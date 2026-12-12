@@ -508,3 +508,30 @@ def test_read_only_request_id_is_journaled_even_without_provider_usage():
     assert updated_journal is not None
     with pytest.raises(ValueError):
         check_preview_capacity(session, stored, updated_journal, request_id)
+
+
+@pytest.mark.parametrize("reason", [
+    "jev_unavailable", "budget_skipped_jev", "jev_request_failed",
+    "jev_invalid_request", "no_unambiguous_local_rule",
+])
+def test_unavailable_or_unresolved_route_never_falls_through_to_story(reason, monkeypatch):
+    from app.services import turn_coordinator as coordinator_module
+
+    world, state = fixture()
+    request = GameTurnRequest(world=world, world_state=state, player_action="尝试一个未知行动")
+    route = ActionRoute(mode="deepseek", reason=reason, model="fake-jev")
+
+    async def route_read_only(_request, *, runtime_metadata=None):
+        return route
+
+    async def forbidden(*args, **kwargs):
+        pytest.fail("unresolved/unavailable routing must not enter StoryDirector or NPC dispatch")
+
+    monkeypatch.setattr(coordinator_module, "runtime_semantics_enabled", lambda: True)
+    result = asyncio.run(coordinate_turn(
+        request, direct_story=forbidden, run_social=forbidden,
+        ephemeral_semantic_route=route_read_only,
+    ))
+    assert result.semantic_read_only is True
+    assert result.world_state.turn_index == state.turn_index
+    assert result.world_state.minute_of_day == state.minute_of_day
