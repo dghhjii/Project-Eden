@@ -315,6 +315,20 @@ def test_semantic_rewrite_preserves_person_and_target_references():
     assert not _rewrite_preserves_constraints("我让下属准备报告", "玩家让董事准备报告")
 
 
+def test_explicit_wish_does_not_pay_for_semantic_rewrite_even_with_candidate(monkeypatch):
+    monkeypatch.setenv("EDEN_BUDGET_ENABLED", "false")
+    world, state = fixture()
+    request = GameTurnRequest(world=world, world_state=state, player_action="我希望练习")
+    jev = MockJevClient([choice("local_0", .50)])
+    primary = MockDeepSeekClient([])
+    route = asyncio.run(route_with_semantic_repair(
+        request, jev_client=jev, completion_client=primary))
+    assert route.semantic_unresolved
+    assert not route.semantic_confirmation_required
+    assert route.action_id == ""
+    assert len(jev.calls) == 1 and not primary.calls
+
+
 def test_low_confidence_safe_candidate_requires_confirmation_without_second_provider(monkeypatch):
     monkeypatch.setenv("EDEN_BUDGET_ENABLED", "false")
     world, state = fixture()
