@@ -280,7 +280,7 @@ def test_actual_reviewed_saved_ephemeral_composition_no_split(offline, monkeypat
     sid, world, initial = _review_and_seed(offline, monkeypatch, world, initial)
     configure_api(monkeypatch, _actor_payload(missing))
     response = both(offline, world, initial.model_dump(mode="json"), sid,
-                    "观察", "n08-composed")
+                    "我想与在场同伴谈谈近况", "n08-composed")
     final = WorldState.model_validate(response["world_state"])
     evidence = {e.id for e in final.events}
     assert "turn-5-npc-interaction-n08-social" in evidence
@@ -290,7 +290,7 @@ def test_actual_reviewed_saved_ephemeral_composition_no_split(offline, monkeypat
     assert op.clock(final) == op.clock(initial)
     assert final.turn_index == initial.turn_index + 1
     assert offline.post(f"/api/sessions/{sid}/turns", json={
-        "player_action": "观察", "request_id": "n08-composed"}).status_code == 409
+        "player_action": "我想与在场同伴谈谈近况", "request_id": "n08-composed"}).status_code == 409
 
 
 def test_actual_saved_whole_composition_sqlite_rollback_retry(offline, monkeypatch):
@@ -308,7 +308,7 @@ def test_actual_saved_whole_composition_sqlite_rollback_retry(offline, monkeypat
                    "BEGIN SELECT RAISE(ABORT, 'n08 rollback'); END")
     client = TestClient(main_module.app, raise_server_exceptions=False)
     url = f"/api/sessions/{sid}/turns"
-    body = {"player_action": "观察", "request_id": "n08-retry"}
+    body = {"player_action": "我想与在场同伴谈谈近况", "request_id": "n08-retry"}
     try:
         assert client.post(url, json=body).status_code == 500
         after = get_session(sid)
@@ -536,11 +536,11 @@ def test_wait_consumer_rejects_mutated_candidate_before_saved_or_ephemeral_commi
     before = get_session(sid)
     ephemeral = offline.post("/api/game/turn", json={
         "world": world.model_dump(mode="json"),
-        "world_state": initial.model_dump(mode="json"), "player_action": "观察",
+        "world_state": initial.model_dump(mode="json"), "player_action": "我想与在场同伴谈谈近况",
     })
     assert ephemeral.status_code == 409
     saved = offline.post(f"/api/sessions/{sid}/turns", json={
-        "player_action": "观察", "request_id": "n08-mutated-wait",
+        "player_action": "我想与在场同伴谈谈近况", "request_id": "n08-mutated-wait",
     })
     assert saved.status_code == 409
     after = get_session(sid)
@@ -730,7 +730,7 @@ def test_player_transfer_not_authorized_by_model_or_forged_selection(offline, mo
     configure_api(monkeypatch, {"time_advance_minutes": 0, "rule_actions": [
         {"action_id": "transfer", "summary": "转交物资", "target_entity_id": target}]})
     result = offline.post(f"/api/sessions/{sid}/turns", json={
-        "player_action": "观察", "request_id": "n08-model-transfer"})
+        "player_action": "我想与在场同伴谈谈近况", "request_id": "n08-model-transfer"})
     assert result.status_code == 409
     after = get_session(sid)
     for key in ("world_state", "runtime_metadata", "history", "turn_count"):
@@ -868,9 +868,9 @@ def _both_with_observations(offline, world, initial, sid, request_id):
     from test_f6_exit_matrix import ok
     ep = ok(offline.post("/api/game/turn", json={
         "world": world.model_dump(mode="json"), "world_state": initial.model_dump(mode="json"),
-        "player_action": "观察"}))
+        "player_action": "我想与在场同伴谈谈近况"}))
     saved = ok(offline.post(f"/api/sessions/{sid}/turns", json={
-        "player_action": "观察", "request_id": request_id}))
+        "player_action": "我想与在场同伴谈谈近况", "request_id": request_id}))
     assert ep["world_state"] == saved["world_state"]
     assert ep["turn"] == saved["turn"]
     assert ep["npl_composition_observations"] == saved["npl_composition_observations"]
@@ -978,4 +978,4 @@ def test_actual_temporal_observation_saved_ephemeral_no_partial_effect(offline, 
     # No response-only observation is accepted as a persistent state cursor.
     assert "npl_composition_observations" not in reply["world_state"]
     assert offline.post(f"/api/sessions/{sid}/turns", json={
-        "player_action": "观察", "request_id": "n08-temporal"}).status_code == 409
+        "player_action": "我想与在场同伴谈谈近况", "request_id": "n08-temporal"}).status_code == 409

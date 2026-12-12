@@ -256,7 +256,7 @@ def test_actual_both_apis_dispatch_and_transaction(monkeypatch, case):
     async def direct(request, *, runtime_metadata=None):
         return draft, delta, "local-fallback", CacheMetrics()
     async def route(request, *, runtime_metadata):
-        return ActionRoute("deepseek", "no_unambiguous_local_rule")
+        return ActionRoute("deepseek", "no_unambiguous_local_rule", disposition="display")
     async def social(world, previous, state, turn_index, *, runtime_metadata=None, dispatcher=None):
         assert dispatcher is not None
         calls.append(turn_index)

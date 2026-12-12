@@ -1,0 +1,27 @@
+name: Eden API regression recovery - offline batch B
+on:
+  push:
+    branches: ['f10/architecture-remediation-20261212']
+    paths: ['.github/workflows/eden-api-fixtures-b.yml']
+permissions:
+  contents: read
+env:
+  LLM_API_KEY: ''
+  LLM_BASE_URL: ''
+  JEV_API_KEY: ''
+  JEV_ENABLED: 'false'
+jobs:
+  api:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: apps/api/requirements.txt
+      - working-directory: apps/api
+        run: |
+          python -m pip install -r requirements.txt
+          python -m pytest -q tests/test_external_composer.py tests/test_npl2_n08_composition.py tests/test_npl2_n10_scheduler.py tests/test_f7_e11_multi_npc.py tests/test_oae2_membership.py tests/test_oae2_authority.py tests/test_oae2_campaign.py tests/test_oae2_governance.py tests/test_oae2_opportunity.py tests/test_event_dispatcher.py tests/test_runtime_scheduler.py tests/test_retrieval_quality.py tests/test_npl2_n13_dynamic_recipe.py tests/test_jev_port.py

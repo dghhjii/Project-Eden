@@ -9,11 +9,11 @@ from fastapi.testclient import TestClient
 from app import main as main_module
 from app.domain.runtime import SessionRuntimeMetadata
 from app.repositories.sessions import append_turn, create_session, get_session
-from app.schemas import CacheMetrics, GameTurnRequest, StateDelta, StoryTurn, WorldEventRecord
+from app.schemas import CacheMetrics, GameTurnRequest, StateDelta, StoryTurn, WorldEventRecord, WorldLocation
 from app.services import jev_client, jev_simulation, social_transition
 from app.services.decision_router import route_player_action
 from app.services.mock_jev_client import MockJevClient
-from app.services.state_transition import StateTransitionService
+from app.services.state_transition import StateTransitionService, CURRENT_WORLD_STATE_SCHEMA_VERSION
 from test_jev_simulation import make_state, make_world
 
 
@@ -141,6 +141,11 @@ def test_mock_script_is_deterministic_and_detached():
 
 def player_world(blocked=False):
     world = make_world()
+    world.world_bible.locations = [WorldLocation(id="harbor", name="港口", description="合成港口")]
+    world.opening_location_id = "harbor"
+    world.opening_speaker_id = "hero"
+    world.opening_present_ids = ["hero"]
+    world.world_bible.characters[0].role = "玩家"
     world.world_bible.mechanics = {
         "version": 1,
         "attributes": {"energy": {"label": "精力", "kind": "integer",
@@ -151,6 +156,15 @@ def player_world(blocked=False):
                             "costs": [{"attribute": "energy", "op": "add", "value": -5}]}},
     }
     return world
+
+
+def player_state(day=2):
+    state=make_state(day=day)
+    state.schema_version=CURRENT_WORLD_STATE_SCHEMA_VERSION
+    state.current_location_id="harbor"
+    state.explored_location_ids=["harbor"]
+    state.entity_attributes={"character:hero":{"energy":40}}
+    return state
 
 
 @pytest.mark.parametrize("case", ["list", "unhashable", "map", "nan", "inf", "type", "unknown", "bool"])
@@ -164,10 +178,12 @@ def test_malformed_choice_never_authorizes_local_or_social_fact(case):
             "unknown": choice("not-requested"), "bool": choice(selected, True),
         }[case]
     world = player_world()
-    state = make_state()
+    state = player_state()
     mock = MockJevClient([route_reply(malformed("local_0")),
                           social_reply(malformed("internal_reform"))])
     request = GameTurnRequest(world=world, world_state=state, player_action="我想休息")
+    control=run(route_player_action(request,jev_client=MockJevClient([route_reply()])))
+    assert control.mode=="local" and control.action_id=="rest" and control.binding is not None
     route = run(route_player_action(request, jev_client=mock))
     assert route.mode == "deepseek"
     state.turn_index = 5
@@ -193,7 +209,7 @@ FAILURES = {"missing", "bad_envelope", "timeout", "exception"}
                                   "bad_envelope", "timeout", "exception", "rejected", "stale"])
 def test_shared_client_consumers_and_authority(monkeypatch, case):
     world = player_world()
-    state = make_state(day=2)
+    state = player_state(day=2)
     state.turn_index = 5
     previous = make_state(day=2 if case == "not_due" else 1)
     request = GameTurnRequest(world=world, world_state=state, player_action="我想休息")
@@ -304,33 +320,40 @@ def test_api_shared_mock_keeps_facts_and_usage_separate(monkeypatch, case):
     assert response.status_code == 200, response.text
     data = response.json()
     state = data["world_state"]
-    local = case in {"valid", "blocked_local", "stale"}
-    assert len(story_calls) == (0 if local else 1)
-    assert len(mock.calls) == (0 if case in {"disabled", "budget"} else 1 if case == "blocked_local" else 2)
-    assert state["model_usage_total_calls"] == len(mock.calls)
-    assert all(entry["model"] == "mock-jev" for entry in state["model_usage"])
-    assert len({entry["id"] for entry in state["model_usage"]}) == len(mock.calls)
-    assert state["unpriced_model_calls"] == len(mock.calls)
-    assert state["entity_attributes"]["character:hero"]["energy"] == (35 if case in {"valid", "stale"} else 40)
-    assert state["faction_states"][0]["cohesion"] == (64 if case == "valid" else 62)
-    assert bool([e for e in state["events"] if e["event_type"] == "rule_action"]) == (case in {"valid", "stale"})
-    assert bool([e for e in state["events"] if e["event_type"] == "faction_action"]) == (case == "valid")
-    assert get_session(sid)["world_state"].model_dump(mode="json") == state
-    assert get_session(sid)["runtime_metadata"].total_calls == len(mock.calls)
-    count = len(mock.calls)
-    assert client.post(url, json=request).status_code == 409
-    assert len(mock.calls) == count
-    if case == "blocked_local":
-        assert "不能确认" in data["turn"]["narration"]
+    assert not story_calls
+    if case not in {"valid", "stale"}:
+        assert data["execution_status"]=="read_only"
+        assert state==prior.model_dump(mode="json")
+        assert get_session(sid)["world_state"]==prior
+        assert get_session(sid)["runtime_metadata"].total_calls==0
+        expected_calls=0 if case in {"disabled","budget"} else 1
+        assert len(mock.calls)==expected_calls
+        assert data["recipe_usage"]["pending_calls"]==expected_calls
+        replay=client.post(url,json=request)
+        assert replay.status_code==409
+        assert len(mock.calls)==expected_calls
+        assert get_session(sid)["world_state"]==prior
+    else:
+        assert data["execution_status"]=="accepted"
+        assert len(mock.calls)==2
+        assert state["model_usage_total_calls"]==2
+        assert all(entry["model"]=="mock-jev" for entry in state["model_usage"])
+        assert len({entry["id"] for entry in state["model_usage"]})==2
+        assert state["unpriced_model_calls"]==2
+        assert state["entity_attributes"]["character:hero"]["energy"]==35
+        assert state["faction_states"][0]["cohesion"]==(64 if case=="valid" else 62)
+        assert any(e["event_type"]=="rule_action" for e in state["events"])
+        assert any(e["event_type"]=="faction_action" for e in state["events"])==(case=="valid")
+        assert get_session(sid)["world_state"].model_dump(mode="json")==state
+        assert get_session(sid)["runtime_metadata"].total_calls==2
+        assert client.post(url,json=request).status_code==409 and len(mock.calls)==2
     if case == "stale":
         assert any("过期或重复" in warning for warning in data["state_warnings"])
-    if case in FAILURES:
-        assert any("背景决策暂不可用" in warning for warning in data["state_warnings"])
     monkeypatch.setattr(main_module, "run_jev_social_simulation",
                         partial(social_transition.run_jev_social_simulation, jev_client=ephemeral_mock))
     ephemeral = client.post("/api/game/turn", json={
         "world": world.model_dump(mode="json"), "world_state": prior.model_dump(mode="json"),
-        "history": ["历史"], "player_action": "我想休息",
+        "history": ["历史"], "player_action": "界面行动 1 等待 20",
     })
     assert ephemeral.status_code == 200, ephemeral.text
     e = ephemeral.json()["world_state"]
@@ -359,7 +382,7 @@ def test_exact_batch_limits_and_partial_missing_answers():
 
 def test_legacy_probability_fallback_and_no_candidate_no_call():
     world = player_world()
-    state = make_state(day=2)
+    state = player_state(day=2)
     state.turn_index = 5
     request = GameTurnRequest(world=world, world_state=state, player_action="我想休息")
     mock = MockJevClient([

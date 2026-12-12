@@ -380,7 +380,7 @@ def test_f4_dynamic_recipe_is_shared_by_saved_and_ephemeral_turn_paths(monkeypat
         return candidate, []
 
     async def saved_route(_request, *, runtime_metadata):
-        return ActionRoute(mode="deepseek", reason="no_unambiguous_local_rule")
+        return ActionRoute(mode="deepseek", reason="no_unambiguous_local_rule", disposition="display")
 
     async def run_once(saved):
         scope = ("saved", "n13-api-parity") if saved else ("ephemeral", "ephemeral")

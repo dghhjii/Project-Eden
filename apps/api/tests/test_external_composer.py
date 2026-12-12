@@ -152,7 +152,7 @@ def test_composer_opt_out_and_sqlite_atomic_rollback_restore(offline, monkeypatc
     world, initial, _ = prepare()
     configure_api(monkeypatch, {"time_advance_minutes": 0})
     sid = seed(world, initial)
-    quiet = {"player_action": "观察", "director_preference": "no_intervention"}
+    quiet = {"player_action": "我想与在场同伴谈谈近况", "director_preference": "no_intervention"}
     ep = ok(offline.post("/api/game/turn", json={**quiet, "world": world.model_dump(mode="json"),
                    "world_state": initial.model_dump(mode="json")}))
     saved = ok(offline.post(f"/api/sessions/{sid}/turns", json={**quiet, "request_id": "quiet"}))
@@ -164,7 +164,7 @@ def test_composer_opt_out_and_sqlite_atomic_rollback_restore(offline, monkeypatc
                    "BEGIN SELECT RAISE(ABORT, 'fixture rollback'); END")
     client = TestClient(main_module.app, raise_server_exceptions=False)
     url = f"/api/sessions/{sid}/turns"
-    payload = {"player_action": "观察", "request_id": "compose-rollback"}
+    payload = {"player_action": "我想与在场同伴谈谈近况", "request_id": "compose-rollback"}
     assert client.post(url, json=payload).status_code == 500
     after = get_session(sid)
     for field in ("world_state", "runtime_metadata", "history", "turn_count"):
@@ -384,7 +384,7 @@ def test_cross_genre_mixed_pool_actual_choice_and_shared_limits(
         port = MockJevClient([reply, reply])
         monkeypatch.setattr(main_module, "coordinate_turn", partial(original, director_port=port))
     sid = seed(world, initial)
-    first = both(offline, world, initial.model_dump(mode="json"), sid, "观察", "mixed-first")
+    first = both(offline, world, initial.model_dump(mode="json"), sid, "我想与在场同伴谈谈近况", "mixed-first")
     state = first["world_state"]
     rev = initial.turn_index + 1
     assert (state["turn_index"], state["day_index"], state["minute_of_day"]) == (
@@ -438,12 +438,12 @@ def test_cross_genre_mixed_pool_actual_choice_and_shared_limits(
     assert mixed_slots(claimed) == [selected]
     assert claimed["minute_of_day"] == state["minute_of_day"]
     response(fake, monkeypatch, {"time_advance_minutes": 59})
-    early = both(offline, world, claimed, sid, "观察", "mixed-59")["world_state"]
+    early = both(offline, world, claimed, sid, "我想与在场同伴谈谈近况", "mixed-59")["world_state"]
     assert mixed_slots(early) == [selected]
     assert accepted_grants(early) == accepted_grants(state)
     assert early["minute_of_day"] == state["minute_of_day"] + 59
     response(fake, monkeypatch, {"time_advance_minutes": 1})
-    due = both(offline, world, early, sid, "观察", "mixed-60")["world_state"]
+    due = both(offline, world, early, sid, "我想与在场同伴谈谈近况", "mixed-60")["world_state"]
     other = free_key if composed else "alias"
     assert mixed_slots(due) == [selected, other]
     assert [e["id"] for e in mixed_openings(due)] == [
@@ -680,7 +680,7 @@ def test_creative_pair_actual_primary_progress_withholds_only_suggested_leg(offl
     fake, social_calls, prompts = _creative_primary(monkeypatch, initial, delta)
     port = _none_director(monkeypatch, 2)
     sid = seed(world, initial)
-    result = both(offline, world, initial.model_dump(mode="json"), sid, "观察", "creative-progress")
+    result = both(offline, world, initial.model_dump(mode="json"), sid, "我想与在场同伴谈谈近况", "creative-progress")
     state = result["world_state"]
     assert len(port.calls) == len(fake.calls) == len(social_calls) == 2
     assert next(t for t in state["tasks"] if t["id"] == "shared")["progress"] == 40
@@ -708,7 +708,7 @@ def test_creative_pair_real_reserve_ledger_and_next_turn_no_carryover(offline, m
     fake, social_calls, prompts = _creative_primary(monkeypatch, initial, {"time_advance_minutes": 0}, replay=replay)
     port = _none_director(monkeypatch, 4 if admitted else 2)
     sid = seed(world, initial)
-    result = both(offline, world, initial.model_dump(mode="json"), sid, "观察", "creative-budget-1")
+    result = both(offline, world, initial.model_dump(mode="json"), sid, "我想与在场同伴谈谈近况", "creative-budget-1")
     first = result["world_state"]
     runtime = get_session(sid)["runtime_metadata"]
     # Primary preflight costs .256; actual 10 output tokens cost .010.
@@ -739,7 +739,7 @@ def test_creative_pair_real_reserve_ledger_and_next_turn_no_carryover(offline, m
     # Explicit test-only budget change permits the next invocation. The old
     # hint was either omitted or explicitly replayed with its original turn.
     monkeypatch.setenv("EDEN_SESSION_BUDGET_USD", "0.50")
-    second = both(offline, world, first, sid, "观察", "creative-budget-2")
+    second = both(offline, world, first, sid, "我想与在场同伴谈谈近况", "creative-budget-2")
     loaded = get_session(sid)["runtime_metadata"]
     new_calls = port.calls[2:] if admitted else port.calls
     assert len(new_calls) == 2 and all("creative_pair_suggestion" not in json.loads(c.state) for c in new_calls)
@@ -756,7 +756,7 @@ def test_creative_pair_real_reserve_ledger_and_next_turn_no_carryover(offline, m
     assert not records(second["world_state"]) and not accepted_grants(second["world_state"])
     before = get_session(sid)
     assert offline.post(f"/api/sessions/{sid}/turns", json={
-        "player_action": "观察", "request_id": "creative-budget-2"}).status_code == 409
+        "player_action": "我想与在场同伴谈谈近况", "request_id": "creative-budget-2"}).status_code == 409
     assert get_session(sid)["runtime_metadata"] == before["runtime_metadata"]
     assert len(fake.calls) == 4
 
@@ -815,7 +815,7 @@ def test_creative_pair_actual_social_attempt_owns_shared_slot_and_final_eligibil
 
     monkeypatch.setattr(main_module, "run_jev_social_simulation", inspect_social)
     sid = seed(world, initial)
-    result = both(offline, world, initial.model_dump(mode="json"), sid, "观察", "creative-social")
+    result = both(offline, world, initial.model_dump(mode="json"), sid, "我想与在场同伴谈谈近况", "creative-social")
     state = result["world_state"]
     assert len(fake.calls) == len(social_calls) == len(social.calls) == len(observed) == 2
     assert not port.calls  # even a failed transport consumes the shared attempt
@@ -975,7 +975,7 @@ def test_creative_pair_visible_evidence_actual_api_and_next_prompt(
     fake, calls, prompts = _visible_primary(monkeypatch, initial, stale=case == "stale")
     port = _visible_port(monkeypatch, selection)
     sid = seed(world, initial)
-    first = both(offline, world, initial.model_dump(mode="json"), sid, "观察", "e10-visible")
+    first = both(offline, world, initial.model_dump(mode="json"), sid, "我想与在场同伴谈谈近况", "e10-visible")
     expected_ids = _assert_visible_pair(initial, first, selected)
     assert len(port.calls) == (0 if case == "capacity" else 2)
     assert fake.calls == [initial.turn_index] * 2
@@ -987,7 +987,7 @@ def test_creative_pair_visible_evidence_actual_api_and_next_prompt(
     assert loaded["turn_count"] == initial.turn_index + 1
     # Actual next saved invocation consumes retained evidence. Opt-out avoids
     # creating a new intervention that would obscure this read-side check.
-    ok(offline.post(url + "/turns", json={"player_action": "观察", "request_id": "e10-read",
+    ok(offline.post(url + "/turns", json={"player_action": "我想与在场同伴谈谈近况", "request_id": "e10-read",
                                        "director_preference": "no_intervention"}))
     assert len(prompts) == 3
     context = prompts[-1]
@@ -1017,7 +1017,7 @@ def test_creative_pair_visible_saved_rollback_retry_and_restore(offline, monkeyp
         db.execute("CREATE TRIGGER fail_e10_visible BEFORE INSERT ON session_turns "
                    "BEGIN SELECT RAISE(ABORT, 'synthetic E10 rollback'); END")
     client = TestClient(main_module.app, raise_server_exceptions=False)
-    payload = {"player_action": "观察", "request_id": "e10-rollback"}
+    payload = {"player_action": "我想与在场同伴谈谈近况", "request_id": "e10-rollback"}
     failed = client.post(url + "/turns", json=payload)
     assert failed.status_code == 500
     assert "director-resource-grant-supply" not in failed.text
@@ -1083,7 +1083,7 @@ def test_creative_pair_visible_cooldown_real_59_60_boundary(offline, monkeypatch
                         partial(main_module.coordinate_turn, director_port=port))
     sid = seed(world, initial)
     first = _visible_clock_turn(offline, world, initial.model_dump(mode="json"),
-                                sid, "观察", "e10-cooldown-open")
+                                sid, "我想与在场同伴谈谈近况", "e10-cooldown-open")
     opened = first["world_state"]
     old_event, = mixed_openings(opened)
     assert old_event["id"] == op.event_id("free", rev + 1)
@@ -1096,7 +1096,7 @@ def test_creative_pair_visible_cooldown_real_59_60_boundary(offline, monkeypatch
     assert all(json.loads(c.state)["creative_pair_suggestion"] == "pair:supply:slot"
                for c in port.calls)
 
-    early = _visible_clock_turn(offline, world, opened, sid, "观察", "e10-cooldown-59")
+    early = _visible_clock_turn(offline, world, opened, sid, "我想与在场同伴谈谈近况", "e10-cooldown-59")
     state = early["world_state"]
     current = WorldState.model_validate(state)
     _, spec, _ = op.config_for(world, "free")
@@ -1113,7 +1113,7 @@ def test_creative_pair_visible_cooldown_real_59_60_boundary(offline, monkeypatch
     assert old_event["summary"] not in early["turn"]["narration"]
     _assert_no_new_pair_notice(early)
 
-    due = _visible_clock_turn(offline, world, state, sid, "观察", "e10-cooldown-60")
+    due = _visible_clock_turn(offline, world, state, sid, "我想与在场同伴谈谈近况", "e10-cooldown-60")
     after = due["world_state"]
     assert op.clock(WorldState.model_validate(after)) - record.opened_minute == 60
     assert mixed_slots(after) == ["free", SLOT]
@@ -1149,10 +1149,10 @@ def test_creative_pair_visible_expiry_real_deadline_and_rejected_claim(offline, 
     port = _visible_port(monkeypatch, "pair:supply:slot")
     sid = seed(world, initial)
     first = _visible_clock_turn(offline, world, initial.model_dump(mode="json"),
-                                sid, "观察", "e10-expiry-open")
+                                sid, "我想与在场同伴谈谈近况", "e10-expiry-open")
     accepted_ids = _assert_visible_pair(initial, first, SLOT)
     opened = first["world_state"]
-    before_deadline = _visible_clock_turn(offline, world, opened, sid, "观察", "e10-expiry-19")
+    before_deadline = _visible_clock_turn(offline, world, opened, sid, "我想与在场同伴谈谈近况", "e10-expiry-19")
     active = before_deadline["world_state"]
     _, spec, _ = op.config_for(world, SLOT)
     current = WorldState.model_validate(active)
@@ -1163,7 +1163,7 @@ def test_creative_pair_visible_expiry_real_deadline_and_rejected_claim(offline, 
         "director-opportunity-slot"}
     _assert_no_new_pair_notice(before_deadline)
 
-    expired = _visible_clock_turn(offline, world, active, sid, "观察", "e10-expiry-20")
+    expired = _visible_clock_turn(offline, world, active, sid, "我想与在场同伴谈谈近况", "e10-expiry-20")
     state = expired["world_state"]
     current = WorldState.model_validate(state)
     assert op.clock(current) == record.deadline_minute
@@ -1179,7 +1179,7 @@ def test_creative_pair_visible_expiry_real_deadline_and_rejected_claim(offline, 
     assert records(state) == records(opened) and accepted_grants(state) == accepted_grants(opened)
     assert balance(state) == 2  # the earlier grant really happened
 
-    read = _visible_clock_turn(offline, world, state, sid, "观察", "e10-expiry-read")
+    read = _visible_clock_turn(offline, world, state, sid, "我想与在场同伴谈谈近况", "e10-expiry-read")
     for context in prompts[-2:]:
         assert context["turn_index"] == rev + 3
         assert accepted_ids <= {e["id"] for e in context["recent_events"]}

@@ -88,7 +88,7 @@ def test_http_weighted_vote_transfers_actual_permissions(offline,monkeypatch,gen
     call("组织治理 表决 "+key+" 赞成")
     call("组织治理 表决 "+key+" 赞成",409)
     for _ in range(8):
-        call("观察")
+        call(f"界面行动 {state.turn_index} 等待 15")
         if records(state)[-1].kind=="resolution":
             break
     motions,ballots,closed=history(state)

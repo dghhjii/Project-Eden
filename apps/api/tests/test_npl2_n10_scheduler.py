@@ -117,7 +117,7 @@ def test_n10_delay_waits_for_accepted_game_time_then_resumes_once_saved_and_ephe
     _configure_turn_clock(monkeypatch, initial.turn_index + 1)
 
     first = _both_turn(
-        offline, world, initial.model_dump(mode="json"), sid, "观察", "n10-delay-start",
+        offline, world, initial.model_dump(mode="json"), sid, "我想与在场同伴谈谈近况", "n10-delay-start",
     )
     first_state = WorldState.model_validate(first["world_state"])
     process, = first_state.npl_program_instances
@@ -267,7 +267,7 @@ def test_n10_due_stage_failure_rolls_back_saved_and_ephemeral_then_retries_once(
     _configure_turn_clock(monkeypatch, initial.turn_index + 1)
 
     first = _both_turn(
-        offline, world, initial.model_dump(mode="json"), sid, "观察", "n10-rollback-start",
+        offline, world, initial.model_dump(mode="json"), sid, "我想与在场同伴谈谈近况", "n10-rollback-start",
     )
     first_state = WorldState.model_validate(first["world_state"])
     second = _both_turn(
@@ -361,7 +361,7 @@ def test_n10_repeat_waits_inside_delay_then_rechecks_stop_after_real_fire(
     _configure_turn_clock(monkeypatch, initial.turn_index + 1)
 
     first = _both_turn(
-        offline, world, initial.model_dump(mode="json"), sid, "观察", "n10-repeat-start",
+        offline, world, initial.model_dump(mode="json"), sid, "我想与在场同伴谈谈近况", "n10-repeat-start",
     )
     first_state = WorldState.model_validate(first["world_state"])
     process, = first_state.npl_program_instances
@@ -447,7 +447,7 @@ def test_n10_sequence_suffix_rechecks_condition_after_due_child(offline, monkeyp
     _configure_turn_clock(monkeypatch, initial.turn_index + 1)
 
     first = _both_turn(
-        offline, world, initial.model_dump(mode="json"), sid, "观察",
+        offline, world, initial.model_dump(mode="json"), sid, "我想与在场同伴谈谈近况",
         "n10-sequence-suffix-start",
     )
     first_state = WorldState.model_validate(first["world_state"])
@@ -513,7 +513,7 @@ def test_n10_nested_program_cursor_resumes_through_parent_thread_and_saved_api(
     _configure_turn_clock(monkeypatch, initial.turn_index + 1)
 
     first = _both_turn(
-        offline, world, initial.model_dump(mode="json"), sid, "观察",
+        offline, world, initial.model_dump(mode="json"), sid, "我想与在场同伴谈谈近况",
         "n10-nested-start",
     )
     first_state = WorldState.model_validate(first["world_state"])
@@ -582,7 +582,7 @@ def test_n10_branch_reselects_against_due_turn_snapshot(offline, monkeypatch):
     _configure_turn_clock(monkeypatch, initial.turn_index + 1)
 
     first = _both_turn(
-        offline, world, initial.model_dump(mode="json"), sid, "观察",
+        offline, world, initial.model_dump(mode="json"), sid, "我想与在场同伴谈谈近况",
         "n10-branch-start",
     )
     first_state = WorldState.model_validate(first["world_state"])
@@ -646,7 +646,7 @@ def test_n10_parallel_delay_replays_required_legs_from_one_snapshot(offline, mon
     _configure_turn_clock(monkeypatch, initial.turn_index + 1)
 
     first = _both_turn(
-        offline, world, initial.model_dump(mode="json"), sid, "观察",
+        offline, world, initial.model_dump(mode="json"), sid, "我想与在场同伴谈谈近况",
         "n10-parallel-start",
     )
     first_state = WorldState.model_validate(first["world_state"])
@@ -686,7 +686,7 @@ def test_n10_terminal_f7_thread_cancels_due_cursor_before_fire(offline, monkeypa
     sid, world, initial = _review_and_seed(offline, monkeypatch, world, initial)
     _configure_turn_clock(monkeypatch, initial.turn_index + 1)
     first = _both_turn(
-        offline, world, initial.model_dump(mode="json"), sid, "观察",
+        offline, world, initial.model_dump(mode="json"), sid, "我想与在场同伴谈谈近况",
         "n10-terminal-start",
     )
     waiting = WorldState.model_validate(first["world_state"])
@@ -910,7 +910,7 @@ def test_n10_maximum_one_day_n05_schedule_fires_only_at_exact_game_minute(offlin
         monkeypatch, initial.turn_index + 1, first_advance=720, second_advance=719, third_advance=1,
     )
     first = _both_turn(
-        offline, world, initial.model_dump(mode="json"), sid, "观察",
+        offline, world, initial.model_dump(mode="json"), sid, "我想与在场同伴谈谈近况",
         "n10-seven-day-start",
     )
     first_state = WorldState.model_validate(first["world_state"])
@@ -921,7 +921,7 @@ def test_n10_maximum_one_day_n05_schedule_fires_only_at_exact_game_minute(offlin
     assert process.remaining_effect_budget == compiled.max_effects
 
     second = _both_turn(
-        offline, world, first_state.model_dump(mode="json"), sid, "等待七日",
+        offline, world, first_state.model_dump(mode="json"), sid, f"界面行动 {first_state.turn_index} 等待 720",
         "n10-seven-day-before-due",
     )
     second_state = WorldState.model_validate(second["world_state"])
@@ -930,7 +930,7 @@ def test_n10_maximum_one_day_n05_schedule_fires_only_at_exact_game_minute(offlin
     assert n05.rule_available(world, second_state, "work", "port")
 
     before_due = _both_turn(
-        offline, world, second_state.model_dump(mode="json"), sid, "等待",
+        offline, world, second_state.model_dump(mode="json"), sid, f"界面行动 {second_state.turn_index} 等待 719",
         "n10-one-day-last-minute",
     )
     before_due_state = WorldState.model_validate(before_due["world_state"])
@@ -938,7 +938,7 @@ def test_n10_maximum_one_day_n05_schedule_fires_only_at_exact_game_minute(offlin
     assert before_due_state.npl_program_instances[0].wait_boundary == process.wait_boundary
     assert n05.rule_available(world, before_due_state, "work", "port")
     third = _both_turn(
-        offline, world, before_due_state.model_dump(mode="json"), sid, "等待到期",
+        offline, world, before_due_state.model_dump(mode="json"), sid, f"界面行动 {before_due_state.turn_index} 等待 1",
         "n10-seven-day-due",
     )
     final = WorldState.model_validate(third["world_state"])
@@ -959,7 +959,7 @@ def test_n10_terminal_history_survives_thirty_and_365_game_day_advances(offline,
         monkeypatch, initial.turn_index + 1, first_advance=720, second_advance=719, third_advance=1,
     )
     first = _both_turn(
-        offline, world, initial.model_dump(mode="json"), sid, "观察",
+        offline, world, initial.model_dump(mode="json"), sid, "我想与在场同伴谈谈近况",
         "n10-longrun-start",
     )
     first_state = WorldState.model_validate(first["world_state"])
@@ -1056,7 +1056,7 @@ def test_n10_sequence_can_persist_multiple_temporal_boundaries(offline, monkeypa
     _configure_turn_clock(monkeypatch, initial.turn_index + 1, first_advance=5, second_advance=5)
 
     first = _both_turn(
-        offline, world, initial.model_dump(mode="json"), sid, "观察",
+        offline, world, initial.model_dump(mode="json"), sid, "我想与在场同伴谈谈近况",
         "n10-two-delay-start",
     )
     first_state = WorldState.model_validate(first["world_state"])
@@ -1144,7 +1144,7 @@ def test_n10_rechecks_outer_branch_before_replaying_parallel_wait(offline, monke
     _configure_turn_clock(monkeypatch, initial.turn_index + 1)
 
     first = _both_turn(
-        offline, world, initial.model_dump(mode="json"), sid, "观察",
+        offline, world, initial.model_dump(mode="json"), sid, "我想与在场同伴谈谈近况",
         "n10-branch-parallel-start",
     )
     first_state = WorldState.model_validate(first["world_state"])
@@ -1191,7 +1191,7 @@ def test_n10_parallel_delay_resumes_nested_sequence_child_atomically(offline, mo
     _configure_turn_clock(monkeypatch, initial.turn_index + 1)
 
     first = _both_turn(
-        offline, world, initial.model_dump(mode="json"), sid, "观察",
+        offline, world, initial.model_dump(mode="json"), sid, "我想与在场同伴谈谈近况",
         "n10-parallel-sequence-start",
     )
     first_state = WorldState.model_validate(first["world_state"])

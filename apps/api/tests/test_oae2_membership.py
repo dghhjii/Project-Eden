@@ -79,7 +79,7 @@ def test_http_invitation_response_multiple_memberships_and_rejoin(offline,monkey
     offer=records(state)[-1]
     assert offer.operation=="invite" and row(state,fid).member_character_ids==["hero"]
     call("组织关系 接受 "+identity(offer),409)  # sender cannot answer for NPC
-    call("观察")
+    call(f"界面行动 {state.turn_index} 等待 15")
     answer=records(state)[-1]
     assert answer.operation=="accept" and answer.actor=="worker" and answer.offer==identity(offer)
     assert answer.turn>offer.turn
@@ -230,7 +230,7 @@ def test_autonomous_npc_to_npc_recruitment_without_player_command(offline,monkey
         endpoint="/api/game/turn"
     def ordinary():
         nonlocal state
-        body={"player_action":"观察","director_preference":"no_intervention"}
+        body={"player_action":f"界面行动 {state.turn_index} 等待 15","director_preference":"no_intervention"}
         if not saved:
             body.update(world=world.model_dump(mode="json"),world_state=state.model_dump(mode="json"))
         result=offline.post(endpoint,json=body)

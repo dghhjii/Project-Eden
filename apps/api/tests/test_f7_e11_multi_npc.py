@@ -338,7 +338,7 @@ class E11Primary:
 
 
 def _open(world, state, offline, fake, sid, cooperative):
-    result = both(offline, world, state.model_dump(mode="json"), sid, "观察", "e11-open")
+    result = both(offline, world, state.model_dump(mode="json"), sid, "我想与在场同伴谈谈近况", "e11-open")
     snapshot = result["world_state"]
     assert snapshot["turn_index"] == 5
     assert (snapshot["day_index"], snapshot["minute_of_day"]) == (2, 1430)
@@ -490,7 +490,7 @@ def test_e11_four_npc_goal_profile_driven_cooperation_and_competition(
         assert slot_component(final)["data"]["crossed_to_minute"] == 3005
         assert not claim_available(world, WorldState.model_validate(final), "slot")
 
-    inspected = both(offline, world, final, sid, "观察", "e11-inspect")
+    inspected = both(offline, world, final, sid, "我想与在场同伴谈谈近况", "e11-inspect")
     snapshot = inspected["world_state"]
     assert snapshot["turn_index"] == 9
     assert (snapshot["day_index"], snapshot["minute_of_day"]) == (3, 125)
@@ -512,7 +512,7 @@ def test_e11_four_npc_goal_profile_driven_cooperation_and_competition(
 
     calls_before = list(fake.calls)
     replay = offline.post(f"/api/sessions/{sid}/turns", json={
-        "player_action": "观察", "request_id": "e11-inspect",
+        "player_action": "我想与在场同伴谈谈近况", "request_id": "e11-inspect",
     })
     assert replay.status_code == 409
     assert fake.calls == calls_before

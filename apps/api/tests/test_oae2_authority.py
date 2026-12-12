@@ -84,7 +84,7 @@ def test_http_actual_control_delegation_then_revoke_without_title_change(offline
                 assert get_session(sid)["world_state"]==state
     assert permitted(world,state,"guild","hero","other")
     assert not permitted(world,state,"guild","worker","other")
-    call("观察")
+    call(f"界面行动 {state.turn_index} 等待 15")
     assert not work_records(state)
     call("组织权限 委托 guild worker other")
     grant=records(state)[-1]
@@ -105,7 +105,7 @@ def test_http_actual_control_delegation_then_revoke_without_title_change(offline
     assert not organization_view(world,state,"guild")["own_authority"]["other"]["effective_authority"]
     call("组织权限 委托 guild advisor other",409)
     for _ in range(3):
-        call("观察")
+        call(f"界面行动 {state.turn_index} 等待 15")
     assert work_records(state)[-1].stage=="success"
     assert stocks(state)=={"原料":48,"成果":25}
     assert merit(state,"guild","worker")==23

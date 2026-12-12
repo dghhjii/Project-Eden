@@ -162,7 +162,7 @@ def test_saved_turn_preserves_current_action_and_dynamic_prompt(monkeypatch):
     monkeypatch.setattr(story_director, "OpenAICompatibleClient", lambda: fake)
     async def route(request, **kwargs):
         calls.append(request)
-        return ActionRoute(mode="deepseek", reason="no_unambiguous_local_rule")
+        return ActionRoute(mode="deepseek", reason="no_unambiguous_local_rule", disposition="display")
     async def social(world, previous, state, turn_index, **kwargs):
         return state, []
     monkeypatch.setattr(main_module, "route_player_action", route)

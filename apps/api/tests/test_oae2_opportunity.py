@@ -79,7 +79,7 @@ def test_http_autonomous_work_earns_promotion_and_unlocks_bigger_opportunity(off
         endpoint="/api/game/turn"
     def call():
         nonlocal state
-        body={"player_action":"观察","director_preference":"no_intervention"}
+        body={"player_action":f"界面行动 {state.turn_index} 等待 15","director_preference":"no_intervention"}
         if not saved:
             body.update(world=world.model_dump(mode="json"),world_state=state.model_dump(mode="json"))
         response=offline.post(endpoint,json=body)

@@ -1,5 +1,11 @@
 # Project Eden — ACTIVE_WORK
 
+## 2026-12-12 — W4 API offline recovery batch B (bounded, no source runtime changes)
+
+- Tested the actual API clock instead of the read-only observation for governance, invitations, autonomous business, award progression and exact N05 wait boundaries. Old NPL/enterprise story fixtures still exercise their existing fake ports; no changes to game authorization.
+- Fake-port regressions now explicitly separate previously admitted transport seam from fail-closed routing. The JEV fixture uses a proper map/player/bound state: valid saved routes retain durable usage and accepted receipts; blocked/unavailable routes keep snapshots unchanged and pending route costs separate, reject the repeated request, and do not run story/NPC writes. Its independent ephemeral explicit wait still runs background logic.
+- Local evidence: bundle of nine modules with 211 passing and one obsolete seven-day fixture, which passes after explicit 720 + 719 + 1 minute action correction; four transport/scheduler modules 111 pass; JEV module 45 pass and its stricter repeat check 9/9. No full status change; paid gameplay remains unstarted.
+
 ## 2026-12-12 — W4 release blocked by consolidated API; verified fixture-repair batch A
 
 - Integrated [48993084531](https://github.com/dghhjii/Project-Eden/actions/runs/48993084531): all five 200-action jobs and Windows real startup/save/restart passed. API full job: **5234 passed, 633 failed, 8 skipped**. Those failures are not 633 separately identified product defects. Precise Web-only test updates (F8 read-only feedback and UWE explicit clock action) retain original assertions; exact [48993648836](https://github.com/dghhjii/Project-Eden/actions/runs/48993648836) passed including production build.
