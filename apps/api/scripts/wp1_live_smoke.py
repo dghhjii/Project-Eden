@@ -10,12 +10,94 @@ from fastapi.testclient import TestClient
 import f10_real_player as audit
 
 
+def run_native_cases(client,rows):
+    from app.repositories.sessions import create_session,get_session
+    from app.services.native_intent import quoted_rights_alias
+    from app.services.ui_actions import catalogue
+    from app.services.npl3_configuration import panel
+    from app.services.urs_rights import direct_fraction
+    from test_urs_rights import world_case,ref,pool
+    from test_oae_operations import OPENING
+    from test_npl3_mechanism import case as mechanism_case,OPENING as MECHANISM_OPENING,balance
+
+    def run(name,fn):
+        audit.phase="wp1-"+name
+        row={"case":name,"status":"running"}
+        rows.append(row)
+        start=len(audit.CALLS)
+        try:
+            fn(row)
+            row["status"]="pass"
+        except Exception as exc:
+            row["status"]="finding"
+            row["failure_type"]=type(exc).__name__
+        finally:
+            row["provider_calls"]=len(audit.CALLS)-start
+            audit.save()
+            audit.log("WP1 "+name+" "+row["status"]+" calls="+str(row["provider_calls"]))
+
+    def rights_case(row):
+        from app.services.director_system_context import known_settlement_stages
+        from app.services.event_semantics import retained_event_semantics
+        world=world_case()
+        next(c for c in world.world_bible.characters if c.id=="mira").simulation_tier="core"
+        hero,mira,guild=ref("character","hero"),ref("character","mira"),ref("faction","guild")
+        world.world_bible.entities=[pool("equity",guild,[(hero,40),(mira,60)],
+            ["ownership","vote"],transfer_rule="consent",cash_attribute="money",
+            terms={"sale":{"operation":"transfer","source":hero.model_dump(mode="json"),
+            "recipient":mira.model_dump(mode="json"),"units":5,"cash":3,"npc_values":{"mira":100}}})]
+        sid=create_session(world,OPENING)["session_id"]
+        before=get_session(sid)["world_state"]
+        path=f"/api/sessions/{sid}/turns"
+        detail=next(t for t in catalogue(world,before,institutions=True,focus="rights:equity")["terms"]
+                    if t["command"]=="权益 同意 equity sale character:hero")
+        phrase=quoted_rights_alias(detail)
+        assert phrase
+        wrong=client.post(path,json={"player_action":phrase.replace("金额3","金额300"),"request_id":"wrong"})
+        row["wrong_amount_http"]=wrong.status_code
+        assert get_session(sid)["world_state"]==before
+        response=client.post(path,json={"player_action":phrase,"request_id":"correct"})
+        row["http"]=response.status_code
+        assert response.status_code==200
+        after=get_session(sid)["world_state"]
+        assert after.turn_index==before.turn_index+1
+        assert direct_fraction(world,before,hero,guild,"ownership")==direct_fraction(world,after,hero,guild,"ownership")
+        assert before.entity_attributes==after.entity_attributes
+        stages=known_settlement_stages(world,after,retained_event_semantics(world,after))
+        assert any(s["stage"]=="signed_pending" for s in stages)
+        row["independent_consent_preserved"]=True
+        duplicate=client.post(path,json={"player_action":phrase,"request_id":"duplicate"})
+        row["duplicate_http"]=duplicate.status_code
+        assert get_session(sid)["world_state"]==after
+
+    def mechanism_test(row):
+        world,_=mechanism_case("manual")
+        sid=create_session(world,MECHANISM_OPENING)["session_id"]
+        before=get_session(sid)["world_state"]
+        item,=panel(world,before)["items"]
+        path=f"/api/sessions/{sid}/turns"
+        response=client.post(path,json={"player_action":"查看「"+item["name"]+"」机制","request_id":"view"})
+        row["view_http"]=response.status_code
+        assert response.status_code==200 and response.json()["execution_status"]=="read_only"
+        assert get_session(sid)["world_state"]==before
+        response=client.post(path,json={"player_action":"使用「"+item["name"]+"」机制","request_id":"use"})
+        row["http"]=response.status_code
+        assert response.status_code==200
+        after=get_session(sid)["world_state"]
+        assert after.turn_index==before.turn_index+1 and balance(after)==balance(before)+5
+        assert any(e.id.startswith("npl3-") and e.turn_index==after.turn_index for e in after.events)
+        row["exact_mechanism_settlement"]=True
+
+    run("rights-current-term-and-consent",rights_case)
+    run("named-mechanism-view-use",mechanism_test)
+
+
 def main():
     key=os.environ.get("LLM_API_KEY","").strip()
     if not key:
         raise RuntimeError("Missing configured test credential")
     # Existing audited adapter enforces exact URL/model pairs before network I/O.
-    os.environ["EDEN_F10_CALL_LIMIT"]="12"
+    os.environ["EDEN_F10_CALL_LIMIT"]="36"
     audit.RESULT["status"]="running"
     rows=audit.RESULT["cases"]
     try:
@@ -39,9 +121,20 @@ def main():
                     ("wrong-duration","休息十一分钟","no_write"),
                     ("explicit-confirmation","执行「休息」，时长十分钟","confirm"),
                     ("exact-duration","休息十分钟","rest_exact"),
+                    ("semantic-rest-2","我要稍微歇息一下","rest"),
+                    ("semantic-rest-3","我想先缓一缓，歇息片刻","rest"),
+                    ("conditional","如果我休息会怎样？","no_write"),
+                    ("future","我明天再休息","no_write"),
+                    ("ambiguous","我想休息或者检查库存","no_write"),
+                    ("wrong-target","执行「休息」，对象「不存在的人」","no_write"),
+                    ("unknown-rule","执行「不存在的规则」","no_write"),
+                    ("wrong-quantity","执行「休息」，产出「补给」2piece","no_write"),
+                    ("exact-quantity","执行「休息」，产出「补给」1piece","confirm"),
                 ]:
                     audit.phase="wp1-"+name
-                    sid,before=saved_fixture(semantic_world())
+                    world=semantic_world()
+                    world.world_bible.mechanics["attributes"]["supply"]["unit"]="piece"
+                    sid,before=saved_fixture(world)
                     endpoint=f"/api/sessions/{sid}/turns"
                     row={"case":name,"status":"running"}
                     rows.append(row)
@@ -96,6 +189,7 @@ def main():
                         row["provider_calls"]=len(audit.CALLS)-start
                         audit.save()
                         audit.log("WP1 "+name+" "+row["status"]+" calls="+str(row["provider_calls"]))
+                run_native_cases(client,rows)
         success={c["requested_model"] for c in audit.CALLS if c.get("status")==200 and c.get("model_match") and not c.get("error")}
         audit.RESULT["successful_models"]=sorted(success)
         audit.RESULT["status"]="completed" if (rows and all(r["status"]=="pass" for r in rows)

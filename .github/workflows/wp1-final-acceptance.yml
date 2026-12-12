@@ -1,0 +1,78 @@
+name: W1 final scoped acceptance
+on:
+  push:
+    branches: ['f10/architecture-remediation-20261212']
+    paths: ['.github/workflows/wp1-final-acceptance.yml']
+permissions:
+  contents: read
+concurrency:
+  group: eden-wp1-final-acceptance
+  cancel-in-progress: false
+env:
+  LLM_API_KEY: ''
+  JEV_API_KEY: ''
+  JEV_ENABLED: 'false'
+jobs:
+  offline:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: apps/api/requirements.txt
+      - run: python -m pip install -r apps/api/requirements.txt
+      - name: W1 scoped regression (no provider key)
+        working-directory: apps/api
+        run: |
+          python -m compileall -q app scripts/wp1_live_smoke.py
+          python -m pytest -q -ra --tb=short tests/test_wp1_binding.py tests/test_wp1_native_binding.py tests/test_jev_semantic_repair.py tests/test_turn_coordinator.py tests/test_structured_actions.py tests/test_urs_integration.py tests/test_ure2_u12_multi_production.py tests/test_npl3_mechanism.py tests/test_ui_actions.py tests/test_wcr_700_repair.py tests/test_urc03.py
+  web:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: apps/api/requirements.txt
+      - run: python -m pip install -r apps/api/requirements.txt
+      - run: npm install --no-audit --no-fund
+        working-directory: apps/web
+      - run: npm run typecheck && npm test
+        working-directory: apps/web
+      - run: npx playwright install chromium --with-deps
+        working-directory: apps/web
+      - run: npm run test:review-page && npm run test:product-flow
+        working-directory: apps/web
+  live:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: apps/api/requirements.txt
+      - run: python -m pip install -r apps/api/requirements.txt
+      - name: Bounded real-model W1 verification
+        working-directory: apps/api
+        env:
+          LLM_API_KEY: ${{ secrets.EDEN_TEST_API_KEY }}
+          EDEN_F10_REPORT: wp1-final-live-report.json
+          EDEN_F10_CALL_LIMIT: '36'
+        run: python scripts/wp1_live_smoke.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: wp1-final-live-sanitized
+          path: apps/api/wp1-final-live-report.json
+          retention-days: 7
+          if-no-files-found: warn
