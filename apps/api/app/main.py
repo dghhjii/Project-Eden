@@ -1163,7 +1163,12 @@ async def create_session_turn_endpoint(
                 return await _create_session_turn(session_id, request)
     except TurnRequestIdentityError as exc:
         raise _turn_identity_http_error(exc) from exc
-    except (ValueError, OSError, sqlite3.Error) as exc:
+    except sqlite3.Error as exc:
+        # A failed SQLite write is a server/storage failure, not a stale request.
+        # Preserve the independent fee receipt and the existing F3 rollback.
+        logger.warning("Saved turn storage failure (%s)", type(exc).__name__)
+        raise HTTPException(status_code=500, detail="存档数据库操作失败，请重新载入当前存档。") from None
+    except (ValueError, OSError) as exc:
         raise HTTPException(status_code=409, detail="存档或规划用量账本暂不可用，本回合未提交。") from exc
 
 
