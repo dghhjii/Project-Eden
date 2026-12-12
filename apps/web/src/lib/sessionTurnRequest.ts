@@ -63,9 +63,9 @@ export function parseActionOptions(payload: unknown): ActionOptionsResponse {
 
 // A successful HTTP response is not sufficient evidence that the submitted
 // structured action advanced this exact session and revision.
-export function assertStructuredTurnIdentity(payload: unknown, selection: StructuredActionSelection, sessionId?: string): void {
+export function assertStructuredTurnIdentity(payload: unknown, selection: StructuredActionSelection, sessionId?: string, unchanged = false): void {
   const value = payload as { session_id?: string; turn_index?: number; world_state?: { turn_index?: number } } | null;
-  const expected = selection.revision + 1;
+  const expected = selection.revision + (unchanged ? 0 : 1);
   if (!value || !Number.isSafeInteger(expected) || value.world_state?.turn_index !== expected ||
       (sessionId !== undefined && (value.session_id !== sessionId || value.turn_index !== expected))) {
     throw new Error("本机 API 返回的回合身份不一致，本回合未应用。");
@@ -152,7 +152,75 @@ export interface RecipeOffer {
   option: StructuredActionOption;
 }
 
+export type OutcomeStatus = "accepted" | "read_only" | "preview" | "not_executed" | "rejected";
+export type OutcomeDisposition = "execute" | "display" | "interact" | "preview" | "confirm" |
+  "need_input" | "reject" | "unresolved" | "unavailable";
+
+export interface ActionFeedback {
+  status: OutcomeStatus;
+  disposition: OutcomeDisposition | null;
+  reasonCode: string | null;
+  recognizedAction: string | null;
+  requiredArguments: string[];
+}
+
+// Outcome metadata is independent of U11 usage. Older/offline responses may
+// omit it, but an explicitly unknown classification must not fall through
+// to the accepted branch.
+export function parseActionFeedback(payload: Record<string, unknown>): ActionFeedback | undefined {
+  if (payload.execution_status == null) return undefined;
+  const statuses: readonly unknown[] = ["accepted","read_only","preview","not_executed","rejected"];
+  const dispositions: readonly unknown[] = ["execute","display","interact","preview","confirm","need_input",
+    "reject","unresolved","unavailable"];
+  if (!statuses.includes(payload.execution_status) ||
+      (payload.disposition != null && !dispositions.includes(payload.disposition)) ||
+      (payload.execution_status==="accepted" &&
+        ["preview","confirm","need_input","reject","unresolved","unavailable"].includes(String(payload.disposition)))) {
+    throw new Error("本机 API 返回了无法核验的行动结果。");
+  }
+  const short = (value: unknown, max: number) => typeof value === "string" && value.length <= max ? value : null;
+  return {
+    status: payload.execution_status as OutcomeStatus,
+    disposition: (payload.disposition ?? null) as OutcomeDisposition | null,
+    reasonCode: short(payload.reason_code, 128),
+    recognizedAction: short(payload.recognized_action, 200),
+    requiredArguments: Array.isArray(payload.required_arguments)
+      ? payload.required_arguments.slice(0,24).filter((v):v is string=>typeof v==="string"&&v.length<=120) : [],
+  };
+}
+
+export function isNonCommittedTurn(result: {recipePreview?:boolean; actionFeedback?:ActionFeedback}): boolean {
+  return result.recipePreview===true || (result.actionFeedback!==undefined && result.actionFeedback.status!=="accepted");
+}
+
+const technicalProjection=new Set(["model_usage","model_usage_total_calls","total_estimated_cost_usd","unpriced_model_calls",
+  "budget_enabled","budget_limit_usd","budget_tracking_started_turn","budget_spent_usd","budget_unpriced_calls"]);
+
+export function sameReadOnlyGameplay(before: Record<string, unknown>, after: Record<string, unknown>): boolean {
+  const canonical=(state:Record<string,unknown>)=>JSON.stringify(
+    Object.fromEntries(Object.entries(state).filter(([key])=>!technicalProjection.has(key))),
+    (_key,value)=>value&&typeof value==="object"&&!Array.isArray(value)
+      ? Object.fromEntries(Object.entries(value).sort(([a],[b])=>a<b?-1:a>b?1:0)) : value);
+  return canonical(before)===canonical(after);
+}
+
+export function actionFeedbackTitle(result: {recipeOffer?:unknown; confirmationOption?:unknown;
+                                              actionFeedback?:ActionFeedback}, institution?: string): string {
+  if (result.confirmationOption) return "行动待确认";
+  if (institution) return "制度行动建议";
+  if (result.recipeOffer) return "组合提议";
+  const outcome=result.actionFeedback;
+  if (outcome?.disposition==="need_input") return "还缺必要信息";
+  if (outcome?.disposition==="confirm") return "行动待确认";
+  if (outcome?.disposition==="unavailable") return "当前不可用";
+  if (outcome?.disposition==="unresolved") return "尚未匹配行动";
+  if (outcome?.status==="rejected"||outcome?.status==="not_executed"||outcome?.disposition==="reject") return "行动未执行";
+  if (outcome?.status==="read_only"||outcome?.disposition==="display") return "只读反馈";
+  return "行动预览";
+}
+
 export interface RecipeTurnMetadata {
+  actionFeedback?: ActionFeedback;
   recipeOffer: RecipeOffer | null;
   recipePreview: boolean;
   recipePendingCalls: number;
@@ -167,7 +235,7 @@ export function parseRecipeTurnMetadata(payload: unknown, revision: number): Rec
   const usage = value.recipe_usage;
   let confirmationOption: StructuredActionOption | null = null;
   if (value.confirmation_option != null) {
-    if (value.disposition !== "confirm" || value.execution_status !== "read_only" || usage == null ||
+    if (value.disposition !== "confirm" || value.execution_status !== "read_only" ||
         typeof value.confirmation_option !== "object" || raw != null) return fail();
     const supplied = value.confirmation_option as StructuredActionOption;
     // GameTurnResponse serializes optional fields as null; the F8 pool parser

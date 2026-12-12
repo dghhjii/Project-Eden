@@ -296,66 +296,144 @@ def fixture(client,case,result):
         result["fixture_reviewed"]=True
         return saved["session_id"]
     return create_session(world,OPENING)["session_id"]
+def archive_story(case, kind, saved, turn, *, player_input=None, request_id=None, old=None):
+    path=os.environ.get("EDEN_F10_STORY_PATH")
+    if not path:
+        return
+    from scripts.f10_turn_evidence import append_story_record, story_record
+    world=saved.get("world") or {}
+    player_ids=[c.get("id") for c in (world.get("world_bible") or {}).get("characters",[])
+                if c.get("name")==world.get("protagonist_name")]
+    receipts=[]
+    if kind=="committed" and old is not None and len(player_ids)==1 and player_ids[0]:
+        prior={event["id"] for event in old.get("events",[])}
+        receipts=[event["id"] for event in saved["world_state"].get("events",[])
+                  if event["id"] not in prior and player_ids[0] in event.get("known_by_character_ids",[])]
+    record=story_record(case,kind,saved["turn_count"],turn,player_input=player_input,receipt_ids=receipts)
+    record["request_id"]=request_id
+    record["sha"]=os.getenv("GITHUB_SHA") or None
+    append_story_record(path,record)
+
+
+def read_ordinary_options(client, path, expected_revision):
+    # F8 publishes finite 16-entry pages; an empty first page may still have
+    # eligible choices later. Reject repeated cursors rather than loop.
+    page=0
+    seen=set()
+    options=[]
+    while page is not None:
+        if type(page) is not int or page<0 or page in seen or len(seen)>=8:
+            raise RuntimeError("invalid bounded catalogue")
+        seen.add(page)
+        page_result=get(client,path+"/action-options?page="+str(page))
+        if page_result["revision"]!=expected_revision:
+            raise RuntimeError("catalogue snapshot changed")
+        options.extend(page_result["options"])
+        page=page_result.get("next_page")
+    return options
+
+
 def play(client,sid,result,target):
     global phase
+    from scripts.f10_turn_evidence import classify_saved, has_move_receipt, has_player_rule_receipt, matching_confirmation, natural_input
     path="/api/sessions/"+sid
-    before=get(client,path)["world_state"]
+    before_saved=get(client,path)
+    before=before_saved["world_state"]
     initial=before
+    archive_story(result["case"],"opening",before_saved,before_saved["current_turn"])
     broad=os.environ.get("EDEN_F10_BROAD_AUDIT")=="1"
     for n in range(1,target+1):
         phase="turn-"+str(n)
         old=before;start=time.monotonic();first=len(CALLS)
         info=get(client,path+"/ui-information?evolution=true&settlements=true&institutions=true")
-        opts=get(client,path+"/action-options?page=0")
+        ordinary=read_ordinary_options(client,path,old["turn_index"])
         ui=get(client,path+"/ui-actions?institutions=true&opportunities=true")
-        assert info["revision"]==opts["revision"]==ui["revision"]==old["turn_index"]
+        assert info["revision"]==ui["revision"]==old["turn_index"]
         assert get(client,path)["world_state"]==old
-        ordinary=opts["options"]
         if broad and ordinary:
             offset=((n-1)//6)%len(ordinary)
             ordinary=ordinary[offset:]+ordinary[:offset]
         body={"request_id":"f10-"+str(n)}
         kind="story"
+        expected_rule=None
+        requires_rule=n%6==1 or n%12==2
+        if requires_rule and not ordinary:
+            result["turns"].append({"n":n,"kind":"rule" if n%6==1 else "semantic",
+                                    "outcome":"uncovered","reason":"no_active_ordinary_candidate"})
+            save()
+            continue
         if n%6==1 and ordinary:
             body["structured_action"]=ordinary[0]["selection"];kind="rule"
+            expected_rule=ordinary[0]["selection"]["action_id"]
         elif n%6==2:
             if ordinary and n%12==2:
-                label=ordinary[0]["label"]
-                body["player_action"]="我想"+label;kind="semantic"
+                body["player_action"]=natural_input(ordinary[0]);kind="semantic"
+                expected_rule=ordinary[0]["selection"]["action_id"]
             else:
-                body["player_action"]="我向在场人物了解目前的职责与工作进展，询问实际资源和当前困难，不直接改变状态。"
+                body["player_action"]="观察当前情况";kind="query"
         elif n%6==3:
             body["player_action"]="界面行动 %d 等待 15"%old["turn_index"];kind="wait"
         elif n%6==4:
             moves=[x for x in ui["locations"] if x.get("move")]
             if moves:body["player_action"]=moves[((n-1)//6)%len(moves) if broad else 0]["move"];kind="move"
-            else:body["player_action"]="我观察当前地点，了解附近的人和他们实际正在做的事。"
-        elif n%6==5 and ui["actions"]:
+            else:
+                result["turns"].append({"n":n,"kind":"move","outcome":"uncovered","reason":"no_visible_movement"})
+                save()
+                continue
+        elif n%6==5:
             actions=[x for x in ui["actions"] if x.get("command") and not x["command"].startswith(("自定义","机制","轮回"))]
-            if actions:body["player_action"]=actions[((n-1)//6)%len(actions) if broad else 0]["command"];kind="institution"
-            else:body["player_action"]="我请负责人说明当前制度、可执行的职责和现有目标。"
+            if actions:
+                body["player_action"]=actions[((n-1)//6)%len(actions) if broad else 0]["command"]
+                kind="query" if body["player_action"] in {"权益 查看"} or " 查看" in body["player_action"] else "institution"
+            else:
+                result["turns"].append({"n":n,"kind":"institution","outcome":"uncovered","reason":"no_available_institution_command"})
+                save()
+                continue
         else:body["player_action"]="我根据已经发生的事情和掌握的事实，与身边的人商量下一步可行的计划。"
         if "player_action" not in body and "structured_action" not in body:body["player_action"]="观察当前情况"
         response=client.post(path+"/turns",json=body)
         command=body.get("player_action","")
+        story_input=command or (ordinary[0]["label"] if kind=="rule" else None)
         row={"n":n,"kind":kind,"http":response.status_code,"seconds":round(time.monotonic()-start,2),"provider_calls":len(CALLS)-first,"before_revision":old["turn_index"]}
         if broad:
             row["offered_rules"]=len(ordinary)
             row["offered_institutions"]=len(ui["actions"])
             if kind=="institution":row["command_family"]=" ".join(command.split()[:3])[:64]
         result["turns"].append(row)
-        if response.status_code!=200:
-            row["unchanged"]=get(client,path)["world_state"]==old
-            if kind=="institution":
-                row["command_family"]=" ".join(command.split()[:3])[:64]
-            try:
-                detail=response.json().get("detail")
-                if isinstance(detail,dict):row["reject_code"]=str(detail.get("code",""))[:48]
-            except (ValueError,TypeError):pass
-            log("rejected family=%s code=%s"%(row.get("command_family",""),row.get("reject_code","")))
-            save();log("turn=%d kind=%s rejected http=%s unchanged=%s"%(n,kind,response.status_code,row["unchanged"]))
+        saved=get(client,path)
+        payload=response.json() if response.status_code==200 else None
+        evidence=classify_saved(before_saved,saved,response.status_code,payload)
+        if kind=="semantic" and evidence.kind=="read_only" and payload.get("disposition")=="confirm":
+            selection=matching_confirmation(payload,ordinary[0],old["turn_index"])
+            if selection is not None:
+                row["confirmed_preview"]=True
+                archive_story(result["case"],"read_only",saved,payload["turn"],player_input=story_input,
+                              request_id=body["request_id"])
+                body={"request_id":"f10-"+str(n)+"-confirmed","structured_action":selection}
+                response=client.post(path+"/turns",json=body)
+                saved=get(client,path)
+                payload=response.json() if response.status_code==200 else None
+                evidence=classify_saved(before_saved,saved,response.status_code,payload)
+                row.update(http=response.status_code,provider_calls=len(CALLS)-first)
+            else:
+                row["confirmation_mismatch"]=True
+        row.update(outcome=evidence.kind,evidence=evidence.reason)
+        if evidence.kind!="committed":
+            if evidence.kind in ("read_only","preview","not_executed","rejected"):
+                archive_story(result["case"],evidence.kind,saved,(payload or {}).get("turn"),
+                              player_input=story_input,request_id=body["request_id"])
+            if isinstance(payload,dict):
+                row["reason_code"]=str(payload.get("reason_code") or "")[:64]
+                row["disposition"]=payload.get("disposition")
+            row["unchanged"]=saved["world_state"]==old
+            save();log("slot=%d kind=%s outcome=%s unchanged=%s"%(n,kind,evidence.kind,row["unchanged"]))
+            if evidence.kind in ("invalid","unknown"):
+                break
             continue
-        payload=response.json();before=payload["world_state"];saved=get(client,path)
+        before_saved=saved
+        before=saved["world_state"]
+        archive_story(result["case"],"committed",saved,saved["current_turn"],old=old,
+                      player_input=story_input,request_id=body["request_id"])
         row.update(revision=before["turn_index"],model=str(payload.get("model",""))[:100],state_equal=saved["world_state"]==before,turn_equal=saved["current_turn"]==payload["turn"],warnings=len(payload.get("state_warnings",[])),warning_codes=warning_codes(payload.get("state_warnings",[])),
           clock_delta=(before["day_index"]-old["day_index"])*1440+before["minute_of_day"]-old["minute_of_day"],
           fresh_events=len({e["id"] for e in before["events"]}-{e["id"] for e in old["events"]}),
@@ -366,9 +444,17 @@ def play(client,sid,result,target):
         assert len({e["id"] for e in before["events"]})==len(before["events"])
         assert row["clock_delta"]>=0
         # Preserve failed provider/fallback and unknown actions as findings.
-        row["fallback"]=(kind=="story" and "deepseek" not in row["model"].lower()) or row["model"] in ("local-fallback","budget-fallback")
-        row["provider_success"]=sum(c.get("status")==200 for c in CALLS[first:])
+        row["real_story_call"]=any(c.get("status")==200 and c.get("model_match")
+            and c.get("task_type")=="story_turn" and c.get("story_shape")=="pass" for c in CALLS[first:])
+        row["fallback"]=(kind=="story" and not row["real_story_call"]) or row["model"] in ("local-fallback","budget-fallback")
+        row["provider_success"]=sum(c.get("status")==200 and c.get("model_match",False) for c in CALLS[first:])
         row["accepted_system_events"]={k:sum(e["id"].startswith(k) for e in before["events"] if e["id"] not in {x["id"] for x in old["events"]}) for k in ("ame-","oae-","urs-","npl-","turn-","ui-action-","jev-")}
+        if expected_rule:
+            row["expected_rule_receipt"]=has_player_rule_receipt(saved,expected_rule)
+        if kind=="move":
+            row["move_receipt"]=has_move_receipt(saved,command)
+        if kind=="institution":
+            row["institution_evidence"]="committed_request_not_settlement"
         if kind=="wait":assert row["clock_delta"]==15
         if n%10==0:
             dup=client.post(path+"/turns",json=body)
@@ -378,16 +464,24 @@ def play(client,sid,result,target):
         log("turn=%d kind=%s revision=%s model=%s clock=%s warnings=%s calls=%s"%(n,kind,row["revision"],row["model"],row["clock_delta"],row["warnings"],row["provider_calls"]))
     result["target"]=target
     result["attempted"]=len(result["turns"])
-    result["committed"]=sum(x["http"]==200 for x in result["turns"])
+    result["committed"]=sum(x.get("outcome")=="committed" for x in result["turns"])
+    result["read_only"]=sum(x.get("outcome")=="read_only" for x in result["turns"])
+    result["uncovered"]=sum(x.get("outcome")=="uncovered" for x in result["turns"])
     if broad:
-        result["coverage"]={k:sum(x["kind"]==k and x["http"]==200 for x in result["turns"]) for k in sorted({x["kind"] for x in result["turns"]})}
-        result["institution_families"]=sorted({x["command_family"] for x in result["turns"] if x.get("command_family") and x["http"]==200})
+        result["coverage"]={k:sum(x["kind"]==k and x.get("outcome")=="committed" for x in result["turns"]) for k in sorted({x["kind"] for x in result["turns"]})}
+        result["institution_families"]=sorted({x["command_family"] for x in result["turns"] if x.get("command_family") and x.get("outcome")=="committed"})
         result["warning_turns"]=sum(bool(x.get("warnings")) for x in result["turns"])
     result["fallbacks"]=sum(x.get("fallback",False) for x in result["turns"])
-    result["story_real"]=sum(x["kind"]=="story" and x["http"]==200 and not x.get("fallback") for x in result["turns"])
+    result["story_real"]=sum(x["kind"]=="story" and x.get("outcome")=="committed" and not x.get("fallback") for x in result["turns"])
     result["jev_calls"]=sum(c["requested_model"].startswith("typesafe") and c.get("status")==200 for c in CALLS)
-    result["rule_turns"]=sum(x["kind"] in ("rule","semantic") and x["http"]==200 and "local-rule-engine" in x.get("model","") for x in result["turns"])
-    result["status"]="completed" if result["committed"]==target and result["story_real"]>0 and not result["fallbacks"] and (result["case"] not in CASES or result["rule_turns"]>0) else "findings"
+    result["rule_turns"]=sum(x["kind"] in ("rule","semantic") and x.get("outcome")=="committed"
+                             and x.get("expected_rule_receipt",False) for x in result["turns"])
+    all_slots_ok=(len(result["turns"])==target and not result["uncovered"]
+        and all((x.get("outcome")=="read_only" and x.get("disposition")=="display")
+                if x["kind"]=="query" else x.get("outcome")=="committed" for x in result["turns"])
+        and all(x.get("expected_rule_receipt",False) for x in result["turns"] if x["kind"] in ("rule","semantic"))
+        and all(x.get("move_receipt",False) for x in result["turns"] if x["kind"]=="move"))
+    result["status"]="completed" if all_slots_ok and result["story_real"]>0 and not result["fallbacks"] else "findings"
     if result["case"] in INTEGRATION_GENRES:
         # Verify durable cross-system consumption, not just HTTP success.
         from app.schemas import WorldDefinition,WorldState

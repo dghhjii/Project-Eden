@@ -9,7 +9,7 @@ const source = await readFile(new URL("../src/lib/sessionTurnRequest.ts", import
 const { outputText } = ts.transpileModule(source, {
   compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext }
 });
-const { selectPendingSavedTurn, savedTurnHttpError, SavedTurnRequestError, playerIntentBody, parseActionOptions, assertStructuredTurnIdentity, parseRecipeTurnMetadata } =
+const { selectPendingSavedTurn, savedTurnHttpError, SavedTurnRequestError, playerIntentBody, parseActionOptions, assertStructuredTurnIdentity, parseRecipeTurnMetadata, parseActionFeedback, isNonCommittedTurn, actionFeedbackTitle, sameReadOnlyGameplay } =
   await import("data:text/javascript;base64," + Buffer.from(outputText).toString("base64"));
 
 test("same session and exact action retry reuses original identity", () => {
@@ -202,4 +202,35 @@ test("director style is part of saved retry identity but balanced preserves lega
   const epic = selectPendingSavedTurn(daily, "save-a", "继续", create,
     undefined, undefined, "epic");
   assert.notEqual(epic.requestId, daily.requestId);
+});
+
+
+test("ordinary read-only responses do not need a recipe or fictitious commitment", ()=>{
+ const actionFeedback=parseActionFeedback({execution_status:"read_only",disposition:"display",
+    reason_code:"local_read_only"});
+ assert.equal(isNonCommittedTurn({actionFeedback}),true);
+ assert.equal(actionFeedbackTitle({actionFeedback}),"只读反馈");
+ assert.equal(isNonCommittedTurn({actionFeedback:parseActionFeedback({execution_status:"accepted",disposition:"interact"})}),false);
+ const missing=parseActionFeedback({execution_status:"not_executed",disposition:"need_input",
+    recognized_action:"转交物品",required_arguments:["接收者"]});
+ assert.deepEqual(missing.requiredArguments,["接收者"]);
+ assert.equal(actionFeedbackTitle({actionFeedback:missing}),"还缺必要信息");
+ assert.equal(isNonCommittedTurn({recipePreview:true}),true);
+ assert.equal(actionFeedbackTitle({recipeOffer:{}}),"组合提议");
+ const confirm={execution_status:"read_only",disposition:"confirm",confirmation_option:{
+   label:"整理卷宗",minutes:15,selection:{action_id:"organize",revision:4,option_id:"a".repeat(64)}
+ }};
+ const metadata=parseRecipeTurnMetadata(confirm,4);
+ assert.equal(metadata.confirmationOption.selection.action_id,"organize");
+ assert.equal(actionFeedbackTitle(metadata),"行动待确认");
+ assert.throws(()=>parseActionFeedback({execution_status:"unspecified"}),/无法核验/);
+});
+
+
+test("a read-only response can project fees but cannot alter world facts", ()=>{
+ const before={turn_index:2,entities:{hero:{cash:5,energy:1}},events:["known"],model_usage_total_calls:0};
+ assert.equal(sameReadOnlyGameplay(before,{...before,model_usage_total_calls:1}),true);
+ assert.equal(sameReadOnlyGameplay(before,{...before,entities:{hero:{energy:1,cash:5}}}),true);
+ assert.equal(sameReadOnlyGameplay(before,{...before,entities:{hero:{cash:50,energy:1}}}),false);
+ assert.equal(sameReadOnlyGameplay(before,{...before,events:["unknown"]}),false);
 });

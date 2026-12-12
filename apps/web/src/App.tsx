@@ -23,7 +23,7 @@ import { WorldEventTimeline } from "./components/WorldEventTimeline";
 import { WorldClock } from "./components/WorldClock";
 import { demoWorld } from "./data/demoWorld";
 import { advanceLocally } from "./lib/localRuntime";
-import { selectPendingSavedTurn, SavedTurnRequestError, type PendingSavedTurn, type StructuredActionOption, type RecipeTurnMetadata, type DirectorStyle } from "./lib/sessionTurnRequest";
+import { selectPendingSavedTurn, SavedTurnRequestError, isNonCommittedTurn, actionFeedbackTitle, sameReadOnlyGameplay, type PendingSavedTurn, type StructuredActionOption, type RecipeTurnMetadata, type DirectorStyle } from "./lib/sessionTurnRequest";
 import { requestActionOptions, requestEphemeralStructuredTurn, openingTurn, compileReviewWorld, editReviewWorld, confirmReviewWorld, discardReviewWorld, requestNextTurn, listSavedSessions, createSavedSession, loadSavedSession, deleteSavedSession, requestSavedSessionTurn, getProviderSettings, saveProviderSettings, testProviderConnection, getJevSettings, saveJevSettings, testJevConnection, getBudgetSettings, saveBudgetSettings, createLocalInitialWorldState, downloadDatabaseBackup, restoreDatabaseBackup } from "./lib/worldClient";
 import type { BudgetSettings, BudgetSettingsInput, ModelPriceSettings, JevSettings, JevTestResult, ProviderSettings, ProviderTestResult, ReviewDraft, SessionCreateResult, SessionSummary, SourceIndexSummary, StoryTurn, WorldDefinition, WorldState } from "./types";
 
@@ -375,9 +375,17 @@ export default function App() {
       let metadata: Partial<RecipeTurnMetadata> = {};
       let rewindHistory: string[] | null=null;
       const checkPreview = (result: { world_state: WorldState | null } & Partial<RecipeTurnMetadata>) => {
-        if (result.recipePreview && (!result.world_state || !worldState ||
-            result.world_state.turn_index !== worldState.turn_index || option)) {
-          throw new Error("组合预览的回合身份不一致，请重新载入。");
+        if (!isNonCommittedTurn(result)) return;
+        if (!result.world_state || !worldState ||
+            result.world_state.turn_index !== worldState.turn_index ||
+            (option && (result.recipeOffer || result.confirmationOption))) {
+          throw new Error("未提交行动的回合身份不一致，请重新载入。");
+        }
+        // A new ephemeral turn can install the initial server snapshot; once
+        // authoritative state exists a same-turn reply cannot change facts.
+        if ((sessionId || ephemeralMode==="server") &&
+            !sameReadOnlyGameplay({...worldState},{...result.world_state})) {
+          throw new Error("只读结果试图改变游戏状态，请重新载入。");
         }
       };
       if (sessionId) {
@@ -387,7 +395,7 @@ export default function App() {
         const result = await requestSavedSessionTurn(sessionId, action, pending.requestId, pending.directorPreference, pending.selection, pending.directorStyle);
         checkPreview(result);
         nextTurn = result.turn;
-        receivedState = result.world_state;
+        receivedState = isNonCommittedTurn(result) ? worldState : result.world_state;
         metadata = result;
         if (Array.isArray(result.rewind_history)) {
           rewindHistory=result.rewind_history;
@@ -425,21 +433,23 @@ export default function App() {
         }
       }
       setStructuredRetry(null);
-      if (receivedState && (metadata.recipePreview || metadata.recipeOffer)) {
+      const nonCommitted=isNonCommittedTurn(metadata);
+      if (receivedState && (nonCommitted || metadata.recipeOffer)) {
         setRecipePanel({
           world, state: receivedState, sessionId,
           metadata: {
             recipeOffer: metadata.recipeOffer ?? null,
             recipePreview: metadata.recipePreview ?? false,
             recipePendingCalls: metadata.recipePendingCalls ?? 0,
+            actionFeedback: metadata.actionFeedback,
             confirmationOption: metadata.confirmationOption ?? null,
           },
-          notice: metadata.recipePreview ? nextTurn.narration + " " + nextTurn.dialogue : "",
+          notice: nonCommitted ? nextTurn.narration + " " + nextTurn.dialogue : "",
           institutionConfirmation: metadata.recipePreview && !metadata.recipeOffer
             ? nextTurn.choices.find(c=>c.id.startsWith("urc-institution-") && /^制度确认 [a-f0-9]{64}$/.test(c.label))?.label : undefined,
         });
       } else setRecipePanel(null);
-      if (metadata.recipePreview) {
+      if (nonCommitted) {
         if(fromSequence)stopSequence("未形成接受回合，连续行动已停止。");
         // Preview is not a committed narrative turn. The returned authoritative
         // snapshot (including ephemeral usage projection) is already applied.
@@ -1928,10 +1938,12 @@ function GameView(props: GameViewProps) {
                 ? ordinaryRetry && <button type="button" className="choice-button" disabled={props.busy} onClick={() => void props.onStructuredAction(ordinaryRetry)}><span>重试：{ordinaryRetry.label}{optionTarget(ordinaryRetry)}</span><small>{optionDuration(ordinaryRetry)}</small></button>
                 : props.options.map(option => <button type="button" className="choice-button" key={option.selection.option_id} disabled={props.busy} onClick={() => void props.onStructuredAction(option)}><span>{option.label}{optionTarget(option)}</span><small>{optionDuration(option)}</small></button>)}
             </div>
-            {props.recipePanel && !props.structuredRetry && <div className="choice-list" aria-label="组合提议">
-              <div className="choice-heading"><span>{props.recipePanel.metadata.confirmationOption?"行动待确认":props.recipePanel.institutionConfirmation?"制度行动建议":"组合提议"} · 尚未执行</span></div>
+            {props.recipePanel && !props.structuredRetry && <div className="choice-list" aria-label={actionFeedbackTitle(props.recipePanel.metadata,props.recipePanel.institutionConfirmation)}>
+              <div className="choice-heading"><span>{actionFeedbackTitle(props.recipePanel.metadata,props.recipePanel.institutionConfirmation)} · 未推进回合</span></div>
               {props.recipePanel.notice && <p role="status">{props.recipePanel.notice}</p>}
-              {props.recipePanel.metadata.recipePreview && <small>预览未推进剧情回合；规划用量（模型调用）：{props.recipePanel.metadata.recipePendingCalls}</small>}
+              {props.recipePanel.metadata.actionFeedback?.recognizedAction && <small>识别为：{props.recipePanel.metadata.actionFeedback.recognizedAction}</small>}
+              {!!props.recipePanel.metadata.actionFeedback?.requiredArguments.length && <p>还需提供：{props.recipePanel.metadata.actionFeedback.requiredArguments.join("、")}</p>}
+              {props.recipePanel.metadata.recipePendingCalls>0 && <small>本次只读处理已记录模型调用；游戏回合未提交。</small>}
               {props.recipePanel.metadata.recipeOffer && <>
                 <small>请检查各节点及依赖；实际效果由后端重新校验并结算。</small>
                 {props.recipePanel.metadata.recipeOffer.nodes.map(node =>

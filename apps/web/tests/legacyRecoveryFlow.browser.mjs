@@ -61,6 +61,39 @@ test("legacy recovery UI separates review, upgrade, real rest and reload", {time
   await page.getByRole("button",{name:"继续游戏",exact:true}).click();
   await page.getByText("本机自动存档已开启",{exact:true}).waitFor();
   assert.deepEqual((await read(savePath)).world_state,played.world_state);
+  // The normal backend already preserves the state for observation. Drop
+  // optional recipe usage at the wire to prove UI history independently
+  // respects the general non-commit classification.
+  let observed=false;
+  await page.route("**"+savePath+"/turns",async route=>{
+   const res=await route.fetch();
+   const data=await res.json();
+   assert.equal(data.execution_status,"read_only");
+   delete data.recipe_usage;
+   observed=true;
+   await route.fulfill({response:res,json:data});
+  });
+  const chapter=page.locator(".scene-caption strong");
+  const original=await chapter.textContent();
+  await page.getByLabel("输入自己的行动").fill("观察");
+  await page.getByRole("button",{name:"提交行动",exact:true}).click();
+  await page.getByLabel("只读反馈", {exact:true}).waitFor();
+  assert.ok(observed);
+  assert.equal(await chapter.textContent(),original);
+  assert.deepEqual((await read(savePath)).world_state,played.world_state);
+  await page.unroute("**"+savePath+"/turns");
+  await page.route("**"+savePath+"/turns",async route=>{
+   const res=await route.fetch();
+   const data=await res.json();
+   data.world_state.entity_attributes["character:hero"].energy=999;
+   delete data.recipe_usage;
+   await route.fulfill({response:res,json:data});
+  });
+  await page.getByLabel("输入自己的行动").fill("观察");
+  await page.getByRole("button",{name:"提交行动",exact:true}).click();
+  await page.getByText("只读结果试图改变游戏状态，请重新载入。").waitFor();
+  assert.equal(await chapter.textContent(),original);
+  assert.deepEqual((await read(savePath)).world_state,played.world_state);
  }catch(error){throw new Error(error.stack+"\nBackend:\n"+log);}
  finally{
   if(oldBase===undefined)delete process.env.VITE_API_BASE_URL;else process.env.VITE_API_BASE_URL=oldBase;

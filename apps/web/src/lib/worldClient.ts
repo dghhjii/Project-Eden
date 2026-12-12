@@ -1,6 +1,6 @@
 import type { BudgetSettings, BudgetSettingsInput, JevSettings, JevSettingsInput, JevTestResult, ProviderSettings, ProviderSettingsInput, ProviderTestResult, SessionCreateResult, SessionDetail, SessionSummary, SessionTurnResult, StoryTurn, WorldDefinition, WorldState } from "../types";
 import { advanceLocally, createOpeningTurn } from "./localRuntime";
-import { savedTurnHttpError, playerIntentBody, parseActionOptions, parseRecipeTurnMetadata, assertStructuredTurnIdentity, type RecipeTurnMetadata, type DirectorPreference, type DirectorStyle, type StructuredActionSelection, type ActionOptionsResponse } from "./sessionTurnRequest";
+import { savedTurnHttpError, playerIntentBody, parseActionOptions, parseRecipeTurnMetadata, parseActionFeedback, isNonCommittedTurn, assertStructuredTurnIdentity, type RecipeTurnMetadata, type DirectorPreference, type DirectorStyle, type StructuredActionSelection, type ActionOptionsResponse } from "./sessionTurnRequest";
 import { createReviewClient } from "./worldReviewClient";
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL || "").replace(/\/$/, "");
@@ -184,7 +184,7 @@ export async function requestEphemeralStructuredTurn(world: WorldDefinition, sta
     body: JSON.stringify({ world, world_state: state ?? undefined, history: history.slice(-6), director_style: directorStyle, ...playerIntentBody("", selection) })
   });
   const result = await readAuthoritativeTurn(response);
-  assertStructuredTurnIdentity(result, selection);
+  assertStructuredTurnIdentity(result, selection, undefined, isNonCommittedTurn(result));
   return result;
 }
 
@@ -200,7 +200,9 @@ function validateAuthoritativeTurn(payload: any): { turn: StoryTurn; world_state
       !Number.isInteger(payload.world_state.schema_version)) {
     throw new Error("本机 API 返回的回合状态不完整，本回合未应用。");
   }
-  return { turn: payload.turn, world_state: payload.world_state, ...parseRecipeTurnMetadata(payload, payload.world_state.turn_index) };
+  const actionFeedback=parseActionFeedback(payload);
+  return { turn: payload.turn, world_state: payload.world_state, ...parseRecipeTurnMetadata(payload, payload.world_state.turn_index),
+    ...(actionFeedback ? {actionFeedback} : {}) };
 }
 
 export function openingTurn(world: WorldDefinition): StoryTurn {
@@ -403,7 +405,7 @@ export async function requestSavedSessionTurn(
   // error remains actionable to the existing same-request retry path.
   const automaticReset=payload.turn_index===0 && validated.world_state.turn_index===0
     && Array.isArray(payload.rewind_history) && payload.rewind_history.length===0;
-  if (selection && !automaticReset) assertStructuredTurnIdentity(payload, selection, sessionId);
+  if (selection && !automaticReset) assertStructuredTurnIdentity(payload, selection, sessionId, isNonCommittedTurn(validated));
   if (payload.session_id !== sessionId || payload.turn_index !== validated.world_state.turn_index) {
     throw new Error("本机 API 返回的存档身份不一致。");
   }

@@ -1,5 +1,5 @@
 """F10 single enterprise, 300 accepted turns, one SQLite session.
-Only synthetic reviewed data; real approved providers; no raw dialogue or secrets in artifacts.
+Only synthetic reviewed data; real approved providers; no raw provider payloads or secrets.
 """
 import json, os, logging, tempfile, time, uuid
 from pathlib import Path
@@ -142,6 +142,7 @@ def opening(client,result,*,world_factory=reviewed_world,wcs_prompt="现代科�
 def play(client,sid,result,db,*,target=TARGET,max_attempts=MAX_ATTEMPTS,prompts=PROMPTS,snapshot=None,anchor_at=295,scripted_action=None,request_prefix="enterprise-long-"):
     from app.schemas import WorldDefinition, WorldState
     from app.repositories.sessions import get_session
+    from scripts.f10_turn_evidence import classify_saved, has_move_receipt, has_player_rule_receipt, matching_confirmation, natural_input
     from app.database import create_database_backup,restore_database_backup,get_connection
     from app.services.state_transition import MAX_WORLD_EVENTS
     from app.services import oae2_lifecycle as life, urs_rights as rights
@@ -150,7 +151,9 @@ def play(client,sid,result,db,*,target=TARGET,max_attempts=MAX_ATTEMPTS,prompts=
     p="/api/sessions/"+sid
     world=get_session(sid)["world"]
     if not isinstance(world,WorldDefinition):world=WorldDefinition.model_validate(world)
-    before=audit.get(client,p)["world_state"]
+    before_saved=audit.get(client,p)
+    before=before_saved["world_state"]
+    audit.archive_story(result["case"],"opening",before_saved,before_saved["current_turn"])
     initial=WorldState.model_validate(before)
     initial_cash=total_money(world,initial)
     start_revision=before["turn_index"]
@@ -168,11 +171,10 @@ def play(client,sid,result,db,*,target=TARGET,max_attempts=MAX_ATTEMPTS,prompts=
         tick=time.monotonic()
         first=len(audit.CALLS)
         info=audit.get(client,p+"/ui-information?evolution=true&settlements=true&institutions=true")
-        opts=audit.get(client,p+"/action-options?page=0")
+        ordinary=audit.read_ordinary_options(client,p,old["turn_index"])
         ui=audit.get(client,p+"/ui-actions?institutions=true&opportunities=true")
-        assert info["revision"]==opts["revision"]==ui["revision"]==old["turn_index"]
+        assert info["revision"]==ui["revision"]==old["turn_index"]
         assert audit.get(client,p)["world_state"]==old
-        ordinary=opts["options"]
         acts=ui["actions"]
         for a in acts:offered[a.get("group","unknown")]+=1
         body={"request_id":request_prefix+str(attempts)}
@@ -195,36 +197,66 @@ def play(client,sid,result,db,*,target=TARGET,max_attempts=MAX_ATTEMPTS,prompts=
             body["player_action"]="机制 career-anchor 锚定";mode="anchor"
         elif n%15==0 and n<anchor_at:
             body["player_action"]="机制 career-training 使用";mode="mechanism"
+        elif n%10 in (1,6) and not ordinary:
+            result["turns"].append({"attempt":attempts,"n":n,"kind":"rule" if n%10==1 else "semantic",
+                                    "outcome":"uncovered","reason":"no_active_ordinary_candidate"})
+            findings.append({"kind":"ordinary_candidate_uncovered","before":old["turn_index"]})
+            result["attempted"]=attempts
+            rejected_previous=True
+            continue
         elif n%10 in (1,6) and ordinary:
             chosen=min(ordinary,key=lambda a:(selected["rule:"+a["selection"]["action_id"]],a["selection"]["action_id"]))
             rule=chosen["selection"]["action_id"]
             if n%10==6:
-                body["player_action"]="我想"+chosen["label"];mode="semantic"
+                body["player_action"]=natural_input(chosen);mode="semantic"
             else:
                 body["structured_action"]=chosen["selection"];mode="rule"
-        elif n%10 in (2,7) and acts:
+        elif n%10 in (2,7):
             candidates=[a for a in acts if a.get("command") and not a["command"].startswith(("自定义","机制","轮回"))]
             if candidates:
                 chosen=min(candidates,key=lambda a:(groups[a.get("group","unknown")],selected[a["command"]],a["command"]))
                 group=chosen.get("group","unknown");body["player_action"]=chosen["command"];mode="institution"
+            else:
+                result["turns"].append({"attempt":attempts,"n":n,"kind":"institution","outcome":"uncovered"})
+                findings.append({"kind":"institution_uncovered","before":old["turn_index"]})
+                result["attempted"]=attempts
+                rejected_previous=True
+                continue
         elif n%10==3:
             moves=[a for a in ui["locations"] if a.get("move")]
             if moves:
                 body["player_action"]=moves[0]["move"];mode="move"
+            else:
+                result["turns"].append({"attempt":attempts,"n":n,"kind":"move","outcome":"uncovered"})
+                findings.append({"kind":"movement_uncovered","before":old["turn_index"]})
+                result["attempted"]=attempts
+                rejected_previous=True
+                continue
         elif n%10==4:
             body["player_action"]="界面行动 %d 等待 15"%old["turn_index"];mode="wait"
         if "player_action" not in body and "structured_action" not in body:
             body["player_action"]=prompts[(n//2)%len(prompts)]
+        if body.get("player_action") in {"权益 查看","观察","观察当前情况","查看当前状态"}:
+            mode="query"
         selected[body.get("player_action","rule:"+rule)]+=1
         if rule and mode=="semantic":selected["rule:"+rule]+=1
+        input_text=body.get("player_action") or (chosen["label"] if mode=="rule" else None)
         res=client.post(p+"/turns",json=body)
         row={"attempt":attempts,"n":n,"kind":mode,"group":group,"rule":rule,"http":res.status_code,
             "seconds":round(time.monotonic()-tick,2),"calls":len(audit.CALLS)-first,"before":old["turn_index"]}
         result["turns"].append(row)
         result["attempted"]=attempts
         if res.status_code!=200:
-            row["unchanged"]=audit.get(client,p)["world_state"]==old
-            assert row["unchanged"]
+            after_failure=audit.get(client,p)
+            rejected=classify_saved(before_saved,after_failure,res.status_code)
+            row.update(outcome=rejected.kind,evidence=rejected.reason,
+                       unchanged=after_failure["world_state"]==old)
+            if rejected.kind!="rejected":
+                findings.append({"kind":"cannot_verify_failed_request","attempt":attempts,"outcome":rejected.kind})
+                audit.save()
+                break
+            audit.archive_story(result["case"],"rejected",after_failure,None,
+                                player_input=input_text,request_id=body["request_id"])
             rejected_previous=True
             consecutive_rejections+=1
             try:
@@ -250,19 +282,56 @@ def play(client,sid,result,db,*,target=TARGET,max_attempts=MAX_ATTEMPTS,prompts=
         rejected_previous=False
         consecutive_rejections=0
         payload=res.json()
-        before=payload["world_state"]
-        # Anchor is allowed to be a read/write checkpoint without advancing
-        # the game; it does not count toward 300 committed world turns.
-        if mode=="anchor" and before["turn_index"]==old["turn_index"]:
+        saved=audit.get(client,p)
+        evidence=classify_saved(before_saved,saved,res.status_code,payload,timeline=mode=="anchor")
+        if mode=="semantic" and evidence.kind=="read_only" and payload.get("disposition")=="confirm":
+            selection=matching_confirmation(payload,chosen,old["turn_index"])
+            if selection is not None:
+                audit.archive_story(result["case"],"read_only",saved,payload["turn"],player_input=input_text,request_id=body["request_id"])
+                body={"request_id":request_prefix+str(attempts)+"-confirmed","structured_action":selection}
+                res=client.post(p+"/turns",json=body)
+                saved=audit.get(client,p)
+                payload=res.json() if res.status_code==200 else None
+                evidence=classify_saved(before_saved,saved,res.status_code,payload)
+                row.update(http=res.status_code,calls=len(audit.CALLS)-first,confirmed_preview=True)
+            else:
+                row["confirmation_mismatch"]=True
+        row.update(outcome=evidence.kind,evidence=evidence.reason)
+        if evidence.kind=="timeline" and mode=="anchor":
+            with get_connection(read_only=True) as con:
+                anchor=con.execute("""SELECT 1 FROM npl3_checkpoints
+                     WHERE session_id=? AND policy_id=? AND turn_index=? AND snapshot_json IS NOT NULL""",
+                     (sid,"career-anchor",old["turn_index"])).fetchone()
+            if not anchor:
+                findings.append({"kind":"anchor_missing_checkpoint","before":old["turn_index"]})
+                break
             result["anchor_created"]=True
             coverage["anchor"]+=1
-            # Avoid anchoring forever at the same revision.
+            before_saved=saved
+            before=saved["world_state"]
+            audit.archive_story(result["case"],"timeline",saved,saved["current_turn"],player_input=input_text,request_id=body["request_id"])
             rejected_previous=True
             audit.save()
             continue
-        assert before["turn_index"]==old["turn_index"]+1
-        saved=audit.get(client,p)
-        assert saved["world_state"]==before and saved["current_turn"]==payload["turn"]
+        if evidence.kind!="committed":
+            if evidence.kind in ("read_only","preview","not_executed","rejected"):
+                audit.archive_story(result["case"],evidence.kind,saved,(payload or {}).get("turn"),
+                                    player_input=input_text,request_id=body["request_id"])
+            planned_read_only=(mode=="query" and evidence.kind=="read_only"
+                               and isinstance(payload,dict) and payload.get("disposition")=="display")
+            if not planned_read_only:
+                findings.append({"kind":"planned_turn_not_committed","planned":mode,"outcome":evidence.kind,"before":old["turn_index"]})
+            if evidence.kind in ("invalid","unknown"):
+                break
+            rejected_previous=True
+            audit.save()
+            continue
+        if mode=="query":
+            findings.append({"kind":"query_committed_unexpectedly","before":old["turn_index"]})
+        before_saved=saved
+        before=saved["world_state"]
+        audit.archive_story(result["case"],"committed",saved,saved["current_turn"],old=old,
+                            player_input=input_text,request_id=body["request_id"])
         committed+=1
         coverage[mode]+=1
         if group:groups[group]+=1
@@ -272,11 +341,20 @@ def play(client,sid,result,db,*,target=TARGET,max_attempts=MAX_ATTEMPTS,prompts=
         delta=(before["day_index"]-old["day_index"])*1440+before["minute_of_day"]-old["minute_of_day"]
         assert delta>=0
         if mode=="wait":assert delta==int(body["player_action"].split()[-1])
+        if mode=="move" and not has_move_receipt(saved,body.get("player_action","")):
+            findings.append({"kind":"move_receipt_missing","before":old["turn_index"]})
+        if mode=="institution":
+            row["institution_evidence"]="committed_request_not_settlement"
         fresh=[e for e in before["events"] if e["id"] not in {x["id"] for x in old["events"]}]
         for e in fresh:event_types[e.get("event_type","unknown")]+=1
         market=pool(world,current)
         money=total_money(world,current)
-        fallback=payload.get("model") in ("local-fallback","budget-fallback") or (mode=="story" and "deepseek" not in str(payload.get("model","")).lower())
+        story_response=any(c.get("status")==200 and c.get("model_match")
+            and c.get("task_type")=="story_turn" and c.get("story_shape")=="pass" for c in audit.CALLS[first:])
+        if rule and not has_player_rule_receipt(saved,rule):
+            row["expected_rule_receipt"]=False
+            findings.append({"kind":"missing_expected_rule_receipt","before":old["turn_index"]})
+        fallback=payload.get("model") in ("local-fallback","budget-fallback") or (mode=="story" and not story_response)
         row.update(committed=committed,revision=before["turn_index"],model=payload.get("model"),warnings=len(payload.get("state_warnings",[])),warning_codes=audit.warning_codes(payload.get("state_warnings",[])),
             fallback=fallback,clock_delta=delta,state_bytes=len(current.model_dump_json().encode()),
             events=len(current.events),entities=len(current.entity_states),cash=money,market_period=market.last.period if market.last else 0,
@@ -336,9 +414,15 @@ def play(client,sid,result,db,*,target=TARGET,max_attempts=MAX_ATTEMPTS,prompts=
         audit.phase="post-"+str(target)+"-rewind"
         original=before
         response=client.post(p+"/turns",json={"player_action":"机制 career-anchor 回溯","request_id":request_prefix+"post-"+str(target)+"-rewind"})
-        restored=audit.get(client,p)["world_state"]
+        restored_save=audit.get(client,p)
+        restored=restored_save["world_state"]
+        rewind_payload=response.json() if response.status_code==200 else None
+        rewind=classify_saved(before_saved,restored_save,response.status_code,rewind_payload,timeline=True)
+        if rewind.kind=="timeline":
+            audit.archive_story(result["case"],"timeline",restored_save,restored_save["current_turn"],
+                                player_input="机制 career-anchor 回溯",request_id=request_prefix+"post-"+str(target)+"-rewind")
         result["post_300_rewind"]={"http":response.status_code,"before":original["turn_index"],"after":restored["turn_index"]}
-        if response.status_code!=200 or restored["turn_index"]>=original["turn_index"]:findings.append({"kind":"post_target_rewind","http":response.status_code})
+        if rewind.kind!="timeline" or restored["turn_index"]>=original["turn_index"]:findings.append({"kind":"post_target_rewind","http":response.status_code})
     else:
         result["post_300_rewind"]={"status":"not_exercised"}
     result["status"]="completed" if committed==target and not findings and (DIAGNOSTIC or result.get("wcs",{}).get("status")=="completed") and result["real_story_turns"]>0 and result["real_jev_calls"]>0 else "findings"
