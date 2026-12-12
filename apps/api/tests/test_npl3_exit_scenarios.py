@@ -10,6 +10,7 @@ from app.schemas import StateDelta,CacheMetrics,WorldState,WorldLocation,Invento
 from app.repositories.sessions import create_session,get_session
 from app.services import npl3_configuration as design,npl3_mechanism as m,npl3_effects as effects
 from app.services.state_transition import migrate_world_state
+from app.services.decision_router import ActionRoute
 from test_npl3_configuration import FakeJev,OfflineJev
 from test_npl3_mechanism import OPENING,const,balance,base_spec
 from test_npl3_effects import world_case,bundle,credit,mods,modifier,template
@@ -29,6 +30,12 @@ class Driver:
         async def story(*args,**kwargs):
             return OPENING,self.delta,"local-fallback",CacheMetrics()
         monkeypatch.setattr(api,"direct_story_turn",story)
+        actual_route=api.route_player_action
+        async def route(request, *, runtime_metadata=None):
+            if request.player_action=="我想与在场同伴谈谈近况":
+                return ActionRoute("deepseek","no_unambiguous_local_rule",disposition="display")
+            return await actual_route(request,runtime_metadata=runtime_metadata)
+        monkeypatch.setattr(api,"route_player_action",route)
 
     @property
     def state(self):
@@ -89,7 +96,8 @@ class Driver:
     def wait(self,minutes=15,**updates):
         self.delta=StateDelta(time_advance_minutes=minutes,**updates)
         before=m.clock(self.state)
-        after=self.turn("观察四周")
+        action="我想与在场同伴谈谈近况" if updates else f"界面行动 {self.state.turn_index} 等待 {minutes}"
+        after=self.turn(action)
         assert m.clock(after)-before==minutes
         return after
 

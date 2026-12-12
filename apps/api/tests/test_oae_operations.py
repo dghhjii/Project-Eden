@@ -122,7 +122,7 @@ def test_actual_api_management_and_stock(offline, monkeypatch, saved, genre):
     assert paused.minute_of_day == state.minute_of_day
     resumed, report = call(paused, "组织 guild 恢复")
     assert pause_key("guild") not in resumed.flags
-    after, result = call(resumed, "看看")
+    after, result = call(resumed, f"界面行动 {resumed.turn_index} 等待 15")
     assert "经营班次完成" in result["turn"]["narration"]
     assert any(choice["label"] == "组织 guild 查看" for choice in result["turn"]["choices"])
     assert after.faction_states[0].resource_levels == {"原料": 48, "成果": 23}

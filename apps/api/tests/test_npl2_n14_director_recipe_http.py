@@ -118,7 +118,7 @@ def test_http_n11_n12_n13_and_cooldown(offline, monkeypatch, configured):
         }), model=fake.model, usage={"prompt_tokens": 20, "completion_tokens": 10})
 
     monkeypatch.setattr(fake, "complete", complete)
-    result = both(offline, world, state.model_dump(mode="json"), sid, "观察", "n14-recipe")
+    result = both(offline, world, state.model_dump(mode="json"), sid, "我想与在场同伴谈谈近况", "n14-recipe")
     final = WorldState.model_validate(result["world_state"])
     assert fake.calls == [state.turn_index, state.turn_index]
     ids = {e.id for e in final.events}
@@ -136,7 +136,7 @@ def test_http_n11_n12_n13_and_cooldown(offline, monkeypatch, configured):
         assert final.director_last_intervention_turn == state.director_last_intervention_turn
         assert len(n13.RECIPE_CACHE) == 0
     assert get_session(sid)["world_state"] == final
-    next_result = both(offline, world, final.model_dump(mode="json"), sid, "观察", "n14-cooldown")
+    next_result = both(offline, world, final.model_dump(mode="json"), sid, "我想与在场同伴谈谈近况", "n14-cooldown")
     later = WorldState.model_validate(next_result["world_state"])
     if configured:
         assert len(port.calls) == 2

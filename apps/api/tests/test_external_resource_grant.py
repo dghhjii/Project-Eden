@@ -253,7 +253,7 @@ def test_resource_grant_atomic_append_rollback_and_restore(offline, monkeypatch)
                    "BEGIN SELECT RAISE(ABORT, 'fixture rollback'); END")
     client = TestClient(main_module.app, raise_server_exceptions=False)
     url = f"/api/sessions/{sid}/turns"
-    payload = {"player_action": "观察", "request_id": "grant-rollback"}
+    payload = {"player_action": "我想与在场同伴谈谈近况", "request_id": "grant-rollback"}
     assert client.post(url, json=payload).status_code == 500
     after = get_session(sid)
     for field in ("world_state", "runtime_metadata", "history", "turn_count"):
@@ -286,7 +286,7 @@ def test_actual_mixed_director_pool_selects_at_most_one(offline, monkeypatch, se
         monkeypatch.setattr(main_module, "coordinate_turn",
                             partial(main_module.coordinate_turn, director_port=port))
     sid = seed(world, initial)
-    result = both(offline, world, initial.model_dump(mode="json"), sid, "观察", "mixed-pool")
+    result = both(offline, world, initial.model_dump(mode="json"), sid, "我想与在场同伴谈谈近况", "mixed-pool")
     state = result["world_state"]
     assert len(accepted_grants(state)) == int(selection == "grant:supply")
     assert balance(state) == (2 if selection == "grant:supply" else 0)

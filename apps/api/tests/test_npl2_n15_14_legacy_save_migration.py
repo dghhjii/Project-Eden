@@ -87,7 +87,7 @@ def test_legacy_saved_npl_snapshot_migrates_on_load_and_is_idempotent(
     configure_api(monkeypatch, _actor_payload())
     ok(offline.post(
         f"/api/sessions/{session_id}/turns",
-        json={"player_action": "观察", "request_id": f"n15-14-v{source_version}-saved-turn"},
+        json={"player_action": "我想与在场同伴谈谈近况", "request_id": f"n15-14-v{source_version}-saved-turn"},
     ))
     baseline = get_session(session_id)
     assert baseline is not None

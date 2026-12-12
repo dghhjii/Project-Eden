@@ -176,17 +176,16 @@ def test_real_router_coordinator_ports_and_saved_ephemeral_policy(monkeypatch, c
     assert response.status_code == 200, response.text
     data = response.json()
     state = data["world_state"]
-    local = case in {"exact", "blocked", "failed", "threshold"}
-    jev_called = case in {"threshold", "below", "explicit_escalation", "wrong_choice",
-                          "malformed", "missing", "jev_timeout", "primary_timeout",
-                          "primary_disabled"}
-    primary_called = not local and case not in {"primary_disabled", "primary_budget"}
-    assert len(jev.calls) == int(jev_called)
-    assert len(primary.calls) == int(primary_called)
-    assert social.calls == []
-    route = candidates[0].route_decision
+    # An unresolved or failed gate cannot turn into an authorized story
+    # commit. Any actual routing usage remains separate from game state.
+    local=case in {"exact","failed","threshold"}
+    jev_called=case in {"threshold","below","explicit_escalation","wrong_choice","malformed",
+                        "missing","jev_timeout","primary_timeout","primary_disabled"}
+    assert len(jev.calls)==int(jev_called)
+    assert not primary.calls and not social.calls
+    route=candidates[0].route_decision
     assert route is not None
-    expected = {"exact": "deterministic_rule", "blocked": "deterministic_rule",
+    expected = {"exact": "deterministic_rule", "blocked": "binding_condition_failed",
                 "failed": "deterministic_rule", "threshold": "jev_confirmed_simple_action",
                 "below": "jev_low_confidence", "explicit_escalation": "jev_escalated",
                 "wrong_choice": "jev_low_confidence", "malformed": "jev_low_confidence",
@@ -194,38 +193,43 @@ def test_real_router_coordinator_ports_and_saved_ephemeral_policy(monkeypatch, c
                 "jev_disabled": "jev_unavailable", "jev_budget": "budget_skipped_jev",
                 "jev_invalid_request": "jev_invalid_request",
                 "primary_timeout": "jev_escalated", "primary_disabled": "jev_escalated",
-                "primary_budget": "budget_skipped_jev"}.get(case, "no_unambiguous_local_rule")
-    assert route.reason == expected
-    final = "local" if local else "fallback" if case in {
-        "primary_timeout", "primary_disabled", "primary_budget"} else "deepseek"
-    assert candidates[0].final_route == final
-    assert_trace(traces[0], "saved", "saved_committed", int(jev_called) + int(primary_called), final)
-    assert codes(traces[0], "route_decision") == [expected]
-    assert count(traces[0], "route_port", "attempted") == len(jev.calls)
-    assert count(traces[0], "story_port", "attempted") == len(primary.calls)
-    if case == "jev_invalid_request":
-        assert codes(traces[0], "route_port") == ["invalid_request"]
-    assert state["model_usage_total_calls"] == int(jev_called) + int(primary_called)
-    assert [entry["task_type"] for entry in state["model_usage"]] == (
-        (["action_routing"] if jev_called else []) + (["story_turn"] if primary_called else []))
-    assert state["entity_attributes"]["character:lyra"]["energy"] == (
-        35 if case in {"exact", "failed", "threshold"} else 40)
-    assert any(e["id"] == "turn-1-rule-practice" for e in state["events"]) == (
-        case in {"exact", "failed", "threshold"})
-    if case in {"blocked", "rejected_proposal"}:
-        assert "不能确认执行成功" in data["turn"]["narration"]
-    if case == "failed":
-        assert "未达成预期" in data["turn"]["narration"]
-    if case == "exact":
-        assert data["model"] == "local-rule-engine"
-    if final == "deepseek":
-        assert any(e["id"] == "turn-1-routed-story" for e in state["events"])
-    assert get_session(sid)["runtime_metadata"].total_calls == state["model_usage_total_calls"]
-    assert get_session(sid)["world_state"].model_dump(mode="json") == state
-    assert client.post(url, json=request).status_code == 409
-    assert_trace(traces[1], "saved", "aborted", 0)
-    assert not codes(traces[1], "candidate")
-    assert len(jev.calls) == int(jev_called) and len(primary.calls) == int(primary_called)
+                "primary_budget": "budget_skipped_jev", "target":"binding_missing_argument"}.get(
+                    case, "no_unambiguous_local_rule")
+    assert route.reason==expected
+    disposition=("execute" if local else "reject" if case=="blocked" else "need_input" if case=="target"
+                 else "unavailable" if case in {"missing","jev_timeout","jev_disabled","jev_budget","primary_budget"}
+                 else "unresolved")
+    assert data["disposition"]==disposition
+    final="local" if local else "jev" if jev_called else "fallback"
+    assert candidates[0].final_route==final
+    assert_trace(traces[0],"saved","saved_committed" if local else "saved_read_only",int(jev_called),final)
+    assert codes(traces[0],"route_decision")==[expected]
+    assert count(traces[0],"route_port","attempted")==len(jev.calls)
+    assert count(traces[0],"story_port","attempted")==0
+    if case=="jev_invalid_request":
+        assert codes(traces[0],"route_port")==["invalid_request"]
+    if local:
+        assert data["execution_status"]=="accepted" and state["turn_index"]==1
+        assert state["model_usage_total_calls"]==int(jev_called)
+        assert [e["task_type"] for e in state["model_usage"]]==(["action_routing"] if jev_called else [])
+        assert state["entity_attributes"]["character:lyra"]["energy"]==35
+        assert any(e["id"]=="turn-1-rule-practice" for e in state["events"])
+        if case=="failed":
+            assert "未达成预期" in data["turn"]["narration"]
+        if case=="exact":
+            assert data["model"]=="local-rule-engine"
+    else:
+        assert data["execution_status"]=="read_only"
+        assert state==initial["world_state"].model_dump(mode="json")
+        assert data["recipe_usage"]["pending_calls"]==int(jev_called)
+        assert get_session(sid)["history"]==initial["history"]
+    assert not any(e["id"]=="turn-1-routed-story" for e in state["events"])
+    assert get_session(sid)["runtime_metadata"].total_calls==state["model_usage_total_calls"]
+    assert get_session(sid)["world_state"].model_dump(mode="json")==state
+    assert client.post(url,json=request).status_code==409
+    assert_trace(traces[1],"saved","aborted",0)
+    assert not codes(traces[1],"candidate")
+    assert len(jev.calls)==int(jev_called) and not primary.calls
     # The stateless API deliberately keeps direct StoryDirector, even for exact labels.
     ephemeral_primary = MockDeepSeekClient([completion()])
     monkeypatch.setattr(main_module, "direct_story_turn",
@@ -242,6 +246,4 @@ def test_real_router_coordinator_ports_and_saved_ephemeral_policy(monkeypatch, c
     assert not codes(traces[2], "route_port")
     assert len(ephemeral_primary.calls) == 1 and len(jev.calls) == int(jev_called)
     assert ephemeral.json()["world_state"]["model_usage_total_calls"] == 1
-    if primary_called:
-        assert primary.calls[0].messages[:2] == ephemeral_primary.calls[0].messages[:2]
     assert not any(e["id"] == "turn-1-rule-practice" for e in ephemeral.json()["world_state"]["events"])

@@ -315,7 +315,7 @@ def test_npl04_pair_transaction_rollback_and_restore(offline, monkeypatch):
                    "BEGIN SELECT RAISE(ABORT, 'fixture rollback'); END")
     client = TestClient(main_module.app, raise_server_exceptions=False)
     url = f"/api/sessions/{sid}/turns"
-    payload = {"player_action": "观察", "request_id": "npl-rollback"}
+    payload = {"player_action": "我想与在场同伴谈谈近况", "request_id": "npl-rollback"}
     assert client.post(url, json=payload).status_code == 500
     for field in ("world_state", "runtime_metadata", "history", "turn_count"):
         assert get_session(sid)[field] == before[field]

@@ -143,7 +143,7 @@ def mock_providers(monkeypatch):
 
     async def route(request, *, runtime_metadata=None):
         calls.append("route")
-        return ActionRoute(mode="deepseek", reason="no_unambiguous_local_rule")
+        return ActionRoute(mode="deepseek", reason="no_unambiguous_local_rule", disposition="display")
 
     async def story(request, *, runtime_metadata=None):
         calls.append("story")

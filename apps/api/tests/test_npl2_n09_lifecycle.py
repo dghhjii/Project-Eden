@@ -488,10 +488,10 @@ def test_saved_and_ephemeral_waiting_process_identity_parity_and_replay_filter(o
     ephemeral = ok(offline.post("/api/game/turn", json={
         "world": world.model_dump(mode="json"),
         "world_state": initial.model_dump(mode="json"),
-        "player_action": "观察",
+        "player_action": "我想与在场同伴谈谈近况",
     }))
     saved = ok(offline.post(f"/api/sessions/{sid}/turns", json={
-        "player_action": "观察", "request_id": "n09-waiting-start",
+        "player_action": "我想与在场同伴谈谈近况", "request_id": "n09-waiting-start",
     }))
     assert defer_flags == [True, True]
     assert ephemeral["world_state"] == saved["world_state"]
@@ -510,7 +510,7 @@ def test_saved_and_ephemeral_waiting_process_identity_parity_and_replay_filter(o
     # execution is suppressed, so independent consumers cannot leak a stage.
     assert len(all_plans) == 1 and len(all_plans[0].reserved) == 3
     assert offline.post(f"/api/sessions/{sid}/turns", json={
-        "player_action": "观察", "request_id": "n09-waiting-start",
+        "player_action": "我想与在场同伴谈谈近况", "request_id": "n09-waiting-start",
     }).status_code == 409
 
 
@@ -867,10 +867,10 @@ def test_n09_real_resolved_goal_flows_through_saved_and_ephemeral_coordinator(
     ephemeral_start = ok(offline.post("/api/game/turn", json={
         "world": world.model_dump(mode="json"),
         "world_state": initial.model_dump(mode="json"),
-        "player_action": "观察",
+        "player_action": "我想与在场同伴谈谈近况",
     }))
     saved_start = ok(offline.post(f"/api/sessions/{sid}/turns", json={
-        "player_action": "观察", "request_id": "n09-resolved-start",
+        "player_action": "我想与在场同伴谈谈近况", "request_id": "n09-resolved-start",
     }))
     assert ephemeral_start["world_state"] == saved_start["world_state"]
     started = WorldState.model_validate(saved_start["world_state"])
@@ -927,10 +927,10 @@ def test_n09_failure_after_real_f7_resolution_rolls_back_saved_and_ephemeral_tur
     ephemeral_start = ok(offline.post("/api/game/turn", json={
         "world": world.model_dump(mode="json"),
         "world_state": initial.model_dump(mode="json"),
-        "player_action": "观察",
+        "player_action": "我想与在场同伴谈谈近况",
     }))
     saved_start = ok(offline.post(f"/api/sessions/{sid}/turns", json={
-        "player_action": "观察", "request_id": "n09-rollback-start",
+        "player_action": "我想与在场同伴谈谈近况", "request_id": "n09-rollback-start",
     }))
     assert ephemeral_start["world_state"] == saved_start["world_state"]
 

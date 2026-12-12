@@ -195,7 +195,7 @@ def test_explicit_opt_out_and_atomic_append_rollback_restore(offline, monkeypatc
     world, initial = prepare()
     fake, calls = configure_api(monkeypatch, {"time_advance_minutes": 0})
     sid = seed(world, initial)
-    quiet = {"player_action": "观察", "director_preference": "no_intervention"}
+    quiet = {"player_action": "我想与在场同伴谈谈近况", "director_preference": "no_intervention"}
     ep = ok(offline.post("/api/game/turn", json={**quiet, "world": world.model_dump(mode="json"),
                    "world_state": initial.model_dump(mode="json")}))
     saved = ok(offline.post(f"/api/sessions/{sid}/turns", json={**quiet, "request_id": "quiet"}))
@@ -207,7 +207,7 @@ def test_explicit_opt_out_and_atomic_append_rollback_restore(offline, monkeypatc
                    "BEGIN SELECT RAISE(ABORT, 'fixture rollback'); END")
     client = TestClient(main_module.app, raise_server_exceptions=False)
     url = f"/api/sessions/{sid}/turns"
-    payload = {"player_action": "观察", "request_id": "pair-rollback"}
+    payload = {"player_action": "我想与在场同伴谈谈近况", "request_id": "pair-rollback"}
     assert client.post(url, json=payload).status_code == 500
     after = get_session(sid)
     for field in ("world_state", "runtime_metadata", "history", "turn_count"):

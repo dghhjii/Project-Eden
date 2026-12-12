@@ -267,7 +267,7 @@ def test_real_ephemeral_saved_apis_apply_only_accepted_actor_meeting(
     configure_api(monkeypatch, payload)
     sid = seed(world, initial)
     result = both(offline, world, initial.model_dump(mode="json"), sid,
-                  "观察", "n03-actor-meeting-" + str(approved))
+                  "我想与在场同伴谈谈近况", "n03-actor-meeting-" + str(approved))
     snapshot = result["world_state"]
     assert any(event["id"] == "turn-5-npc-interaction-n03-meeting"
                for event in snapshot["events"])
@@ -283,7 +283,7 @@ def test_real_ephemeral_saved_apis_apply_only_accepted_actor_meeting(
         assert not changed
     assert get_session(sid)["world_state"].model_dump(mode="json") == snapshot
     again = offline.post(f"/api/sessions/{sid}/turns", json={
-        "player_action": "观察", "request_id": "n03-actor-meeting-" + str(approved)})
+        "player_action": "我想与在场同伴谈谈近况", "request_id": "n03-actor-meeting-" + str(approved)})
     assert again.status_code == 409
 
 
@@ -431,7 +431,7 @@ def test_real_n03_saved_turn_sqlite_injected_append_failure_is_atomic(
                    "BEGIN SELECT RAISE(ABORT, 'n03 test rollback'); END")
     client = TestClient(main_module.app, raise_server_exceptions=False)
     url = f"/api/sessions/{sid}/turns"
-    payload = {"player_action": "观察", "request_id": "n03-rollback"}
+    payload = {"player_action": "我想与在场同伴谈谈近况", "request_id": "n03-rollback"}
     try:
         failed = client.post(url, json=payload)
         assert failed.status_code == 500, failed.text

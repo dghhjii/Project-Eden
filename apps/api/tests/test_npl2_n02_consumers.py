@@ -27,7 +27,7 @@ def test_resource_effect_then_actual_f8_eligibility(offline, monkeypatch, debit)
     world, initial = debit_world() if debit else prepare()
     configure_api(monkeypatch, {"time_advance_minutes": 0})
     sid = seed(world, initial)
-    observed = both(offline, world, initial.model_dump(mode="json"), sid, "观察", "n02-effect")
+    observed = both(offline, world, initial.model_dump(mode="json"), sid, "我想与在场同伴谈谈近况", "n02-effect")
     snapshot = observed["world_state"]
     # Reconstruct the exact pre-grant F3 snapshot, then compare the local N02
     # detached candidate with the actual saved/ephemeral consumer result.

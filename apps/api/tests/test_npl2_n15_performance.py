@@ -264,7 +264,7 @@ def _configure_fake_turn_clock(monkeypatch, initial_turn_index, due_advance_minu
 def _saved_turn(offline, session_id, request_id):
     response = offline.post(
         f"/api/sessions/{session_id}/turns",
-        json={"player_action": "观察", "request_id": request_id},
+        json={"player_action": "我想与在场同伴谈谈近况", "request_id": request_id},
     )
     return ok(response)
 

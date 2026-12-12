@@ -1,5 +1,10 @@
 # Project Eden — ACTIVE_WORK
 
+## 2026-12-12 — W4 API offline recovery batch C (bounded, no runtime change)
+
+- Additional scenario fixtures now distinguish accepted game time, explicitly admitted fake variant input and read-only observation. Positive NPL scheduling/resource checks retain exact effects; new observation assertion proves a forged refusal cannot even reach the port while the active opportunity save stays unchanged. Negative W1 controls require match/reject/clarify/unavailable reasons, pending JEV usage rather than fictional writes, no primary/NPC execution on unresolved saved requests, and durable request fencing. Stateless offline demo transport still separately checks zero unauthorized rule receipts.
+- Local targeted checks: 52 existing failure/scenario cases including observation protection, 20 former integrated failures related to clock/restore paths, and 42 routing checks passed. Batch C does not clear untested full regressions. No live calls; do not merge or trigger any real-world acceptance while the full API gate is red.
+
 ## 2026-12-12 — W4 API offline recovery batch B (bounded, no source runtime changes)
 
 - Tested the actual API clock instead of the read-only observation for governance, invitations, autonomous business, award progression and exact N05 wait boundaries. Old NPL/enterprise story fixtures still exercise their existing fake ports; no changes to game authorization.

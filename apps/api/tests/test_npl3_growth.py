@@ -150,7 +150,7 @@ def test_saved_natural_language_group_growth_and_real_order_catalogue(offline,mo
     assert get_session(sid)["world_state"]==before and planner.calls==1
     confirm=offline.post(base+"/turns",json={"player_action":offer["command"]})
     assert confirm.status_code==200,confirm.text
-    reply=offline.post(base+"/turns",json={"player_action":"观察","director_preference":"no_intervention"})
+    reply=offline.post(base+"/turns",json={"player_action":f"界面行动 {confirm.json()['turn_index']} 等待 15","director_preference":"no_intervention"})
     assert reply.status_code==200,reply.text
     after=get_session(sid)["world_state"]
     assert after.entity_attributes["character:hero"]["skill"]==4

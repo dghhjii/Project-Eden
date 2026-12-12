@@ -195,8 +195,8 @@ def test_actual_api_obstruction_candidate_and_no_replay(offline, monkeypatch, mo
     snapshot = initial.model_dump(mode="json")
     for revision in (6, 7):
         ep = ok(offline.post("/api/game/turn", json={"world": world.model_dump(mode="json"),
-                    "world_state": snapshot, "player_action": "观察"}))
-        saved = ok(offline.post(f"/api/sessions/{sid}/turns", json={"player_action": "观察",
+                    "world_state": snapshot, "player_action": "我想与在场同伴谈谈近况"}))
+        saved = ok(offline.post(f"/api/sessions/{sid}/turns", json={"player_action": "我想与在场同伴谈谈近况",
                     "request_id": f"obstruction-{revision}"}))
         assert saved["model"] == ep["model"] == fake.model
         snapshot = saved["world_state"]

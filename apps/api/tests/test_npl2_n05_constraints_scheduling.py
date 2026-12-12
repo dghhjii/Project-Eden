@@ -277,7 +277,7 @@ def test_real_saved_ephemeral_scheduler_changes_options_and_no_extra_turn_clock(
     from test_structured_actions import saved_options,ephemeral_options
     world,initial=setup_api(monkeypatch)
     sid=seed(world,initial)
-    registered=both(offline,world,initial.model_dump(mode="json"),sid,"观察","n05-registered")
+    registered=both(offline,world,initial.model_dump(mode="json"),sid,"我想与在场同伴谈谈近况","n05-registered")
     state=WorldState.model_validate(registered["world_state"])
     assert n05.row_for(world,state,"meeting").status=="pending"
     assert_available(world,state,True)
@@ -302,7 +302,7 @@ def test_saved_due_trigger_sqlite_rollback_retry_once(offline,monkeypatch):
     from fastapi.testclient import TestClient
     world,initial=setup_api(monkeypatch)
     sid=seed(world,initial)
-    registered=both(offline,world,initial.model_dump(mode="json"),sid,"观察","n05-registered")
+    registered=both(offline,world,initial.model_dump(mode="json"),sid,"我想与在场同伴谈谈近况","n05-registered")
     before=get_session(sid)
     with get_connection() as db:
         db.execute("CREATE TRIGGER n05_abort_turn BEFORE INSERT ON session_turns "
@@ -359,8 +359,8 @@ def test_real_dual_api_owner_control_or_fresh_goal_watch(offline,monkeypatch,ope
             model=fake.model,usage={"prompt_tokens":20,"completion_tokens":10})
     monkeypatch.setattr(fake,"complete",reply)
     sid=seed(world,initial)
-    registered=both(offline,world,initial.model_dump(mode="json"),sid,"观察","n05-register")
-    updated=both(offline,world,registered["world_state"],sid,"观察","n05-control")
+    registered=both(offline,world,initial.model_dump(mode="json"),sid,"我想与在场同伴谈谈近况","n05-register")
+    updated=both(offline,world,registered["world_state"],sid,"我想与在场同伴谈谈近况","n05-control")
     state=WorldState.model_validate(updated["world_state"])
     row=n05.row_for(world,state,"meeting")
     if watch:
@@ -465,7 +465,7 @@ def test_due_schedule_is_inert_in_actual_read_only_recipe_preview_in_both_apis(
     # The exact same due instance still fires on a subsequent genuine turn.
     configure_api(monkeypatch, {"time_advance_minutes": 0})
     committed = both(offline, world, after["world_state"].model_dump(mode="json"),
-                     sid, "观察", "n05-real-after-preview")
+                     sid, "我想与在场同伴谈谈近况", "n05-real-after-preview")
     state = WorldState.model_validate(committed["world_state"])
     assert state.turn_index == due.turn_index+1 and op.clock(state) == op.clock(due)
     assert n05.row_for(world, state, "meeting").status == "active"
@@ -480,7 +480,7 @@ def test_due_f3_fail_closed_is_visible_in_both_apis_and_retries_without_partial_
     world, initial = setup_api(monkeypatch)
     sid = seed(world, initial)
     registered = both(offline, world, initial.model_dump(mode="json"), sid,
-                      "观察", "n05-warning-register")
+                      "我想与在场同伴谈谈近况", "n05-warning-register")
     before = WorldState.model_validate(registered["world_state"])
     assert n05.row_for(world, before, "meeting").status == "pending"
     original = ActionExecutor.execute
@@ -529,7 +529,7 @@ def test_due_f3_fail_closed_is_visible_in_both_apis_and_retries_without_partial_
     # the transient bad candidate is gone. No fake extra game time is needed.
     configure_api(monkeypatch, {"time_advance_minutes": 0})
     retry = both(offline, world, deferred.model_dump(mode="json"), sid,
-                 "观察", "n05-warning-retry")
+                 "我想与在场同伴谈谈近况", "n05-warning-retry")
     recovered = WorldState.model_validate(retry["world_state"])
     assert op.clock(recovered) == op.clock(deferred)
     assert n05.row_for(world, recovered, "meeting").status == "active"

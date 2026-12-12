@@ -120,7 +120,7 @@ def test_explicit_decline_closes_slot_without_reward_or_same_turn_replacement(of
     response(fake, monkeypatch, {"time_advance_minutes": 0}, fake_choice=True)
     # A later turn may open an independently legal different opportunity;
     # the declined one never reopens, and the old refusal label is stripped.
-    next_turn = both(offline, world, after, sid, "观察", "later")
+    next_turn = both(offline, world, after, sid, "我想与在场同伴谈谈近况", "later")
     assert opened_ids(next_turn["world_state"]) == [BASE, MATCH]
     assert REFUSAL_CHOICE not in choices(next_turn)
     assert component(next_turn["world_state"]) == component(after)
@@ -133,7 +133,7 @@ def test_explicit_decline_closes_slot_without_reward_or_same_turn_replacement(of
                        for e in next_turn["world_state"]["events"])
 
 
-@pytest.mark.parametrize("action", ["观察", "我不想" + REFUSE, LABEL + "吗"])
+@pytest.mark.parametrize("action", ["我想与在场同伴谈谈近况", "我不想" + REFUSE, LABEL + "吗"])
 def test_model_cannot_close_active_slot_without_exact_player_label(offline, monkeypatch, action):
     world, initial, snapshot, sid, fake, calls = open_slot(offline, monkeypatch)
     response(fake, monkeypatch, {"time_advance_minutes": 0, "rule_actions": [
@@ -146,6 +146,18 @@ def test_model_cannot_close_active_slot_without_exact_player_label(offline, monk
     assert choices(result)[REFUSAL_CHOICE] == REFUSE
     assert not any(e["id"] == f"turn-{after['turn_index']}-rule-{DECLINE}" for e in after["events"])
     assert fake.calls == [5, 5, 6, 6] and calls == [6, 6, 7, 7]
+
+
+def test_observation_does_not_ask_model_to_close_an_active_slot(offline, monkeypatch):
+    world, _, snapshot, sid, fake, calls=open_slot(offline,monkeypatch)
+    before=get_session(sid)
+    prior_calls=list(fake.calls),list(calls)
+    result=both(offline,world,snapshot,sid,"观察","read-with-active-slot")
+    assert result["execution_status"]=="read_only"
+    assert result["world_state"]==snapshot
+    assert get_session(sid)["world_state"]==before["world_state"]
+    assert get_session(sid)["history"]==before["history"]
+    assert (fake.calls,calls)==prior_calls
 
 
 def test_failed_saved_decline_append_rolls_back(offline, monkeypatch):
@@ -268,7 +280,7 @@ def test_v1_same_named_rule_is_not_repurposed(offline, monkeypatch):
     assert not is_decline_rule(world, DECLINE)
     fake, calls = fake_api(monkeypatch, {"time_advance_minutes": 0})
     sid = seed(world, initial)
-    opened = both(offline, world, initial.model_dump(mode="json"), sid, "观察", "open-v1")
+    opened = both(offline, world, initial.model_dump(mode="json"), sid, "我想与在场同伴谈谈近况", "open-v1")
     response(fake, monkeypatch, {"time_advance_minutes": 0, "rule_actions": [
         {"action_id": DECLINE, "summary": REFUSE},
     ]})

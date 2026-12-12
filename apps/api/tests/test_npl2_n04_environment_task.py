@@ -253,14 +253,14 @@ def test_real_saved_ephemeral_task_offer_is_voluntary_and_not_premature(offline,
         "interaction_type": "conversation", "location_id": "port", "summary": "发布任务",
     }]})
     sid = seed(world, initial)
-    reply = both(offline, world, initial.model_dump(mode="json"), sid, "观察", "n04-task")
+    reply = both(offline, world, initial.model_dump(mode="json"), sid, "我想与在场同伴谈谈近况", "n04-task")
     final = WorldState.model_validate(reply["world_state"])
     assert any(t.id == n04.receipt_id("task") and t.status == "open" and t.progress == 0 for t in final.tasks)
     assert op.claim_available(world, final, "slot")
     assert any(c["id"] == "director-opportunity-slot" for c in reply["turn"]["choices"])
     assert final.entity_attributes["character:hero"]["credit"] == 0
     assert offline.post(f"/api/sessions/{sid}/turns", json={
-        "player_action": "观察", "request_id": "n04-task"}).status_code == 409
+        "player_action": "我想与在场同伴谈谈近况", "request_id": "n04-task"}).status_code == 409
     from test_director_opportunities import LABEL
     from test_structured_actions import saved_options, ephemeral_options, choose
     for pool in (saved_options(offline, sid),
@@ -295,7 +295,7 @@ def test_real_saved_task_and_offer_rollback_with_same_request_retry(offline, mon
                    "BEGIN SELECT RAISE(ABORT, 'n04 rollback'); END")
     client = TestClient(app, raise_server_exceptions=False)
     url = f"/api/sessions/{sid}/turns"
-    payload = {"player_action": "观察", "request_id": "n04-rollback"}
+    payload = {"player_action": "我想与在场同伴谈谈近况", "request_id": "n04-rollback"}
     try:
         assert client.post(url, json=payload).status_code == 500
         after = get_session(sid)
@@ -417,7 +417,7 @@ def test_real_dual_api_modifier_hides_previously_eligible_structured_action(offl
     }]})
     sid = seed(world, initial)
     assert "work" in {o["selection"]["action_id"] for o in saved_options(offline, sid)["options"]}
-    result = both(offline, world, initial.model_dump(mode="json"), sid, "观察", "n04-storm")
+    result = both(offline, world, initial.model_dump(mode="json"), sid, "我想与在场同伴谈谈近况", "n04-storm")
     snapshot = result["world_state"]
     assert any(e["id"] == n04.receipt_id("storm") for e in snapshot["events"])
     for pool in (saved_options(offline, sid), ephemeral_options(offline, world, snapshot)):

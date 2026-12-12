@@ -183,7 +183,7 @@ def test_reviewed_social_bundle_precedes_default_only_with_exact_actor_evidence(
         "target_character_id":"worker" if approved else "mira","interaction_type":"conversation",
         "location_id":"port","summary":"自主选择交流"}]})
     sid=seed(world,initial)
-    result=both(offline,world,initial.model_dump(mode="json"),sid,"观察","npl3-social-"+str(approved))
+    result=both(offline,world,initial.model_dump(mode="json"),sid,"我想与在场同伴谈谈近况","npl3-social-"+str(approved))
     state=WorldState.model_validate(result["world_state"])
     assert balance(state,"mira")==20+7*int(approved)
     own=[event for event in state.events if event.actor_ref==EntityRef(kind=m.KIND,id="social-bonus")]

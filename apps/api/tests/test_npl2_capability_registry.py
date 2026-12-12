@@ -32,7 +32,7 @@ def test_actual_saved_and_ephemeral_v5_registry_dispatch(offline, monkeypatch, g
     monkeypatch.setattr(registry, "bind_v5_capabilities", observe)
     sid = seed(world, initial)
     result = both(offline, world, initial.model_dump(mode="json"), sid,
-                  "观察", "npl2-registry")
+                  "我想与在场同伴谈谈近况", "npl2-registry")
     snapshot = result["world_state"]
     applied = guard == 2
     assert snapshot["minute_of_day"] == initial.minute_of_day
@@ -62,7 +62,7 @@ def test_actual_saved_and_ephemeral_v5_registry_dispatch(offline, monkeypatch, g
         assert not pair.proposals_for(world, final)
         assert registry.dispatch_reviewed_pair is not None
     assert offline.post(f"/api/sessions/{sid}/turns", json={
-        "player_action": "观察", "request_id": "npl2-registry"}).status_code == 409
+        "player_action": "我想与在场同伴谈谈近况", "request_id": "npl2-registry"}).status_code == 409
 
 
 def test_registry_rejects_stale_or_unbound_capability_without_mutation():
@@ -164,7 +164,7 @@ def test_standalone_resource_dispatch_actual_both_apis(offline, monkeypatch):
     monkeypatch.setattr(registry, "dispatch_standalone", observe)
     sid = seed(world, initial)
     result = both(offline, world, initial.model_dump(mode="json"), sid,
-                  "观察", "n01-standalone-resource")
+                  "我想与在场同伴谈谈近况", "n01-standalone-resource")
     assert len(accepted_grants(result["world_state"])) == 1
     assert len(observed) >= 4  # F2 and F3 in each API scope
     for request, proposal, before, after in observed:
@@ -194,7 +194,7 @@ def test_standalone_open_dispatch_actual_both_apis(offline, monkeypatch):
     monkeypatch.setattr(registry, "dispatch_standalone", observe)
     sid = seed(world, initial)
     result = both(offline, world, initial.model_dump(mode="json"), sid,
-                  "观察", "n01-standalone-opening")
+                  "我想与在场同伴谈谈近况", "n01-standalone-opening")
     assert len(opening_records(result["world_state"])) == 1
     assert len(observed) >= 4
     for before, request, proposal in observed:

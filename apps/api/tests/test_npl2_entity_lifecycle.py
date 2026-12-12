@@ -56,7 +56,7 @@ def test_actual_saved_ephemeral_introduction_and_item_visibility(offline, monkey
     sid = seed(world, initial)
     assert item.visible_items(world, initial) == ()
     result = both(offline, world, initial.model_dump(mode="json"), sid,
-                  "观察", "n02-item-introduction")
+                  "我想与在场同伴谈谈近况", "n02-item-introduction")
     snapshot = result["world_state"]
     final = WorldState.model_validate(snapshot)
     assert final.turn_index == initial.turn_index + 1
@@ -65,7 +65,7 @@ def test_actual_saved_ephemeral_introduction_and_item_visibility(offline, monkey
     assert [ref.storage_key for ref in item.visible_items(world, final)] == ["item:ordinary-letter"]
     assert any(e.id == item._identity("ordinary-letter", "introduce") for e in final.events)
     assert offline.post(f"/api/sessions/{sid}/turns", json={
-        "player_action": "观察", "request_id": "n02-item-introduction"}).status_code == 409
+        "player_action": "我想与在场同伴谈谈近况", "request_id": "n02-item-introduction"}).status_code == 409
 
 
 def test_all_three_reviewed_entity_phases_and_fail_closed_replay():
@@ -113,7 +113,7 @@ def test_saved_lifecycle_append_failure_rolls_back_entire_turn(offline, monkeypa
                    "BEGIN SELECT RAISE(ABORT, 'n02 injected rollback'); END")
     client = TestClient(app, raise_server_exceptions=False)
     url = f"/api/sessions/{sid}/turns"
-    payload = {"player_action": "观察", "request_id": "n02-item-rollback"}
+    payload = {"player_action": "我想与在场同伴谈谈近况", "request_id": "n02-item-rollback"}
     try:
         assert client.post(url, json=payload).status_code == 500
         after = get_session(sid)
