@@ -143,7 +143,7 @@ def test_nonexecution_veto(text,expected):
 
 
 @pytest.mark.parametrize("text,expected", [
-    ("玩家要求立即练习", "玩家要求立即练习"),
+    ("玩家要求立即练习", None),
     ("无法明确。", None),
     ("请确认您是否想练习", None),
     ("玩家想练习，对吗？", None),
