@@ -25,6 +25,7 @@ from app.services.entity_extraction import bind_extraction, ExtractionProposal
 from app.services.llm_client import OpenAICompatibleClient, parse_json_content
 from app.services.completion_port import CompletionResponseError
 from app.services.jev_client import JevClient
+from app.services.model_attempts import attempt_scope, bind_revision
 
 LIMIT=50_000_000  # 10^-8 USD units; exact integer accounting
 AUDIT_RESERVE=8_000_000
@@ -453,7 +454,9 @@ async def run_stage(task_id,generation,stage,*,_repair=False):
     paths=[]
     started=time.monotonic()
     try:
-        result=await client.complete(messages,max_tokens=output_ceiling)
+        with attempt_scope("wcs", task_id, f"stage-{stage}-charge-{charge_count}"):
+            bind_revision(stage, generation)
+            result=await client.complete(messages,max_tokens=output_ceiling)
         if len(result.content.encode("utf-8"))>256_000:
             raise ValueError("oversized stage response")
         failure_code="json"
@@ -612,8 +615,10 @@ async def run_urc_batch(task_id,generation,stage):
     report={"kind":kind,"status":"request_failed","rows":[]}
     started=time.monotonic()
     try:
-        async with asyncio.timeout(45):
-            result=await client.evaluate(batch.state,batch.questions)
+        with attempt_scope("wcs", task_id, f"{kind}-charge-{charge_count}"):
+            bind_revision(stage, generation)
+            async with asyncio.timeout(45):
+                result=await client.evaluate(batch.state,batch.questions)
         product,report=urc.admit(t,kind,batch,mapping,result.answers)
     except (Exception,asyncio.CancelledError):
         # No provider payload, exception text, credentials or source retained.
