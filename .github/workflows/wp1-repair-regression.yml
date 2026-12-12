@@ -1,4 +1,4 @@
-name: W1 repair regression no providers (observation and F7)
+name: W1 final offline exit regression on W2 integration
 on:
   push:
     branches: ['f10/architecture-remediation-20261212']
@@ -10,6 +10,8 @@ concurrency:
   cancel-in-progress: false
 env:
   LLM_API_KEY: ''
+  LLM_BASE_URL: ''
+  EDEN_DATABASE_PATH: ${{ runner.temp }}/eden-wp1-exit.db
   JEV_API_KEY: ''
   JEV_ENABLED: 'false'
 jobs:
