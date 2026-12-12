@@ -1,5 +1,11 @@
 # Project Eden — ACTIVE_WORK
 
+## 2026-12-13 — Live acceptance in progress; first WCS authoring repair (offline only)
+
+- Exact playable candidate `a53e807945c63014c0f404bdeae4b237efffe0a7` passed [consolidated offline 49005869859](https://github.com/dghhjii/Project-Eden/actions/runs/49005869859): 5,868 API passed / 9 skips; Web, clean Windows launch/restore and 1,000 accepted offline actions all passed. The single authorized pinned [real-provider batch 49009234330](https://github.com/dghhjii/Project-Eden/actions/runs/49009234330) uses the two allowed providers only and encrypts raw story and logs. It is not a pass yet.
+- First real enterprise case: WCS stages 1–3 completed, stage 4 compact action failed schema and its only allowed repair returned unpriced HTTP 503. Kept accepted prefix and charged conservative reserve; no repeat and no fabricated default game. This case produced no played story. Failure path identified the action boundary, not the particular rejected value.
+- Fixed one concrete contract mismatch exposed by the audit: preferred compact authoring was shown a native signed cost-array example. Compact stage 4 and compact stage 6 now see valid unsigned resource maps and the exact integer bounds carried in schema, with safe fixed error codes for total/empty cases. Native stage 6 keeps native authoring examples; no lower standard, additional call/repair, or budget increase. Synthetic stage-4 tests verify one billed correction, unpriced 503 stops, original strict effect bounds, and valid compile. Requires its own verification; this change does not alter the already-running pinned paid test.
+
 ## 2026-12-13 — W4 consolidated offline candidate after follow-up remediation
 
 - Started from `91170930dd3980ad688a6225ff5b7dcbd4f6849b`. In the remaining old failure group, repaired real NPL3 one-turn automation: option generation, second authorization check, exact F3 receipt settlement and continuation offer share the same API action scope rather than the separate replay namespace. Existing saved and ephemeral tests verify legal fallback when the first choice is unaffordable, no false authority, correct time/skill/account deltas, durable caps and repeated rejection without extra writes.

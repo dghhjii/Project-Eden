@@ -442,7 +442,30 @@ def messages(task,stage):
             "effects":"actor only; integer add; sum of absolute values across all effects <=20",
             "initial_conditions":"true at each integer attribute default; resulting values within min/max",
             "success_percent":100,"minimum_distinct_actions":2}
-        contracts["ordinary_rule_example"]={"version":1,"attributes":{"energy":{"label":"精力","kind":"integer","default":50,"minimum":0,"maximum":100},"skill":{"label":"熟练度","kind":"integer","default":0,"minimum":0,"maximum":100}},"actions":{"practice":{"label":"练习","minutes":15,"conditions":[{"role":"actor","attribute":"energy","op":"gte","value":1}],"costs":[{"role":"actor","attribute":"energy","op":"add","value":-1}],"success_effects":[{"role":"actor","attribute":"skill","op":"add","value":1}]}}}
+        if stage==6 and raw.get("4",{}).get("design") is None:
+            contracts["ordinary_rule_example"]={"version":1,"attributes":{"energy":{"label":"精力","kind":"integer","default":50,"minimum":0,"maximum":100},"skill":{"label":"熟练度","kind":"integer","default":0,"minimum":0,"maximum":100}},"actions":{"practice":{"label":"练习","minutes":15,"conditions":[{"role":"actor","attribute":"energy","op":"gte","value":1}],"costs":[{"role":"actor","attribute":"energy","op":"add","value":-1}],"success_effects":[{"role":"actor","attribute":"skill","op":"add","value":1}]}}}
+        else:
+            # OrdinaryDesign maps contain unsigned bounded amounts. A signed
+            # native Effect list here would teach the opposite wire contract.
+            contracts["compact_ordinary_action_limits"]={
+                "amounts":"costs/gains 是属性ID→整数的对象；每个值必须是1–20的正整数，不是负数、数组或效果对象。costs 由编译器自动扣减。",
+                "total":"两张表的数值之和不得超过20，至少一张表非空。只引用已声明属性。",
+                "repair_codes":{
+                    "wcs_action_effect_budget":"降低该行动 costs 与 gains 的总量至20以内。",
+                    "wcs_action_no_effect":"保留真实的资源消耗或产出，勿提交纯叙事行动。",
+                },
+            }
+            contracts["compact_ordinary_action_example"]={
+                "attributes":{
+                    "energy":{"label":"精力","kind":"integer","default":50,"minimum":0,"maximum":100},
+                    "skill":{"label":"熟练度","kind":"integer","default":0,"minimum":0,"maximum":100},
+                },
+                "actions":{
+                    "practice":{"label":"练习","minutes":15,"requirements":{"energy":1},"costs":{"energy":1},"gains":{"skill":1}},
+                    "study":{"label":"研究","minutes":15,"gains":{"skill":1}},
+                    "recover":{"label":"休息","minutes":15,"max_before":{"energy":99},"gains":{"energy":1}},
+                },
+            }
         from app.services.wcr_construction import native_examples
         if requested:
             examples=native_examples()

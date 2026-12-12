@@ -6,8 +6,9 @@ contracts still validate shape and cross references; review remains explicit.
 Advanced native features can use the legacy raw candidate path.
 """
 from __future__ import annotations
-from typing import Literal
+from typing import Annotated, Literal
 from pydantic import Field, StrictInt, StrictBool, StrictStr, model_validator
+from pydantic_core import PydanticCustomError
 from app.domain.entities import DomainModel, EntityDefinition, EntityRef, EntityProvenance, ComponentInstance
 from app.services.rule_engine import AttributeSpec, ActionRule, Condition, Effect
 from app.services.oae_organization import Action, Office, OrganizationPolicies, OrganizationPolicy
@@ -20,23 +21,26 @@ from app.schemas import ReviewedInitialAccount
 from app.services.urc_catalogue import TemplateSelection, MAX_SELECTIONS, apply_templates
 
 
+OrdinaryAmount = Annotated[StrictInt, Field(ge=1, le=20)]
+
+
 class OrdinaryDesign(DomainModel):
     label: StrictStr=Field(min_length=1,max_length=80)
     minutes: StrictInt=Field(ge=1,le=60)
     # Exact resource keys and signed additive effects, never arbitrary formulas.
     requirements: dict[StrictStr,StrictInt]=Field(default_factory=dict,max_length=8)
-    costs: dict[StrictStr,StrictInt]=Field(default_factory=dict,max_length=8)
-    gains: dict[StrictStr,StrictInt]=Field(default_factory=dict,max_length=8)
+    costs: dict[StrictStr,OrdinaryAmount]=Field(default_factory=dict,max_length=8)
+    gains: dict[StrictStr,OrdinaryAmount]=Field(default_factory=dict,max_length=8)
     max_before: dict[StrictStr,StrictInt]=Field(default_factory=dict,max_length=8)
 
     @model_validator(mode="after")
     def positive(self):
-        if any(v<=0 for v in [*self.costs.values(),*self.gains.values()]):
-            raise ValueError("costs and gains must be positive quantities")
         if sum(self.costs.values())+sum(self.gains.values())>20:
-            raise ValueError("ordinary action effects exceed existing local execution bound")
+            raise PydanticCustomError("wcs_action_effect_budget",
+                                      "ordinary action effects exceed existing local execution bound")
         if not self.costs and not self.gains:
-            raise ValueError("ordinary action requires an actual effect")
+            raise PydanticCustomError("wcs_action_no_effect",
+                                      "ordinary action requires an actual effect")
         return self
 
 

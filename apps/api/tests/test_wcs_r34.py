@@ -142,3 +142,104 @@ def test_compact_schema_preserves_title_property_and_bounds(fake):
     stage7=json.loads(calls[-1][0][-1]["content"])
     assert set(stage7["previous_products"]["4"])=={"factions","conflicts"}
     assert set(stage7["previous_products"]["6"])=={"issues"}
+
+
+def test_stage_four_teaches_unsigned_compact_actions_and_repairs_with_safe_code(fake,monkeypatch):
+    from app.services.wcs_design_compiler import WorldDesign, compile_design
+    client,calls,_=fake
+    original=wcs.OpenAICompatibleClient
+    stages=[]
+    class Port(original):
+        async def complete(self,messages,*,max_tokens):
+            result=await super().complete(messages,max_tokens=max_tokens)
+            prompt=json.loads(messages[-1]["content"])
+            if "design" not in prompt["schema"]["properties"]:
+                return result
+            contracts=prompt["review_candidate_contracts"]
+            assert "ordinary_rule_example" not in contracts
+            action_schema=prompt["schema"]["$defs"]["OrdinaryDesign"]["properties"]
+            for key in ("costs","gains"):
+                amounts=action_schema[key]["additionalProperties"]
+                assert (amounts["minimum"],amounts["maximum"])==(1,20)
+            raw=contracts["compact_ordinary_action_example"]
+            design=WorldDesign.model_validate(raw)
+            compiled,*_=compile_design(design)
+            assert compiled["actions"]["practice"]["costs"][0]["value"]==-1
+            candidate=json.loads(result.content)
+            candidate.update(mechanics={},design=deepcopy(raw))
+            if not stages:
+                candidate["design"]["actions"]["private_bad_key"]=dict(
+                    label="合成额度冲突",minutes=2,costs={"energy":20},gains={"skill":1})
+            else:
+                assert "design.actions.[key]:wcs_action_effect_budget" in messages[0]["content"]
+                assert "private_bad_key" not in messages[0]["content"]
+            stages.append(True)
+            return SimpleNamespace(content=json.dumps(candidate),usage=result.usage,model=result.model)
+    monkeypatch.setattr(wcs,"OpenAICompatibleClient",Port)
+    task=start(client)
+    assert task["status"]=="completed",task["error"]
+    assert len(stages)==2
+    assert [row["stage"] for row in task["budget"]["charges"]]==[1,2,3,4,4,5,6,7]
+    assert "private_bad_key" not in json.dumps(task,ensure_ascii=False)
+
+
+@pytest.mark.parametrize("costs,gains,expected",[
+    ({"energy":0},{}, "greater_than_equal"),
+    ({"energy":-1},{}, "greater_than_equal"),
+    ({},{"skill":21}, "less_than_equal"),
+    ({"energy":20},{"skill":1}, "wcs_action_effect_budget"),
+    ({},{}, "wcs_action_no_effect"),
+    ({"energy":19},{"skill":1}, None),
+])
+def test_compact_action_amounts_preserve_original_strict_boundary(costs,gains,expected):
+    from pydantic import ValidationError
+    from app.services.wcs_design_compiler import OrdinaryDesign
+    data={"label":"测试","minutes":3,"costs":costs,"gains":gains}
+    if expected is None:
+        assert OrdinaryDesign.model_validate(data).costs==costs
+    else:
+        with pytest.raises(ValidationError) as raised:
+            OrdinaryDesign.model_validate(data)
+        assert {err["type"] for err in raised.value.errors()}=={expected}
+
+
+def test_priced_stage_four_schema_error_then_unpriced_503_stops(fake,monkeypatch):
+    import httpx
+    client,_,_=fake
+    original=wcs.OpenAICompatibleClient
+    stage_four=[]
+    calls=[]
+    class Port(original):
+        async def complete(self,messages,*,max_tokens):
+            prompt=json.loads(messages[-1]["content"])
+            schema=prompt["schema"]["properties"]
+            calls.append(set(schema))
+            if "design" not in schema:
+                return await super().complete(messages,max_tokens=max_tokens)
+            stage_four.append(messages)
+            if len(stage_four)==1:
+                base=await super().complete(messages,max_tokens=max_tokens)
+                bad=json.loads(base.content)
+                bad.update(mechanics={},design={"actions":{
+                    "undeclared_effect_fixture":{"label":"合成测试","minutes":3}
+                }})
+                return SimpleNamespace(content=json.dumps(bad),usage=base.usage,model=base.model)
+            assert len(stage_four)==2
+            request=httpx.Request("POST","https://example.invalid/mock-provider")
+            response=httpx.Response(503,request=request)
+            response.raise_for_status()
+    monkeypatch.setattr(wcs,"OpenAICompatibleClient",Port)
+    task=start(client)
+    assert task["status"]=="budget_stopped"
+    assert [row["status"] for row in task["stages"]]==[
+        "completed","completed","completed","budget_stopped","pending","pending","pending"
+    ]
+    assert task["stages"][3]["product"] is None
+    charges=task["budget"]["charges"]
+    assert [row["stage"] for row in charges]==[1,2,3,4,4]
+    assert charges[-2]["failure_code"]=="schema" and charges[-2]["source"]=="reported_usage"
+    assert charges[-1]["failure_code"]=="http_503"
+    assert charges[-1]["source"]=="conservative_reserve" and charges[-1]["charged"]==charges[-1]["reserved"]
+    assert "wcs_action_no_effect" in stage_four[1][0]["content"]
+    assert "undeclared_effect_fixture" not in stage_four[1][0]["content"]
+    assert len(calls)==5
