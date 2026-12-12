@@ -18,6 +18,23 @@ def _reply(text):
         "prompt_tokens": 20, "completion_tokens": 5}}
 
 
+def test_exact_task_routing_local_action_carries_reviewed_binding(monkeypatch):
+    from app.services.decision_router import route_player_action
+
+    monkeypatch.setenv("EDEN_BUDGET_ENABLED", "false")
+    world, state = fixture()
+    request = GameTurnRequest(world=world, world_state=state, player_action="练习")
+    request._action_scope = ("ephemeral",)
+    route = asyncio.run(route_player_action(request, jev_client=MockJevClient([])))
+    assert route.mode == "local"
+    assert route.action_id == "practice"
+    assert route.binding is not None
+    assert route.binding.source_entry == "natural_language"
+    assert route.binding.capability_id == "practice"
+    assert route.binding.consumer_id == "f2.rule_package_action_handler"
+    assert route.binding.scope == ("ephemeral",)
+
+
 @pytest.mark.parametrize("mode,expected", [
     ("first", (1, 0, "local")),
     ("repair", (2, 1, "local")),
@@ -40,6 +57,7 @@ def test_bounded_route(mode, expected, monkeypatch):
     assert len(_route_usage(route)) == expected[0] + expected[1]
     if mode == "first":
         assert route.action_id == "practice" and not route.semantic_unresolved
+        assert route.binding is not None and route.binding.source_entry == "natural_language"
     else:
         assert route.semantic_unresolved == (mode != "repair")
         if len(jev.calls) == 2:
@@ -49,6 +67,7 @@ def test_bounded_route(mode, expected, monkeypatch):
             assert jev.calls[0].questions == jev.calls[1].questions
         if mode == "repair":
             assert route.action_id == "practice"
+            assert route.binding is not None and route.binding.source_entry == "natural_language"
             assert [a[0] for a in _route_usage(route)] == ["jev", "primary", "jev"]
 
 
