@@ -37,6 +37,13 @@ def _public_model(value: str) -> str:
     return value if re.fullmatch(r"[A-Za-z0-9_.:/-]{1,120}", value) else "unknown"
 
 
+def _purpose(value: str) -> str:
+    return value if value in {"action_routing", "semantic_repair", "story_turn", "story_repair",
+        "social_simulation", "director_selection", "recipe_planning", "mechanism_design",
+        "wcs_stage", "wcs_urc_capabilities", "wcs_urc_templates", "connection_test",
+        "legacy_compile"} else "unspecified"
+
+
 @dataclass
 class AttemptScope:
     kind: str
@@ -53,17 +60,19 @@ class AttemptScope:
     authorized_estimate: float | None = None
     legacy_spent_usd: float = 0.0
     preview_request_digest: str | None = None
+    purpose: str = "unspecified"
 
 
 _SCOPE: ContextVar[AttemptScope | None] = ContextVar("model_attempt_scope", default=None)
 
 
 @contextmanager
-def attempt_scope(kind: Literal["saved", "ephemeral", "wcs", "preview"],
-                  scope_id: str, request_id: str | None = None):
+def attempt_scope(kind: Literal["saved", "ephemeral", "wcs", "preview", "diagnostic", "compile"],
+                  scope_id: str, request_id: str | None = None, *, purpose: str = "unspecified"):
     invocation = uuid.uuid4().hex
     scope = AttemptScope(kind, _digest(kind, scope_id),
                          _digest(kind, scope_id, request_id or invocation), invocation)
+    scope.purpose = _purpose(purpose)
     if request_id is not None:
         scope.preview_request_digest = hashlib.sha256(json.dumps(request_id, ensure_ascii=True, separators=(",", ":")).encode("ascii")).hexdigest()
     token = _SCOPE.set(scope)
@@ -97,6 +106,7 @@ def _connection(path: Path):
                 sequence INTEGER PRIMARY KEY AUTOINCREMENT,
                 attempt_id TEXT NOT NULL UNIQUE,
                 kind TEXT NOT NULL,
+                call_type TEXT NOT NULL DEFAULT 'unspecified',
                 scope_digest TEXT NOT NULL,
                 request_digest TEXT NOT NULL,
                 invocation TEXT NOT NULL,
@@ -119,6 +129,11 @@ def _connection(path: Path):
                 UNIQUE(invocation, ordinal)
             )
         """)
+        if "call_type" not in {row[1] for row in db.execute("PRAGMA table_info(model_attempts)")}:
+            db.execute("BEGIN IMMEDIATE")
+            if "call_type" not in {row[1] for row in db.execute("PRAGMA table_info(model_attempts)")}:
+                db.execute("ALTER TABLE model_attempts ADD COLUMN call_type TEXT NOT NULL DEFAULT 'unspecified'")
+            db.commit()
         db.execute("CREATE INDEX IF NOT EXISTS model_attempt_scope ON model_attempts(scope_digest, sequence)")
         db.execute("CREATE INDEX IF NOT EXISTS model_attempt_request ON model_attempts(request_digest, invocation)")
         db.execute("""CREATE TABLE IF NOT EXISTS restored_request_fences (
@@ -203,7 +218,7 @@ def preserve_account_floor(kind: str, scope_id: str, spent: float, unknown: int 
         # Only verified historical projection is frozen, never a live reserve
         # that may settle below its preflight estimate.
         settled = db.execute("""SELECT COALESCE(SUM(COALESCE(charged_usd,reserved_usd)),0)
-            FROM model_attempts WHERE scope_digest=? AND status<>'reserved'""", (key,)).fetchone()[0]
+            FROM model_attempts WHERE scope_digest=? AND (status<>'reserved' OR kind='wcs')""", (key,)).fetchone()[0]
         db.execute("""INSERT INTO model_budget_floors VALUES (?,?,?)
             ON CONFLICT(scope_digest) DO UPDATE SET
                 effective_usd=MAX(effective_usd,excluded.effective_usd),
@@ -282,7 +297,7 @@ def receipt_belongs_to_save(identity: str, session_id: str) -> bool:
         return False
     with _connection(journal_path()) as db:
         row = _receipt_row(db, identity)
-    return row is not None and row["scope_digest"] == _digest("saved", session_id)
+    return row is not None and row["status"] != "reserved" and row["scope_digest"] == _digest("saved", session_id)
 
 
 def recent_attempts(kind: str, scope_id: str, limit: int = 50) -> list[dict]:
@@ -291,7 +306,7 @@ def recent_attempts(kind: str, scope_id: str, limit: int = 50) -> list[dict]:
         return []
     with _connection(journal_path()) as db:
         db.row_factory = sqlite3.Row
-        rows = db.execute("""SELECT sequence,attempt_id,provider,model,ordinal,turn_index,
+        rows = db.execute("""SELECT sequence,attempt_id,provider,model,call_type,ordinal,turn_index,
                 generation,reserved_usd,charged_usd,status,input_tokens,output_tokens,
                 cached_tokens,outcome,game_outcome,started_at,finished_at
                 FROM model_attempts WHERE scope_digest=? ORDER BY sequence DESC LIMIT ?""",
@@ -300,10 +315,14 @@ def recent_attempts(kind: str, scope_id: str, limit: int = 50) -> list[dict]:
 
 
 def authorize_budget(provider: Provider, spent: float, limit: float | None,
-                     estimate: float | None, reserve: float = 0.0) -> tuple[float, int]:
+                     estimate: float | None, reserve: float = 0.0, *,
+                     purpose: str = "unspecified") -> tuple[float, int]:
     """Existing caller preflight plus durable lower bound; consumes no money."""
     scope = _SCOPE.get()
-    if scope is None or scope.kind not in {"saved", "wcs"}:
+    if scope is None:
+        return spent, 0
+    scope.purpose = _purpose(purpose)
+    if scope.kind not in {"saved", "wcs"}:
         return spent, 0
     bind_account(spent, limit_usd=limit)
     scope.authorized_provider = provider
@@ -329,7 +348,7 @@ def check_request_replay() -> None:
             raise AttemptAdmissionError("Previously attempted provider request; reload and use a new request ID")
 
 
-def mark_game_outcome(outcome: Literal["committed", "read_only"]) -> None:
+def mark_game_outcome(outcome: Literal["committed", "read_only", "not_applicable"]) -> None:
     scope = _SCOPE.get()
     if scope is None or not scope.ordinal:
         return
@@ -373,6 +392,9 @@ class ModelAttempt:
                                       _digest("unscoped", self.id), self.id)
         else:
             self.scope = scope
+        if self.scope.kind == "saved" and config.enabled and config.session_budget_usd > 0:
+            if self.scope.authorized_provider != provider or self.scope.authorized_estimate is None:
+                raise AttemptAdmissionError("Fresh budget admission required before model transport")
         if self.scope.authorized_provider == provider and self.scope.authorized_estimate is not None:
             # Match the existing reviewed budget estimate (WCS uses its exact
             # byte ceiling). It is an estimate, not an external price guarantee.
@@ -401,14 +423,18 @@ class ModelAttempt:
             self.scope.ordinal += 1
             cursor = db.execute("""
                 INSERT INTO model_attempts
-                  (attempt_id,kind,scope_digest,request_digest,invocation,ordinal,turn_index,generation,
+                  (attempt_id,kind,call_type,scope_digest,request_digest,invocation,ordinal,turn_index,generation,
                    provider,model,reserved_usd,pricing_json,status,outcome,game_outcome,started_at)
-                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,'reserved','pending',?,?)
-            """, (self.id, self.scope.kind, self.scope.scope_digest, self.scope.request_digest,
+                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,'reserved','pending',?,?)
+            """, (self.id, self.scope.kind, self.scope.purpose, self.scope.scope_digest, self.scope.request_digest,
                   self.scope.invocation, self.scope.ordinal, self.scope.turn_index, self.scope.generation,
                   provider, self.model, float(self.reserved) if self.reserved is not None else None,
-                  prices, "not_applicable" if self.scope.kind in {"unscoped", "wcs"} else "unknown", _now()))
+                  prices, "not_applicable" if self.scope.kind in {"unscoped", "wcs", "diagnostic", "compile"} else "unknown", _now()))
             self.sequence = int(cursor.lastrowid)
+        # A subsequent invocation (including a retry) must run a new preflight.
+        self.scope.authorized_provider = None
+        self.scope.authorized_estimate = None
+        self.scope.reserve_usd = 0.0
 
     def observe(self, payload: object) -> None:
         """Capture only validated token counts even if response parsing later fails."""
