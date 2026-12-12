@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import logging
+from hashlib import sha256
 from dataclasses import dataclass
 from typing import Any, Literal
 
@@ -101,12 +102,21 @@ class ActionBinding:
     target_entity_id: str | None
     normalized_parameters: tuple[tuple[str, Any], ...]
     source_entry: Literal["natural_language", "structured_ui", "native_intent"]
-    rule_revision: int
+    rule_revision: str
     candidate_fingerprint: str
     permission_preflight: Literal["allowed", "denied", "unverified"]
     missing_fields: tuple[str, ...] = ()
     selection: StructuredActionSelection | None = None
     scope: tuple[Any, ...] = ()
+
+
+def rule_package_revision(world) -> str:
+    package = resolve_world_profile(world.world_bible).rule_package
+    if package is None:
+        return ""
+    payload = json.dumps(package.model_dump(mode="json"), sort_keys=True, ensure_ascii=False,
+                         separators=(",", ":")).encode("utf-8")
+    return sha256(payload).hexdigest()
 
 
 def action_binding_for_option(
@@ -141,7 +151,7 @@ def action_binding_for_option(
         target_entity_id=target_entity_id,
         normalized_parameters=tuple(sorted(parameters.items())),
         source_entry=source_entry,
-        rule_revision=package.version,
+        rule_revision=rule_package_revision(world),
         candidate_fingerprint=option.selection.option_id,
         permission_preflight="allowed",
         missing_fields=(),

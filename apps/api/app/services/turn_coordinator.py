@@ -20,6 +20,7 @@ from app.schemas import (CacheMetrics, Choice, GameTurnRequest, StateDelta, Stor
 from app.services.budget_manager import prepare_budget_state, prepare_runtime_budget
 from app.services.decision_router import (
     ActionRoute, build_local_action_turn, finalize_local_action_turn, _explicit_recipe_request,
+    rule_package_revision,
 )
 from app.services.narrative_consistency import (
     AcceptedNarrativeContext, newly_accepted_event_ids, reconcile_story_turn,
@@ -227,7 +228,7 @@ def _revalidate_action_binding(request, current_state, route, contest_review):
             or not binding.scope):
         raise TurnRejected("primary_rejected") from None
     package = resolve_world_profile(request.world.world_bible).rule_package
-    if package is None or binding.rule_revision != package.version:
+    if package is None or binding.rule_revision != rule_package_revision(request.world):
         raise TurnRejected("primary_rejected") from None
     from app.services.structured_actions import resolve_selection
     review = contest_review if binding.source_entry == "structured_ui" else None

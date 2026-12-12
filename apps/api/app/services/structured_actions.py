@@ -39,6 +39,18 @@ def _action_snapshot(state):
     return payload
 
 
+def _action_world_snapshot(world):
+    """Bind to stable action configuration, not derived NPC projection details."""
+    package = resolve_world_profile(world.world_bible).rule_package
+    return {
+        "world_id": world.id,
+        "genre": world.world_bible.genre,
+        "protagonist_name": world.protagonist_name,
+        "protagonist_role": world.protagonist_role,
+        "rule_package": package.model_dump(mode="json") if package is not None else None,
+    }
+
+
 def _digest(value):
     return sha256(json.dumps(value, sort_keys=True, ensure_ascii=False,
                              separators=(",", ":")).encode("utf-8")).hexdigest()
@@ -322,7 +334,7 @@ def _action_options(world, state, scope, *, contest_review=None, include_cohort_
         return ()
     if not eligible and withdrawal is None:
         return ()
-    bound = _digest({"version": 1, "scope": scope, "world": world.model_dump(mode="json"),
+    bound = _digest({"version": 1, "scope": scope, "world": _action_world_snapshot(world),
                      "snapshot": _action_snapshot(state), **({"catalogue":1} if catalogue else {})})
     options = tuple(StructuredActionOption(
         selection=StructuredActionSelection(action_id=key, revision=state.turn_index,
@@ -398,7 +410,7 @@ def resolve_selection(world, state, selection, scope, *, contest_review=None,
     # probing eligibility. A rejected shortcut must not be probed a second
     # time as a catalogue action. These candidate hashes grant no authority:
     # the selected namespace must still produce the exact eligible option.
-    bound = _digest({"version": 1, "scope": scope, "world": world.model_dump(mode="json"),
+    bound = _digest({"version": 1, "scope": scope, "world": _action_world_snapshot(world),
                      "snapshot": _action_snapshot(state), "catalogue": 1})
     targets = [None, *(f"character:{c.id}" for c in world.world_bible.characters),
                *(f"faction:{f.id}" for f in world.world_bible.factions)]
