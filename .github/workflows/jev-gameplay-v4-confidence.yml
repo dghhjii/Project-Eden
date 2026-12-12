@@ -1,0 +1,65 @@
+name: Eden bounded confidence adjustment
+on:
+  push:
+    branches: ['test/jev-gameplay-v4-20261211']
+    paths: ['.github/workflows/jev-gameplay-v4-confidence.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: eden-gameplay-v4-confidence
+  cancel-in-progress: false
+env:
+  LLM_API_KEY: ''
+  JEV_API_KEY: ''
+  JEV_ENABLED: 'false'
+jobs:
+  offline:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: apps/api/requirements.txt
+      - run: python -m pip install -r apps/api/requirements.txt
+      - name: Targeted regression incl all 11 prior failures and semantic boundaries
+        working-directory: apps/api
+        run: |
+          python -m py_compile app/services/decision_router.py app/services/semantic_repair.py app/services/turn_coordinator.py app/services/story_director.py scripts/f10_real_player.py
+          python -m pytest -q tests/test_structured_actions.py tests/test_ure_contest_prompt_privacy.py tests/test_jev_semantic_repair.py tests/test_urc03.py tests/test_completion_port.py
+  live-runtime:
+    needs: offline
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        genre: [integration-enterprise, integration-historical]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: apps/api/requirements.txt
+      - run: python -m pip install -r apps/api/requirements.txt
+      - name: Recheck actual saved gameplay
+        working-directory: apps/api
+        env:
+          LLM_API_KEY: ${{ secrets.EDEN_TEST_API_KEY }}
+          JEV_ENABLED: 'true'
+          EDEN_F10_BROAD_AUDIT: '1'
+          EDEN_F10_TARGET_TURNS: '12'
+          EDEN_F10_REPORT: f10-confidence-runtime.json
+        run: python scripts/f10_real_player.py ${{ matrix.genre }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: confidence-runtime-${{ matrix.genre }}
+          path: apps/api/f10-confidence-runtime.json
+          retention-days: 7
+          if-no-files-found: warn

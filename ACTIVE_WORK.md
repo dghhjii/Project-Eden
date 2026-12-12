@@ -1,5 +1,10 @@
 # Project Eden — ACTIVE_WORK
 
+## 2026-12-12 — Bounded confidence adjustment
+
+- P6/P7 run 48820415544: 296 targeted tests passed; 60/60 commits, 20 local, 20 normal story, 20 fallback. Five runtime jobs still findings.
+- User approved lower confidence thresholds: presentation/read .50, bounded conversation .55, stop .60, mechanical .75. Reversible .65 deferred: no reviewed safe-reversibility metadata. Historical V4 offline replay 795→807 correct, 3 wrong unchanged, 0 wrong write, 202→190 unresolved. No separate conversation role in old bank. Two representative 12-turn actual flows after targeted offline suite. No repeat full regression, no P8, no merge.
+
 ## 2026-12-11 — P6/P7 candidate
 
 - V4 48813136977: 817/1000 semantic, 5686 offline passed / 11 failed / 3 skipped, Web/Windows passed, 60/60 commits but 40 fallbacks and 0/5 real runtime acceptance. All five cross-system evidence sets present. Artifact shows no story_port on fallback turns; prior shape diagnostic mislabeled clarification.

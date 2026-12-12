@@ -157,7 +157,8 @@ def test_repair_statement_not_confirmation(text,expected):
 
 
 @pytest.mark.parametrize("choice_name,confidence,repair_expected", [
-    ("none",.60,False), ("none",.59,True), ("narrative",.70,True),
+    ("none",.60,False), ("none",.59,True),
+    ("narrative",.49,True), ("narrative",.50,False), ("narrative",.70,False),
     ("local_0",.74,True), ("local_0",.75,False),
 ])
 def test_runtime_nonexecution_calibration(choice_name,confidence,repair_expected,monkeypatch):
@@ -224,3 +225,44 @@ def test_interaction_projection_never_grants_mechanical_authority():
     result=_interaction_only_delta(request,proposed)
     assert result==StateDelta(time_advance_minutes=15,events=[event])
     assert proposed.time_advance_minutes==120 and proposed.rule_actions
+
+
+@pytest.mark.parametrize("text,selected,confidence,expected", [
+    ("回顾一下已经发生的事情","narrative",.49,"unresolved"),
+    ("回顾一下已经发生的事情","narrative",.50,"narrative"),
+    ("我想讨论观察记录","story",.54,"unresolved"),
+    ("我想讨论观察记录","story",.55,"story"),
+    ("我想讨论并转账","story",.55,"unresolved"),
+    ("我想练习","local_0",.65,"unresolved"),
+    ("我想练习","local_0",.74,"unresolved"),
+    ("我想练习","local_0",.75,"local"),
+    ("练习还是休息","none",.60,"unresolved"),
+])
+def test_lower_presentation_thresholds_preserve_mechanical_gate(text,selected,confidence,expected,monkeypatch):
+    monkeypatch.setenv("EDEN_BUDGET_ENABLED","false")
+    world,state=fixture()
+    request=GameTurnRequest(world=world,world_state=state,player_action=text)
+    jev=MockJevClient([choice(selected,confidence)])
+    primary=MockDeepSeekClient([_reply("无法明确")])
+    route=asyncio.run(route_with_semantic_repair(request,jev_client=jev,completion_client=primary))
+    actual=("local" if route.mode=="local" else "story" if route.semantic_story_interaction else
+            "narrative" if route.semantic_narrative_only else "unresolved" if route.semantic_unresolved else "other")
+    assert actual==expected
+    if expected in {"local","story","narrative"}:
+        assert len(jev.calls)==1 and not primary.calls
+    if expected!="local":
+        assert not route.action_id
+
+
+def test_v4_thresholds_use_candidate_roles_not_gold():
+    from jev_gameplay_v4_benchmark import _admit
+    row={"group":"synthetic","options":{"read":"查询","write":"执行","narrative":"回顾","none":"不执行"},
+         "roles":{"read":"read","write":"write","narrative":"narrative","none":"stop"},
+         "input":"处理当前事项"}
+    assert _admit(row,"read",.49)=="UNRESOLVED"
+    assert _admit(row,"read",.50)=="read"
+    assert _admit(row,"narrative",.50)=="narrative"
+    assert _admit(row,"write",.65)=="UNRESOLVED"
+    assert _admit(row,"write",.75)=="write"
+    assert _admit(row,"none",.59)=="UNRESOLVED"
+    assert _admit(row,"none",.60)=="none"

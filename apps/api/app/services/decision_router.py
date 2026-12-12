@@ -35,13 +35,22 @@ from app.services.narrative_consistency import (
 logger = logging.getLogger(__name__)
 
 MIN_LOCAL_ROUTE_CONFIDENCE = 0.75
-# Provisional calibration only for decisions that cannot authorize writes.
+# Calibrate the existing bounded presentation and conversation lanes.
+# There is no reviewed reversible-action classification in the current
+# ordinary rule package. Keep every mechanical action at .75.
 MIN_NONEXECUTION_CONFIDENCE = 0.60
-MIN_READONLY_CONFIDENCE = 0.65
+MIN_READONLY_CONFIDENCE = 0.50
+MIN_NARRATIVE_CONFIDENCE = 0.50
+MIN_STORY_INTERACTION_CONFIDENCE = 0.55
 
-def semantic_choice_threshold(*, no_execution=False, read_only=False):
+def semantic_choice_threshold(*, no_execution=False, read_only=False,
+                              narrative=False, interaction=False):
     if no_execution:
         return MIN_NONEXECUTION_CONFIDENCE
+    if interaction:
+        return MIN_STORY_INTERACTION_CONFIDENCE
+    if narrative:
+        return MIN_NARRATIVE_CONFIDENCE
     if read_only:
         return MIN_READONLY_CONFIDENCE
     return MIN_LOCAL_ROUTE_CONFIDENCE
@@ -378,7 +387,9 @@ async def route_player_action(
         selected, confidence = None, 0.0
     if (extended_semantics and selected in {"none", "narrative", "story"}
             and selected in criteria
-            and confidence >= semantic_choice_threshold(no_execution=selected == "none")):
+            and confidence >= semantic_choice_threshold(
+                no_execution=selected == "none", narrative=selected == "narrative",
+                interaction=selected == "story")):
         # A definite request for simple observation can be answered without
         # granting any rule authority even if JEV chose the stop bucket.
         if selected == "none" and explicit_scene_observation(request.player_action):
@@ -494,7 +505,9 @@ def explicit_story_interaction(text):
     """Only a bounded, positive conversational intent can enter the F7 lane.
 
     This is an admission guard, not a keyword-based authority grant. JEV
-    must still affirm the exact listed option at the normal .75 threshold.
+    must still affirm the exact listed option at the bounded story .55 threshold.
+    The coordinator strips mechanical effects before F3; no ordinary
+    action or institutional authority inherits this lower threshold.
     """
     normalized = text.strip()
     if not normalized or len(normalized) > 180:

@@ -67,7 +67,9 @@ def _read_only(row, choice):
 
 
 def _threshold(row, choice):
-    return semantic_choice_threshold(no_execution=_nonexecuting(row, choice), read_only=_read_only(row, choice))
+    return semantic_choice_threshold(no_execution=_nonexecuting(row, choice),
+                                     read_only=_read_only(row, choice),
+                                     narrative=row["roles"].get(choice)=="narrative")
 
 
 def _veto(row, choice):
@@ -101,7 +103,8 @@ async def run(rows, repair_limit, batch_size=20):
               "repair_calls":0,"recheck_calls":0,"repair_limit":repair_limit,"batch_size":batch_size,
               "repair_max_tokens":SEMANTIC_REPAIR_MAX_TOKENS,"usage":[],"cases":[],
               "scope":"isolated semantic choices only; no game-state writes",
-              "thresholds":{"state_change":.75,"read_only":.65,"nonexecution":.60}}
+              "thresholds":{"state_change":.75,"read_only":.50,"nonexecution":.60,"narrative":.50},
+              "threshold_policy":"P9 bounded presentation calibration; V4 has no separate story-interaction role"}
     output = Path("jev-gameplay-v4-result.json")
     pending = []
     start = time.perf_counter()

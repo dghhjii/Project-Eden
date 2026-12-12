@@ -103,6 +103,20 @@ class Guard:
                     reported=p.get("model")
                     row["model_match"]=reported in (MODELS[url],None,"typesafe/jev") if url.endswith("systemone") else reported in (MODELS[url],None,"deepseek-v4.1-flash")
                     row["usage"]=counts(p.get("usage"))
+                    # Synthetic audit only: retain the fixed route label and
+                    # effective confidence, never raw prompts or answers.
+                    if url.endswith("systemone") and isinstance(json.get("questions"),dict):
+                        question=json["questions"].get("route")
+                        if isinstance(question,dict) and isinstance(question.get("criteria"),dict):
+                            from app.services.decision_router import semantic_answer_diagnostic
+                            answers=p.get("answers")
+                            answer=answers.get("route") if isinstance(answers,dict) else None
+                            selected,confidence,diagnostic=semantic_answer_diagnostic(answer,question["criteria"])
+                            kind=selected if selected in {"none","deepseek","narrative","story","ambiguous"} else (
+                                "local_candidate" if selected is not None and selected.startswith("local_") else "invalid_or_other")
+                            row["route_choice"]=kind
+                            row["route_confidence"]=confidence
+                            row["route_diagnostic"]=diagnostic
                     choices=p.get("choices")
                     if isinstance(choices,list) and choices and isinstance(choices[0],dict):
                         row["finish_reason"]=str(choices[0].get("finish_reason",""))[:24]

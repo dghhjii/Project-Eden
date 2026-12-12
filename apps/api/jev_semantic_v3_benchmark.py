@@ -61,7 +61,8 @@ def _read_only(row, choice):
 
 
 def _threshold(row, choice):
-    return semantic_choice_threshold(no_execution=_nonexecuting(row, choice), read_only=_read_only(row, choice))
+    # Freeze historical V3 scoring for comparisons with its archived reports.
+    return .60 if _nonexecuting(row, choice) else .65 if _read_only(row, choice) else .75
 
 
 def _veto(row, choice):
