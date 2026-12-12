@@ -25,7 +25,8 @@ from app.services.entity_extraction import bind_extraction, ExtractionProposal
 from app.services.llm_client import OpenAICompatibleClient, parse_json_content
 from app.services.completion_port import CompletionResponseError
 from app.services.jev_client import JevClient
-from app.services.model_attempts import attempt_scope, bind_revision
+from app.services.model_attempts import (attempt_scope, bind_revision, authorize_budget,
+                                         account_balance, AttemptAdmissionError, check_request_replay)
 
 LIMIT=50_000_000  # 10^-8 USD units; exact integer accounting
 AUDIT_RESERVE=8_000_000
@@ -188,10 +189,16 @@ def _recover(db,t):
     return t
 
 
+def _durable_spent(t, projected):
+    effective, unknown, _ = account_balance("wcs", t.task_id, projected / 1e8)
+    return max(projected, round(effective * 1e8)), unknown
+
+
 def _resume_stage(t):
     if t.status not in {"failed","interrupted"} or t.resume_count>=MAX_RESUMES:
         return None
-    if len(t.charges)>=MAX_CHARGES or sum(c.charged for c in t.charges)>=LIMIT:
+    effective, unknown = _durable_spent(t, sum(c.charged for c in t.charges))
+    if len(t.charges)>=MAX_CHARGES or unknown or effective>=LIMIT:
         return None
     first=next((i for i,s in enumerate(t.stages) if s!="completed"),None)
     if first is None or any(s=="completed" for s in t.stages[first:]):
@@ -241,9 +248,11 @@ def resume(task_id):
 def view(t):
     spent=sum(c.charged for c in t.charges if c.source!="reserved")
     reserved=sum(c.reserved for c in t.charges if c.source=="reserved")
+    effective, unknown = _durable_spent(t, spent + reserved)
+    spent = max(spent, effective - reserved)
     return {"task_id":t.task_id,"status":t.status,"stages":[{"number":i+1,"name":name,"status":t.stages[i],"product":t.products.get(str(i+1))} for i,name in enumerate(STAGES)],
             "budget":{"limit_usd":LIMIT/1e8,"charged_usd":spent/1e8,"reserved_usd":reserved/1e8,
-                      "remaining_usd":max(0,LIMIT-spent-reserved)/1e8,
+                      "remaining_usd":0 if unknown else max(0,LIMIT-spent-reserved)/1e8,
                       "charges":[c.model_dump(mode="json") for c in t.charges]},
             "events":t.events,"urc_decisions":t.urc_decisions,"error":t.error,"resume_stage":_resume_stage(t),"resume_count":t.resume_count,
             "model_elapsed_ms":sum(c.elapsed_ms or 0 for c in t.charges)}
@@ -421,9 +430,10 @@ async def run_stage(task_id,generation,stage,*,_repair=False):
         ceiling=sum(len(m["content"].encode("utf-8")) for m in messages)+512
         output_ceiling=(16384 if _repair and stage==1 else MAX_OUTPUT_TOKENS if _repair else STAGE_OUTPUT_TOKENS[stage-1])
         reserve=_cost(pricing,ceiling,output_ceiling)
-        spent=sum(c.charged for c in t.charges)
+        legacy_spent=sum(c.charged for c in t.charges)
+        spent, unknown = _durable_spent(t, legacy_spent)
         audit_reserve=AUDIT_RESERVE if stage<6 else 0
-        if reserve is None or spent+reserve+audit_reserve>LIMIT:
+        if reserve is None or unknown or spent+reserve+audit_reserve>LIMIT:
             t.status="budget_stopped"
             t.stages[stage-1]="budget_stopped"
             t.error="模型单价未完整配置或剩余预算不足；未发起模型调用。"
@@ -456,6 +466,8 @@ async def run_stage(task_id,generation,stage,*,_repair=False):
     try:
         with attempt_scope("wcs", task_id, f"stage-{stage}-charge-{charge_count}"):
             bind_revision(stage, generation)
+            authorize_budget("primary", legacy_spent/1e8, LIMIT/1e8, reserve/1e8, audit_reserve/1e8)
+            check_request_replay()
             result=await client.complete(messages,max_tokens=output_ceiling)
         if len(result.content.encode("utf-8"))>256_000:
             raise ValueError("oversized stage response")
@@ -476,6 +488,20 @@ async def run_stage(task_id,generation,stage,*,_repair=False):
                 probe=t.model_copy(deep=True)
                 probe.products["7"]=product
                 pipeline.candidate(probe)
+    except AttemptAdmissionError:
+        with get_connection() as db:
+            try:
+                t=_owned(db,task_id,generation)
+            except (KeyError,TaskConflict):
+                return False
+            if t.status=="running" and len(t.charges)==charge_count and t.charges[-1].purpose=="stage":
+                t.charges.pop()
+                t.status="budget_stopped"
+                t.stages[stage-1]="budget_stopped"
+                t.error="独立费用账本拒绝重复或超预算请求；未发送模型调用。"
+                _log(t,"budget_stopped",stage)
+                _write(db,t)
+        return False
     except CompletionResponseError as failure:
         received_usage=failure.usage
         repairable=True
@@ -598,8 +624,9 @@ async def run_urc_batch(task_id,generation,stage):
         ceiling=len(json.dumps({"state":batch.state,"questions":batch.questions},ensure_ascii=False).encode("utf-8"))+512
         output_ceiling=4096
         reserve=_cost(pricing,ceiling,output_ceiling)
-        spent=sum(c.charged for c in t.charges)
-        if reserve is None or spent+reserve+AUDIT_RESERVE>LIMIT or len(t.charges)>=MAX_CHARGES:
+        legacy_spent=sum(c.charged for c in t.charges)
+        spent, unknown = _durable_spent(t, legacy_spent)
+        if reserve is None or unknown or spent+reserve+AUDIT_RESERVE>LIMIT or len(t.charges)>=MAX_CHARGES:
             t.urc_decisions.append({"kind":kind,"status":"budget_skipped","rows":[]})
             _write(db,t)
             return True
@@ -617,9 +644,25 @@ async def run_urc_batch(task_id,generation,stage):
     try:
         with attempt_scope("wcs", task_id, f"{kind}-charge-{charge_count}"):
             bind_revision(stage, generation)
+            authorize_budget("jev", legacy_spent/1e8, LIMIT/1e8, reserve/1e8, AUDIT_RESERVE/1e8)
+            check_request_replay()
             async with asyncio.timeout(45):
                 result=await client.evaluate(batch.state,batch.questions)
         product,report=urc.admit(t,kind,batch,mapping,result.answers)
+    except AttemptAdmissionError:
+        with get_connection() as db:
+            try:
+                t=_owned(db,task_id,generation)
+            except (KeyError,TaskConflict):
+                return False
+            if t.status=="running" and len(t.charges)==charge_count and t.charges[-1].purpose==kind:
+                t.charges.pop()
+                t.status="budget_stopped"
+                t.stages[stage-1]="budget_stopped"
+                t.error="独立费用账本拒绝重复或超预算请求；未发送模型调用。"
+                _log(t,"budget_stopped",stage)
+                _write(db,t)
+        return False
     except (Exception,asyncio.CancelledError):
         # No provider payload, exception text, credentials or source retained.
         product=None
