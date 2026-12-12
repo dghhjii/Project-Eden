@@ -68,8 +68,9 @@ test("UWE live browser reads authorized saved evolution facts after a real turn"
     await show(12);
     // Actual saved HTTP turn on the isolated API. No intercept/mock response.
     const next=await fetch(origin+path+"/turns",{method:"POST",headers:{"Content-Type":"application/json"},
-      body:JSON.stringify({player_action:"观察",request_id:"uwe-browser-next",director_preference:"no_intervention"})});
-    assert.equal(next.status,200,await next.text());
+      body:JSON.stringify({player_action:`界面行动 ${before.revision} 等待 15`,request_id:"uwe-browser-next",director_preference:"no_intervention"})});
+    assert.equal(next.status,200,await next.clone().text());
+    assert.equal((await next.json()).execution_status,"accepted");
     const after=await read(path+"/mechanisms");
     assert.equal(after.revision,2);
     assert.equal(after.world_evolution[0].facts.credit_balance,5);

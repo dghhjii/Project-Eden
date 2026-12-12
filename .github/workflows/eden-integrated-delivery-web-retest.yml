@@ -1,4 +1,4 @@
-name: Eden integrated delivery web retest
+name: Eden integrated delivery web retest (feedback and UWE clock)
 on:
   push:
     branches: ['f10/architecture-remediation-20261212']
