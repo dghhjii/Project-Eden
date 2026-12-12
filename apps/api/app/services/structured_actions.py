@@ -219,13 +219,15 @@ def _probe_reviewed_evolution(world, state, package, action_id, rule, scope):
     return settlement.accepted
 
 
-def _probe_reviewed_composition(world, state, package, action_id, actor_key, scope):
+def _probe_reviewed_composition(world, state, package, action_id, actor_key, scope,
+                                 review_receipt=None):
     from app.services.ure_composition_trusted import settle_reviewed_composition
     attempt_id = _digest({"preview": "composition", "scope": scope, "action": action_id,
                           "snapshot": _action_snapshot(state)})
     settlement = settle_reviewed_composition(
         world, package, state, action_id, actor_key=actor_key,
         replay_scope=_execution_replay_scope(scope), attempt_id=attempt_id,
+        review_receipt=review_receipt,
     )
     return settlement.accepted
 
@@ -425,7 +427,8 @@ def _action_options(world, state, scope, *, contest_review=None, include_cohort_
             # package. Never preview the real F3 seed, expose a predicted
             # outcome, or pass this altered rule into actual execution.
             if isinstance(rule, ReviewedCompositionActionRule):
-                if not _probe_reviewed_composition(world, state, package, key, actor_key, scope):
+                if not _probe_reviewed_composition(
+                        world, state, package, key, actor_key, scope, contest_review):
                     continue
             if isinstance(rule, ReviewedEvolutionActionRule):
                 if not _probe_reviewed_evolution(world, state, package, key, rule, scope):
