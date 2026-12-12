@@ -204,7 +204,7 @@ def catalogue_digest():
     return sha256(json.dumps(payload,ensure_ascii=False,sort_keys=True,separators=(",",":")).encode()).hexdigest()
 
 
-def choice_records(design, *, limit=64):
+def choice_records(design, *, limit=64, allow_target=None):
     """Only offer omitted fields on exact, existing policy targets.
 
     These are draft choices, not runtime capabilities. Native cross-reference
@@ -222,7 +222,7 @@ def choice_records(design, *, limit=64):
         rows=raw.get(t.scope,[])
         for row in rows:
             target=row[t.key]
-            if sum(r[t.key]==target for r in rows)!=1:
+            if (allow_target is not None and not allow_target(t.scope,target)) or sum(r[t.key]==target for r in rows)!=1:
                 continue
             node=row
             for field in t.path[:-1]:

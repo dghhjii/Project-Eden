@@ -47,7 +47,10 @@ def template_batch(task):
     remaining=MAX_SELECTIONS-len(design.get("template_selections",[]))
     if remaining<=0:
         return None,{}
-    records=choice_records(design,limit=min(24,remaining))
+    from app.services.urc_binding import target_binding, permitted
+    binding=target_binding(task)
+    records=choice_records(design,limit=min(24,remaining),
+                           allow_target=lambda scope,target: permitted(binding,scope,target))
     if not records:
         return None,{}
     state=_context(task)

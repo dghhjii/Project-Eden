@@ -458,6 +458,8 @@ def get_construction(task_id: str):
         return wcs_tasks.get(task_id)
     except KeyError:
         raise HTTPException(status_code=404,detail="构筑任务不存在。") from None
+    except wcs_tasks.TaskConflict as error:
+        raise HTTPException(status_code=409,detail=str(error)) from None
 
 
 @app.post("/api/worlds/construction/{task_id}/resume")

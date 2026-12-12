@@ -601,6 +601,7 @@ export interface ReviewDraft {
     unreviewed_links?: { items: { owner_kind: string; owner_id: string; owner_name: string; field: string; value: string; status: string }[]; omitted_count: number } | null;
     previous_model_candidates_invalidated?: boolean;
     wcs_proposals?: Record<string, unknown>;
+    wcs_readiness?: Record<string, unknown>;
   };
 }
 

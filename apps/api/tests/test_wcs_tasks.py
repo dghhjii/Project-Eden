@@ -523,7 +523,13 @@ def test_f10_opening_rule_probe_reuses_real_action_gate():
     products["4"]["mechanics"]["actions"]["work"]={"label":"处理文书","minutes":15,
         "costs":[{"role":"actor","attribute":"energy","op":"add","value":-1}]}
     got=prospective_rule_preview(products)
-    assert got=={"status":"available","count":1,"ids":["work"]}
+    assert got["status"]=="available" and got["count"]==1 and got["ids"]==["work"]
+    assert got["bindings"][0]["consumer_id"]=="f2.rule_package_action_handler"
+    # An eligible rule outside the initial 16-definition page is still playable.
+    actions=products["4"]["mechanics"]["actions"]
+    blocked=actions.pop("blocked")
+    actions.update({f"blocked_{i:02d}":blocked for i in range(16)})
+    assert prospective_rule_preview(products)["ids"]==["work"]
 
 
 def test_wcr_pure_prompt_repair_reserves_and_settles_each_call(fake,monkeypatch):
@@ -593,6 +599,15 @@ def test_w3_identifies_unmapped_and_unconfigured_required_play(fake):
     assert "market" in stage4["requested_capabilities"]
     stage6=json.loads(calls[5][0][1]["content"])
     assert any("迁移意识" in issue for issue in stage6["local_candidate_issues"])
+    draft=result.json()
+    revision=draft["revision"]["revision_id"]
+    edited=client.post("/api/worlds/review/"+draft["draft_id"]+"/edit",
+                       json={"world":draft["world"],"expected_revision_id":revision})
+    assert edited.status_code==200,edited.text
+    report=edited.json()["candidates"]
+    assert report.get("wcs_proposals") is None
+    assert report["wcs_readiness"]["gameplay_requirements"]==requirements
+    assert report["wcs_readiness"]["opening_rule_preview"]["count"]==0
     assert len(calls)==7
 
 
@@ -610,6 +625,11 @@ def test_w3_stage_dependency_chain_covers_legacy_and_modified_prefix(fake):
         raw["products"]["2"]["title"]="另一世界"
         with pytest.raises(ValueError,match="dependency fingerprint mismatch"):
             wcs._decode(json.dumps(raw))
+        db.execute("UPDATE wcs_tasks SET payload_json=? WHERE id=?", (json.dumps(raw),task["task_id"]))
+    root="/api/worlds/construction/"+task["task_id"]
+    assert client.get(root).status_code==409
+    assert client.post(root+"/resume",json={}).status_code==409
+    with get_connection() as db:
         # Old tasks had no fingerprint. Keep their existing validation and
         # populate the chain on the next legitimate write.
         raw["products"]["2"]["title"]=original

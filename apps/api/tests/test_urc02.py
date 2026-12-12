@@ -172,3 +172,35 @@ def test_audit_can_supersede_selected_configuration_without_rewriting_history():
     assert [r.get("effective_status") for r in rows]==["retained","superseded",None]
     assert records==original
     assert effective_decisions(records,{"design":None})[0]["rows"][0]["effective_status"]=="superseded"
+
+
+
+def test_w3_template_batch_never_substitutes_a_different_target():
+    from app.services.urc_selection import template_batch
+
+    world_design=design()
+    market=world_design["markets"][0]
+    market.pop("period_minutes")
+    market["name"]="甲港市场"
+    world_design["markets"].append({**deepcopy(market),"id":"market_other","name":"乙港市场"})
+    task=SimpleNamespace(request=SimpleNamespace(prompt="只针对乙港市场：调整周期"),
+                         products={"4":{"factions":[{"id":"org_sect","name":"宗门"}],"design":world_design},
+                                   "1":{"intent":"调整周期","genre":"测试","constraints":[],"protagonist":"玩家"}})
+    batch,mapping=template_batch(task)
+    assert batch is not None
+    assert {row["target_id"] for row in mapping.values()}=={"market_other"}
+    assert "market.cadence" in {row["template_id"] for row in mapping.values()}
+
+    # Even if another target is the only one with an omitted field, a prompt
+    # naming the already-configured target does not transfer that request.
+    world_design["markets"][1]["period_minutes"]=60
+    assert all(row["target_id"]=="market_other" for row in template_batch(task)[1].values())
+    task.request.prompt="针对不存在的北港市场：调整周期"
+    assert template_batch(task)==(None,{})
+    task.products["4"]["factions"]=[{"id":"faction_sect","name":"宗门"}]
+    from app.services.urc_binding import target_binding, permitted
+    task.request.prompt="仅针对宗门：调整成立制度"
+    assert permitted(target_binding(task),"organizations","org_sect")
+    assert not permitted(target_binding(task),"markets","market_other")
+    task.request.prompt="调整市场周期"
+    assert not any(row["template_id"].startswith("market.") for row in template_batch(task)[1].values())

@@ -182,9 +182,12 @@ def _load(db,task_id):
     row=db.execute("SELECT payload_json FROM wcs_tasks WHERE id=?",(task_id,)).fetchone()
     if row is None:
         raise KeyError("构筑任务不存在。")
-    t=_decode(row[0])
+    try:
+        t=_decode(row[0])
+    except ValueError:
+        raise TaskConflict("已保存的构筑阶段或依赖校验失败；保留已有数据，不自动重跑。") from None
     if t.task_id!=task_id:
-        raise ValueError("WCS task identity mismatch")
+        raise TaskConflict("已保存的构筑任务标识不一致。")
     return t
 
 

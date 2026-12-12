@@ -1,0 +1,53 @@
+name: W3 construction and reviewed gameplay - offline
+on:
+  push:
+    branches: ['f10/architecture-remediation-20261212']
+    paths: ['.github/workflows/wp3-offline.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+env:
+  LLM_API_KEY: ''
+  LLM_BASE_URL: ''
+  JEV_API_KEY: ''
+  JEV_ENABLED: 'false'
+jobs:
+  backend:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: apps/api/requirements.txt
+      - run: python -m pip install -r apps/api/requirements.txt
+      - name: WCS and URC tests with synthetic providers
+        working-directory: apps/api
+        env:
+          EDEN_DATABASE_PATH: ${{ runner.temp }}/eden-wp3.db
+        run: |
+          git rev-parse HEAD
+          python -m pytest -q tests/test_wcs_tasks.py tests/test_wcs_r12.py tests/test_wcs_r34.py tests/test_urc01.py tests/test_urc02.py tests/test_urc03.py
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: apps/api/requirements.txt
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: python -m pip install -r apps/api/requirements.txt
+      - name: Five-genre reviewed construction and saved play
+        working-directory: apps/web
+        run: |
+          npm ci --no-audit --no-fund
+          npm run typecheck
+          npx playwright install chromium --with-deps
+          PYTHON=python node --test tests/wcsFlow.browser.mjs

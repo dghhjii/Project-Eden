@@ -1,5 +1,12 @@
 # Project Eden — ACTIVE_WORK
 
+## 2026-12-12 — W3 IN_PROGRESS: reviewed gameplay and exact template targets
+
+- Follow-up to `ec2e72551a9eb991c0f9b9407e421ef46ed1cd48`. F5 revisions now recompute WCS requirements and opening action bindings and discard stale model proposals. The review UI distinguishes missing/unmapped requirements from like-family candidate configurations; neither proves a particular action settled.
+- Opening probes scan every bounded catalogue page and validate the exact existing consumer binding. WCS URC template offers reuse the JSE literal target restrictor plus canonical faction binding; a missing, competing or wrong named target does not redirect a model proposal to an unrelated eligible target.
+- Isolated offline API scope: 78 passed, 1 warning. Real Chromium plus temporary SQLite: five genre cases passed (review, explicit local action, wait/movement, save/reload, budget refusal). Five compact-design HTTP cases independently prove ordinary text -> read-only confirmation -> local F2/F3 cost, effect, receipt and persistent state. Typecheck and web unit tests passed. No paid provider, real saves or full-project test.
+- Targeted GitHub evidence is requested with the W3 workflow; verify against exact tested SHA. W3 still open: the existing review creates a new save and the existing slot copy deliberately refuses session-bound audits and time loops. Do not treat either as an in-place optional legacy capability upgrade; keep separate migration/history evidence and broader per-genre business/system-consumer coverage outstanding. W4 and final real-model acceptance not started here.
+
 ## 2026-12-12 — W3 IN_PROGRESS: requirement mapping and stage dependency checkpoints
 
 - Resumed W3 from W1/W2 bounded offline exit at branch base `63a3c79de53abd5971d4471b2fdb55081c58b5ad`; no W1/W2 reimplementation. Use the current branch head as the W3 candidate.

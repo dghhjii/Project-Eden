@@ -88,8 +88,13 @@ def design():
              {"entity_kind":"faction","entity_id":"org_sect","attribute_id":"money","value":50}]}
 
 
-@pytest.mark.parametrize("genre",["现代商业","古代朝堂","修仙宗门"])
+@pytest.mark.parametrize("genre",["现代商业","古代朝堂","修仙宗门","校园","科幻"])
 def test_compact_design_real_wcs_review_and_local_execution(fake,monkeypatch,genre):
+    # Neither the construction fixture nor its saved-turn proof may contact a live provider.
+    monkeypatch.delenv("EDEN_API_KEY",raising=False)
+    monkeypatch.delenv("EDEN_TEST_API_KEY",raising=False)
+    from app.services import story_director
+    monkeypatch.setattr(story_director, "OpenAICompatibleClient", lambda: SimpleNamespace(configured=False))
     client,calls,options=fake
     original=wcs.OpenAICompatibleClient
     class Port(original):
@@ -113,7 +118,7 @@ def test_compact_design_real_wcs_review_and_local_execution(fake,monkeypatch,gen
                 raw={"issues":[],"repair_stage":None,"repair":None}
             return SimpleNamespace(content=json.dumps(raw,ensure_ascii=False),usage=result.usage,model=result.model)
     monkeypatch.setattr(wcs,"OpenAICompatibleClient",Port)
-    t=start(client,req(id={"现代商业":"d","古代朝堂":"e","修仙宗门":"f"}[genre]*32))
+    t=start(client,req(id={"现代商业":"d","古代朝堂":"e","修仙宗门":"f","校园":"a","科幻":"b"}[genre]*32))
     assert t["status"]=="completed",t
     assert t["stages"][3]["product"]["design"]["organizations"][0]["faction_id"]=="org_sect"
     draft=client.post("/api/worlds/construction/"+t["task_id"]+"/review",json={}).json()
@@ -154,6 +159,25 @@ def test_compact_design_real_wcs_review_and_local_execution(fake,monkeypatch,gen
     pool=ame._pool(settled,entity,spec,fp)
     assert pool.last is not None and pool.last.turn==settled.turn_index
     assert len(calls)==7
+
+    # The same WCS world must expose a real natural-language entry after review,
+    # and only explicit confirmation may execute and persist the action.
+    from test_structured_actions import natural_confirmation, saved_options, saved_turn
+    sid=confirmed.json()["session_id"]
+    option=next(row for row in saved_options(client,sid)["options"]
+                if row["selection"]["action_id"]=="practice")
+    selection=natural_confirmation(client,world,state.model_dump(mode="json"),option,sid=sid,request_id="w3-preview")
+    turn=saved_turn(client,sid,selection,request_id="w3-confirm")
+    assert turn.status_code==200,turn.text
+    payload=turn.json()
+    assert payload["model"]=="local-rule-engine"
+    after=get_session(sid)["world_state"]
+    assert after.turn_index==state.turn_index+1
+    player=after.entity_attributes["character:hero"]
+    assert (player["energy"],player["skill"])==(48,1)
+    assert any(event.id==f"turn-{after.turn_index}-rule-practice" for event in after.events)
+    assert saved_turn(client,sid,selection,request_id="w3-repeat").status_code==409
+    assert get_session(sid)["world_state"]==after
 
 
 def test_compiler_rejects_unsupported_parameters_without_silent_fallback():

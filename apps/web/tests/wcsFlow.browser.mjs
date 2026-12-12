@@ -28,7 +28,7 @@ test("WCS04/UI07 actual browser and SQLite: five genres, review, play, save and 
   server=await createServer({logLevel:"error",server:{host:"127.0.0.1",port:0,strictPort:true,proxy:{"/api":{target:origin,changeOrigin:true}}}});
   await server.listen();
   const url="http://127.0.0.1:"+server.httpServer.address().port;
-  browser=await chromium.launch({headless:true,args:["--no-sandbox"]});
+  browser=await chromium.launch({headless:true,executablePath:process.env.EDEN_BROWSER_EXECUTABLE||undefined,args:["--no-sandbox"]});
   const page=await browser.newPage();
   const start=async prompt=>{
    await page.goto(url);
@@ -57,6 +57,7 @@ test("WCS04/UI07 actual browser and SQLite: five genres, review, play, save and 
    await page.getByRole("img",{name:"候选关系图"}).waitFor();
    await page.getByRole("button",{name:"进入统一审核"}).click();
    await page.getByRole("heading",{name:"待审核 · 第 1 版"}).waitFor();
+   await page.getByText(/必需：迁移意识.*尚未匹配本地机制/).waitFor();
    await page.getByRole("checkbox",{name:/hero → guild · 成员/}).check();
    await page.getByRole("checkbox",{name:/hero → mentor · 合作/}).check();
    assert.equal(await page.getByRole("checkbox",{name:/hero → missing/}).isDisabled(),true);
@@ -78,6 +79,8 @@ test("WCS04/UI07 actual browser and SQLite: five genres, review, play, save and 
    await editor.fill(JSON.stringify(edited));
    await page.getByRole("button",{name:"生成修订版（不保存）"}).click();
    await page.getByRole("heading",{name:"待审核 · 第 2 版"}).waitFor();
+   await page.getByText(/必需：迁移意识.*尚未匹配本地机制/).waitFor();
+   await page.getByText(/当前审核版本开局预检：1 项行动通过绑定检查/).waitFor();
    if(index===0){await page.reload();await page.getByRole("button",{name:"进入统一审核"}).click();await page.getByRole("heading",{name:"待审核 · 第 2 版"}).waitFor();}
    assert.equal((await read("/api/sessions")).sessions.length,index);
    await page.getByRole("button",{name:/确认第 2 版并创建新存档/}).click();

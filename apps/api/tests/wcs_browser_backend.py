@@ -28,7 +28,9 @@ def products(genre):
         "exclusive" if root else ("share" if genre=="现代企业" else "eligibility"))
     org={"eden_oae_organizations":{"version":1,"organizations":{"guild":{"offices":{"manager":{"title":role,"actions":["internal_reform"],"rank":60}},"assignments":{"hero":"manager"}}}}}
     return [
-        {"genre":genre,"intent":title+"自主发展","protagonist":role,"constraints":["从"+room+"开始"],"extraction":{"schema_version":1,"reports":[]}},
+        {"genre":genre,"intent":title+"自主发展","protagonist":role,"constraints":["从"+room+"开始"],"requirements":[
+            {"description":"审核组织权益","capability":"rights","required":True},
+            {"description":"迁移意识","capability":None,"required":True}],"extraction":{"schema_version":1,"reports":[]}},
         {"title":title,"tagline":role+"的故事","premise":title+"的制度与人物","setting":title+"的日常","genre":genre,"era":genre,"tone":"写实","rules":[{"id":"rule","title":"组织规则","description":"成员依明确权限行动"}]},
         {"locations":[{"id":"world","name":title,"description":"总体空间","location_level":"world"},{"id":"region","name":"所在区域","description":"周边","location_level":"region","parent_location_id":"world"},{"id":"building","name":building,"description":"建筑","location_level":"building","parent_location_id":"region"},{"id":"floor","name":"一层","description":"内部","location_level":"floor","parent_location_id":"building"},{"id":"room","name":room,"description":"实际开局","location_level":"room","parent_location_id":"floor"}]},
         {"factions":[{"id":"guild","name":title,"goal":"维持组织运转"}],"mechanics":org,"entities":[rights.model_dump(mode="json")]},

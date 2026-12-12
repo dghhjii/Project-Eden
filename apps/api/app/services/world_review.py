@@ -441,8 +441,30 @@ class ReviewWorkspace:
                 validate_n06_definitions(world)
             except (ImportError, ValueError, TypeError, KeyError) as error:
                 raise ReviewConflict("规范化后的世界关联、数值来源或定义无效，请修订。") from error
+            wcs_readiness = None
+            if prior.construction_task_id:
+                # Model proposals are invalidated on edit. Preserve only the
+                # requested goals; recompute the readiness data from this
+                # exact normalized revision, never the earlier proposal.
+                from app.services.wcr_construction import requirement_coverage
+                from app.services.wcs_pipeline import opening_rule_preview
+                previous_readiness = (prior.candidates.get("wcs_readiness")
+                                      or prior.candidates.get("wcs_proposals") or {})
+                requirement_fields = ("description", "capability", "required")
+                intent = {
+                    "requirements": [{key: row[key] for key in requirement_fields}
+                                     for row in previous_readiness.get("gameplay_requirements", [])],
+                    "capabilities": [row["capability"] for row in
+                                     previous_readiness.get("capability_coverage", [])],
+                }
+                coverage, requirements = requirement_coverage(intent, world)
+                wcs_readiness = {"capability_coverage": coverage,
+                                 "gameplay_requirements": requirements,
+                                 "opening_rule_preview": opening_rule_preview(world)}
+
             return self._install(prior.request, world, {
                 "extraction": None, "entity_groups": None,
+                **({"wcs_readiness": wcs_readiness} if wcs_readiness is not None else {}),
                 "provenance_bindings": [asdict(item) for item in bindings],
                 "review_candidates": asdict(report),
                 "unreviewed_links": None,

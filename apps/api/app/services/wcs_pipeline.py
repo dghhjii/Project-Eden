@@ -314,11 +314,22 @@ def opening_rule_preview(world):
         return {"status":"not_configured","count":0,"ids":[]}
     try:
         from app.services.state_engine import create_initial_world_state
-        from app.services.structured_actions import catalogue_page
+        from app.services.structured_actions import catalogue_page, resolve_selection
         state=create_initial_world_state(world)
-        choices,_,_=catalogue_page(world,state,("wcs-preview","detached"),page=0)
-        ids=sorted({c.selection.action_id for c in choices})
-        return {"status":"available" if ids else "no_initial_action","count":len(ids),"ids":ids}
+        scope=("wcs-preview","detached")
+        actions={}
+        page=0
+        while page is not None:
+            choices,_,page=catalogue_page(world,state,scope,page=page)
+            for option in choices:
+                route=resolve_selection(world,state,option.selection,scope)
+                if route is not None and route.binding is not None:
+                    actions[option.selection.action_id]={"id":option.selection.action_id,
+                        "label":option.label,"consumer_id":route.binding.consumer_id,
+                        "risk":route.binding.risk}
+        ids=sorted(actions)
+        return {"status":"available" if ids else "no_initial_action","count":len(ids),"ids":ids,
+                "bindings":[actions[key] for key in ids]}
     except (ValueError,TypeError,KeyError,StopIteration,AttributeError):
         return {"status":"unavailable","count":0,"ids":[]}
 
