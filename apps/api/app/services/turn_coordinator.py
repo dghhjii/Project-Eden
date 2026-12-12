@@ -353,6 +353,29 @@ async def coordinate_turn(
     if dead(request.world,current_state) and (structured_route is not None or not revival_command(request.world,current_state,request.player_action)):
         raise TurnRejected("primary_rejected")
     from app.services.npl3_mechanism import definitions as mechanism_definitions, notices as mechanism_notices
+    # Read-only reviewed action lookup; confirm a unique scoped F8 option.
+    from app.services.jse_discovery import requested as discovery_requested, discover, preview
+    if structured_route is None and discovery_requested(request.player_action):
+        options=discover(request.world,current_state,request.player_action,
+            scope=request._action_scope,contest_review=contest_review)
+        option=options[0] if len(options)==1 else None
+        turn=preview(request.world,options)
+        if len(options)>1:
+            turn=turn.model_copy(update={"dialogue":"存在多个匹配行动；请指定更精确的规则名称及对象，再确认。"})
+        route=ActionRoute(mode="deepseek",reason="local_read_only",model="local-rule-engine",
+            semantic_unresolved=True,disposition="confirm" if option else "need_input",
+            semantic_confirmation_required=option is not None,semantic_confirmation_option=option,
+            semantic_candidate_id=option.selection.action_id if option else None,
+            semantic_candidate_label=option.label if option else None)
+        turn=turn.model_copy(update={"story_result":StateTransitionService.project_story_result(request.world,current_state)})
+        turn=normalize_scene_plan(request.world,current_state,turn)
+        record("reason_code",route.reason_code)
+        record("disposition",route.disposition)
+        record("provider_attempted","not_attempted")
+        record("execution_status","read_only")
+        record("final_route","local")
+        return CandidateTurn(turn,current_state,[],"local-rule-engine",CacheMetrics(),runtime,
+            route_decision=route,final_route="local",semantic_read_only=True)
     # Explicit auto-action commands are player opt-in for one real turn, not
     # a background clock or an extra action layered on ordinary player intent.
     automation_key=None
