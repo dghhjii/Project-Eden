@@ -116,12 +116,10 @@ class ActionRoute:
                 value = "interact"
             elif self.recipe_planning_only or self.institution_planning_only:
                 value = "preview"
-            elif self.semantic_unresolved:
-                value = "unresolved"
-            elif self.semantic_unresolved:
-                value = "unresolved"
             elif self.reason in {"jev_unavailable", "budget_skipped_jev", "jev_request_failed"}:
                 value = "unavailable"
+            elif self.semantic_unresolved:
+                value = "unresolved"
             else:
                 value = "display"
             object.__setattr__(self, "disposition", value)

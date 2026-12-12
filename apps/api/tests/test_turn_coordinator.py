@@ -343,6 +343,10 @@ def test_semantic_read_only_keeps_ephemeral_and_saved_turns_uncommitted(monkeypa
     assert ephemeral_data["world_state"]["model_usage_total_calls"] == 3
     assert ephemeral_data["recipe_usage"]["pending_calls"] == 3
     assert ephemeral_data["recipe_usage"]["semantic_read_only"] is True
+    assert ephemeral_data["disposition"] == "unresolved"
+    assert ephemeral_data["reason_code"] == "jev_low_confidence"
+    assert ephemeral_data["execution_status"] == "read_only"
+    assert ephemeral_data["provider_attempted"] is True
 
     saved_url = f"/api/sessions/{sid}/turns"
     payload = {"player_action": action, "request_id": "semantic-read-only-001"}
@@ -353,6 +357,10 @@ def test_semantic_read_only_keeps_ephemeral_and_saved_turns_uncommitted(monkeypa
     assert saved_data["world_state"] == initial["world_state"].model_dump(mode="json")
     assert saved_data["recipe_usage"]["pending_calls"] == 3
     assert saved_data["recipe_usage"]["semantic_read_only"] is True
+    assert saved_data["disposition"] == "unresolved"
+    assert saved_data["reason_code"] == "jev_low_confidence"
+    assert saved_data["execution_status"] == "read_only"
+    assert saved_data["provider_attempted"] is True
 
     unchanged = get_session(sid)
     assert unchanged["turn_count"] == initial["turn_count"]
@@ -370,6 +378,8 @@ def test_semantic_read_only_keeps_ephemeral_and_saved_turns_uncommitted(monkeypa
     assert committed["turn_count"] == 1
     assert committed["runtime_metadata"].total_calls == 3
     assert committed["world_state"].model_usage_total_calls == 3
+    assert accepted.json()["disposition"] == "execute"
+    assert accepted.json()["execution_status"] == "accepted"
     pending, journal = load_pending(sid, committed)
     assert journal is None
     assert pending.total_calls == 3

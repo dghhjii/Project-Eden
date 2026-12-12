@@ -703,6 +703,11 @@ async def coordinate_turn(
         request.world_state = current_state
 
     if route is not None:
+        if route.reason_code is not None:
+            record("reason_code", route.reason_code)
+        if route.disposition is not None:
+            record("disposition", route.disposition)
+        record("provider_attempted", route.provider_attempted)
         if route.initial_route is not None:
             record("initial_route", route.initial_route)
         if route.task_category is not None:
@@ -719,7 +724,8 @@ async def coordinate_turn(
         # Clarification and observation are responses, not simulation turns.
         # Keep incurred model usage, but do not enter F3, advance clocks, or run NPC dispatch.
         turn = None
-        model, cache = "local-fallback", CacheMetrics()
+        model = (route.model if route.provider_attempted else "local-fallback")
+        cache = CacheMetrics()
         if route.semantic_narrative_only and not route.semantic_unresolved:
             director_request = _story_director_request(request, cohort_promotion_rule_id)
             if runtime is None:
@@ -753,13 +759,20 @@ async def coordinate_turn(
                 "jev_invalid_request": "当前候选规则超出可安全判断的范围，未执行行动。",
                 "jev_low_confidence": "尚不能确认行动与可用规则完全一致，未执行行动。",
             }
+            if route.semantic_confirmation_required and route.semantic_candidate_label:
+                chapter = "行动待确认"
+                narration = (f"可能匹配到已审核行动“{route.semantic_candidate_label}”，"
+                             "但识别置信度不足，本次没有执行，也没有改变世界状态。")
+                dialogue = "请在行动菜单中核对该行动的固定条件和参数，再明确选择；系统不会自动替你执行。"
+            else:
+                chapter = "行动待明确"
+                narration = messages.get(reason, "尚未找到与原意一致且可执行的规则，本次请求没有执行。")
+                dialogue = "请明确行动、对象和必要参数，或选择已有行动；本次没有改变世界状态。"
             turn = StoryTurn(
-                chapter="行动待明确",
-                narration=messages.get(reason, "尚未找到与原意一致且可执行的规则，本次请求没有执行。"),
+                chapter=chapter, narration=narration,
                 speaker_name=request.world.protagonist_name,
                 speaker_role=request.world.protagonist_role,
-                dialogue="请明确行动、对象和必要参数，或选择已有行动；本次没有改变世界状态。",
-                choices=[],
+                dialogue=dialogue, choices=[],
             )
         if runtime is not None:
             current_state = project_runtime_metadata_to_legacy_state(current_state, runtime)
@@ -768,8 +781,15 @@ async def coordinate_turn(
             "choices": [],
         })
         turn = normalize_scene_plan(request.world, current_state, turn)
-        final_route = "fallback" if model in {"local-fallback", "budget-fallback"} else "deepseek"
-        record("primary_acceptance", "rejected", 0)
+        if route.semantic_narrative_only:
+            final_route = "fallback" if model in {"local-fallback", "budget-fallback"} else "deepseek"
+        elif not route.provider_attempted:
+            final_route = "fallback"
+        else:
+            providers = {attempt[0] for attempt in route.semantic_attempts}
+            final_route = "deepseek" if "primary" in providers else "jev"
+        record("primary_acceptance", "not_applicable", 0)
+        record("execution_status", "read_only")
         record("final_route", final_route)
         record("candidate", "ready")
         return CandidateTurn(
