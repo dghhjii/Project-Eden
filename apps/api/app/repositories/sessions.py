@@ -218,6 +218,8 @@ def get_session(session_id: str, *, read_only: bool = False, include_recent_scen
         if row is None:
             return None
 
+        from app.services.legacy_recovery_review import validate_loaded as validate_legacy_upgrade
+        validate_legacy_upgrade(connection,session_id,row["world_id"],row["world_json"])
         world = WorldDefinition.model_validate(json.loads(row["world_json"]))
         review = None
         if row["world_review_json"] is not None:
@@ -431,6 +433,7 @@ def append_turn(
     runtime_metadata: SessionRuntimeMetadata | None = None,
     expected_database_generation: int | None = None,
     expected_runtime_metadata: SessionRuntimeMetadata | None = None,
+    expected_world_record_id: str | None = None,
     structured_action: StructuredActionSelection | None = None,
     graded_audits: tuple[GradedAuditCapture, ...] = (),
     contest_audits: tuple[ContestAuditCapture, ...] = (),
@@ -466,7 +469,7 @@ def append_turn(
         if projected_state.turn_index != next_turn_index:
             return None
         existing = connection.execute(
-            "SELECT s.runtime_metadata_json, s.world_state_json, w.world_json, "
+            "SELECT s.world_id, s.runtime_metadata_json, s.world_state_json, w.world_json, "
             "r.receipt_json AS world_review_json, d.source_text AS review_source_text, "
             "d.source_name AS review_source_name FROM game_sessions s "
             "JOIN worlds w ON w.id=s.world_id "
@@ -475,7 +478,7 @@ def append_turn(
             "WHERE s.id=? AND s.turn_count=?",
             (session_id, expected_turn_count),
         ).fetchone()
-        if existing is None:
+        if existing is None or (expected_world_record_id is not None and existing["world_id"]!=expected_world_record_id):
             return None
         # Commit exactly the canonical projected snapshot the load path will read
         # back. ``migrate_world_state`` is idempotent and also performs the

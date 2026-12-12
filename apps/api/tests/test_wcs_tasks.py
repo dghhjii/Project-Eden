@@ -116,7 +116,7 @@ def test_stage_one_real_persisted_task_and_repeated_start(fake):
     assert [e["kind"] for e in t["events"]]==["created"]+["reserved","started","settled","completed"]*7
     with get_connection() as db:
         assert db.execute("SELECT COUNT(*) FROM game_sessions").fetchone()[0]==0
-        assert db.execute("PRAGMA user_version").fetchone()[0]==14
+        assert db.execute("PRAGMA user_version").fetchone()[0]==15
 
 
 def test_budget_blocks_before_provider(fake,monkeypatch):
@@ -255,7 +255,7 @@ def test_v13_backup_migrates_without_losing_existing_session(fake,tmp_path):
         db.execute("PRAGMA user_version=13")
     assert restore_database_backup(legacy.read_bytes())==1
     with get_connection() as db:
-        assert db.execute("PRAGMA user_version").fetchone()[0]==14
+        assert db.execute("PRAGMA user_version").fetchone()[0]==15
         assert db.execute("SELECT COUNT(*) FROM wcs_tasks").fetchone()[0]==0
     assert get_session(sid)["world_state"]==before
     t=start(client)

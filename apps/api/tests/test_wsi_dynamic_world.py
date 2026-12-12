@@ -67,8 +67,6 @@ def total_money(world,state):
 
 
 def runner(offline,monkeypatch,world,saved):
-    async def story(*args,**kwargs):
-        return OPENING,StateDelta(time_advance_minutes=15),"local-fallback",CacheMetrics()
     if saved:
         response=offline.post("/api/worlds/review/compile",json={"prompt":"合成审核集成测试"})
         assert response.status_code==200,response.text
@@ -86,8 +84,7 @@ def runner(offline,monkeypatch,world,saved):
     else:
         sid=None
         state=create_initial_world_state(world,OPENING)
-    monkeypatch.setattr(api,"direct_story_turn",story)
-    def call(action="观察",request_id=None):
+    def call(action="等待15分钟",request_id=None):
         nonlocal state
         body={"player_action":action,"director_preference":"no_intervention"}
         if saved and request_id:
@@ -191,6 +188,16 @@ def test_atomic_loop_restores_dynamic_organization_rights_market_and_mechanism(o
 
 
 
+def route_synthetic_story(monkeypatch, story):
+    """Long tests exercise progression/retention, not provider intent quality."""
+    from app.services.decision_router import ActionRoute
+    async def route(request,**kwargs):
+        assert request.player_action=="我和米拉聊起今天的经历"
+        return ActionRoute(mode="deepseek",reason="jev_escalated",task_category="narrative",disposition="interact")
+    monkeypatch.setattr(api,"route_player_action",route)
+    monkeypatch.setattr(api,"direct_story_turn",story)
+
+
 def test_long_saved_100_turns_with_saturated_history(offline,monkeypatch):
     """One actual reviewed save, 100 game intervals, no real providers."""
     from app.schemas import WorldEventProposal
@@ -202,11 +209,11 @@ def test_long_saved_100_turns_with_saturated_history(offline,monkeypatch):
             WorldEventProposal(id=f"daily-{i}",summary="例行记录",
                 participant_character_ids=["hero"],known_by_character_ids=["hero"])
             for i in range(3)]),"local-fallback",CacheMetrics()
-    monkeypatch.setattr(api,"direct_story_turn",story)
+    route_synthetic_story(monkeypatch,story)
     initial=total_money(world,start)
     child=None
     for period in range(1,101):
-        state=call(request_id=f"wsi-long-{period}")
+        state=call(action="我和米拉聊起今天的经历",request_id=f"wsi-long-{period}")
         if child is None:
             child=life.records(state)[0].target
         assert state.turn_index==period
@@ -272,15 +279,16 @@ def test_enterprise_saved_cross_midnight_full_jev_probabilities(offline,monkeypa
             WorldEventProposal(id=f"daily-{i}",summary="例行经营记录",
                 participant_character_ids=["hero"],known_by_character_ids=["hero"])
             for i in range(3)]),"local-fallback",CacheMetrics()
-    monkeypatch.setattr(api,"direct_story_turn",story)
+    route_synthetic_story(monkeypatch,story)
     initial=total_money(world,start)
     for period in range(1,81):
-        state=call(request_id=f"enterprise-midnight-{period}")
+        state=call(action="我和米拉聊起今天的经历",request_id=f"enterprise-midnight-{period}")
         assert state.turn_index==period
         assert total_money(world,state)==initial
         assert len(state.events)<=MAX_WORLD_EVENTS
         assert all(len(d.probabilities)<=8 for d in state.simulation_decisions)
     assert state.day_index>=2
+    assert full_batches, "synthetic JEV never exercised the >8-probability case"
     assert len(state.events)==MAX_WORLD_EVENTS
     assert restore_database_backup(create_database_backup())==1
     assert get_session(sid)["world_state"]==state

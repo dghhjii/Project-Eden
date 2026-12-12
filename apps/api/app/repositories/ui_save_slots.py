@@ -84,6 +84,8 @@ def snapshot(sid,title,expected_revision):
             row=con.execute("SELECT * FROM game_sessions WHERE id=?",(sid,)).fetchone()
             if row is None or row["turn_count"]!=expected_revision:
                 raise SlotConflict("存档已变化。")
+            if con.execute("SELECT 1 FROM legacy_recovery_upgrades WHERE session_id=?",(sid,)).fetchone():
+                raise SlotConflict("该存档包含不可转移的升级凭证，请使用完整数据库备份。")
             # A copied audit's original replay scope cannot be changed without
             # invalidating its samples and chained commitments. Fail closed.
             from app.repositories.graded_audits import _graded_events

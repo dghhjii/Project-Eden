@@ -3,9 +3,8 @@ import pytest
 from app.services import ame_market as ame
 from app.services.state_transition import StateTransitionService as F3
 from app.services.oae_organization import CONFIG
-from app.schemas import WorldState, StateDelta, CacheMetrics
+from app.schemas import WorldState
 from app.repositories.sessions import create_session, get_session
-from app import main as api
 from test_ame_market import base, case, pool, advance
 from test_npl3_orders import cash
 from test_oae_operations import OPENING
@@ -129,16 +128,13 @@ def test_real_http_population_knowledge_credit(offline,monkeypatch,saved):
     policy=society(household_need_bp=1000,
         knowledge={"material_per_period":4,"materials_required":8,"yield_bonus_bp":5000})
     w,s=case(base(demand=0,background={"production":20},society=policy,credit=credit()))
-    async def story(*args,**kwargs):
-        return OPENING,StateDelta(time_advance_minutes=15),"local-fallback",CacheMetrics()
-    monkeypatch.setattr(api,"direct_story_turn",story)
     if saved:
         sid=create_session(w,OPENING)["session_id"]
         s=get_session(sid)["world_state"]
         endpoint=f"/api/sessions/{sid}/turns"
     else:
         endpoint="/api/game/turn"
-    body={"player_action":"观察","director_preference":"no_intervention"}
+    body={"player_action":"等待15分钟","director_preference":"no_intervention"}
     if not saved:
         body.update(world=w.model_dump(mode="json"),world_state=s.model_dump(mode="json"))
     response=offline.post(endpoint,json=body)

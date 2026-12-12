@@ -17,7 +17,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.domain.source_provenance import SourceSpanMismatch
 from app.services.rule_engine import ContestReviewRequired, has_directed_contest
 from app.database import (MAX_DATABASE_BACKUP_BYTES, AuditStorageCapacityError,
-                          ContestAuditBackupIntegrityError,
+                          ContestAuditBackupIntegrityError, LegacyRecoveryBackupIntegrityError,
                           create_database_backup, restore_database_backup)
 from app.schemas import (
     BudgetSettingsRequest,
@@ -67,6 +67,7 @@ from app.services.ure_recipe_preview_usage import (
 )
 from app.services.budget_manager import prepare_runtime_budget
 from app.services.usage_tracking import append_runtime_usage
+from app.services import legacy_recovery_review
 from app.compat.legacy_runtime import (runtime_metadata_from_legacy_state,
                                       project_runtime_metadata_to_legacy_state)
 from app.services.ure_dynamic_recipe import issue_recipe_offer, resolve_recipe_offer
@@ -125,6 +126,8 @@ def download_database_backup_endpoint() -> Response:
         raise HTTPException(status_code=409, detail="私有检定存档超过可恢复备份容量。") from None
     except ContestAuditBackupIntegrityError:
         raise HTTPException(status_code=409, detail="私有对抗证据无效，未生成可恢复备份。") from None
+    except LegacyRecoveryBackupIntegrityError:
+        raise HTTPException(status_code=409, detail="旧档升级凭证无效，未生成可恢复备份。") from None
     except OSError:
         raise HTTPException(status_code=500, detail="创建本机存档备份失败。") from None
 
@@ -526,6 +529,30 @@ def confirm_review_endpoint(draft_id: str, request: ReviewConfirmRequest):
         return review_workspace.confirm(draft_id, request)
     except ReviewConflict as error:
         raise HTTPException(status_code=409, detail=str(error)) from None
+
+
+@app.post("/api/sessions/{session_id}/legacy-recovery/preview")
+def preview_legacy_recovery(session_id: str):
+    try:
+        return legacy_recovery_review.preview(session_id)
+    except KeyError:
+        raise HTTPException(status_code=404,detail="存档不存在。") from None
+    except legacy_recovery_review.UpgradeConflict as error:
+        raise HTTPException(status_code=409,detail=str(error)) from None
+    except ValueError:
+        raise HTTPException(status_code=409,detail="存档暂不可审核升级。") from None
+
+
+@app.post("/api/sessions/{session_id}/legacy-recovery/confirm")
+def confirm_legacy_recovery(session_id: str, request: legacy_recovery_review.ConfirmUpgrade):
+    try:
+        return legacy_recovery_review.confirm(session_id,request)
+    except KeyError:
+        raise HTTPException(status_code=404,detail="存档不存在。") from None
+    except legacy_recovery_review.UpgradeConflict as error:
+        raise HTTPException(status_code=409,detail=str(error)) from None
+    except ValueError:
+        raise HTTPException(status_code=409,detail="存档暂不可确认升级。") from None
 
 
 @app.get("/api/sessions/{session_id}/world-review")
@@ -1354,6 +1381,7 @@ async def _create_session_turn(session_id, request):
             runtime_metadata=candidate.runtime_metadata,
             expected_database_generation=session["database_generation"],
             expected_runtime_metadata=session["runtime_metadata"],
+            expected_world_record_id=session["world_id"],
             **({"graded_audits": candidate.graded_audits} if candidate.graded_audits else {}),
             **({"contest_audits": candidate.contest_audits} if candidate.contest_audits else {}),
             **({"composition_audits": candidate.composition_audits} if candidate.composition_audits else {}),

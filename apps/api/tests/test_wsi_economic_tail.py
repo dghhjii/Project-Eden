@@ -1,7 +1,6 @@
 """WSI01: real market + standing rights on the same game turn."""
 import pytest
 
-from app import main as api
 from app.schemas import StateDelta, WorldState
 from app.repositories.sessions import create_session,get_session
 from app.services.world_integration import settle_economic_tail,validate_economic_tail

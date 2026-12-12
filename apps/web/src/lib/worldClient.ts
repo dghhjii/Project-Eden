@@ -642,6 +642,30 @@ export function renameSavedSession(id:string,title:string){return slotRequest("/
 export function snapshotSavedSession(id:string,title:string,revision:number){return slotRequest("/api/sessions/"+encodeURIComponent(id)+"/snapshot","POST",{title,expected_revision:revision});}
 
 
+export interface LegacyRecoveryPreview {
+ revision_id:string; status:"pending_review"; expires_in_seconds:number;
+ turn_index:number; action:{action_id:string;attribute:string;amount:number;minutes:number};
+ writes_gameplay_state:false;
+}
+export async function previewLegacyRecovery(id:string):Promise<LegacyRecoveryPreview>{
+ const res=await fetch(apiUrl("/api/sessions/"+encodeURIComponent(id)+"/legacy-recovery/preview"),{method:"POST"});
+ const data=await res.json().catch(()=>({}));
+ if(!res.ok)throw new Error(typeof data.detail==="string"?data.detail:"无法审核此存档。");
+ if(data.status!=="pending_review"||!(/^[a-f0-9]{32}$/.test(data.revision_id??""))||
+    !Number.isSafeInteger(data.turn_index)||typeof data.action?.action_id!=="string"||
+    !Number.isSafeInteger(data.action?.amount)||data.action.amount<1||
+    !Number.isSafeInteger(data.action?.minutes)||data.action.minutes<1||data.writes_gameplay_state!==false)
+  throw new Error("升级预览结果无效。");
+ return data as LegacyRecoveryPreview;
+}
+export async function confirmLegacyRecovery(id:string,revisionId:string):Promise<void>{
+ const res=await fetch(apiUrl("/api/sessions/"+encodeURIComponent(id)+"/legacy-recovery/confirm"),{
+  method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({revision_id:revisionId,confirmed:true})});
+ const data=await res.json().catch(()=>({}));
+ if(!res.ok)throw new Error(typeof data.detail==="string"?data.detail:"确认未完成，请重新读取存档核对。");
+ if(data.status!=="confirmed"||data.session_id!==id)throw new Error("升级确认结果未知，请重新读取存档。");
+}
+
 export interface UiRoster {revision:number;all_information:boolean;characters:import("../types").CharacterProfile[];locations:import("../types").WorldLocation[]}
 export async function requestUiRoster(world:WorldDefinition,state:WorldState|null,sessionId:string|null,all:boolean,signal:AbortSignal):Promise<UiRoster>{
  if(!USE_LOCAL_API)throw new Error("本机服务未启用。");

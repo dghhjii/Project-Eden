@@ -1,8 +1,7 @@
 """AME actual F3 clock, bounded markets, real accounts and saved/ephemeral HTTP."""
 import pytest
-from app import main as api
 from app.domain.entities import EntityDefinition,EntityRef,EntityProvenance,ComponentInstance
-from app.schemas import CacheMetrics, StateDelta, WorldState
+from app.schemas import WorldState
 from app.services import ame_market as ame
 from app.services.state_engine import create_initial_world_state
 from app.services.state_transition import StateTransitionService as F3, migrate_world_state
@@ -123,16 +122,13 @@ def test_competition_and_permission():
 @pytest.mark.parametrize("saved",[False,True])
 def test_http_shared_consumer(offline,monkeypatch,saved):
     world,state=case()
-    async def story(*args,**kwargs):
-        return OPENING,StateDelta(time_advance_minutes=15),"local-fallback",CacheMetrics()
-    monkeypatch.setattr(api,"direct_story_turn",story)
     if saved:
         sid=create_session(world,OPENING)["session_id"]
         state=get_session(sid)["world_state"]
         endpoint=f"/api/sessions/{sid}/turns"
     else:
         endpoint="/api/game/turn"
-    body={"player_action":"观察","director_preference":"no_intervention"}
+    body={"player_action":"等待15分钟","director_preference":"no_intervention"}
     if not saved:
         body.update(world=world.model_dump(mode="json"),world_state=state.model_dump(mode="json"))
     response=offline.post(endpoint,json=body)

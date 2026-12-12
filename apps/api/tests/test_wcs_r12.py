@@ -187,7 +187,8 @@ def test_compact_design_real_wcs_review_and_local_execution(fake,monkeypatch,gen
             return response.json()
 
         # Impersonation must not sign the other party's clause or move resources.
-        submit("权益 同意 rights_sect w3_sale character:mentor","w3-forged",409)
+        denied=submit("权益 同意 rights_sect w3_sale character:mentor","w3-forged",409)
+        assert denied["detail"]=="当前状态无法通过回合校验，本回合未提交。"
         assert get_session(sid)["world_state"]==state
         sign=submit("权益 同意 rights_sect w3_sale character:hero","w3-human-sign")
         pending=get_session(sid)["world_state"]
@@ -247,7 +248,8 @@ def test_compact_design_real_wcs_review_and_local_execution(fake,monkeypatch,gen
         reloaded=get_session(sid)
         assert reloaded["world_state"]==final
         assert reloaded["world_review"]==reviewed_receipt
-        submit("权益 同意 rights_sect w3_sale character:hero","w3-human-sign",409)
+        replay=submit("权益 同意 rights_sect w3_sale character:hero","w3-human-sign",409)
+        assert replay["detail"]["code"]=="request_already_committed"
         assert get_session(sid)["world_state"]==final
 
 

@@ -17,7 +17,7 @@ import {requestUiRoster,type UiRoster} from "./lib/worldClient";
 import { TurnReceipt, type Receipt } from "./components/TurnReceipt";
 import { ownAttributes, eventProjection, visibleCharacters, visibleEvents, visiblePlayerId as visibleCharactersPlayerId } from "./lib/uiInformation";
 import { MessageCenter, DialogueHistory, SceneInteraction, playerContacts } from "./components/StoryTools";
-import { SaveSlotControls, HelpPanel, type SlotOperation } from "./components/SaveSlotControls";
+import { SaveSlotControls, LegacyRecoveryControl, HelpPanel, type SlotOperation } from "./components/SaveSlotControls";
 import { renameSavedSession, snapshotSavedSession, type DialogueHistoryEntry } from "./lib/worldClient";
 import { WorldEventTimeline } from "./components/WorldEventTimeline";
 import { WorldClock } from "./components/WorldClock";
@@ -741,7 +741,7 @@ function Landing({ onPlayDemo, onCreate, savedSessions, loadingSaves, error, onC
       {loadingSaves?<p>正在读取本机存档……</p>:savedSessions.length===0?<p>还没有存档。</p>:
       <><label>搜索存档或世界<input aria-label="搜索存档" value={saveSearch} onChange={e=>setSaveSearch(e.target.value)}/></label><div className="saved-list">{savedSessions.filter(s=>(s.title+" "+s.world_title).includes(saveSearch.trim())).map(session=><article className="saved-card" key={session.session_id}>
         <div className="saved-card-copy"><strong>{session.title}</strong><span>{session.world_title} · 已推进 {session.turn_count} 次</span><small>{new Date(session.updated_at).toLocaleString("zh-CN")}</small></div>
-        <div className="saved-card-actions"><button className="saved-continue" disabled={busy} onClick={()=>onContinue(session.session_id)}>继续故事</button><button className="saved-delete" disabled={busy} onClick={()=>onDelete(session.session_id)} aria-label={"删除 "+session.title+" 存档"}>删除</button></div><SaveSlotControls key={session.session_id} id={session.session_id} title={session.title} revision={session.turn_count} disabled={busy} manage={manageSlot}/>
+        <div className="saved-card-actions"><button className="saved-continue" disabled={busy} onClick={()=>onContinue(session.session_id)}>继续故事</button><button className="saved-delete" disabled={busy} onClick={()=>onDelete(session.session_id)} aria-label={"删除 "+session.title+" 存档"}>删除</button></div><SaveSlotControls key={session.session_id} id={session.session_id} title={session.title} revision={session.turn_count} disabled={busy} manage={manageSlot}/><LegacyRecoveryControl id={session.session_id} disabled={busy}/>
       </article>)}</div></>}
     </section>}
     <footer className="landing-footer"><span>PROJECT EDEN</span><span>本地运行 · 自动存档</span></footer>

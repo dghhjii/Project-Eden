@@ -1,4 +1,33 @@
 import {useState} from "react";
+import {confirmLegacyRecovery,previewLegacyRecovery,type LegacyRecoveryPreview} from "../lib/worldClient";
+
+export function LegacyRecoveryControl({id,disabled}:{id:string;disabled:boolean}){
+ const [draft,setDraft]=useState<LegacyRecoveryPreview|null>(null);
+ const [busy,setBusy]=useState(false);
+ const [status,setStatus]=useState("");
+ const [failed,setFailed]=useState(false);
+ const [complete,setComplete]=useState(false);
+ const go=async(confirm:boolean)=>{
+  if(busy||disabled||complete||confirm&&!draft)return;
+  setBusy(true);setStatus("");setFailed(false);
+  try{
+   if(confirm&&draft){
+    await confirmLegacyRecovery(id,draft.revision_id);
+    setDraft(null);setComplete(true);setStatus("已添加新行动。继续故事后可选择休整；此操作没有改变回合或资源。");
+   }else setDraft(await previewLegacyRecovery(id));
+  }catch(e){setDraft(null);setFailed(true);setStatus(e instanceof Error?e.message:"旧档升级未确认。");}
+  finally{setBusy(false);}
+ };
+ return <div className="ui-save-controls">
+  {!draft&&!complete&&<button type="button" disabled={disabled||busy} onClick={()=>void go(false)}>检查旧档恢复行动</button>}
+  {draft&&<div aria-label="旧档恢复行动审核">
+   <p>第 {draft.turn_index} 回合的存档。仅新增一项休整行动：实际执行时用时 {draft.action.minutes} 分钟，恢复 {draft.action.amount} 点。确认不会立即恢复资源或改写已有回合。</p>
+   <button type="button" disabled={disabled||busy} onClick={()=>void go(true)}>确认添加休整行动</button>
+   <button type="button" disabled={busy} onClick={()=>setDraft(null)}>不升级</button>
+  </div>}
+  {status&&<p role={failed?"alert":"status"}>{status}</p>}
+ </div>;
+}
 export type SlotOperation=(id:string,kind:"rename"|"snapshot",title:string,revision:number)=>Promise<string>;
 export function SaveSlotControls({id,title,revision,disabled,manage}:{id:string;title:string;revision:number;disabled:boolean;manage:SlotOperation}){
  const [kind,setKind]=useState<"rename"|"snapshot"|null>(null);

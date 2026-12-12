@@ -19,7 +19,7 @@ from app.domain.world_review import WorldReviewReceipt, validate_review_snapshot
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 DEFAULT_DATABASE_PATH = PROJECT_ROOT / ".eden" / "data" / "eden.db"
-CURRENT_SCHEMA_VERSION = 14
+CURRENT_SCHEMA_VERSION = 15
 MAX_DATABASE_BACKUP_BYTES = 100 * 1024 * 1024
 DATABASE_LOCK = threading.RLock()
 # Process-local epoch for the supported single-process local API. It is not
@@ -397,13 +397,50 @@ def _ensure_schema(connection: sqlite3.Connection) -> None:
                 connection.execute("CREATE TABLE IF NOT EXISTS wcs_tasks (id TEXT PRIMARY KEY NOT NULL, payload_json TEXT NOT NULL)")
                 _validate_wcs_task_table(connection)
                 connection.execute("PRAGMA user_version = 14")
-            elif locked_version != 14:
+            elif locked_version not in range(14,CURRENT_SCHEMA_VERSION+1):
                 raise sqlite3.DatabaseError("Unexpected v14 migration version")
             connection.commit()
         except Exception:
             connection.rollback()
             raise
     _validate_wcs_task_table(connection)
+
+
+    if current_version < 15:
+        connection.execute("BEGIN IMMEDIATE")
+        try:
+            locked_version=int(connection.execute("PRAGMA user_version").fetchone()[0])
+            if locked_version==14:
+                connection.execute("""CREATE TABLE IF NOT EXISTS legacy_recovery_upgrades (
+                    session_id TEXT PRIMARY KEY NOT NULL REFERENCES game_sessions(id) ON DELETE CASCADE,
+                    world_id TEXT UNIQUE NOT NULL REFERENCES worlds(id) ON DELETE CASCADE,
+                    receipt_json TEXT NOT NULL)""")
+                _validate_legacy_recovery_table(connection)
+                if connection.execute("SELECT 1 FROM legacy_recovery_upgrades LIMIT 1").fetchone():
+                    raise sqlite3.DatabaseError("A pre-v15 database cannot contain accepted recovery proofs")
+                connection.execute("PRAGMA user_version = 15")
+            elif locked_version!=15:
+                raise sqlite3.DatabaseError("Unexpected v15 migration version")
+            connection.commit()
+        except Exception:
+            connection.rollback()
+            raise
+    _validate_legacy_recovery_table(connection)
+
+
+def _validate_legacy_recovery_table(con):
+    rows=con.execute("PRAGMA table_info(legacy_recovery_upgrades)").fetchall()
+    expected=(("session_id","TEXT",1,1),("world_id","TEXT",1,0),("receipt_json","TEXT",1,0))
+    if tuple((r[1],r[2].upper(),r[3],r[5]) for r in rows)!=expected or any(r[4] is not None for r in rows):
+        raise sqlite3.DatabaseError("Invalid v15 recovery proof storage")
+    owners={tuple(r[2:7]) for r in con.execute("PRAGMA foreign_key_list(legacy_recovery_upgrades)")}
+    if owners!={("game_sessions","session_id","id","NO ACTION","CASCADE"),
+               ("worlds","world_id","id","NO ACTION","CASCADE")}:
+        raise sqlite3.DatabaseError("Invalid v15 recovery proof ownership")
+    indices=con.execute("PRAGMA index_list(legacy_recovery_upgrades)").fetchall()
+    if not any(r[2] and not r[4] and tuple(c[2] for c in con.execute(
+            "SELECT * FROM pragma_index_info(?)",(r[1],)))==("world_id",) for r in indices):
+        raise sqlite3.DatabaseError("Invalid v15 world proof uniqueness")
 
 
 def _validate_wcs_task_table(connection):
@@ -475,6 +512,10 @@ def validate_saved_reviews(connection: sqlite3.Connection) -> None:
         )
 
 
+class LegacyRecoveryBackupIntegrityError(ValueError):
+    """A recovery-review proof failed export verification."""
+
+
 class AuditStorageCapacityError(ValueError):
     """The existing private database must remain within its restore envelope."""
 
@@ -500,6 +541,9 @@ def _check_audit_backup_capacity(connection: sqlite3.Connection) -> None:
                    if connection.execute("PRAGMA user_version").fetchone()[0] >= 9 else "")
     accepted_state = (" OR accepted_state_commitment IS NOT NULL"
                       if connection.execute("PRAGMA user_version").fetchone()[0] >= 10 else "")
+    if (connection.execute("PRAGMA user_version").fetchone()[0]>=15
+        and connection.execute("SELECT 1 FROM legacy_recovery_upgrades LIMIT 1").fetchone()):
+        raise AuditStorageCapacityError("Recovery review save exceeds supported backup capacity")
     if connection.execute(
         "SELECT 1 FROM session_turns WHERE graded_audit_json IS NOT NULL "
         "OR graded_audit_action_id IS NOT NULL OR graded_audit_commitment IS NOT NULL"
@@ -575,6 +619,13 @@ def create_database_backup() -> bytes:
                             OverflowError, RecursionError):
                         raise ContestAuditBackupIntegrityError(
                             "Private contest backup history is invalid") from None
+                if version>=15:
+                    from app.services.legacy_recovery_review import validate_saved
+                    try:
+                        _validate_legacy_recovery_table(destination)
+                        validate_saved(destination)
+                    except (sqlite3.DatabaseError,ValueError,TypeError,KeyError,OverflowError,RecursionError):
+                        raise LegacyRecoveryBackupIntegrityError("旧档升级凭证无效，未生成备份。") from None
                 if version>=12:
                     from app.repositories.npl3_checkpoints import validate_saved_checkpoints
                     validate_saved_checkpoints(destination)
@@ -710,6 +761,11 @@ def restore_database_backup(data: bytes) -> int:
                         runtime_metadata_from_legacy_payload(state_payload)
 
                 validate_saved_reviews(connection)
+                from app.services.legacy_recovery_review import validate_saved
+                try:
+                    validate_saved(connection)
+                except (ValueError, TypeError, KeyError):
+                    raise ValueError("备份中的旧档升级凭证无效，已拒绝恢复。") from None
                 from app.repositories.appearances import validate_saved_appearances
                 validate_saved_appearances(connection)
                 from app.repositories.graded_audits import validate_saved_graded_audits

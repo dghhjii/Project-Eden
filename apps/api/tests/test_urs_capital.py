@@ -2,8 +2,7 @@
 from fractions import Fraction
 import pytest
 
-from app import main as api
-from app.schemas import CacheMetrics, StateDelta, WorldState
+from app.schemas import WorldState
 from app.services import ame_market as ame, urs_rights as u, urs_capital as cap
 from app.services import urs_transactions as tx
 from app.services.state_engine import create_initial_world_state
@@ -107,10 +106,6 @@ def test_reject_subsidy_as_distributable_earnings():
 @pytest.mark.parametrize("saved",[False,True])
 def test_http_passive_shareholder_income_without_office(offline,monkeypatch,saved):
     world,state=case()
-    ticks=iter([60,15,15])
-    async def story(*args,**kwargs):
-        return OPENING,StateDelta(time_advance_minutes=next(ticks)),"local-fallback",CacheMetrics()
-    monkeypatch.setattr(api,"direct_story_turn",story)
     if saved:
         sid=create_session(world,OPENING)["session_id"]
         state=get_session(sid)["world_state"]
@@ -118,21 +113,21 @@ def test_http_passive_shareholder_income_without_office(offline,monkeypatch,save
     else:
         endpoint="/api/game/turn"
     initial=amount(state,H)
-    def call():
+    def call(minutes):
         nonlocal state
-        body={"player_action":"观察","director_preference":"no_intervention"}
+        body={"player_action":f"等待{minutes}分钟","director_preference":"no_intervention"}
         if not saved:
             body.update(world=world.model_dump(mode="json"),world_state=state.model_dump(mode="json"))
         r=offline.post(endpoint,json=body)
         assert r.status_code==200,r.text
         state=WorldState.model_validate(r.json()["world_state"])
         return r.json()
-    call()
+    call(60)
     assert amount(state,H)==initial
-    call()
+    call(15)
     assert amount(state,H)==initial+14
     assert cap._payment(state,"equity").amount==24
-    call()
+    call(15)
     assert amount(state,H)==initial+14
     if saved:
         assert get_session(sid)["world_state"]==state
@@ -422,18 +417,15 @@ def test_npc_creates_noncommercial_organization_with_explicit_mandate_in_real_ht
     world.world_bible.mechanics[LIFE]["roots"]["guild"]["formation_rights"]={
         "kind":"organization","rights":["root_authority"],"representative_office":"manager",
         "resource_attribute":"money","initial_amount":5,"reserve":10,"resource_action":"internal_reform"}
-    async def story(*args,**kwargs):
-        return OPENING,StateDelta(time_advance_minutes=15),"local-fallback",CacheMetrics()
-    monkeypatch.setattr(api,"direct_story_turn",story)
     if saved:
         sid=create_session(world,OPENING)["session_id"]
         state.turn_index=1
         assert append_turn(sid,"fixture",OPENING,["fixture"],state,0)==1
         endpoint=f"/api/sessions/{sid}/turns"
-        body={"player_action":"观察","director_preference":"no_intervention"}
+        body={"player_action":"等待15分钟","director_preference":"no_intervention"}
     else:
         endpoint="/api/game/turn"
-        body={"player_action":"观察","director_preference":"no_intervention",
+        body={"player_action":"等待15分钟","director_preference":"no_intervention",
             "world":world.model_dump(mode="json"),"world_state":state.model_dump(mode="json")}
     response=offline.post(endpoint,json=body)
     assert response.status_code==200,response.text
@@ -600,9 +592,6 @@ def test_dispatch_actual_http_and_authorized_oversight(offline,monkeypatch,saved
     from app.services.oae_management import organization_view
     from app.services import oae2_governance as gov,urs_foundation as formation
     world,state=delegation_case()
-    async def story(*args,**kwargs):
-        return OPENING,StateDelta(time_advance_minutes=15),"local-fallback",CacheMetrics()
-    monkeypatch.setattr(api,"direct_story_turn",story)
     if saved:
         sid=create_session(world,OPENING)["session_id"]
         state.turn_index=1
@@ -626,7 +615,7 @@ def test_dispatch_actual_http_and_authorized_oversight(offline,monkeypatch,saved
     key=gov.identity(gov.records(state)[-1])
     call(f"组织治理 表决 {key} 赞成")
     for _ in range(20):
-        call("观察")
+        call("等待15分钟")
         if key in gov.history(state)[2]:
             break
     assert gov.history(state)[2][key].status=="passed"
