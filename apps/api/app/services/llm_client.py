@@ -47,27 +47,34 @@ class OpenAICompatibleClient:
         path = self.chat_path if self.chat_path.startswith("/") else "/" + self.chat_path
         # httpx limits individual I/O phases. Bound the complete transport
         # operation too, so a trickling response cannot extend the turn forever.
-        async with asyncio.timeout(self.timeout_seconds):
-            async with httpx.AsyncClient(timeout=httpx.Timeout(self.timeout_seconds)) as client:
-                request_body: dict[str, Any] = {
-                    "model": self.model,
-                    "messages": request.messages,
-                    "temperature": 0.65,
-                }
-                if request.max_tokens is not None:
-                    request_body["max_tokens"] = request.max_tokens
-                response = await client.post(
-                    self.base_url + path,
-                    headers={
-                        "Authorization": "Bearer " + self.api_key,
-                        "Content-Type": "application/json",
-                    },
-                    json=request_body,
-                )
-                response.raise_for_status()
-                payload = response.json()
+        from app.services.model_attempts import model_attempt
+        from app.services.budget_manager import load_budget_config
+        ceiling = request.max_tokens or load_budget_config().max_primary_output_tokens
+        prompt = json.dumps(request.messages, ensure_ascii=False, separators=(",", ":"))
+        with model_attempt("primary", self.model, prompt, ceiling) as attempt:
+            async with asyncio.timeout(self.timeout_seconds):
+                async with httpx.AsyncClient(timeout=httpx.Timeout(self.timeout_seconds)) as client:
+                    request_body: dict[str, Any] = {
+                        "model": self.model,
+                        "messages": request.messages,
+                        "temperature": 0.65,
+                    }
+                    if request.max_tokens is not None:
+                        request_body["max_tokens"] = request.max_tokens
+                    response = await client.post(
+                        self.base_url + path,
+                        headers={
+                            "Authorization": "Bearer " + self.api_key,
+                            "Content-Type": "application/json",
+                        },
+                        json=request_body,
+                    )
+                    response.raise_for_status()
+                    payload = response.json()
 
-        return parse_completion_response(payload, self.model)
+            attempt.observe(payload)
+
+            return parse_completion_response(payload, self.model)
 
 
 def parse_json_content(content: str) -> dict[str, Any]:
