@@ -303,6 +303,8 @@ def test_semantic_read_only_keeps_ephemeral_and_saved_turns_uncommitted(monkeypa
             return ActionRoute(
                 mode="local", reason="deterministic_rule", action_id="practice",
                 action_label="练习", confidence=1.0, model="local-rule-engine",
+                task_category="deterministic_rule", initial_route="local",
+                eligibility_reason="exact_rule",
             )
         return ActionRoute(
             mode="deepseek", reason="jev_low_confidence", model="fake-jev",
