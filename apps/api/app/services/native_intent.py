@@ -329,9 +329,10 @@ def split_duration(text):
 
 def resolve_bound_native_intent(world,state,action):
     """One deterministic native binding interface shared by initial and final checks."""
-    from app.services.jse_native_binding import resolve
+    from app.services.jse_native_binding import resolve, resolve_mechanism
     return (resolve_explicit_wait(world,state,action)
             or resolve_native_intent(world,state,action)
+            or resolve_mechanism(world,state,action)
             or resolve(world,state,action))
 
 

@@ -376,6 +376,21 @@ async def coordinate_turn(
         record("final_route","local")
         return CandidateTurn(turn,current_state,[],"local-rule-engine",CacheMetrics(),runtime,
             route_decision=route,final_route="local",semantic_read_only=True)
+    # Bind a named mechanism before entering the existing NPL command branch.
+    if structured_route is None and not request.player_action.strip().startswith("机制 "):
+        from app.services.jse_native_binding import resolve_mechanism
+        from app.services.decision_router import native_action_binding_for_command
+        original=request.player_action
+        command=resolve_mechanism(request.world,current_state,original)
+        if command is not None:
+            binding=native_action_binding_for_command(request.world,current_state,original,command,
+                scope=request._action_scope)
+            if binding is None:
+                raise TurnRejected("primary_rejected") from None
+            request=request.model_copy(update={"player_action":command})
+            request._action_scope=binding.scope
+            _revalidate_native_action_binding(request,current_state,binding,original)
+            record("native_intent","bound")
     # Explicit auto-action commands are player opt-in for one real turn, not
     # a background clock or an extra action layered on ordinary player intent.
     automation_key=None
@@ -396,6 +411,25 @@ async def coordinate_turn(
     # Exact reserved namespace: malformed configuration must never fall
     # through to narrative/model execution.
     if structured_route is None and request.player_action.strip().startswith("机制 "):
+        from app.services.npl3_mechanism import parse_command as parse_mechanism_command, control
+        view_command=parse_mechanism_command(request.player_action)
+        if view_command is not None and view_command[1]=="查看":
+            try:
+                _, view=control(request.world,current_state,view_command[0],"查看")
+            except (ValueError,TypeError,KeyError,StopIteration):
+                raise TurnRejected("primary_rejected") from None
+            turn=StoryTurn(chapter="自定义机制",narration=view,speaker_name=request.world.protagonist_name,
+                speaker_role=request.world.protagonist_role,dialogue="机制信息已核实。",choices=[])
+            turn=turn.model_copy(update={"story_result":StateTransitionService.project_story_result(request.world,current_state)})
+            turn=normalize_scene_plan(request.world,current_state,turn)
+            route=ActionRoute(mode="local",reason="local_read_only",model="local-rule-engine",
+                action_label=request.player_action,disposition="display")
+            record("reason_code",route.reason_code)
+            record("disposition","display")
+            record("execution_status","read_only")
+            record("final_route","local")
+            return CandidateTurn(turn,current_state,[],"local-rule-engine",CacheMetrics(),runtime,
+                route_decision=route,final_route="local",semantic_read_only=True)
         state, view = StateTransitionService.apply_npl3_command(
             request.world, current_state, request.player_action,
             scope=replay_scope or ("ephemeral", "ephemeral"))
@@ -616,6 +650,24 @@ async def coordinate_turn(
     command = (parse_command(request.player_action) if structured_route is None
                and request.world.world_bible.mechanics.get("eden_oae_organizations") is not None else None)
     if command is not None:
+        if command[1]=="查看":
+            from app.services.oae_management import organization_view
+            view=organization_view(request.world,current_state,command[0])
+            if view is None:
+                raise TurnRejected("primary_rejected") from None
+            turn=StoryTurn(chapter="组织管理",narration=render_view(view),
+                speaker_name=request.world.protagonist_name,speaker_role=request.world.protagonist_role,
+                dialogue="组织信息已核实。",choices=command_choices(request.world,current_state,faction_id=command[0]))
+            turn=turn.model_copy(update={"story_result":StateTransitionService.project_story_result(request.world,current_state)})
+            turn=normalize_scene_plan(request.world,current_state,turn)
+            route=ActionRoute(mode="local",reason="local_read_only",model="local-rule-engine",
+                action_label=request.player_action,disposition="display")
+            record("reason_code",route.reason_code)
+            record("disposition","display")
+            record("execution_status","read_only")
+            record("final_route","local")
+            return CandidateTurn(turn,current_state,[],"local-rule-engine",CacheMetrics(),runtime,
+                route_decision=route,final_route="local",semantic_read_only=True)
         state, view = StateTransitionService.apply_oae_player_command(
             request.world, current_state, request.player_action,
             scope=replay_scope or ("ephemeral", "ephemeral"))

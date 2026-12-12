@@ -21,6 +21,33 @@ _TRADE = re.compile(
 _MEETING = re.compile(rf"在{_NAME}召开会议")
 _INVITE = re.compile(rf"邀请{_NAME}加入{_NAME}")
 _APPOINT = re.compile(rf"在{_NAME}提名{_NAME}为{_NAME}")
+_MECHANISM = re.compile(rf"(使用|启动|暂停|恢复|领取|查看){_NAME}机制")
+
+
+def resolve_mechanism(world,state,action):
+    """Bind one uniquely named current owned mechanism; no generated powers."""
+    if len(action)>180 or UNSAFE.search(action):
+        return None
+    match=_MECHANISM.fullmatch(_body(action))
+    if not match:
+        return None
+    from app.services.world_profile import resolve_world_profile
+    package=resolve_world_profile(world.world_bible).rule_package
+    if package and any(_norm(r.label) in {_norm(action),_norm(_body(action))} for r in package.actions.values()):
+        return None
+    from app.services.npl3_configuration import panel
+    try:
+        items=[item for item in panel(world,state)["items"] if item["name"]==match[2]]
+        if len(items)!=1:
+            return None
+        item=items[0]
+        operation="使用" if match[1]=="启动" else match[1]
+        if operation!="查看" and operation not in item["commands"]:
+            return None
+        return f"机制 {item['key']} {operation}"
+    except (ValueError,TypeError,KeyError,AttributeError,StopIteration):
+        return None
+
 def _body(action):
     return _PREFIX.sub("", action.strip().rstrip("。！!").strip(), count=1)
 
@@ -33,6 +60,8 @@ def reserved_input(action):
     """
     body=_body(action)
     return (body.startswith(_MOVE) or body.startswith(("去「","去“"))
+            or (body.startswith(("使用「","使用“","启动「","启动“","暂停「","暂停“",
+                "恢复「","恢复“","领取「","领取“","查看「","查看“")) and body.endswith("机制"))
             or body.startswith(("以「","以“","邀请「","邀请“"))
             or (body.startswith(("在「","在“")) and any(x in body for x in ("召开会议","提名"))))
 

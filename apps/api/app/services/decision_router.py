@@ -232,6 +232,7 @@ def native_action_binding_for_command(world, state, source_text, command, *, sco
         "组织演化": "StateTransitionService.apply_oae2_lifecycle",
         "组织": "oae_management.parse_command",
         "界面行动": "ui_actions.local_turn",
+        "机制": "StateTransitionService.apply_npl3_command",
     }
     parts = command.strip().split(maxsplit=1)
     if not parts or not isinstance(source_text, str) or not source_text.strip():
@@ -270,6 +271,9 @@ def native_action_binding_for_command(world, state, source_text, command, *, sco
     elif parts[0]=="组织治理" and len(tokens)==5 and tokens[1]=="任命":
         target_id=tokens[4]
         parameters.update(operation="nominate",organization_id=tokens[2],office_id=tokens[3],target_kind="character")
+    elif parts[0]=="机制" and len(tokens)==3:
+        target_id=tokens[1]
+        parameters.update(operation=tokens[2],target_kind="custom_mechanism")
     elif parts[0]=="组织" and len(tokens)==3 and tokens[2]=="会议":
         target_id=tokens[1]
         parameters.update(operation="meeting",target_kind="faction")
