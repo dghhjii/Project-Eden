@@ -33,3 +33,5 @@ jobs:
           git rev-parse HEAD
           python -m compileall -q app
           python -m pytest -q -ra --tb=short tests/test_model_attempts.py tests/test_budget_manager.py tests/test_turn_coordinator.py tests/test_database_migrations.py tests/test_npl3_checkpoints.py tests/test_npl3_loop_memory.py tests/test_ure2_u11_recipe_consumers.py tests/test_wcs_tasks.py tests/test_oae2_compaction.py tests/test_urs_integration.py
+
+# Recheck corrected explicit-wait fixtures and read-only fault injection.
