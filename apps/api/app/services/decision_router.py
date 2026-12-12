@@ -156,7 +156,7 @@ def rule_package_revision(world, state) -> str:
 
 
 def action_binding_for_option(
-    world, state, option, *, scope, source_entry, consumer_id="f3.rule_engine", capability_id=None,
+    world, state, option, *, scope, source_entry, consumer_id="f2.rule_package_action_handler", capability_id=None,
 ):
     """Create a content-free execution binding from a server-issued eligible option."""
     package = resolve_world_profile(world.world_bible).rule_package

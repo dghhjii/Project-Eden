@@ -189,6 +189,57 @@ def _probe_reviewed_allocation(world, state, rule, actor_key):
     return True
 
 
+def _probe_reviewed_evolution(world, state, package, action_id, rule, scope):
+    from app.services.ure_composition_trusted import absolute_minute, settle_reviewed_evolution
+    attempt_id = _digest({"preview": "evolution", "scope": scope, "action": action_id,
+                          "snapshot": _action_snapshot(state)})
+    settlement = settle_reviewed_evolution(
+        package, state, action_id, owner_key=rule.reviewed_evolution.owner_key,
+        absolute_start_minute=absolute_minute(state), replay_scope=scope,
+        attempt_id=attempt_id,
+    )
+    return settlement.accepted
+
+
+def _probe_reviewed_composition(world, state, package, action_id, actor_key, scope):
+    from app.services.ure_composition_trusted import settle_reviewed_composition
+    attempt_id = _digest({"preview": "composition", "scope": scope, "action": action_id,
+                          "snapshot": _action_snapshot(state)})
+    settlement = settle_reviewed_composition(
+        world, package, state, action_id, actor_key=actor_key,
+        replay_scope=scope, attempt_id=attempt_id,
+    )
+    return settlement.accepted
+
+
+def _probe_reviewed_production_v1(world, state, package, action_id, rule, actor_key, values, scope):
+    from hashlib import sha256
+    import json
+    from app.services.ure_production_adapter import (
+        reviewed_plan, production_inventory, build_replay_identity, plan_digest, settle_production,
+    )
+    plan = reviewed_plan(rule.reviewed_production, package.attributes)
+    if plan.multi is not None:
+        return False
+    inventory = production_inventory(plan, values)
+    snapshot = sha256(json.dumps(
+        {"world": world.id, "turn": state.turn_index,
+         "values": {key: values.get(key) for key in plan.world_keys()}},
+        sort_keys=True, separators=(",", ":"), allow_nan=False,
+    ).encode("utf-8")).hexdigest()
+    attempt_id = _digest({"preview": "production", "scope": scope, "action": action_id,
+                          "snapshot": _action_snapshot(state)})
+    identity = build_replay_identity(
+        world_id=world.id, scope=scope, attempt_id=attempt_id, actor_key=actor_key,
+        plan=plan, snapshot_digest=snapshot, configuration_digest=plan_digest(plan),
+    )
+    probe, settled = settle_production(
+        plan, inventory, batches=rule.reviewed_production.requested_batches,
+        identity=identity,
+    )
+    return probe.status == "ready" and settled is not None
+
+
 def _action_options(world, state, scope, *, contest_review=None, include_cohort_promotions: bool, rule_keys=None, catalogue=False):
     """Build one bounded option pool; F5 promotion admission is explicitly opt-in."""
     if (state.schema_version != CURRENT_WORLD_STATE_SCHEMA_VERSION
@@ -355,13 +406,19 @@ def _action_options(world, state, scope, *, contest_review=None, include_cohort_
             # Force each reachable branch only on a detached eligibility
             # package. Never preview the real F3 seed, expose a predicted
             # outcome, or pass this altered rule into actual execution.
+            if isinstance(rule, ReviewedCompositionActionRule):
+                if not _probe_reviewed_composition(world, state, package, key, actor_key, scope):
+                    continue
+            if isinstance(rule, ReviewedEvolutionActionRule):
+                if not _probe_reviewed_evolution(world, state, package, key, rule, scope):
+                    continue
             if isinstance(rule, ReviewedAllocationActionRule):
                 if not _probe_reviewed_allocation(world, state, rule, actor_key):
                     continue
-                eligible.append((key, rule, None))
-                if len(eligible) > MAX_OPTIONS:
-                    return ()
-                continue
+            if isinstance(rule, ReviewedProductionActionRule) and rule.reviewed_production.version == 1:
+                if not _probe_reviewed_production_v1(
+                        world, state, package, key, rule, actor_key, values, scope):
+                    continue
             if isinstance(rule, GradedActionRule):
                 from app.services.ure_check_settlement import probe_graded_option
                 if not probe_graded_option(world, state, key, rule, actors[0].id, scope):
