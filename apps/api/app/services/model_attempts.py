@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import re
 import sqlite3
 import uuid
@@ -119,9 +120,15 @@ def mark_game_outcome(outcome: Literal["committed", "read_only"]) -> None:
     scope = _SCOPE.get()
     if scope is None or not scope.ordinal:
         return
-    with _connection(journal_path()) as db:
-        db.execute("UPDATE model_attempts SET game_outcome=? WHERE invocation=? AND game_outcome='unknown'",
-                   (outcome, scope.invocation))
+    try:
+        with _connection(journal_path()) as db:
+            db.execute("UPDATE model_attempts SET game_outcome=? WHERE invocation=? AND game_outcome='unknown'",
+                       (outcome, scope.invocation))
+    except (sqlite3.Error, OSError):
+        # The fictional transaction may already be committed. Do not convert
+        # a successful game commit into a misleading HTTP rollback response.
+        # The reservation/receipt remains durable with unknown game outcome.
+        logging.getLogger(__name__).warning("Model attempt game-outcome reconciliation deferred")
 
 
 def _valid_count(raw: dict, keys: tuple[str, ...]) -> int | None:
@@ -169,7 +176,7 @@ class ModelAttempt:
             """, (self.id, self.scope.kind, self.scope.scope_digest, self.scope.request_digest,
                   self.scope.invocation, self.scope.ordinal, self.scope.turn_index, self.scope.generation,
                   provider, self.model, float(self.reserved) if self.reserved is not None else None,
-                  prices, "not_applicable" if self.scope.kind == "unscoped" else "unknown", _now()))
+                  prices, "not_applicable" if self.scope.kind in {"unscoped", "wcs"} else "unknown", _now()))
 
     def observe(self, payload: object) -> None:
         """Capture only validated token counts even if response parsing later fails."""
