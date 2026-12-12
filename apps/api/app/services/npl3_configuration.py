@@ -351,8 +351,11 @@ async def propose(world,state,request,runtime,port):
         return DesignResult(explanation="当前预算不允许模型配置调用。")
     try:
         response=await port.evaluate(context,questions)
-    except Exception:
-        return DesignResult(explanation="模型规划失败，未生成可确认配置。",model=port.model,usage={},
+    except Exception as error:
+        from app.services.model_attempts import AttemptAdmissionError
+        if isinstance(error, AttemptAdmissionError):
+            return DesignResult(explanation="费用账本拒绝本次调用，未发送模型请求。")
+        return DesignResult(explanation="模型规划失败，未生成可确认配置。",model=port.model,usage=getattr(error, "eden_attempt_usage", {}),
                             estimated_cost_usd=budget.estimated_cost_usd)
     try:
         result=_decode_answer(response.answers.get(QUESTION),request)
