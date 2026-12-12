@@ -58,6 +58,11 @@ def test_bounded_route(mode, expected, monkeypatch):
     if mode == "first":
         assert route.action_id == "practice" and not route.semantic_unresolved
         assert route.binding is not None and route.binding.source_entry == "natural_language"
+        candidates = jev.calls[0].questions["route"]["candidate_actions"]
+        practice = next(row for row in candidates if row["id"] == "practice")
+        assert practice["parameters"].startswith("fixed reviewed action")
+        assert "conditions" in practice and "costs" in practice
+        assert "success_effects" in practice and "failure_effects" in practice
     else:
         assert route.semantic_unresolved == (mode != "repair")
         if len(jev.calls) == 2:
