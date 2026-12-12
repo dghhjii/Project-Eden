@@ -56,7 +56,7 @@ def semantic_choice_threshold(*, no_execution=False, read_only=False,
     if read_only:
         return MIN_READONLY_CONFIDENCE
     return MIN_LOCAL_ROUTE_CONFIDENCE
-MAX_LOCAL_ACTION_CANDIDATES = 18  # legacy public constant; semantic pool reserves three JEV criteria
+MAX_LOCAL_ACTION_CANDIDATES = 18  # legacy public constant; ranked semantic action pool is capped at 16
 
 
 @dataclass(frozen=True)
@@ -479,9 +479,6 @@ async def route_player_action(
         criteria[option] = (f"玩家明确要求执行已审核动作“{action[1]}”；"
                             "其条件、固定成本、结果属性和时长见candidate_actions；"
                             "不得改变固定参数或选择相近动作。")
-    semantic_option_map = {
-        f"local_{index}": option for index, option in enumerate(semantic_options)
-    }
     protagonist_events = [
         {
             "summary": event.summary[:120],
