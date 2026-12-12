@@ -52,6 +52,7 @@ class AttemptScope:
     authorized_provider: Provider | None = None
     authorized_estimate: float | None = None
     legacy_spent_usd: float = 0.0
+    preview_request_digest: str | None = None
 
 
 _SCOPE: ContextVar[AttemptScope | None] = ContextVar("model_attempt_scope", default=None)
@@ -63,6 +64,8 @@ def attempt_scope(kind: Literal["saved", "ephemeral", "wcs", "preview"],
     invocation = uuid.uuid4().hex
     scope = AttemptScope(kind, _digest(kind, scope_id),
                          _digest(kind, scope_id, request_id or invocation), invocation)
+    if request_id is not None:
+        scope.preview_request_digest = hashlib.sha256(json.dumps(request_id, ensure_ascii=True, separators=(",", ":")).encode("ascii")).hexdigest()
     token = _SCOPE.set(scope)
     try:
         yield scope
@@ -118,6 +121,16 @@ def _connection(path: Path):
         """)
         db.execute("CREATE INDEX IF NOT EXISTS model_attempt_scope ON model_attempts(scope_digest, sequence)")
         db.execute("CREATE INDEX IF NOT EXISTS model_attempt_request ON model_attempts(request_digest, invocation)")
+        db.execute("""CREATE TABLE IF NOT EXISTS restored_request_fences (
+            scope_digest TEXT NOT NULL,
+            request_digest TEXT NOT NULL,
+            PRIMARY KEY(scope_digest,request_digest)
+        )""")
+        db.execute("""CREATE TABLE IF NOT EXISTS restored_preview_archives (
+            scope_digest TEXT NOT NULL,
+            journal_digest TEXT NOT NULL,
+            PRIMARY KEY(scope_digest,journal_digest)
+        )""")
         db.execute("""
             CREATE TABLE IF NOT EXISTS model_budget_floors (
                 scope_digest TEXT PRIMARY KEY,
@@ -187,16 +200,54 @@ def preserve_account_floor(kind: str, scope_id: str, spent: float, unknown: int 
     key = _digest(kind, scope_id)
     with _connection(journal_path()) as db:
         db.execute("BEGIN IMMEDIATE")
-        effective, missing, count = _balance(db, key, spent)
+        # Only verified historical projection is frozen, never a live reserve
+        # that may settle below its preflight estimate.
+        settled = db.execute("""SELECT COALESCE(SUM(COALESCE(charged_usd,reserved_usd)),0)
+            FROM model_attempts WHERE scope_digest=? AND status<>'reserved'""", (key,)).fetchone()[0]
         db.execute("""INSERT INTO model_budget_floors VALUES (?,?,?)
             ON CONFLICT(scope_digest) DO UPDATE SET
                 effective_usd=MAX(effective_usd,excluded.effective_usd),
                 unknown_count=MAX(unknown_count,excluded.unknown_count)
-            """, (key, effective, max(unknown, missing)))
-        if not count:
-            db.execute("""INSERT INTO model_budget_baselines VALUES (?,?)
-                ON CONFLICT(scope_digest) DO UPDATE SET legacy_usd=MAX(legacy_usd,excluded.legacy_usd)
-                """, (key, effective))
+            """, (key, spent, unknown))
+        legacy = max(0.0, round(spent - float(settled), 8))
+        db.execute("""INSERT INTO model_budget_baselines VALUES (?,?)
+            ON CONFLICT(scope_digest) DO UPDATE SET legacy_usd=MAX(legacy_usd,excluded.legacy_usd)
+            """, (key, legacy))
+
+
+def archive_restored_requests(rows) -> None:
+    """Retain only request identities removed by restoring a whole database."""
+    keys = [(_digest("saved", sid), _digest("saved", sid, request))
+            for sid, request in rows if isinstance(sid, str) and isinstance(request, str)]
+    if not keys:
+        return
+    with _connection(journal_path()) as db:
+        db.executemany("INSERT OR IGNORE INTO restored_request_fences VALUES (?,?)", keys)
+
+
+def archive_preview(session_id: str, data: dict) -> None:
+    key = _digest("saved", session_id)
+    identity = _digest("preview-journal", json.dumps(data, sort_keys=True, separators=(",", ":")))
+    with _connection(journal_path()) as db:
+        db.execute("INSERT OR IGNORE INTO restored_preview_archives VALUES (?,?)", (key, identity))
+        db.executemany("INSERT OR IGNORE INTO restored_request_fences VALUES (?,?)",
+                       [(key, digest) for digest in data["requests"]])
+
+
+def preview_archived(session_id: str, data: dict) -> bool:
+    if not journal_path().exists():
+        return False
+    key = _digest("saved", session_id)
+    identity = _digest("preview-journal", json.dumps(data, sort_keys=True, separators=(",", ":")))
+    with _connection(journal_path()) as db:
+        return db.execute("SELECT 1 FROM restored_preview_archives WHERE scope_digest=? AND journal_digest=?",
+                          (key, identity)).fetchone() is not None
+
+
+def _fenced(db, scope: AttemptScope) -> bool:
+    return bool(db.execute("""SELECT 1 FROM restored_request_fences
+        WHERE scope_digest=? AND request_digest IN (?,?) LIMIT 1""",
+        (scope.scope_digest, scope.request_digest, scope.preview_request_digest)).fetchone())
 
 
 def _receipt_row(db, identity: str):
@@ -271,7 +322,7 @@ def check_request_replay() -> None:
     if scope is None or scope.kind not in {"saved", "wcs"} or not journal_path().exists():
         return
     with _connection(journal_path()) as db:
-        if db.execute(
+        if _fenced(db, scope) or db.execute(
             "SELECT 1 FROM model_attempts WHERE request_digest=? AND invocation<>? LIMIT 1",
             (scope.request_digest, scope.invocation),
         ).fetchone():
@@ -335,7 +386,7 @@ class ModelAttempt:
         with _connection(self.path) as db:
             db.execute("BEGIN IMMEDIATE")
             if self.scope.kind in {"saved", "wcs"}:
-                if db.execute("SELECT 1 FROM model_attempts WHERE request_digest=? AND invocation<>? LIMIT 1",
+                if _fenced(db, self.scope) or db.execute("SELECT 1 FROM model_attempts WHERE request_digest=? AND invocation<>? LIMIT 1",
                               (self.scope.request_digest, self.scope.invocation)).fetchone():
                     raise AttemptAdmissionError("Previously attempted provider request")
                 if self.scope.baseline_usd is not None:
@@ -426,9 +477,10 @@ def model_attempt(provider: Provider, model: str, prompt_text: str, max_output: 
     except BaseException as error:
         attempt.finish(False)
         # Preserve exception classes used by existing timeout/validation paths.
-        error.eden_attempt_usage = attempt.tagged_usage(getattr(error, "usage", None))
-        if hasattr(error, "usage"):
-            error.usage = error.eden_attempt_usage
+        if attempt.scope.kind in {"saved", "ephemeral", "preview"}:
+            error.eden_attempt_usage = attempt.tagged_usage(getattr(error, "usage", None))
+            if hasattr(error, "usage"):
+                error.usage = error.eden_attempt_usage
         raise
     else:
         attempt.finish(True)
