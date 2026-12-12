@@ -18,7 +18,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from decimal import Decimal
+from decimal import Decimal, ROUND_CEILING
 from pathlib import Path
 from typing import Literal
 
@@ -119,6 +119,13 @@ def _connection(path: Path):
         db.execute("CREATE INDEX IF NOT EXISTS model_attempt_scope ON model_attempts(scope_digest, sequence)")
         db.execute("CREATE INDEX IF NOT EXISTS model_attempt_request ON model_attempts(request_digest, invocation)")
         db.execute("""
+            CREATE TABLE IF NOT EXISTS model_budget_floors (
+                scope_digest TEXT PRIMARY KEY,
+                effective_usd REAL NOT NULL CHECK(effective_usd >= 0),
+                unknown_count INTEGER NOT NULL CHECK(unknown_count >= 0)
+            )
+        """)
+        db.execute("""
             CREATE TABLE IF NOT EXISTS model_budget_baselines (
                 scope_digest TEXT PRIMARY KEY,
                 legacy_usd REAL NOT NULL CHECK(legacy_usd >= 0)
@@ -157,7 +164,12 @@ def _balance(db, scope_digest, legacy_spent):
     # No summing of the fictional projection and the same physical calls.
     # Old saves may report less than this independent monotonic account.
     durable = Decimal(str(baseline[0] if baseline else 0)) + Decimal(str(total))
-    return float(max(Decimal(str(legacy_spent)), durable).quantize(Decimal("0.00000001"))), int(unknown), int(count)
+    floor = db.execute(
+        "SELECT effective_usd,unknown_count FROM model_budget_floors WHERE scope_digest=?", (scope_digest,)
+    ).fetchone()
+    return (float(max(Decimal(str(legacy_spent)), durable,
+                      Decimal(str(floor[0] if floor else 0))).quantize(Decimal("0.00000001"))),
+            max(int(unknown), int(floor[1] if floor else 0)), int(count))
 
 
 def account_balance(kind: str, scope_id: str, legacy_spent: float) -> tuple[float, int, int]:
@@ -166,6 +178,74 @@ def account_balance(kind: str, scope_id: str, legacy_spent: float) -> tuple[floa
         return legacy_spent, 0, 0
     with _connection(path) as db:
         return _balance(db, _digest(kind, scope_id), legacy_spent)
+
+
+def preserve_account_floor(kind: str, scope_id: str, spent: float, unknown: int = 0) -> None:
+    """Archive readable pre-WP2 spend without rewriting historical game facts."""
+    if not spent and not unknown:
+        return
+    key = _digest(kind, scope_id)
+    with _connection(journal_path()) as db:
+        db.execute("BEGIN IMMEDIATE")
+        effective, missing, count = _balance(db, key, spent)
+        db.execute("""INSERT INTO model_budget_floors VALUES (?,?,?)
+            ON CONFLICT(scope_digest) DO UPDATE SET
+                effective_usd=MAX(effective_usd,excluded.effective_usd),
+                unknown_count=MAX(unknown_count,excluded.unknown_count)
+            """, (key, effective, max(unknown, missing)))
+        if not count:
+            db.execute("""INSERT INTO model_budget_baselines VALUES (?,?)
+                ON CONFLICT(scope_digest) DO UPDATE SET legacy_usd=MAX(legacy_usd,excluded.legacy_usd)
+                """, (key, effective))
+
+
+def _receipt_row(db, identity: str):
+    match = re.fullmatch(r"model-attempt-(\d{1,18})-([0-9a-f]{32})", identity)
+    if not match:
+        return None
+    db.row_factory = sqlite3.Row
+    row = db.execute("SELECT * FROM model_attempts WHERE sequence=? AND attempt_id=?",
+                     (int(match[1]), match[2])).fetchone()
+    return dict(row) if row is not None else None
+
+
+def projection_receipt(usage: dict, provider: Provider) -> dict | None:
+    """Resolve only an adapter-added identity in the current invocation."""
+    identity = usage.get("_eden_attempt_id")
+    if not isinstance(identity, str) or not journal_path().exists():
+        return None
+    scope = _SCOPE.get()
+    with _connection(journal_path()) as db:
+        row = _receipt_row(db, identity)
+    if row is None or row["provider"] != provider or row["status"] == "reserved":
+        return None
+    if scope is not None and row["invocation"] != scope.invocation:
+        return None
+    if scope is None and row["kind"] != "unscoped":
+        return None
+    return row
+
+
+def receipt_belongs_to_save(identity: str, session_id: str) -> bool:
+    if not journal_path().exists():
+        return False
+    with _connection(journal_path()) as db:
+        row = _receipt_row(db, identity)
+    return row is not None and row["scope_digest"] == _digest("saved", session_id)
+
+
+def recent_attempts(kind: str, scope_id: str, limit: int = 50) -> list[dict]:
+    """A bounded, content-free technical projection for diagnostics/UI."""
+    if not journal_path().exists():
+        return []
+    with _connection(journal_path()) as db:
+        db.row_factory = sqlite3.Row
+        rows = db.execute("""SELECT sequence,attempt_id,provider,model,ordinal,turn_index,
+                generation,reserved_usd,charged_usd,status,input_tokens,output_tokens,
+                cached_tokens,outcome,game_outcome,started_at,finished_at
+                FROM model_attempts WHERE scope_digest=? ORDER BY sequence DESC LIMIT ?""",
+                          (_digest(kind, scope_id), max(1, min(limit, 100)))).fetchall()
+        return [dict(row) for row in rows]
 
 
 def authorize_budget(provider: Provider, spent: float, limit: float | None,
@@ -268,7 +348,7 @@ class ModelAttempt:
                             > Decimal(str(self.scope.limit_usd))):
                         raise AttemptAdmissionError("Durable model budget exhausted or unpriced")
             self.scope.ordinal += 1
-            db.execute("""
+            cursor = db.execute("""
                 INSERT INTO model_attempts
                   (attempt_id,kind,scope_digest,request_digest,invocation,ordinal,turn_index,generation,
                    provider,model,reserved_usd,pricing_json,status,outcome,game_outcome,started_at)
@@ -277,6 +357,7 @@ class ModelAttempt:
                   self.scope.invocation, self.scope.ordinal, self.scope.turn_index, self.scope.generation,
                   provider, self.model, float(self.reserved) if self.reserved is not None else None,
                   prices, "not_applicable" if self.scope.kind in {"unscoped", "wcs"} else "unknown", _now()))
+            self.sequence = int(cursor.lastrowid)
 
     def observe(self, payload: object) -> None:
         """Capture only validated token counts even if response parsing later fails."""
@@ -300,11 +381,27 @@ class ModelAttempt:
 
     @property
     def projection_id(self) -> str:
-        return "model-attempt-" + self.id
+        return f"model-attempt-{self.sequence}-{self.id}"
+
+    def tagged_usage(self, usage: dict | None = None) -> dict:
+        raw = dict(usage or {})
+        raw["_eden_attempt_id"] = self.projection_id
+        if self.usage is not None:
+            inputs, outputs, cached = self.usage
+            raw.update(prompt_tokens=inputs, completion_tokens=outputs,
+                       cached_input_tokens=cached, usage_reported=True)
+        else:
+            raw["usage_reported"] = False
+        return raw
 
     def finish(self, returned: bool) -> None:
         from app.services.budget_manager import _cost_for_tokens
         cost = _cost_for_tokens(self.pricing, *self.usage) if self.usage is not None else None
+        if cost is not None and self.scope.kind == "wcs":
+            # Preserve WCS's pre-existing conservative price and upward rounding.
+            rate = max(self.pricing.input_usd_per_million, self.pricing.cached_input_usd_per_million or Decimal(0))
+            cost = ((rate * self.usage[0] + self.pricing.output_usd_per_million * self.usage[1])
+                    / Decimal(1000000)).quantize(Decimal("0.00000001"), rounding=ROUND_CEILING)
         status = ("reported" if cost is not None else "received_unpriced" if self.received else "unknown")
         # Without a priced receipt retain the reservation, including after a
         # malformed response. Null remains explicitly unknown if no price exists.
@@ -320,11 +417,18 @@ class ModelAttempt:
 
 @contextmanager
 def model_attempt(provider: Provider, model: str, prompt_text: str, max_output: int):
-    attempt = ModelAttempt(provider, model, prompt_text, max_output)
+    try:
+        attempt = ModelAttempt(provider, model, prompt_text, max_output)
+    except (sqlite3.Error, OSError) as error:
+        raise AttemptAdmissionError("Model journal unavailable; no network request sent") from error
     try:
         yield attempt
-    except BaseException:
+    except BaseException as error:
         attempt.finish(False)
+        # Preserve exception classes used by existing timeout/validation paths.
+        error.eden_attempt_usage = attempt.tagged_usage(getattr(error, "usage", None))
+        if hasattr(error, "usage"):
+            error.usage = error.eden_attempt_usage
         raise
     else:
         attempt.finish(True)
