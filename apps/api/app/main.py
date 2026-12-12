@@ -781,6 +781,35 @@ async def design_saved_mechanism(session_id: str, request: npl3_configuration.De
         raise HTTPException(status_code=409,detail="机制配置预览不可用，存档未提交。") from None
 
 
+def _turn_response_fields(route, *, final_route="deepseek", read_only=False, preview=False):
+    if route is None:
+        disposition = "execute" if final_route == "local" else "display"
+        reason_code = "local_command" if final_route == "local" else "story_turn"
+        provider_attempted = False
+        recognized_action = None
+    else:
+        disposition = route.disposition or ("execute" if route.mode == "local" else "display")
+        reason_code = route.reason_code or route.reason
+        provider_attempted = route.provider_attempted
+        recognized_action = route.action_label or route.semantic_candidate_label or None
+    if read_only:
+        execution_status = "read_only"
+    elif preview:
+        execution_status = "preview"
+    elif disposition in {"confirm", "need_input", "reject", "unresolved", "unavailable"}:
+        execution_status = "not_executed"
+    else:
+        execution_status = "accepted"
+    return {
+        "disposition": disposition,
+        "reason_code": reason_code,
+        "execution_status": execution_status,
+        "provider_attempted": provider_attempted,
+        "recognized_action": recognized_action,
+        "required_arguments": [],
+    }
+
+
 def _preview_turn(request, route, *, scope=("ephemeral",)):
     if route.institution_planning_only:
         from app.schemas import Choice
@@ -832,7 +861,8 @@ async def game_turn_endpoint(request: GameTurnRequest) -> GameTurnResponse:
         return GameTurnResponse(turn=_preview_turn(preview_request, route), world_state=projected,
             model=route.model, cache=CacheMetrics(), recipe_usage=usage_summary(runtime, prior),
             recipe_proposal=issue_recipe_offer(request.world, current_state, route.recipe_proposal,
-                                               scope=("ephemeral",)))
+                                               scope=("ephemeral",)),
+            **_turn_response_fields(route, preview=True))
     if request.structured_action is None and is_institution_confirmation(request.player_action):
         command=resolve_institution_offer(request.world,current_state,request.player_action,scope=("ephemeral",))
         if command is None:
@@ -842,6 +872,7 @@ async def game_turn_endpoint(request: GameTurnRequest) -> GameTurnResponse:
         request.world, current_state, request.structured_action, ("ephemeral",))
     request = request.model_copy(update={"world_state": current_state, "structured_action": None,
         "player_action": structured_route.action_label if structured_route else request.player_action})
+    request._action_scope = ("ephemeral",)
     prior_runtime = runtime_metadata_from_legacy_state(current_state)
     try:
         candidate = await coordinate_turn(
@@ -861,6 +892,8 @@ async def game_turn_endpoint(request: GameTurnRequest) -> GameTurnResponse:
             model=candidate.model, cache=candidate.cache,
             recipe_usage={**usage_summary(after_runtime, prior_runtime),
                           "semantic_read_only": True},
+            **_turn_response_fields(candidate.route_decision, final_route=candidate.final_route,
+                                    read_only=True),
         )
     response = GameTurnResponse(
         turn=candidate.turn,
@@ -872,6 +905,7 @@ async def game_turn_endpoint(request: GameTurnRequest) -> GameTurnResponse:
         recipe_proposal=(issue_recipe_offer(request.world, candidate.world_state,
                                              candidate.route_decision.recipe_proposal, scope=("ephemeral",))
                          if candidate.route_decision is not None else None),
+        **_turn_response_fields(candidate.route_decision, final_route=candidate.final_route),
     )
     record("turn_end", "ephemeral_returned")
     return response
@@ -1159,6 +1193,7 @@ async def _create_session_turn(session_id, request):
         director_style=request.director_style,
     )
     game_request._accepted_scene_history = tuple(session.get("recent_scene_history", ()))
+    game_request._action_scope = _saved_option_scope(session_id, session)
     if request.structured_action is None and runtime_semantics_enabled():
         from app.services.task_routing import classify_player_task
         if classify_player_task(game_request).route != "local":
@@ -1200,6 +1235,8 @@ async def _create_session_turn(session_id, request):
             cache=candidate.cache, session_id=session_id, turn_index=session["turn_count"],
             recipe_usage={**usage_summary(runtime, session["runtime_metadata"]),
                           "semantic_read_only": True},
+            **_turn_response_fields(candidate.route_decision, final_route=candidate.final_route,
+                                    read_only=True),
         )
     # Only the saved-turn caller commits. Never fall back to legacy runtime
     # metadata here: the captured typed authority must survive the candidate.
@@ -1271,6 +1308,7 @@ async def _create_session_turn(session_id, request):
                          if candidate.route_decision is not None else None),
         session_id=session_id,
         turn_index=turn_index,
+        **_turn_response_fields(candidate.route_decision, final_route=candidate.final_route),
     )
 
 

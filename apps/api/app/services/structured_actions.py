@@ -546,7 +546,8 @@ def semantic_intent_options(request, *, extended=False, scope=None):
     Preserve all old exact, ambiguous, complex and narrative classifications.
     Do not promote special actions, even if they are selectable by an explicit
     trusted button. The pool uses the same complete snapshot and detached F2
-    eligibility as structured submission. Overflow is withheld, not truncated.
+    eligibility as structured submission. Large pools are relevance-ranked;
+    an empty or tied cutoff is withheld for player clarification.
     """
     category = classify_player_task(request).category
     if category != "unknown" and not (extended and category == "narrative"):
@@ -585,19 +586,10 @@ def semantic_intent_options(request, *, extended=False, scope=None):
     if not keys:
         return ()
     scope = tuple(scope or getattr(request, "_action_scope", None) or ("semantic_intent",))
-    if len(keys) > 16:
-        phrase_text = phrase.casefold()
-        ranked = sorted(
-            ((key, _semantic_relevance_score(package, key, phrase_text)) for key in keys),
-            key=lambda item: (-item[1], item[0]),
-        )
-        if ranked[0][1] <= 0 or ranked[15][1] <= 0:
-            return ()
-        # A tie at the admission boundary is ambiguous; ask the player to narrow
-        # the search instead of silently discarding equally relevant actions.
-        if ranked[15][1] == ranked[16][1]:
-            return ()
-        keys = {key for key, _ in ranked[:16]}
+    ranked_keys = _rank_semantic_rule_keys(package, keys, phrase.casefold(), limit=16)
+    if ranked_keys is None:
+        return ()
+    keys = set(ranked_keys)
     options = tuple(option for option in _action_options(
         request.world, request.world_state, scope,
         include_cohort_promotions=False, rule_keys=keys)
@@ -643,6 +635,22 @@ def _semantic_relevance_score(package, action_id, phrase):
     if not query_terms:
         return 0
     return int(100 * len(query_terms & corpus_terms) / len(query_terms))
+
+
+def _rank_semantic_rule_keys(package, keys, phrase, *, limit=16):
+    """Return a finite relevance-ranked pool; refuse a tied/empty overflow boundary."""
+    ordered = tuple(sorted(set(keys)))
+    if len(ordered) <= limit:
+        return ordered
+    ranked = sorted(
+        ((key, _semantic_relevance_score(package, key, phrase)) for key in ordered),
+        key=lambda item: (-item[1], item[0]),
+    )
+    if ranked[0][1] <= 0 or ranked[limit - 1][1] <= 0:
+        return None
+    if ranked[limit - 1][1] == ranked[limit][1]:
+        return None
+    return tuple(key for key, _ in ranked[:limit])
 
 
 def _semantic_rule_keys(request, package):

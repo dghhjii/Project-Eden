@@ -98,7 +98,7 @@ async def route_with_semantic_repair(request, *, runtime_metadata=None,
     # A safe, exact local candidate below the execution threshold should be
     # shown for explicit confirmation, not trigger a second paid interpretation.
     if (first.semantic_candidate_id is not None
-            and first.confidence >= 0.55
+            and first.confidence >= decision_router.semantic_choice_threshold(no_execution=True)
             and first.reason == "jev_low_confidence"):
         return replace(first, semantic_unresolved=True,
                        semantic_confirmation_required=True)
@@ -159,8 +159,8 @@ async def route_with_semantic_repair(request, *, runtime_metadata=None,
         account("jev", second.model, second.usage, second.estimated_cost_usd)
     # A rewrite may clarify wording, but it may not switch the player to a
     # different mechanical action than the first JEV candidate.
-    if (first.semantic_candidate_id is not None and second.mode == "local"
-            and second.action_id != first.semantic_candidate_id):
+    if (first.semantic_candidate_id is not None
+            and (second.mode != "local" or second.action_id != first.semantic_candidate_id)):
         return replace(first, semantic_unresolved=True,
                        semantic_confirmation_required=False,
                        semantic_attempts=tuple(attempts),

@@ -118,10 +118,12 @@ class ActionRoute:
                 value = "preview"
             elif self.semantic_unresolved:
                 value = "unresolved"
+            elif self.semantic_unresolved:
+                value = "unresolved"
             elif self.reason in {"jev_unavailable", "budget_skipped_jev", "jev_request_failed"}:
                 value = "unavailable"
             else:
-                value = "unresolved"
+                value = "display"
             object.__setattr__(self, "disposition", value)
 
     @property

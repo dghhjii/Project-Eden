@@ -1430,6 +1430,13 @@ class GameTurnResponse(BaseModel):
     recipe_usage: dict[str, Any] | None = None
     # Observations of reviewed N08 attempts, never input authority or saved cursors.
     npl_composition_observations: list[NplCompositionObservation] = Field(default_factory=list, max_length=8)
+    disposition: Literal["execute", "display", "interact", "preview", "confirm",
+                         "need_input", "reject", "unresolved", "unavailable"] = "display"
+    reason_code: str | None = None
+    execution_status: Literal["accepted", "read_only", "preview", "not_executed", "rejected"] = "accepted"
+    provider_attempted: bool = False
+    recognized_action: str | None = None
+    required_arguments: list[str] = Field(default_factory=list, max_length=24)
 
 
 class SessionCreateRequest(BaseModel):
