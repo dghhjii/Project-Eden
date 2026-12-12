@@ -225,7 +225,7 @@ def _revalidate_native_action_binding(request, current_state, binding, original_
             or binding.native_command != request.player_action
             or binding.permission_preflight != "allowed"
             or binding.missing_fields
-            or binding.scope != tuple(getattr(request, "_action_scope", None) or binding.scope)
+            or binding.scope != tuple(getattr(request, "_action_scope", ()))
             or binding.rule_revision != rule_package_revision(request.world, current_state)
             or binding.actor_entity_id != next((c.id for c in request.world.world_bible.characters
                                                 if c.name == request.world.protagonist_name), None)
@@ -253,8 +253,7 @@ def _revalidate_action_binding(request, current_state, route, contest_review):
             or (binding.actor_entity_id is not None and binding.actor_entity_id !=
                 next((c.id for c in request.world.world_bible.characters
                       if c.name == request.world.protagonist_name), None))
-            or (getattr(request, "_action_scope", None) is not None
-                and tuple(request._action_scope) != binding.scope)):
+            or tuple(getattr(request, "_action_scope", ())) != binding.scope):
         raise TurnRejected("primary_rejected") from None
     package = resolve_world_profile(request.world.world_bible).rule_package
     if package is None or binding.rule_revision != rule_package_revision(request.world, current_state):
