@@ -1,0 +1,154 @@
+name: Eden final synthetic player acceptance
+on:
+  push:
+    branches: ['f10/architecture-remediation-20261212']
+    paths: ['.github/workflows/eden-final-live.yml']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: eden-final-live-once
+  cancel-in-progress: false
+env:
+  VERIFIED_PRODUCT_SHA: 'a53e807945c63014c0f404bdeae4b237efffe0a7'
+  VERIFIED_OFFLINE_RUN: '49005869859'
+  RECIPIENT_CERT_B64: 'LS0tLS1CRUdJTiBDRVJUSUZJQ0FURS0tLS0tCk1JSUVQekNDQXFlZ0F3SUJBZ0lVWFhGcjNLc2EyRTFiUjVrOUg1bTdkRitFeVFBd0RRWUpLb1pJaHZjTkFRRUwKQlFBd0x6RXRNQ3NHQTFVRUF3d2tVSEp2YW1WamRDMUZaR1Z1TFVacGJtRnNMVk41Ym5Sb1pYUnBZeTFEWVhCMApkWEpsTUI0WERUSTJNVEl4TWpFMU5EUXdOVm9YRFRJMk1USXhOakUxTkRRd05Wb3dMekV0TUNzR0ExVUVBd3drClVISnZhbVZqZEMxRlpHVnVMVVpwYm1Gc0xWTjViblJvWlhScFl5MURZWEIwZFhKbE1JSUJvakFOQmdrcWhraUcKOXcwQkFRRUZBQU9DQVk4QU1JSUJpZ0tDQVlFQXdkY1RkeFB1OEI2SytmdmpWNHFGaUJvak9URFUyeUJaR2FmRwpxV1ZKYzcyeVd0QitHOXdSRHcxbFlKdGUwRi9VWThhSzllQ2cydlFmUVRMcVZlSUl2VDVLcVdCdU5GSnJBV0VUCmFtYW9qNnZNenkvSUJGOGpzSEg3OHhySnlnWEJuZ3BQVnBxQ3YybWZWdEdYOThpcC9sSUNvcW9PMHgzbVl4bDEKUlBVWHhHYXlObDlCYXBqYkQ5Ni9KbmVlQTFrelZUUU13Z3FLNVI0N0I0RUxPOHorZ1J4ZHQ1Vzl1NUJoaDQ0WApLNDVtLzhLODliL2dVWTN1dFNOUDV0N0R2Ny91M0dQRWtLMTJqUGVRaFRQRFFWa2p2MVFCMnFDNUhNZG1xVTFXCjRPdit3ajBMQ0E2TkNuemhlL3BQTm1mTVVyWVFTMlVpM0JjRXhIZFBjRWpyNmFRLytVUk93WnNvOVEvaGZ6OFQKSlJSWUhtd3YyNlhTMHhBdXFrM3NscDZJeVgzT01OSmgzdUZjTzVqcEZDaTh0NCtiK0RSVFY5ZFdiUXF2K3hIWgpZMlJzR2tLZU9YR0lZaTY5eFNrekJYbi91OW9iTUlGSWl6NmFrdlVRaGliLzluMlNMUjA1a2NXVkpvZHpybWpBCjh3cFQxNmVzRURPSFk0Y0t6d0JRS1ZjY2ttV3BBZ01CQUFHalV6QlJNQjBHQTFVZERnUVdCQlJDNFpDdlBEY3MKWnp6ZEFZV29jNENKYmVNL1JEQWZCZ05WSFNNRUdEQVdnQlJDNFpDdlBEY3NaenpkQVlXb2M0Q0piZU0vUkRBUApCZ05WSFJNQkFmOEVCVEFEQVFIL01BMEdDU3FHU0liM0RRRUJDd1VBQTRJQmdRQjZNRjFLNEthak5WRWdKY1gwClNraHZOS3ZRaGl5d1pGZVZQVHJZZWlXL1hST3hMNjJLcFRUejAxcTB4N0VBdkNsb2NDVWY0ejBVWnRpcE5IbWsKeVRSZHVBV3l4N3JRbzVYVnN4RmhpWlpVdEhhTUswOTF1dDcxL1V6S2pCTkZmakRmNXh6RXg2ck9oajUzU2FjMQp0TVNsbnJoeXVHQ0FQZ2NNWTNHamlUZXkwK0xWV1M5TVp3VkJuNlh6VFBxcFY3NFdlU0UrUkVOTWFXNnlnTCtvCjZtdVhJMzNJME9GVGdhN3QzNzJiVlBoMU95T0I1NWFkUWJ1eU03MWFFdHNZTE1KQnI3YmRDYkJRUXNMY1lyTU8KdmlsS3Z1VG5LNlhqaUs4TEVISDV4K0hEeTQ0MnB0Z3l5WGlMN3hnMnJBM0ZoRzhzYUtWRFZpM1hWN1UxVUkvZwpmbzc4OVVEWUVoTGxnNHZOZjNDMFVhZlFoTXBWWFQ4SklOTnhDb0NkWE94dXNsRmFzZFQ1cjAxZnQzeGhPNzRNCnRxdzdDaWY5bnQ0NUNwczhXOXJhOXF1aEowQnZsVyt3blo1WVdjQ2tDeXR0bG1FRHFxdElMSm1FT2ppdWtiLzQKdFJTemsyTHNES2NaQnpMT3hub0xxd21hcUswVC9nN0NRWGZVNFMwMW12VlR3Nnc9Ci0tLS0tRU5EIENFUlRJRklDQVRFLS0tLS0K'
+jobs:
+  play:
+    runs-on: ubuntu-24.04
+    if: github.run_attempt == 1
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        case: [enterprise, historical, cultivation, campus, scifi, reviewed-enterprise, jev-routing]
+    steps:
+      - name: Refuse paid work without successful exact offline run
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$VERIFIED_OFFLINE_RUN" | jq -e \
+            --arg sha "$VERIFIED_PRODUCT_SHA" '              .head_sha == $sha and .status == "completed" and .conclusion == "success" and
+              .path == ".github/workflows/eden-integrated-delivery-offline.yml"' > /dev/null
+          workflow_id=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --jq .workflow_id)
+          test -n "$workflow_id"
+          gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/$workflow_id/runs" \
+            -f branch="$GITHUB_REF_NAME" -f event=push -f per_page=100 | jq -e \
+              --argjson current "$GITHUB_RUN_ID" '.total_count == 1 and any(.workflow_runs[]; .id == $current)' \
+              > /dev/null
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.VERIFIED_PRODUCT_SHA }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: apps/api/requirements.txt
+      - working-directory: apps/api
+        run: python -m pip install -r requirements.txt
+      - name: Verify checkout and public encryption certificate
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$VERIFIED_PRODUCT_SHA"
+          mkdir -m 700 "$RUNNER_TEMP/eden-private" "$RUNNER_TEMP/eden-sealed"
+          printf '%s' "$RECIPIENT_CERT_B64" | base64 -d > "$RUNNER_TEMP/eden-sealed/cert.pem"
+          openssl x509 -in "$RUNNER_TEMP/eden-sealed/cert.pem" -noout -checkend 3600
+      - name: Synthetic game - approved providers only
+        timeout-minutes: 42
+        working-directory: apps/api
+        shell: bash
+        env:
+          EDEN_CASE: ${{ matrix.case }}
+          LLM_API_KEY: ${{ secrets.EDEN_TEST_API_KEY }}
+          EDEN_F10_CONSTRUCTION_PLAY_TURNS: '8'
+          EDEN_F10_CALL_LIMIT: '36'
+        run: |
+          set -euo pipefail
+          export GITHUB_SHA="$VERIFIED_PRODUCT_SHA"
+          export EDEN_F10_REPORT="$RUNNER_TEMP/eden-private/technical.json"
+          export EDEN_F10_STORY_PATH="$RUNNER_TEMP/eden-private/story.jsonl"
+          if [[ "$EDEN_CASE" == "jev-routing" ]]; then
+            export JEV_API_KEY="$LLM_API_KEY"
+            export JEV_MODEL="typesafe/jev-1.14.0"
+            export EDEN_RUN_LIVE_JEV_STRESS=1
+            export EDEN_F10_CALL_LIMIT=12
+            unset LLM_API_KEY LLM_BASE_URL
+            result=0
+            python - <<'PY' > "$RUNNER_TEMP/eden-private/jev-stress.log" 2>&1 || result=$?
+          import os
+          import httpx
+          import pytest
+          from types import SimpleNamespace
+          from scripts import f10_real_player as audit
+          audit.phase="jev-routing"
+          audit.RESULT["run"]={k:os.environ[k] for k in ("GITHUB_SHA","GITHUB_RUN_ID","GITHUB_RUN_ATTEMPT")}
+          audit.RESULT["status"]="running"
+          audit.save()
+          result=1
+          try:
+              from app.services import jev_client
+              jev_client.httpx=SimpleNamespace(AsyncClient=audit.Guard, Timeout=httpx.Timeout)
+              result=int(pytest.main(["-q","-s","tests/test_jev_live_runtime_stress.py"]))
+          finally:
+              actual=len(audit.CALLS)==12 and all(r.get("requested_model")=="typesafe/jev-1.14.0"
+                  and r.get("status")==200 and r.get("model_match") for r in audit.CALLS)
+              audit.RESULT["pytest_exit_code"]=result
+              audit.RESULT["verified_actual_jev_requests"]=actual
+              audit.RESULT["status"]="completed" if result==0 and actual else "findings"
+              audit.save()
+          raise SystemExit(0 if audit.RESULT["status"]=="completed" else 1)
+          PY
+            if [[ -f "jev-runtime-result.json" ]]; then
+              mv "jev-runtime-result.json" "$RUNNER_TEMP/eden-private/jev-runtime-result.json"
+            fi
+            exit "$result"
+          elif [[ "$EDEN_CASE" == "reviewed-enterprise" ]]; then
+            python - <<'PY' > "$RUNNER_TEMP/eden-private/player-run.log" 2>&1
+          from scripts.f10_enterprise_300 import run
+          raise SystemExit(run(case_name="reviewed-enterprise",play_kwargs={"target":24,"max_attempts":36,"anchor_at":20},
+                              budget=0.50,call_limit=56))
+          PY
+          else
+            python scripts/f10_real_player.py "$EDEN_CASE" > "$RUNNER_TEMP/eden-private/player-run.log" 2>&1
+          fi
+      - name: Render and encrypt complete or partial story
+        if: always()
+        working-directory: apps/api
+        shell: bash
+        run: |
+          set -euo pipefail
+          private="$RUNNER_TEMP/eden-private"
+          sealed="$RUNNER_TEMP/eden-sealed"
+          test -s "$sealed/cert.pem"
+          if [[ ! -s "$private/technical.json" && ! -s "$private/player-run.log" && ! -s "$private/jev-stress.log" ]]; then
+            exit 0
+          fi
+          archive_status=0
+          if [[ ! -s "$private/technical.json" ]]; then
+            archive_status=1
+            python -c 'import json,os; print(json.dumps({"status":"findings","reason":"runner_stopped_before_report","run":{"GITHUB_SHA":os.environ["VERIFIED_PRODUCT_SHA"],"GITHUB_RUN_ID":os.environ["GITHUB_RUN_ID"],"GITHUB_RUN_ATTEMPT":os.environ["GITHUB_RUN_ATTEMPT"]}}))' > "$private/technical.json"
+          fi
+          if [[ "${{ matrix.case }}" == "jev-routing" ]]; then
+            tar -czf "$private/delivery.tar.gz" -C "$private" --ignore-failed-read technical.json jev-runtime-result.json jev-stress.log
+          else
+            # Keep an honest partial file when the runner or archive did not finish.
+            python scripts/f10_story_delivery.py "$private/story.jsonl" "$private/technical.json" "$private" || archive_status=$?
+            tar -czf "$private/delivery.tar.gz" -C "$private" --ignore-failed-read technical.json story.jsonl story.md story-index.json player-run.log
+          fi
+          openssl cms -encrypt -binary -aes-256-gcm -outform DER -in "$private/delivery.tar.gz" \
+            -out "$sealed/player-evidence.cms" "$sealed/cert.pem"
+          shred -u "$private/delivery.tar.gz"
+          exit "$archive_status"
+      - name: Upload encrypted evidence only
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: eden-final-player-${{ matrix.case }}
+          path: ${{ runner.temp }}/eden-sealed/player-evidence.cms
+          retention-days: 2
+          if-no-files-found: warn
