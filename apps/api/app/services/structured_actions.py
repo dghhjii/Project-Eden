@@ -41,9 +41,28 @@ def _action_snapshot(state):
     return payload
 
 
-def _action_world_snapshot(world):
-    """Bind to the full immutable world configuration, including NPL/native references."""
-    return world.model_dump(mode="json")
+def _action_world_snapshot(world, state):
+    """Canonicalize the immutable world by removing only verified runtime projections."""
+    from app.services.oae2_lifecycle import strip_projection
+    from app.services.npl3_spawn import PREFIX as SPAWN_PREFIX, SLOT_PREFIX
+    from app.services.oae_organization import CONFIG as OAE
+    base = strip_projection(world, state)
+    bible = base.world_bible
+    keep = lambda item: not item.id.startswith((SPAWN_PREFIX, SLOT_PREFIX))
+    mechanics = dict(bible.mechanics)
+    organization = mechanics.get(OAE)
+    if isinstance(organization, dict):
+        rows = dict(organization.get("organizations", {}))
+        rows = {key: value for key, value in rows.items()
+                if not key.startswith((SPAWN_PREFIX, SLOT_PREFIX))}
+        mechanics[OAE] = {**organization, "organizations": rows}
+    stable_bible = bible.model_copy(update={
+        "characters": [item for item in bible.characters if keep(item)],
+        "factions": [item for item in bible.factions if keep(item)],
+        "locations": [item for item in bible.locations if keep(item)],
+        "mechanics": mechanics,
+    })
+    return base.model_copy(update={"world_bible": stable_bible}).model_dump(mode="json")
 
 
 def registered_consumer_for_rule(rule, *, player_entry_present=False):
@@ -395,7 +414,7 @@ def _action_options(world, state, scope, *, contest_review=None, include_cohort_
         return ()
     if not eligible and withdrawal is None:
         return ()
-    bound = _digest({"version": 1, "scope": scope, "world": _action_world_snapshot(world),
+    bound = _digest({"version": 1, "scope": scope, "world": _action_world_snapshot(world, state),
                      "snapshot": _action_snapshot(state), **({"catalogue":1} if catalogue else {})})
     options = tuple(StructuredActionOption(
         selection=StructuredActionSelection(action_id=key, revision=state.turn_index,
@@ -471,7 +490,7 @@ def resolve_selection(world, state, selection, scope, *, contest_review=None,
     # probing eligibility. A rejected shortcut must not be probed a second
     # time as a catalogue action. These candidate hashes grant no authority:
     # the selected namespace must still produce the exact eligible option.
-    bound = _digest({"version": 1, "scope": scope, "world": _action_world_snapshot(world),
+    bound = _digest({"version": 1, "scope": scope, "world": _action_world_snapshot(world, state),
                      "snapshot": _action_snapshot(state), "catalogue": 1})
     targets = [None, *(f"character:{c.id}" for c in world.world_bible.characters),
                *(f"faction:{f.id}" for f in world.world_bible.factions)]
@@ -509,7 +528,7 @@ def resolve_selection(world, state, selection, scope, *, contest_review=None,
         return None
     from app.services.decision_router import action_binding_for_option
     binding = action_binding_for_option(
-        world, selected, scope=scope, source_entry=source_entry,
+        world, state, selected, scope=scope, source_entry=source_entry,
         consumer_id=consumer_id, capability_id=action_id,
     )
     if binding is None:

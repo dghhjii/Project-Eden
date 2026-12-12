@@ -2087,7 +2087,7 @@ def test_action_binding_is_gameplay_snapshot_bound_not_usage_ledger_bound():
     assert dict(binding.normalized_parameters)["minutes"] == 10
     assert binding.source_entry == "structured_ui"
     from app.services.decision_router import rule_package_revision
-    assert binding.rule_revision == rule_package_revision(world)
+    assert binding.rule_revision == rule_package_revision(world, state)
     assert len(binding.rule_revision) == 64
     assert binding.candidate_fingerprint == option.selection.option_id
     assert binding.permission_preflight == "allowed"

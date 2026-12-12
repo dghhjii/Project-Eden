@@ -226,7 +226,7 @@ def _revalidate_native_action_binding(request, current_state, binding, original_
             or binding.permission_preflight != "allowed"
             or binding.missing_fields
             or binding.scope != tuple(getattr(request, "_action_scope", None) or binding.scope)
-            or binding.rule_revision != rule_package_revision(request.world)
+            or binding.rule_revision != rule_package_revision(request.world, current_state)
             or binding.actor_entity_id != next((c.id for c in request.world.world_bible.characters
                                                 if c.name == request.world.protagonist_name), None)
             or binding.source_text_fingerprint != sha256(original_text.encode("utf-8")).hexdigest()):
@@ -257,7 +257,7 @@ def _revalidate_action_binding(request, current_state, route, contest_review):
                 and tuple(request._action_scope) != binding.scope)):
         raise TurnRejected("primary_rejected") from None
     package = resolve_world_profile(request.world.world_bible).rule_package
-    if package is None or binding.rule_revision != rule_package_revision(request.world):
+    if package is None or binding.rule_revision != rule_package_revision(request.world, current_state):
         raise TurnRejected("primary_rejected") from None
     from app.services.structured_actions import resolve_selection
     review = contest_review if binding.source_entry == "structured_ui" else None

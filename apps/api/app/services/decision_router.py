@@ -149,15 +149,16 @@ class ActionBinding:
     scope: tuple[Any, ...] = ()
 
 
-def rule_package_revision(world) -> str:
-    """Digest the complete reviewed world configuration, including NPL/native references."""
-    payload = json.dumps(world.model_dump(mode="json"), sort_keys=True, ensure_ascii=False,
-                         separators=(",", ":"), allow_nan=False).encode("utf-8")
-    return sha256(payload).hexdigest()
+def rule_package_revision(world, state) -> str:
+    """Digest stable world configuration after removing verified runtime projections."""
+    from app.services.structured_actions import _action_world_snapshot
+    payload = _action_world_snapshot(world, state)
+    return sha256(json.dumps(payload, sort_keys=True, ensure_ascii=False,
+                             separators=(",", ":"), allow_nan=False).encode("utf-8")).hexdigest()
 
 
 def action_binding_for_option(
-    world, option, *, scope, source_entry, consumer_id="f3.rule_engine", capability_id=None,
+    world, state, option, *, scope, source_entry, consumer_id="f3.rule_engine", capability_id=None,
 ):
     """Create a content-free execution binding from a server-issued eligible option."""
     package = resolve_world_profile(world.world_bible).rule_package
@@ -194,7 +195,7 @@ def action_binding_for_option(
         target_entity_id=target_entity_id,
         normalized_parameters=tuple(sorted(parameters.items())),
         source_entry=source_entry,
-        rule_revision=rule_package_revision(world),
+        rule_revision=rule_package_revision(world, state),
         candidate_fingerprint=option.selection.option_id,
         permission_preflight="allowed",
         missing_fields=(),
@@ -226,7 +227,7 @@ def native_action_binding_for_command(world, state, source_text, command, *, sco
         return None
     from app.services.structured_actions import _action_snapshot
     payload = {
-        "world_revision": rule_package_revision(world),
+        "world_revision": rule_package_revision(world, state),
         "state": _action_snapshot(state),
         "source_text": source_text,
         "command": command,
@@ -242,7 +243,7 @@ def native_action_binding_for_command(world, state, source_text, command, *, sco
         target_entity_id=None,
         normalized_parameters=(("command", command),),
         source_entry="native_intent",
-        rule_revision=rule_package_revision(world),
+        rule_revision=rule_package_revision(world, state),
         candidate_fingerprint=fingerprint,
         permission_preflight="allowed",
         missing_fields=(),
@@ -645,7 +646,7 @@ async def route_player_action(
         )
         binding_scope = getattr(request, "_action_scope", None) or ("semantic_intent",)
         binding = action_binding_for_option(
-            request.world, semantic_option, scope=binding_scope,
+            request.world, request.world_state, semantic_option, scope=binding_scope,
             source_entry="natural_language", consumer_id=consumer_id,
         ) if consumer_id is not None else None
         if binding is None:
