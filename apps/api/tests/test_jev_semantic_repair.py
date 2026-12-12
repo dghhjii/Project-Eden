@@ -380,3 +380,26 @@ def test_high_confidence_candidate_cannot_override_explicit_wish(monkeypatch):
     assert route.disposition == "unresolved"
     assert route.binding is None
     assert len(jev.calls) == 1 and not primary.calls
+
+
+def test_wp1_large_reviewed_effect_needs_confirmation_at_high_confidence(monkeypatch):
+    from app.services.decision_router import route_player_action
+    monkeypatch.setenv("EDEN_BUDGET_ENABLED","false")
+    world,state=fixture()
+    world.world_bible.mechanics["actions"]["practice"]["costs"][0]["value"]=-25
+    request=GameTurnRequest(world=world,world_state=state,player_action="我想练习")
+    jev=MockJevClient([choice("local_0",.99)])
+    route=asyncio.run(route_player_action(request,jev_client=jev,extended_semantics=True))
+    assert route.disposition in {"confirm","reject","unresolved"}
+    assert route.mode!="local" and not route.action_id
+
+
+def test_wp1_ordinary_risk_classification_is_based_on_reviewed_bounds():
+    from app.services.decision_router import automatic_ordinary
+    from app.services.world_profile import resolve_world_profile
+    world,state=fixture()
+    package=resolve_world_profile(world.world_bible).rule_package
+    assert automatic_ordinary(package,"practice")
+    world.world_bible.mechanics["actions"]["practice"]["costs"][0]["value"]=-25
+    package=resolve_world_profile(world.world_bible).rule_package
+    assert not automatic_ordinary(package,"practice")

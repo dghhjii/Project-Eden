@@ -33,7 +33,7 @@ RouteDecisionReason = Literal[
     "local_read_only", "binding_preflight_failed", "native_parameters_unbound",
     "binding_configuration_unavailable", "binding_rule_not_found", "binding_consumer_unavailable",
     "binding_permission_or_ability_required", "binding_condition_failed",
-    "binding_insufficient_resource", "binding_missing_argument",
+    "binding_insufficient_resource", "binding_missing_argument", "binding_confirmation_required",
 ]
 # Normalize only terminal punctuation before applying the entire-input grammar.
 # This keeps punctuation variants from falling through to StoryDirector as narrative.

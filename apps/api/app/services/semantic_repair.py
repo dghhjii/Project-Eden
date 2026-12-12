@@ -260,7 +260,7 @@ async def route_with_semantic_repair(request, *, runtime_metadata=None,
             pass
         elif (second.semantic_candidate_id == first.semantic_candidate_id
               and second.confidence >= decision_router.semantic_choice_threshold(no_execution=True)
-              and second.reason == "jev_low_confidence"):
+              and second.reason in {"jev_low_confidence","binding_confirmation_required"}):
             return _replace_route(second, semantic_unresolved=True,
                            semantic_confirmation_required=True,
                            semantic_first_candidate_id=first.semantic_candidate_id,

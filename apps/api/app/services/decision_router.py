@@ -791,6 +791,12 @@ async def route_player_action(
             model=result.model, usage=result.usage,
             estimated_cost_usd=budget_decision.estimated_cost_usd, **metadata,
         )
+    if extended_semantics and not automatic_ordinary(package,action_id):
+        return ActionRoute(mode="deepseek",reason="binding_confirmation_required",
+            model=result.model,usage=result.usage,estimated_cost_usd=budget_decision.estimated_cost_usd,
+            confidence=confidence,semantic_unresolved=True,semantic_confirmation_required=True,
+            semantic_candidate_id=action_id,semantic_candidate_label=label,
+            semantic_candidate_confidence=confidence,**metadata)
     return ActionRoute(
         mode="local",
         reason="jev_confirmed_simple_action",
@@ -805,6 +811,34 @@ async def route_player_action(
         npl_player_target=binding.npl_player_target,
         **metadata,
     )
+
+
+def automatic_ordinary(package, action_id):
+    from app.services.rule_engine import ActionRule
+    from app.services.task_routing import _high_impact
+    rule=package.actions[action_id]
+    if (type(rule) is not ActionRule or rule.success_percent!=100
+            or not 1<=rule.minutes<=60 or _high_impact(rule,rule.label.casefold())):
+        return False
+    amounts={}
+    for e in (*rule.costs,*rule.success_effects,*rule.failure_effects):
+        if e.role!="actor" or e.op!="add" or type(e.value) is not int:
+            return False
+        amounts[e.attribute]=amounts.get(e.attribute,0)+abs(e.value)
+    work=rule.objective_work
+    if work is not None:
+        # A conservative per-attribute bound, never an outcome estimate.
+        bound=work.effect_bound(rule.minutes)
+        for key in (work.output_attribute,*(x.attribute for x in work.inputs)):
+            amounts[key]=amounts.get(key,0)+bound
+    if not amounts:
+        return False
+    for key,amount in amounts.items():
+        spec=package.attributes.get(key)
+        if (spec is None or spec.kind!="integer" or spec.minimum is None
+                or spec.maximum is None or 5*amount>spec.maximum-spec.minimum):
+            return False
+    return True
 
 
 def semantic_answer_diagnostic(answer, criteria):

@@ -906,6 +906,7 @@ async def coordinate_turn(
                 "binding_condition_failed": "当前行动前置条件未满足，未执行行动。",
                 "binding_insufficient_resource": "当前角色的资源不足以支付已审核行动成本，未执行行动。",
                 "binding_missing_argument": "当前行动缺少必要对象，未执行行动。",
+                "binding_confirmation_required": "已识别行动，但其效果超出普通自动执行的保守范围，需要明确确认。",
                 "jev_low_confidence": "尚不能确认行动与可用规则完全一致，未执行行动。",
                 "semantic_non_execution_intent": "原文表达的是愿望或信息请求，不代表已经授权执行行动；本次没有改变世界状态。",
             }
