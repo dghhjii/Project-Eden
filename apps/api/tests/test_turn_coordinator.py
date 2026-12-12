@@ -305,11 +305,16 @@ def test_semantic_read_only_keeps_ephemeral_and_saved_turns_uncommitted(monkeypa
     async def route(request, *, runtime_metadata=None):
         route_calls.append(request.player_action)
         if request.player_action == "练习":
+            from app.services.decision_router import _binding_for_local_candidate
+            binding = _binding_for_local_candidate(
+                request, "practice", request._action_scope,
+            )
+            assert binding is not None
             return ActionRoute(
                 mode="local", reason="deterministic_rule", action_id="practice",
                 action_label="练习", confidence=1.0, model="local-rule-engine",
                 task_category="deterministic_rule", initial_route="local",
-                eligibility_reason="exact_rule",
+                eligibility_reason="exact_rule", binding=binding,
             )
         return ActionRoute(
             mode="deepseek", reason="jev_low_confidence", model="fake-jev",
