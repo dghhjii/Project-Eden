@@ -189,13 +189,21 @@ def _probe_reviewed_allocation(world, state, rule, actor_key):
     return True
 
 
+def _execution_replay_scope(scope):
+    if scope and scope[0] == "saved" and len(scope) >= 2:
+        return ("saved", str(scope[1]))
+    if scope and scope[0] == "ephemeral":
+        return ("ephemeral", "ephemeral")
+    raise ValueError("reviewed URE preview requires a saved or ephemeral scope")
+
+
 def _probe_reviewed_evolution(world, state, package, action_id, rule, scope):
     from app.services.ure_composition_trusted import absolute_minute, settle_reviewed_evolution
     attempt_id = _digest({"preview": "evolution", "scope": scope, "action": action_id,
                           "snapshot": _action_snapshot(state)})
     settlement = settle_reviewed_evolution(
         package, state, action_id, owner_key=rule.reviewed_evolution.owner_key,
-        absolute_start_minute=absolute_minute(state), replay_scope=scope,
+        absolute_start_minute=absolute_minute(state), replay_scope=_execution_replay_scope(scope),
         attempt_id=attempt_id,
     )
     return settlement.accepted
@@ -207,7 +215,7 @@ def _probe_reviewed_composition(world, state, package, action_id, actor_key, sco
                           "snapshot": _action_snapshot(state)})
     settlement = settle_reviewed_composition(
         world, package, state, action_id, actor_key=actor_key,
-        replay_scope=scope, attempt_id=attempt_id,
+        replay_scope=_execution_replay_scope(scope), attempt_id=attempt_id,
     )
     return settlement.accepted
 
@@ -230,7 +238,7 @@ def _probe_reviewed_production_v1(world, state, package, action_id, rule, actor_
     attempt_id = _digest({"preview": "production", "scope": scope, "action": action_id,
                           "snapshot": _action_snapshot(state)})
     identity = build_replay_identity(
-        world_id=world.id, scope=scope, attempt_id=attempt_id, actor_key=actor_key,
+        world_id=world.id, scope=_execution_replay_scope(scope), attempt_id=attempt_id, actor_key=actor_key,
         plan=plan, snapshot_digest=snapshot, configuration_digest=plan_digest(plan),
     )
     probe, settled = settle_production(
