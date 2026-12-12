@@ -160,23 +160,25 @@ def store_preview_usage(session_id, session, pending, journal, request_id, route
         added = candidate.total_calls - pending.total_calls
         if added < 0:
             raise ValueError("preview runtime call count moved backwards")
-        if added == 0:
-            return pending
         if added > MAX_PENDING - (pending.total_calls - prior.total_calls):
             raise ValueError("preview usage capacity reached; commit a game turn first")
         if not runtime_continues(pending, candidate, next_turn_index):
             raise ValueError("invalid candidate preview runtime continuation")
-        entries = candidate.usage_ledger[-added:]
-        if len(entries) != added:
-            raise ValueError("preview runtime entries are incomplete")
-        for entry in entries:
-            entry.id = "u11-preview-" + token_hex(16)
+        if added:
+            entries = candidate.usage_ledger[-added:]
+            if len(entries) != added:
+                raise ValueError("preview runtime entries are incomplete")
+            for entry in entries:
+                entry.id = "u11-preview-" + token_hex(16)
+        elif request_id is None:
+            return pending
     else:
         attempts = getattr(route, "semantic_attempts", ()) if route is not None else ()
-        if not attempts:
-            if route is None or (route.usage is None and route.estimated_cost_usd is None):
-                return pending
+        if not attempts and route is not None and (
+                route.usage is not None or route.estimated_cost_usd is not None):
             attempts = (("jev", route.model, route.usage, route.estimated_cost_usd),)
+        if not attempts and request_id is None:
+            return pending
         candidate = prepare_runtime_budget(pending, session["turn_count"])
         for provider, model, usage, cost in attempts:
             append_runtime_usage(candidate, turn_index=next_turn_index, provider=provider,
@@ -184,8 +186,8 @@ def store_preview_usage(session_id, session, pending, journal, request_id, route
                                  estimated_cost_usd=cost)
             candidate.usage_ledger[-1].id = "u11-preview-" + token_hex(16)
         added = candidate.total_calls - pending.total_calls
-        if added <= 0:
-            return pending
+        if added < 0:
+            raise ValueError("preview usage call count moved backwards")
         if added > MAX_PENDING - (pending.total_calls - prior.total_calls):
             raise ValueError("preview usage capacity reached; commit a game turn first")
         if not runtime_continues(pending, candidate, next_turn_index):

@@ -486,3 +486,25 @@ def test_action_route_exposes_explicit_disposition_and_reason():
         mode="deepseek", reason="jev_low_confidence", usage={"input_tokens": 2},
     )
     assert attempted.provider_attempted is True
+
+
+def test_read_only_request_id_is_journaled_even_without_provider_usage():
+    from app.services.ure_recipe_preview_usage import (
+        check_preview_capacity, load_pending, store_preview_usage,
+    )
+
+    world, _ = fixture()
+    created = create_session(world, make_opening())
+    sid = created["session_id"]
+    session = get_session(sid)
+    pending, journal = load_pending(sid, session)
+    request_id = "read-only-no-provider-001"
+    stored = store_preview_usage(
+        sid, session, pending, journal, request_id, None,
+        runtime_metadata=pending,
+    )
+    assert stored.total_calls == pending.total_calls
+    _, updated_journal = load_pending(sid, session)
+    assert updated_journal is not None
+    with pytest.raises(ValueError):
+        check_preview_capacity(session, stored, updated_journal, request_id)
