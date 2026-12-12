@@ -93,12 +93,47 @@ class ActionRoute:
     semantic_attempts: tuple[tuple[str, str, dict[str, Any] | None, float | None], ...] = ()
     # Snapshot-bound capability and consumer binding; never supplied by model prose.
     binding: ActionBinding | None = None
+    disposition: Literal["execute", "display", "interact", "preview", "confirm",
+                         "need_input", "reject", "unresolved", "unavailable"] | None = None
+    reason_code: str | None = None
+    semantic_candidate_id: str | None = None
+    semantic_candidate_label: str | None = None
+    semantic_candidate_confidence: float | None = None
+    semantic_confirmation_required: bool = False
+    semantic_first_candidate_id: str | None = None
+
+    def __post_init__(self):
+        if self.reason_code is None:
+            object.__setattr__(self, "reason_code", self.reason)
+        if self.disposition is None:
+            if self.mode == "local":
+                value = "execute"
+            elif self.semantic_confirmation_required:
+                value = "confirm"
+            elif self.semantic_narrative_only:
+                value = "display"
+            elif self.semantic_story_interaction:
+                value = "interact"
+            elif self.recipe_planning_only or self.institution_planning_only:
+                value = "preview"
+            elif self.semantic_unresolved:
+                value = "unresolved"
+            elif self.reason in {"jev_unavailable", "budget_skipped_jev", "jev_request_failed"}:
+                value = "unavailable"
+            else:
+                value = "unresolved"
+            object.__setattr__(self, "disposition", value)
+
+    @property
+    def provider_attempted(self) -> bool:
+        return self.usage is not None or bool(self.semantic_attempts)
 
 
 @dataclass(frozen=True)
 class ActionBinding:
     capability_id: str
     consumer_id: str
+    actor_entity_id: str | None
     target_entity_id: str | None
     normalized_parameters: tuple[tuple[str, Any], ...]
     source_entry: Literal["natural_language", "structured_ui", "native_intent"]
@@ -107,15 +142,15 @@ class ActionBinding:
     permission_preflight: Literal["allowed", "denied", "unverified"]
     missing_fields: tuple[str, ...] = ()
     selection: StructuredActionSelection | None = None
+    native_command: str | None = None
+    source_text_fingerprint: str | None = None
     scope: tuple[Any, ...] = ()
 
 
 def rule_package_revision(world) -> str:
-    package = resolve_world_profile(world.world_bible).rule_package
-    if package is None:
-        return ""
-    payload = json.dumps(package.model_dump(mode="json"), sort_keys=True, ensure_ascii=False,
-                         separators=(",", ":")).encode("utf-8")
+    """Digest the complete reviewed world configuration, including NPL/native references."""
+    payload = json.dumps(world.model_dump(mode="json"), sort_keys=True, ensure_ascii=False,
+                         separators=(",", ":"), allow_nan=False).encode("utf-8")
     return sha256(payload).hexdigest()
 
 
@@ -129,6 +164,11 @@ def action_binding_for_option(
     action_id = capability_id or option.selection.action_id
     if action_id not in package.actions:
         return None
+    actors = [item for item in world.world_bible.characters
+              if item.name == world.protagonist_name]
+    if len(actors) != 1:
+        return None
+    actor_entity_id = actors[0].id
     target = option.target
     target_entity_id = None
     parameters = {"minutes": option.minutes}
@@ -148,6 +188,7 @@ def action_binding_for_option(
     return ActionBinding(
         capability_id=action_id,
         consumer_id=consumer_id,
+        actor_entity_id=actor_entity_id,
         target_entity_id=target_entity_id,
         normalized_parameters=tuple(sorted(parameters.items())),
         source_entry=source_entry,
@@ -158,6 +199,95 @@ def action_binding_for_option(
         selection=option.selection,
         scope=tuple(scope),
     )
+
+
+def native_action_binding_for_command(world, state, source_text, command, *, scope):
+    """Bind a menu-derived native command to its exact current consumer and snapshot."""
+    prefixes = {
+        "权益": "urs.rights_transactions",
+        "组织治理": "oae2.governance",
+        "组织关系": "oae2.membership",
+        "组织权限": "oae2.authority",
+        "组织演化": "oae2.lifecycle",
+        "组织": "oae.management",
+        "界面行动": "ui_actions.local_turn",
+    }
+    parts = command.strip().split(maxsplit=1)
+    if not parts or not isinstance(source_text, str) or not source_text.strip():
+        return None
+    consumer_id = prefixes.get(parts[0])
+    if consumer_id is None:
+        return None
+    actors = [item for item in world.world_bible.characters
+              if item.name == world.protagonist_name]
+    if len(actors) != 1:
+        return None
+    from app.services.structured_actions import _action_snapshot
+    payload = {
+        "world_revision": rule_package_revision(world),
+        "state": _action_snapshot(state),
+        "source_text": source_text,
+        "command": command,
+        "consumer": consumer_id,
+        "scope": tuple(scope),
+    }
+    fingerprint = sha256(json.dumps(payload, sort_keys=True, ensure_ascii=False,
+                                     separators=(",", ":"), allow_nan=False).encode("utf-8")).hexdigest()
+    return ActionBinding(
+        capability_id="native:" + parts[0],
+        consumer_id=consumer_id,
+        actor_entity_id=actors[0].id,
+        target_entity_id=None,
+        normalized_parameters=(("command", command),),
+        source_entry="native_intent",
+        rule_revision=rule_package_revision(world),
+        candidate_fingerprint=fingerprint,
+        permission_preflight="allowed",
+        missing_fields=(),
+        selection=None,
+        native_command=command,
+        source_text_fingerprint=sha256(source_text.encode("utf-8")).hexdigest(),
+        scope=tuple(scope),
+    )
+
+
+def _semantic_action_record(package, action_id, label, minutes):
+    """Expose reviewed mechanics, not predicted outcomes or hidden execution authority."""
+    rule = package.actions.get(action_id) if package is not None else None
+    if rule is None:
+        return {"id": action_id, "label": label, "minutes": minutes}
+
+    def attribute(key):
+        spec = package.attributes.get(key)
+        return {"id": key, "label": spec.label if spec else key,
+                "unit": spec.unit if spec else None}
+
+    def effect(item):
+        return {"role": item.role, "attribute": attribute(item.attribute),
+                "operation": item.op, "value": item.value}
+
+    def condition(item):
+        return {"role": item.role, "attribute": attribute(item.attribute),
+                "comparison": item.op, "value": item.value}
+
+    result = {
+        "id": action_id, "label": label, "minutes": minutes,
+        "success_percent": rule.success_percent,
+        "conditions": [condition(item) for item in rule.conditions],
+        "costs": [effect(item) for item in rule.costs],
+        "success_effects": [effect(item) for item in rule.success_effects],
+        "failure_effects": [effect(item) for item in rule.failure_effects],
+        "parameters": "fixed reviewed action; no inferred quantity, target, or duration",
+    }
+    work = rule.objective_work
+    if work is not None:
+        result["work"] = {
+            "kind": work.kind, "output": attribute(work.output_attribute),
+            "base_rate": work.base_rate,
+            "inputs": [{"attribute": attribute(item.attribute), "amount": item.amount}
+                       for item in work.inputs],
+        }
+    return result
 
 
 def _explicit_recipe_request(text: str) -> bool:
@@ -215,8 +345,9 @@ async def route_player_action(
             (extended_semantics and eligibility.category == "narrative")) and not institution_requested:
         # Lazy import avoids the existing structured action / ActionRoute cycle.
         from app.services.structured_actions import semantic_intent_options
-        semantic_options = (semantic_intent_options(request, extended=True)
-                            if extended_semantics else semantic_intent_options(request))
+        binding_scope = getattr(request, "_action_scope", None) or ("semantic_intent",)
+        semantic_options = (semantic_intent_options(request, extended=True, scope=binding_scope)
+                            if extended_semantics else semantic_intent_options(request, scope=binding_scope))
     if institution_requested:
         if not institution_options:
             return ActionRoute(mode="deepseek", reason="no_unambiguous_local_rule", **metadata)
@@ -291,7 +422,9 @@ async def route_player_action(
     for index, action in enumerate(actions):
         option = f"local_{index}"
         action_map[option] = action
-        criteria[option] = f"玩家明确要求执行规则动作“{action[1]}”；它是无需目标人物的单步行动，可直接由本地规则引擎结算。"
+        criteria[option] = (f"玩家明确要求执行已审核动作“{action[1]}”；"
+                            "其条件、固定成本、结果属性和时长见candidate_actions；"
+                            "不得改变固定参数或选择相近动作。")
     semantic_option_map = {
         f"local_{index}": option for index, option in enumerate(semantic_options)
     }
@@ -319,7 +452,7 @@ async def route_player_action(
         "player_attributes": request.world_state.entity_attributes.get(player_entity_id, {}),
         "player_known_events": protagonist_events,
         "candidate_actions": [
-            {"id": key, "label": label, "minutes": minutes}
+            _semantic_action_record(package, key, label, minutes)
             for key, label, minutes in actions
         ],
         "routing_policy": [
@@ -483,6 +616,8 @@ async def route_player_action(
             model=result.model, usage=result.usage, estimated_cost_usd=budget_decision.estimated_cost_usd,
             semantic_unresolved=True, **metadata)
     if selected not in action_map or confidence < MIN_LOCAL_ROUTE_CONFIDENCE:
+        candidate_id = action_map[selected][0] if selected in action_map else None
+        candidate_label = action_map[selected][1] if selected in action_map else None
         return ActionRoute(
             mode="deepseek",
             reason=("no_unambiguous_local_rule" if "route" not in questions else
@@ -492,15 +627,25 @@ async def route_player_action(
             usage=result.usage,
             estimated_cost_usd=budget_decision.estimated_cost_usd,
             recipe_proposal=recipe_proposal,
+            semantic_candidate_id=candidate_id,
+            semantic_candidate_label=candidate_label,
+            semantic_candidate_confidence=confidence if candidate_id is not None else None,
             **metadata,
         )
     action_id, label, _minutes = action_map[selected]
     binding = None
     if selected in semantic_option_map:
-        binding = action_binding_for_option(
-            request.world, semantic_option_map[selected], scope=("semantic_intent",),
-            source_entry="natural_language", consumer_id="f3.rule_engine",
+        from app.services.structured_actions import registered_consumer_for_rule
+        semantic_option = semantic_option_map[selected]
+        consumer_id = registered_consumer_for_rule(
+            package.actions.get(semantic_option.selection.action_id),
+            player_entry_present=False,
         )
+        binding_scope = getattr(request, "_action_scope", None) or ("semantic_intent",)
+        binding = action_binding_for_option(
+            request.world, semantic_option, scope=binding_scope,
+            source_entry="natural_language", consumer_id=consumer_id,
+        ) if consumer_id is not None else None
         if binding is None:
             return ActionRoute(
                 mode="deepseek", reason="jev_invalid_request", semantic_unresolved=True,

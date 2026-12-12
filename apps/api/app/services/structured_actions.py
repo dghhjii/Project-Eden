@@ -42,36 +42,27 @@ def _action_snapshot(state):
 
 
 def _action_world_snapshot(world):
-    """Bind to stable action configuration, not derived NPC projection details."""
-    package = resolve_world_profile(world.world_bible).rule_package
-    return {
-        "world_id": world.id,
-        "genre": world.world_bible.genre,
-        "protagonist_name": world.protagonist_name,
-        "protagonist_role": world.protagonist_role,
-        "rule_package": package.model_dump(mode="json") if package is not None else None,
-    }
+    """Bind to the full immutable world configuration, including NPL/native references."""
+    return world.model_dump(mode="json")
 
 
 def registered_consumer_for_rule(rule, *, player_entry_present=False):
-    """Return only a consumer that is wired into the current F3/NPL settlement path."""
+    """Return the exact existing F2/URE consumer, never a descriptive catalogue-only row."""
     if isinstance(rule, ReviewedAllocationActionRule):
-        # The URE allocator exists as a pure solver, but no reviewed action
-        # adapter currently consumes this rule type. Do not expose a dead action.
-        return None
+        return "ure_allocation_consumer.settle_allocation"
     if isinstance(rule, ReviewedProductionActionRule):
-        return ("ure.production_adapter"
-                if rule.reviewed_production.version == 2 else None)
+        return "ure_production_adapter.settle_production"
     if isinstance(rule, ReviewedEvolutionActionRule):
-        return "ure.evolution_runtime"
+        return "ure_composition_trusted.settle_reviewed_evolution"
     if isinstance(rule, ReviewedCompositionActionRule):
-        return "npl.composition_executor" if player_entry_present else None
+        return ("npl_composition_executor+ure_composition_trusted.settle_reviewed_composition"
+                if player_entry_present else "ure_composition_trusted.settle_reviewed_composition")
     if isinstance(rule, GradedActionRule):
-        return "ure.check_settlement"
+        return "f2.rule_package_action_handler.graded_check"
     if isinstance(rule, DirectedContestActionRule):
-        return "ure.contest_runtime"
+        return "f2.rule_package_action_handler.directed_contest"
     if type(rule) is ActionRule:
-        return "f3.rule_engine"
+        return "f2.rule_package_action_handler"
     return None
 
 
@@ -140,6 +131,43 @@ def _reviewed_boolean_gate_transition(world, package, action_id, rule):
         and spec.kind == "boolean"
     }
     return bool(changed) and set(changed).issubset(reviewed_gate_attributes)
+
+
+def _probe_reviewed_allocation(world, state, rule, actor_key):
+    """Detached U08 preflight using the same reviewed stock and claim inputs as F2."""
+    from app.services.ure_allocation import AllocationClaim, AllocationRequest, resolve_allocation, verify_allocation
+    from app.services.ure_math import Quantity
+    spec = rule.reviewed_allocation
+    actor_values = state.entity_attributes.get(actor_key, {})
+    actual = actor_values.get(spec.resource_attribute)
+    if type(actual) is not int:
+        return False
+    effective = min(actual, spec.stock_ticks)
+    if effective <= 0:
+        return False
+    claims = tuple(AllocationClaim(
+        item.claimant_key, item.demand_ticks, item.capacity_ticks,
+        item.reserved_ticks, item.eligible, item.priority,
+    ) for item in spec.claimants)
+    request = AllocationRequest(
+        spec.resource_attribute,
+        Quantity(effective, 1, spec.resource_unit),
+        Quantity(min(effective, spec.capacity_ticks), 1, spec.resource_unit),
+        claims, spec.policy, 1,
+    )
+    result = resolve_allocation(request)
+    if verify_allocation(request, result) != result:
+        return False
+    granted = sum(item.granted_ticks for item in result.shares)
+    if granted <= 0 or granted > effective or granted > min(effective, spec.capacity_ticks):
+        return False
+    for share in result.shares:
+        values = state.entity_attributes.get(share.claimant_key)
+        if values is None or type(values.get(spec.resource_attribute)) is not int:
+            return False
+        if values[spec.resource_attribute] + share.granted_ticks > 2_147_483_647:
+            return False
+    return True
 
 
 def _action_options(world, state, scope, *, contest_review=None, include_cohort_promotions: bool, rule_keys=None, catalogue=False):
@@ -308,6 +336,13 @@ def _action_options(world, state, scope, *, contest_review=None, include_cohort_
             # Force each reachable branch only on a detached eligibility
             # package. Never preview the real F3 seed, expose a predicted
             # outcome, or pass this altered rule into actual execution.
+            if isinstance(rule, ReviewedAllocationActionRule):
+                if not _probe_reviewed_allocation(world, state, rule, actor_key):
+                    continue
+                eligible.append((key, rule, None))
+                if len(eligible) > MAX_OPTIONS:
+                    return ()
+                continue
             if isinstance(rule, GradedActionRule):
                 from app.services.ure_check_settlement import probe_graded_option
                 if not probe_graded_option(world, state, key, rule, actors[0].id, scope):
@@ -505,7 +540,7 @@ _SEMANTIC_UNSAFE = (
 )
 
 
-def semantic_intent_options(request, *, extended=False):
+def semantic_intent_options(request, *, extended=False, scope=None):
     """Read-only ordinary candidates for an affirmative unrecognized phrase.
 
     Preserve all old exact, ambiguous, complex and narrative classifications.
@@ -549,13 +584,65 @@ def semantic_intent_options(request, *, extended=False):
     keys = _semantic_rule_keys(request, package)
     if not keys:
         return ()
+    scope = tuple(scope or getattr(request, "_action_scope", None) or ("semantic_intent",))
+    if len(keys) > 16:
+        phrase_text = phrase.casefold()
+        ranked = sorted(
+            ((key, _semantic_relevance_score(package, key, phrase_text)) for key in keys),
+            key=lambda item: (-item[1], item[0]),
+        )
+        if ranked[0][1] <= 0 or ranked[15][1] <= 0:
+            return ()
+        # A tie at the admission boundary is ambiguous; ask the player to narrow
+        # the search instead of silently discarding equally relevant actions.
+        if ranked[15][1] == ranked[16][1]:
+            return ()
+        keys = {key for key, _ in ranked[:16]}
     options = tuple(option for option in _action_options(
-        request.world, request.world_state, ("semantic_intent",),
+        request.world, request.world_state, scope,
         include_cohort_promotions=False, rule_keys=keys)
         if option.target is None and option.selection.action_id in keys)
     # JEV permits at most 20 criteria. Reserve four slots in the extended
     # route for stop, semantic repair, presentation and bounded interaction.
     return options if len(options) <= (16 if extended else 17) else ()
+
+
+def _semantic_relevance_score(package, action_id, phrase):
+    """Deterministic label/effect/attribute retrieval before the finite JEV choice."""
+    rule = package.actions[action_id]
+    corpus = [action_id, rule.label]
+    for item in [*rule.conditions, *rule.costs, *rule.success_effects, *rule.failure_effects]:
+        corpus.append(item.attribute)
+        spec = package.attributes.get(item.attribute)
+        if spec is not None:
+            corpus.extend([spec.label, spec.unit or ""])
+    if rule.objective_work is not None:
+        for key in (rule.objective_work.output_attribute,
+                    *(item.attribute for item in rule.objective_work.inputs)):
+            corpus.append(key)
+            spec = package.attributes.get(key)
+            if spec is not None:
+                corpus.extend([spec.label, spec.unit or ""])
+    normalized = " ".join(corpus).casefold()
+    if not phrase:
+        return 0
+    if phrase in normalized or rule.label.casefold() in phrase:
+        return 100
+    def grams(value):
+        result = set()
+        for part in re.findall(r"[\u4e00-\u9fff]+|[a-z0-9_]+", value):
+            if re.fullmatch(r"[\u4e00-\u9fff]+", part):
+                result.update(part[i:i+2] for i in range(max(1, len(part)-1)))
+                if len(part) == 1:
+                    result.add(part)
+            else:
+                result.update(part.split("_"))
+        return result
+    query_terms = grams(phrase)
+    corpus_terms = grams(normalized)
+    if not query_terms:
+        return 0
+    return int(100 * len(query_terms & corpus_terms) / len(query_terms))
 
 
 def _semantic_rule_keys(request, package):

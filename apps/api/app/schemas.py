@@ -1386,6 +1386,8 @@ class GameTurnRequest(PlayerIntentInput):
     # Server-only read projection computed on the canonical world before a
     # director-specific rule definition is hidden. Never execution authority.
     _director_preflight_ids: frozenset[str] | None = PrivateAttr(default=None)
+    # Server-owned option scope; never accepted from HTTP or model output.
+    _action_scope: tuple[Any, ...] | None = PrivateAttr(default=None)
     world: WorldDefinition
     world_state: WorldState = Field(default_factory=WorldState)
     source_context: list[SourceExcerpt] = Field(default_factory=list, max_length=3)
