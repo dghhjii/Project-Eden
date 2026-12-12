@@ -291,19 +291,35 @@ def player_entry_coverage(world,state,scope,*,contest_review=None):
                 authorized_preflight=bool(bindings),
                 player_entry="structured_reviewed_option" if bindings else None,
                 natural_language_entry=natural_entry))
+    from app.services.native_intent import _menu_rows,resolve_bound_native_intent
     native=catalogue(world,state,all_information=False,institutions=True)
     commands={a["command"] for a in native.get("actions",[])}
-    commands.update(loc["move"] for loc in native.get("locations",[]) if loc.get("move"))
+    aliases={}
+    for entry in _menu_rows(native)[0]:
+        aliases.setdefault(entry["command"],[]).extend([entry["alias"],*entry["aliases"]])
+    for loc in native.get("locations",[]):
+        if loc.get("move"):
+            commands.add(loc["move"])
+            aliases.setdefault(loc["move"],[]).append("前往「"+loc["name"]+"」")
     for item in mechanism_panel(world,state)["items"]:
-        commands.update(f"机制 {item['key']} {op}" for op in item["commands"])
+        for operation in [*item["commands"],"查看"]:
+            command=f"机制 {item['key']} {operation}"
+            commands.add(command)
+            aliases.setdefault(command,[]).append(operation+"「"+item["name"]+"」机制")
+    commands.add("权益 查看")
+    aliases["权益 查看"]=["查看我的权益"]
     for command in sorted(commands):
-        binding=native_action_binding_for_command(world,state,command,command,scope=scope)
+        source=next((phrase for phrase in aliases.get(command,[])
+                     if resolve_bound_native_intent(world,state,phrase)==command),None)
+        binding=native_action_binding_for_command(world,state,source or command,command,scope=scope)
+        verified=source is not None and binding is not None
         rows.append(row(kind="visible_native_command",id=command,
             registered=binding is not None,configured=True,enabled=binding is not None,
             consumer=binding.consumer_id if binding else None,discoverable=True,
-            bound=binding is not None,authorized_preflight=None,
-            player_entry="native_command",natural_language_entry=None,
-            evidence="visible_menu_and_binding_only"))
+            bound=binding is not None,authorized_preflight=True if verified else None,
+            player_entry="native_command",
+            natural_language_entry="exact_visible_alias" if verified else None,
+            evidence="exact_native_alias_preflight" if verified else "visible_menu_and_binding_only"))
     for (family,operation),definition in sorted(CAPABILITIES.items()):
         rows.append(row(kind="npl_registry",id=f"npl.{family}.{operation}",
             registered=True,configured=None,enabled=definition.enabled,

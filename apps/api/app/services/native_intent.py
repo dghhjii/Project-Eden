@@ -327,10 +327,50 @@ def split_duration(text):
     return (action,minutes) if minutes is not None else None
 
 
+def resolve_local_view(world,state,action):
+    """Exact public/self queries reuse existing read-only native consumers."""
+    from app.services.world_profile import resolve_world_profile
+    text=_norm(action)
+    package=resolve_world_profile(world.world_bible).rule_package
+    if package and any(_norm(rule.label)==text for rule in package.actions.values()):
+        return None
+    if text in {"查看我的权益","查询我的权益","查看权益","查询权益"}:
+        return "权益 查看"
+    match=re.fullmatch(r"(?:查看|查询)「([^「」\r\n]{1,80})」(?:组织|的组织信息)",action.strip().rstrip("。！!"))
+    if not match:
+        return None
+    from app.services.oae_management import organization_view
+    matches=[f.id for f in world.world_bible.factions if f.name==match[1]]
+    if len(matches)!=1:
+        return None
+    try:
+        if organization_view(world,state,matches[0]) is not None:
+            return f"组织 {matches[0]} 查看"
+    except (ValueError,TypeError,KeyError,StopIteration,AttributeError):
+        pass
+    return None
+
+
+def duration_form_requested(world,action):
+    """Recognize malformed explicit intervals without guessing their value."""
+    text=action.strip().rstrip("。！!")
+    text=re.sub(r"^(?:我要|我决定|我想|我打算|我准备|请)","",text,count=1)
+    if re.match(r"^(?:等待|等候|等)(?:\s*[0-9０-９零一二两三四五六七八九十百千万半]+)",text):
+        return True
+    from app.services.world_profile import resolve_world_profile
+    package=resolve_world_profile(world.world_bible).rule_package
+    if package:
+        return any(text.startswith(rule.label) and re.fullmatch(
+            r"\s*[0-9０-９零一二两三四五六七八九十百千万半个小时分钟天时辰秒.]+",
+            text[len(rule.label):] or "-") is not None for rule in package.actions.values())
+    return False
+
+
 def resolve_bound_native_intent(world,state,action):
     """One deterministic native binding interface shared by initial and final checks."""
     from app.services.jse_native_binding import resolve, resolve_mechanism
     return (resolve_explicit_wait(world,state,action)
+            or resolve_local_view(world,state,action)
             or resolve_native_intent(world,state,action)
             or resolve_mechanism(world,state,action)
             or resolve(world,state,action))

@@ -246,7 +246,7 @@ def native_action_binding_for_command(world, state, source_text, command, *, sco
         "组织关系": "StateTransitionService.apply_oae2_membership",
         "组织权限": "StateTransitionService.apply_oae2_authority",
         "组织演化": "StateTransitionService.apply_oae2_lifecycle",
-        "组织": "oae_management.parse_command",
+        "组织": "StateTransitionService.apply_oae_player_command",
         "界面行动": "ui_actions.local_turn",
         "机制": "StateTransitionService.apply_npl3_command",
     }
@@ -254,6 +254,8 @@ def native_action_binding_for_command(world, state, source_text, command, *, sco
     if not parts or not isinstance(source_text, str) or not source_text.strip():
         return None
     consumer_id = ("urs_governance.player_view" if command.strip() == "权益 查看"
+                   else "oae_management.organization_view" if parts[0]=="组织" and command.endswith(" 查看")
+                   else "npl3_mechanism.control" if parts[0]=="机制" and command.endswith(" 查看")
                    else prefixes.get(parts[0]))
     if consumer_id is None:
         return None
@@ -310,9 +312,9 @@ def native_action_binding_for_command(world, state, source_text, command, *, sco
     elif parts[0]=="机制" and len(tokens)==3:
         target_id=tokens[1]
         parameters.update(operation=tokens[2],target_kind="custom_mechanism")
-    elif parts[0]=="组织" and len(tokens)==3 and tokens[2]=="会议":
+    elif parts[0]=="组织" and len(tokens)==3:
         target_id=tokens[1]
-        parameters.update(operation="meeting",target_kind="faction")
+        parameters.update(operation=tokens[2],target_kind="faction")
     return ActionBinding(
         capability_id="native:" + parts[0],
         consumer_id=consumer_id,

@@ -503,11 +503,12 @@ async def coordinate_turn(
     # action or a story proposal. Keep exact reviewed rule labels valid.
     if structured_route is None and reviewed_alias_route is None and request.player_action==native_original_action:
         from app.services.jse_native_binding import reserved_input
-        from app.services.native_intent import split_duration, _norm
+        from app.services.native_intent import split_duration, _norm, duration_form_requested
         package=resolve_world_profile(request.world.world_bible).rule_package
         exact_label=package is not None and any(_norm(rule.label)==_norm(native_original_action)
                                                 for rule in package.actions.values())
-        if not exact_label and (reserved_input(native_original_action) or split_duration(native_original_action) is not None):
+        if not exact_label and (reserved_input(native_original_action) or split_duration(native_original_action) is not None
+                or duration_form_requested(request.world,native_original_action)):
             route=ActionRoute(mode="deepseek",reason="native_parameters_unbound",
                 model="local-rule-engine",semantic_unresolved=True,disposition="need_input")
             turn=StoryTurn(chapter="行动待明确",

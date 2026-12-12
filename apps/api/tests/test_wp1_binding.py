@@ -175,3 +175,23 @@ def test_wp1_explicit_reviewed_parameter_preview_is_exact(phrase,accepted):
     if found:
         assert found[0].selection.action_id=="rest"
     assert state.model_dump_json()==before
+
+
+@pytest.mark.parametrize("saved",[False,True])
+def test_wp1_named_rights_query_and_malformed_wait_do_not_advance(offline,monkeypatch,saved):
+    world=semantic_world()
+    sid,before=saved_fixture(world)
+    fake,calls=configure_api(monkeypatch,{"time_advance_minutes":0})
+    for index,phrase in enumerate(("查看我的权益","等待零分钟","休息一百二十分钟")):
+        body={"player_action":phrase}
+        if saved:
+            result=ok(offline.post(f"/api/sessions/{sid}/turns",json={
+                **body,"request_id":f"wp1-readonly-{index}"}))
+        else:
+            result=ok(offline.post("/api/game/turn",json={**body,
+                "world":world.model_dump(mode="json"),"world_state":before}))
+        assert result["execution_status"]=="read_only"
+        assert result["world_state"]["turn_index"]==before["turn_index"]
+        assert result["world_state"]["entity_attributes"]==before["entity_attributes"]
+    assert not fake.calls and not calls
+    assert get_session(sid)["turn_count"]==before["turn_index"]
