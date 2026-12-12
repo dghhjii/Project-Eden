@@ -244,7 +244,9 @@ def resolve_explicit_wait(world,state,action):
     if len(action)>180 or UNSAFE.search(action):
         return None
     match=re.fullmatch(r"(?:我要|我决定|请)?(?:等待|等候|等)\s*([0-9]{1,3})\s*(分钟|小时|天)[。！!]?",action.strip())
-    if match is None:
+    bound = split_duration(action)
+    if match is None and (bound is None or not re.fullmatch(
+            r"(?:我要|我决定|我想|我打算|我准备|我希望|请)?(?:等待|等候|等)",bound[0])):
         return None
     # A reviewed rule with this exact label may have explicit costs or
     # effects. Leave it to the existing ordinary-rule path.
@@ -257,8 +259,8 @@ def resolve_explicit_wait(world,state,action):
             aliases.add(text[len(prefix):].strip())
     if package and any(_norm(rule.label) in aliases for rule in package.actions.values()):
         return None
-    amount=int(match.group(1))
-    minutes=amount*{"分钟":1,"小时":60,"天":1440}[match.group(2)]
+    minutes=(int(match.group(1))*{"分钟":1,"小时":60,"天":1440}[match.group(2)]
+             if match is not None else bound[1])
     if not 1<=minutes<=720:
         return None
     command=f"界面行动 {state.turn_index} 等待 {minutes}"
@@ -268,3 +270,101 @@ def resolve_explicit_wait(world,state,action):
     except (ValueError,TypeError,KeyError,StopIteration,AttributeError):
         return None
     return command
+
+
+# WP1: exact duration evidence, selectively ported from JSE; no model-authored values.
+_NUMBER = r"(?:[0-9]{1,3}|[零一二两三四五六七八九十]{1,3})"
+_DURATION = re.compile(rf"(?P<action>.+?)(?P<duration>{_NUMBER}\s*(?:个)?小时半|半(?:个)?小时|{_NUMBER}\s*(?:个)?小时(?:\s*{_NUMBER}\s*分钟)?|{_NUMBER}\s*分钟)\s*[。！!]?")
+
+
+def _integer(text):
+    if text.isascii() and text.isdigit():
+        return int(text)
+    digits=dict(zip("零一二三四五六七八九",range(10)))
+    digits["两"]=2
+    if text in digits:
+        return digits[text]
+    if text.count("十")==1:
+        left,right=text.split("十")
+        if left in ("","一","二","三","四","五","六","七","八","九") and right in ("","一","二","三","四","五","六","七","八","九"):
+            return (digits[left] if left else 1)*10+(digits[right] if right else 0)
+    raise ValueError("not an exact supported integer")
+
+
+def duration_minutes(value):
+    """Recognize a complete duration expression; no rounding or guessing."""
+    text=re.sub(r"\s+","",value)
+    if text in {"半小时","半个小时"}:
+        return 30
+    match=re.fullmatch(rf"({_NUMBER})(?:个)?小时(?:(半)|({_NUMBER})分钟)?",text)
+    try:
+        if match:
+            hours,half,minutes=match.groups()
+            amount=_integer(minutes) if minutes is not None else 0
+            if amount>=60:
+                return None
+            total=_integer(hours)*60+(30 if half else amount)
+        else:
+            match=re.fullmatch(rf"({_NUMBER})分钟",text)
+            if match is None:
+                return None
+            total=_integer(match[1])
+    except ValueError:
+        return None
+    return total if 1<=total<=720 else None
+
+
+def split_duration(text):
+    """Single exact trailing duration, preserving the original action text."""
+    match=_DURATION.fullmatch(text.strip())
+    if not match:
+        return None
+    action=match["action"].strip()
+    # The action part must not contain another duration or quantity.
+    if (not action or re.search(r"[0-9０-９]|分钟|小时|时辰|半天|[一二两三四五六七八九十百千万]+(?:次|份|个|天|年|月|秒)",action)):
+        return None
+    minutes=duration_minutes(match["duration"])
+    return (action,minutes) if minutes is not None else None
+
+
+def resolve_bound_native_intent(world,state,action):
+    """One deterministic native binding interface shared by initial and final checks."""
+    from app.services.jse_native_binding import resolve
+    return (resolve_explicit_wait(world,state,action)
+            or resolve_native_intent(world,state,action)
+            or resolve(world,state,action))
+
+
+def resolve_exact_reviewed_duration(world,state,action,*,scope):
+    """Exact existing deterministic rule + matching fixed duration, no new rule."""
+    bound=split_duration(action)
+    if bound is None or UNSAFE.search(action):
+        return None
+    from app.schemas import GameTurnRequest
+    from app.services.task_routing import classify_player_task
+    from app.services.world_profile import resolve_world_profile
+    from app.services.structured_actions import _action_options
+    package=resolve_world_profile(world.world_bible).rule_package
+    if package is None:
+        return None
+    text=_norm(bound[0])
+    labels={text}
+    for prefix in (*INTENT_PREFIXES,"我准备","我打算","我希望","请"):
+        if text.startswith(prefix):
+            labels.add(text[len(prefix):].strip())
+    matches=[(key,rule) for key,rule in package.actions.items() if _norm(rule.label) in labels]
+    if len(matches)!=1:
+        return None
+    key,rule=matches[0]
+    if rule.minutes!=bound[1] or rule.requires_target or rule.same_location:
+        return None
+    from app.services.opportunity_rules import is_opportunity_rule
+    from app.services.npl_composition_executor import player_plan_for_rule
+    if is_opportunity_rule(world,key) or player_plan_for_rule(world,key) is not None:
+        return None
+    policy=classify_player_task(GameTurnRequest(world=world,world_state=state,player_action=rule.label))
+    if policy.route!="local" or policy.candidate is None or policy.candidate.action_id!=key:
+        return None
+    options=_action_options(world,state,scope,rule_keys={key},include_cohort_promotions=False,catalogue=True)
+    return rule.label if any(o.selection.action_id==key and o.target is None and o.label==rule.label
+                             for o in options) else None

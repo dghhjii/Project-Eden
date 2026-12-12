@@ -219,7 +219,7 @@ def _interaction_only_delta(request: GameTurnRequest, proposed: StateDelta) -> S
 
 def _revalidate_native_action_binding(request, current_state, binding, original_text):
     from app.services.decision_router import native_action_binding_for_command
-    from app.services.native_intent import resolve_explicit_wait, resolve_native_intent
+    from app.services.native_intent import resolve_bound_native_intent
     from hashlib import sha256
     if (binding.source_entry != "native_intent" or binding.selection is not None
             or binding.native_command != request.player_action
@@ -231,8 +231,7 @@ def _revalidate_native_action_binding(request, current_state, binding, original_
                                                 if c.name == request.world.protagonist_name), None)
             or binding.source_text_fingerprint != sha256(original_text.encode("utf-8")).hexdigest()):
         raise TurnRejected("primary_rejected") from None
-    command = (resolve_explicit_wait(request.world, current_state, original_text)
-               or resolve_native_intent(request.world, current_state, original_text))
+    command = resolve_bound_native_intent(request.world, current_state, original_text)
     if command != binding.native_command:
         raise TurnRejected("primary_rejected") from None
     expected = native_action_binding_for_command(
@@ -399,9 +398,10 @@ async def coordinate_turn(
     reviewed_alias_route = None
     native_original_action = request.player_action
     if structured_route is None:
-        from app.services.native_intent import resolve_native_intent, resolve_reviewed_ordinary_intent, resolve_explicit_wait
-        command_alias=(resolve_explicit_wait(request.world,current_state,native_original_action)
-                       or resolve_native_intent(request.world,current_state,native_original_action))
+        from app.services.native_intent import (
+            resolve_bound_native_intent, resolve_reviewed_ordinary_intent, resolve_exact_reviewed_duration,
+        )
+        command_alias=resolve_bound_native_intent(request.world,current_state,native_original_action)
         if command_alias is not None:
             from app.services.decision_router import native_action_binding_for_command
             native_binding = native_action_binding_for_command(
@@ -415,8 +415,10 @@ async def coordinate_turn(
             _revalidate_native_action_binding(request, current_state, native_binding, native_original_action)
             record("native_intent","bound")
         else:
-            label=resolve_reviewed_ordinary_intent(
+            label=(resolve_reviewed_ordinary_intent(
                 request.world,current_state,native_original_action,scope=request._action_scope)
+                or resolve_exact_reviewed_duration(
+                    request.world,current_state,native_original_action,scope=request._action_scope))
             if label is not None:
                 from app.services.task_routing import classify_player_task
                 from app.services.structured_actions import _action_options, resolve_selection
@@ -438,6 +440,30 @@ async def coordinate_turn(
                     request=canonical
                     request._action_scope = action_scope
                     record("native_intent","bound")
+    # A failed explicit JSE parameter form must never become a nearby ordinary
+    # action or a story proposal. Keep exact reviewed rule labels valid.
+    if structured_route is None and reviewed_alias_route is None and request.player_action==native_original_action:
+        from app.services.jse_native_binding import reserved_input
+        from app.services.native_intent import split_duration, _norm
+        package=resolve_world_profile(request.world.world_bible).rule_package
+        exact_label=package is not None and any(_norm(rule.label)==_norm(native_original_action)
+                                                for rule in package.actions.values())
+        if not exact_label and (reserved_input(native_original_action) or split_duration(native_original_action) is not None):
+            route=ActionRoute(mode="deepseek",reason="native_parameters_unbound",
+                model="local-rule-engine",semantic_unresolved=True,disposition="need_input")
+            turn=StoryTurn(chapter="行动待明确",
+                narration="无法将原文中的对象、数量、单位或时间准确绑定到当前已审核行动，本次没有执行。",
+                speaker_name=request.world.protagonist_name,speaker_role=request.world.protagonist_role,
+                dialogue="请核对当前可用行动及完整参数，不会自动改选其他行动。",choices=[])
+            turn=turn.model_copy(update={"story_result":StateTransitionService.project_story_result(request.world,current_state)})
+            turn=normalize_scene_plan(request.world,current_state,turn)
+            record("reason_code",route.reason_code)
+            record("disposition","need_input")
+            record("provider_attempted","not_attempted")
+            record("execution_status","read_only")
+            record("final_route","local")
+            return CandidateTurn(turn,current_state,[],"local-rule-engine",CacheMetrics(),runtime,
+                route_decision=route,final_route="local",semantic_read_only=True)
     from app.services.oae_management import parse_command, render_view, command_choices, visible_shift_notices
     if structured_route is None and (request.player_action.strip()=="组织权限" or request.player_action.strip().startswith("组织权限 ")):
         baseline=StateTransitionService.apply_with_outcome(request.world,current_state,

@@ -253,12 +253,30 @@ def native_action_binding_for_command(world, state, source_text, command, *, sco
     }
     fingerprint = sha256(json.dumps(payload, sort_keys=True, ensure_ascii=False,
                                      separators=(",", ":"), allow_nan=False).encode("utf-8")).hexdigest()
+    tokens=command.split()
+    parameters={"command":command}
+    target_id=None
+    if parts[0]=="界面行动" and len(tokens)==4:
+        if tokens[2]=="移动":
+            target_id=tokens[3]
+            parameters.update(operation="move",target_kind="location",revision=int(tokens[1]))
+        elif tokens[2]=="等待":
+            parameters.update(operation="wait",minutes=int(tokens[3]),revision=int(tokens[1]))
+    elif parts[0]=="组织关系" and len(tokens)==4 and tokens[1]=="邀请":
+        target_id=tokens[3]
+        parameters.update(operation="invite",organization_id=tokens[2],target_kind="character")
+    elif parts[0]=="组织治理" and len(tokens)==5 and tokens[1]=="任命":
+        target_id=tokens[4]
+        parameters.update(operation="nominate",organization_id=tokens[2],office_id=tokens[3],target_kind="character")
+    elif parts[0]=="组织" and len(tokens)==3 and tokens[2]=="会议":
+        target_id=tokens[1]
+        parameters.update(operation="meeting",target_kind="faction")
     return ActionBinding(
         capability_id="native:" + parts[0],
         consumer_id=consumer_id,
         actor_entity_id=actors[0].id,
-        target_entity_id=None,
-        normalized_parameters=(("command", command),),
+        target_entity_id=target_id,
+        normalized_parameters=tuple(sorted(parameters.items())),
         source_entry="native_intent",
         rule_revision=rule_package_revision(world, state),
         candidate_fingerprint=fingerprint,
