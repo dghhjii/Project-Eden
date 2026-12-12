@@ -144,6 +144,8 @@ class ActionBinding:
     selection: StructuredActionSelection | None = None
     native_command: str | None = None
     source_text_fingerprint: str | None = None
+    npl_player_program: str | None = None
+    npl_player_target: str | None = None
     scope: tuple[Any, ...] = ()
 
 
@@ -186,6 +188,11 @@ def action_binding_for_option(
             parameters["target_kind"] = "faction"
         else:
             return None
+    from app.services.npl_composition_executor import player_plan_for_rule
+    try:
+        player_plan = player_plan_for_rule(world, action_id)
+    except (ValueError, TypeError, KeyError):
+        return None
     return ActionBinding(
         capability_id=action_id,
         consumer_id=consumer_id,
@@ -198,6 +205,8 @@ def action_binding_for_option(
         permission_preflight="allowed",
         missing_fields=(),
         selection=option.selection,
+        npl_player_program=player_plan.program.program_id if player_plan else None,
+        npl_player_target=player_plan.player_target if player_plan else None,
         scope=tuple(scope),
     )
 
@@ -397,7 +406,9 @@ async def route_player_action(
                                semantic_unresolved=True, **metadata)
         return ActionRoute(mode="local", reason="deterministic_rule", action_id=candidate.action_id,
                            action_label=candidate.label, confidence=1.0,
-                           model="local-rule-engine", binding=binding, **metadata)
+                           model="local-rule-engine", binding=binding,
+                           npl_player_program=binding.npl_player_program,
+                           npl_player_target=binding.npl_player_target, **metadata)
     elif eligibility.route == "deepseek" or candidate is None:
         if not recipe_requested and not extended_semantics:
             return ActionRoute(mode="deepseek", reason="no_unambiguous_local_rule", **metadata)
@@ -692,6 +703,8 @@ async def route_player_action(
         usage=result.usage,
         estimated_cost_usd=budget_decision.estimated_cost_usd,
         binding=binding,
+        npl_player_program=binding.npl_player_program,
+        npl_player_target=binding.npl_player_target,
         **metadata,
     )
 
