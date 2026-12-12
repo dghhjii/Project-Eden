@@ -2064,3 +2064,73 @@ def test_f5_cohort_promotion_uses_dedicated_public_route_and_keeps_ledger_author
         and event.source_action_id == "turn-1-rule-promote_member"
         for event in outcome.state.events
     )
+
+
+
+def test_action_binding_is_gameplay_snapshot_bound_not_usage_ledger_bound():
+    from app.services.structured_actions import resolve_selection
+
+    original_world = world_fixture()
+    sid, _ = saved_fixture(original_world)
+    session = get_session(sid)
+    world, state = session["world"], session["world_state"]
+    scope = ("ephemeral", "action-binding")
+    option = next(o for o in action_options(world, state, scope)
+                  if o.selection.action_id == RULE)
+    route = resolve_selection(world, state, option.selection, scope)
+    assert route is not None and route.binding is not None
+    binding = route.binding
+    assert binding.capability_id == RULE
+    assert binding.consumer_id == "f3.rule_engine"
+    assert binding.target_entity_id is None
+    assert dict(binding.normalized_parameters)["minutes"] == 10
+    assert binding.source_entry == "structured_ui"
+    assert binding.rule_revision == 1
+    assert binding.candidate_fingerprint == option.selection.option_id
+    assert binding.permission_preflight == "allowed"
+    assert binding.missing_fields == ()
+    assert binding.selection == option.selection
+    assert binding.scope == scope
+
+    # Usage and budget telemetry are not game facts and must not invalidate
+    # a button generated before a read-only model call was billed.
+    usage_only = state.model_copy(deep=True)
+    usage_only.model_usage_total_calls = 1
+    usage_only.total_estimated_cost_usd = 0.01
+    same = resolve_selection(world, usage_only, option.selection, scope)
+    assert same is not None and same.binding == binding
+
+    # A real gameplay snapshot change invalidates the same old selection.
+    changed = state.model_copy(deep=True)
+    changed.flags["binding_probe"] = "changed"
+    assert resolve_selection(world, changed, option.selection, scope) is None
+
+
+def test_coordinator_revalidates_action_binding_before_f3():
+    import asyncio
+    from app.schemas import GameTurnRequest
+    from app.services.structured_actions import resolve_selection
+    from app.services.turn_coordinator import TurnRejected, coordinate_turn
+
+    original_world = world_fixture()
+    sid, _ = saved_fixture(original_world)
+    session = get_session(sid)
+    world, state = session["world"], session["world_state"]
+    scope = ("ephemeral", "action-binding")
+    option = next(o for o in action_options(world, state, scope)
+                  if o.selection.action_id == RULE)
+    route = resolve_selection(world, state, option.selection, scope)
+    assert route is not None and route.binding is not None
+
+    changed = state.model_copy(deep=True)
+    changed.flags["binding_probe"] = "changed"
+    request = GameTurnRequest(world=world, world_state=changed, player_action=option.label)
+
+    async def forbidden(*args, **kwargs):
+        pytest.fail("stale action binding must be rejected before story or social execution")
+
+    with pytest.raises(TurnRejected):
+        asyncio.run(coordinate_turn(
+            request, direct_story=forbidden, run_social=forbidden,
+            structured_route=route, replay_scope=scope,
+        ))
