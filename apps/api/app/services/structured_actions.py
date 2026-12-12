@@ -13,9 +13,11 @@ from app.services.opportunity_rules import (
     is_opportunity_rule, match_opportunity_rule, opportunity_rule_candidate,
 )
 from app.services.rule_engine import (
-    MechanicsState, EntityState as MechanicsEntityState, RuleActionRequest, execute_action, resolve_objective_check,
-    is_v2_check, probe_v2_check, protected_layered_keys, validate_layered_values, GradedActionRule,
-    DirectedContestActionRule, ReviewedProductionActionRule, ReviewedAllocationActionRule, ReviewedEvolutionActionRule,
+    ActionRule, MechanicsState, EntityState as MechanicsEntityState, RuleActionRequest,
+    execute_action, resolve_objective_check, is_v2_check, probe_v2_check,
+    protected_layered_keys, validate_layered_values, GradedActionRule,
+    DirectedContestActionRule, ReviewedProductionActionRule, ReviewedAllocationActionRule,
+    ReviewedEvolutionActionRule, ReviewedCompositionActionRule,
 )
 from app.services.state_engine import resolve_npc_presence
 from app.services.state_transition import CURRENT_WORLD_STATE_SCHEMA_VERSION
@@ -49,6 +51,28 @@ def _action_world_snapshot(world):
         "protagonist_role": world.protagonist_role,
         "rule_package": package.model_dump(mode="json") if package is not None else None,
     }
+
+
+def registered_consumer_for_rule(rule, *, player_entry_present=False):
+    """Return only a consumer that is wired into the current F3/NPL settlement path."""
+    if isinstance(rule, ReviewedAllocationActionRule):
+        # The URE allocator exists as a pure solver, but no reviewed action
+        # adapter currently consumes this rule type. Do not expose a dead action.
+        return None
+    if isinstance(rule, ReviewedProductionActionRule):
+        return ("ure.production_adapter"
+                if rule.reviewed_production.version == 2 else None)
+    if isinstance(rule, ReviewedEvolutionActionRule):
+        return "ure.evolution_runtime"
+    if isinstance(rule, ReviewedCompositionActionRule):
+        return "npl.composition_executor" if player_entry_present else None
+    if isinstance(rule, GradedActionRule):
+        return "ure.check_settlement"
+    if isinstance(rule, DirectedContestActionRule):
+        return "ure.contest_runtime"
+    if type(rule) is ActionRule:
+        return "f3.rule_engine"
+    return None
 
 
 def _digest(value):
@@ -161,6 +185,8 @@ def _action_options(world, state, scope, *, contest_review=None, include_cohort_
     from app.services.npl_environment_task import rule_available
     for key, rule in sorted(package.actions.items()):
         if rule_keys is not None and key not in rule_keys:
+            continue
+        if registered_consumer_for_rule(rule, player_entry_present=key in player_entries) is None:
             continue
         if (not rule_available(world, state, key, state.current_location_id)
                 or not n05_rule_available(world, state, key, state.current_location_id)):
@@ -443,20 +469,9 @@ def resolve_selection(world, state, selection, scope, *, contest_review=None,
     from app.services.npl_composition_executor import player_plan_for_rule
     plan = player_plan_for_rule(world, action_id)
     rule = package.actions.get(action_id)
-    if plan is not None:
-        consumer_id = "npl.composition_executor"
-    elif directed:
-        consumer_id = "ure.contest"
-    elif isinstance(rule, ReviewedProductionActionRule) and rule.reviewed_production.version == 2:
-        consumer_id = "ure.production_adapter"
-    elif isinstance(rule, ReviewedAllocationActionRule):
-        consumer_id = "ure.allocation_adapter"
-    elif isinstance(rule, ReviewedEvolutionActionRule):
-        consumer_id = "ure.evolution_adapter"
-    elif isinstance(rule, GradedActionRule):
-        consumer_id = "ure.check_settlement"
-    else:
-        consumer_id = "f3.rule_engine"
+    consumer_id = registered_consumer_for_rule(rule, player_entry_present=plan is not None)
+    if consumer_id is None:
+        return None
     from app.services.decision_router import action_binding_for_option
     binding = action_binding_for_option(
         world, selected, scope=scope, source_entry=source_entry,

@@ -2136,3 +2136,29 @@ def test_coordinator_revalidates_action_binding_before_f3():
             request, direct_story=forbidden, run_social=forbidden,
             structured_route=route, replay_scope=scope,
         ))
+
+
+
+def test_action_capability_registry_exposes_only_wired_consumers():
+    from types import SimpleNamespace
+    from app.services.rule_engine import (
+        ActionRule, DirectedContestActionRule, GradedActionRule,
+        ReviewedAllocationActionRule, ReviewedCompositionActionRule,
+        ReviewedEvolutionActionRule, ReviewedProductionActionRule,
+    )
+    from app.services.structured_actions import registered_consumer_for_rule
+
+    assert registered_consumer_for_rule(ActionRule.model_construct()) == "f3.rule_engine"
+    assert registered_consumer_for_rule(GradedActionRule.model_construct()) == "ure.check_settlement"
+    assert registered_consumer_for_rule(DirectedContestActionRule.model_construct()) == "ure.contest_runtime"
+    assert registered_consumer_for_rule(ReviewedEvolutionActionRule.model_construct()) == "ure.evolution_runtime"
+    assert registered_consumer_for_rule(
+        ReviewedProductionActionRule.model_construct(reviewed_production=SimpleNamespace(version=2))
+    ) == "ure.production_adapter"
+    assert registered_consumer_for_rule(
+        ReviewedProductionActionRule.model_construct(reviewed_production=SimpleNamespace(version=1))
+    ) is None
+    assert registered_consumer_for_rule(ReviewedAllocationActionRule.model_construct()) is None
+    composition = ReviewedCompositionActionRule.model_construct()
+    assert registered_consumer_for_rule(composition, player_entry_present=False) is None
+    assert registered_consumer_for_rule(composition, player_entry_present=True) == "npl.composition_executor"
