@@ -720,7 +720,7 @@ async def coordinate_turn(
         record("selected_route", "deepseek")
 
     if route is not None and (
-            route.semantic_narrative_only
+            route.semantic_unresolved or route.semantic_narrative_only
             or route.disposition in {"unresolved", "unavailable", "confirm", "reject"}
     ):
         # Clarification and observation are responses, not simulation turns.
