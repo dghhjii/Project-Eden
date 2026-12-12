@@ -1166,7 +1166,7 @@ async def propose_jev_social_simulation(
         "jev",
         json.dumps({"state": payload, "questions": questions}, ensure_ascii=False, separators=(",", ":")),
         64 + len(questions) * 32 + (NPC_RECIPE_OUTPUT_TOKENS if recipe_candidate else 0),
-        reserve_story_budget=True,
+        reserve_story_budget=True, purpose="social_simulation",
     )
     admission = scheduler.admit_batch(
         next_state, payload, questions, metadata, budget_allowed=budget_decision.allowed,
