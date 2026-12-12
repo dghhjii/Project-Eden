@@ -2204,3 +2204,17 @@ def test_semantic_candidate_ranker_scales_to_64_and_refuses_tied_cutoffs():
     }
     assert _rank_semantic_rule_keys(base.model_copy(update={"actions": irrelevant}),
                                     set(irrelevant), "训练力量") is None
+
+
+def test_large_semantic_pool_retains_sparse_exact_match():
+    from app.services.rule_engine import ActionRule
+    from app.services.structured_actions import _rank_semantic_rule_keys
+    from app.services.world_profile import resolve_world_profile
+
+    world = world_fixture()
+    base = resolve_world_profile(world.world_bible).rule_package
+    actions = {f"other_{i}": ActionRule(label=f"其他动作{i}", minutes=10)
+               for i in range(63)}
+    actions["practice"] = ActionRule(label="训练力量", minutes=10)
+    package = base.model_copy(update={"actions": actions})
+    assert _rank_semantic_rule_keys(package, set(actions), "训练力量") == ("practice",)

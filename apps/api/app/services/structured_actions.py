@@ -718,8 +718,13 @@ def _semantic_relevance_score(package, action_id, phrase):
     normalized = " ".join(corpus).casefold()
     if not phrase:
         return 0
-    if phrase in normalized or rule.label.casefold() in phrase:
-        return 100
+    label = rule.label.casefold()
+    if phrase == label:
+        return 1000
+    if phrase in label:
+        return 200
+    if phrase in normalized:
+        return 150
     def grams(value):
         result = set()
         for part in re.findall(r"[\u4e00-\u9fff]+|[a-z0-9_]+", value):
@@ -746,11 +751,12 @@ def _rank_semantic_rule_keys(package, keys, phrase, *, limit=16):
         ((key, _semantic_relevance_score(package, key, phrase)) for key in ordered),
         key=lambda item: (-item[1], item[0]),
     )
-    if ranked[0][1] <= 0 or ranked[limit - 1][1] <= 0:
+    positive = [(key, score) for key, score in ranked if score > 0]
+    if not positive:
         return None
-    if ranked[limit - 1][1] == ranked[limit][1]:
+    if len(positive) > limit and positive[limit - 1][1] == positive[limit][1]:
         return None
-    return tuple(key for key, _ in ranked[:limit])
+    return tuple(key for key, _ in positive[:limit])
 
 
 def _semantic_rule_keys(request, package):

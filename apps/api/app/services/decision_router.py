@@ -274,13 +274,14 @@ def native_action_binding_for_command(world, state, source_text, command, *, sco
 def _binding_for_local_candidate(request, action_id, scope):
     """Resolve every automatic local route through the same reviewed F8 capability."""
     from app.services.structured_actions import (
-        catalogue_page, registered_consumer_for_rule,
+        _action_options, registered_consumer_for_rule,
     )
     package = resolve_world_profile(request.world.world_bible).rule_package
     if package is None or action_id not in package.actions:
         return None
-    options, _, _ = catalogue_page(
-        request.world, request.world_state, scope, query=action_id)
+    options = _action_options(
+        request.world, request.world_state, scope, rule_keys={action_id},
+        include_cohort_promotions=False, catalogue=True)
     option = next((row for row in options
                    if row.selection.action_id == action_id and row.target is None), None)
     if option is None:
