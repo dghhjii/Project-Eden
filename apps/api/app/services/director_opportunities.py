@@ -443,7 +443,7 @@ async def select_jev_opportunity(world, final, candidates: tuple[ActionProposal,
     budget = check_runtime_budget(
         runtime.budget, "jev",
         json.dumps({"state": state, "questions": questions}, ensure_ascii=False, separators=(",", ":")),
-        96, reserve_story_budget=True,
+        96, reserve_story_budget=True, purpose="director_selection",
     )
     if not budget.allowed:
         record("director_port", "budget_denied")
