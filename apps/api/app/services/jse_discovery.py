@@ -10,11 +10,13 @@ import re
 from app.services.world_profile import resolve_world_profile
 
 _PREFIXES=("查找行动：","查找行动:","预览行动：","预览行动:")
+_EXECUTION_PREFIXES=("执行「","我要执行「","我想执行「","请执行「")
+_EXACT=re.compile(r"「([^「」\r\n]{1,80})」(?:[，,]对象「([^「」\r\n]{1,80})」)?(?:[，,]时长([^，,。\r\n]{1,30}))?(?:[，,](成本|产出)「([^「」\r\n]{1,80})」([0-9]{1,9}|[零一二两三四五六七八九十]{1,3})([^，,。\s]{1,30}))?")
 MAX_KEYS=16
 
 
 def requested(text):
-    return text.strip().startswith(_PREFIXES)
+    return text.strip().startswith((*_PREFIXES,*_EXECUTION_PREFIXES))
 
 
 def discover(world,state,text,*,scope,contest_review=None):
@@ -28,11 +30,15 @@ def discover(world,state,text,*,scope,contest_review=None):
     from app.services.npl3_life import dead
     if dead(world,state):
         return ()
-    body=text.strip()[5:].strip().rstrip("。")
-    match=re.fullmatch(r"「([^「」\r\n]{1,80})」(?:[，,]对象「([^「」\r\n]{1,80})」)?",body)
+    original=text.strip().rstrip("。")
+    execution=next((p for p in _EXECUTION_PREFIXES if original.startswith(p)),None)
+    body=original[len(execution)-1:] if execution else original[5:].strip()
+    match=_EXACT.fullmatch(body)
+    duration=None
+    effect_mode=attribute=amount=unit=None
     if match:
-        query,target=match.groups()
-    elif re.fullmatch(r"[\u4e00-\u9fffA-Za-z0-9_-]{1,40}",body):
+        query,target,duration,effect_mode,attribute,amount,unit=match.groups()
+    elif not execution and re.fullmatch(r"[\u4e00-\u9fffA-Za-z0-9_-]{1,40}",body):
         query,target=body,None
     else:
         return ()
@@ -40,9 +46,44 @@ def discover(world,state,text,*,scope,contest_review=None):
     if package is None:
         return ()
     exact={key for key,rule in package.actions.items() if rule.label==query}
-    keys=exact or {key for key,rule in package.actions.items() if query.casefold() in rule.label.casefold()}
+    # Explicit execution may not select a substring or substitute another rule.
+    keys=exact if execution or duration or effect_mode else (exact or {
+        key for key,rule in package.actions.items() if query.casefold() in rule.label.casefold()})
     if not keys or len(keys)>MAX_KEYS or len(exact)>1:
         return ()
+    if duration is not None or effect_mode is not None:
+        from app.services.native_intent import duration_minutes, _integer
+        from app.services.rule_engine import ActionRule
+        if len(keys)!=1:
+            return ()
+        rule=package.actions[next(iter(keys))]
+        if duration is not None:
+            minutes=duration_minutes(duration)
+            if minutes is None or rule.minutes!=minutes:
+                return ()
+        if effect_mode is not None:
+            # A quantity is only evidence of an exact fixed reviewed effect.
+            # Dynamic, probabilistic or target-dependent amounts are never
+            # equated to an authored constant or made into new parameters.
+            if type(rule) is not ActionRule or rule.success_percent!=100 or any((
+                    rule.objective_work,rule.objective_check,rule.objective_contest,
+                    rule.objective_work_gate,rule.objective_allocation_gate)):
+                return ()
+            attrs=[(key,spec) for key,spec in package.attributes.items()
+                   if spec.label==attribute and spec.unit==unit and spec.kind=="integer"]
+            if len(attrs)!=1:
+                return ()
+            try:
+                value=_integer(amount)
+            except ValueError:
+                return ()
+            attr=attrs[0][0]
+            effects=rule.costs if effect_mode=="成本" else rule.success_effects
+            matching=[e for e in effects if e.attribute==attr]
+            if (value<=0 or len(matching)!=1 or matching[0].role!="actor"
+                    or matching[0].op!="add" or type(matching[0].value) is not int
+                    or matching[0].value!=(-value if effect_mode=="成本" else value)):
+                return ()
     if target is not None and sum(x.name==target for x in (*world.world_bible.characters,*world.world_bible.factions))!=1:
         return ()
     from app.services.structured_actions import _action_options
@@ -50,7 +91,8 @@ def discover(world,state,text,*,scope,contest_review=None):
     options=_action_options(world,state,scope,contest_review=contest_review,
         include_cohort_promotions=False,rule_keys=keys,catalogue=True)
     result=tuple(o for o in options if
-        (o.target is None if target is None else o.target is not None and o.target.name==target))
+        (o.target is None if target is None else o.target is not None and o.target.name==target)
+        and (duration is None or not o.minutes_are_limit))
     # Do not offer a target chosen by the player neither explicitly nor via a
     # trusted UI selection. Dedicated promotions still use their own panel.
     if len({o.selection.action_id for o in result})!=len(result):

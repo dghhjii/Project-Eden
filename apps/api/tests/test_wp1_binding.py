@@ -150,3 +150,28 @@ def test_wp1_confirmation_single_use_expiration_and_identity(monkeypatch):
     expired=offers.issue(option,scope,"preview-2")
     clock[0]+=offers.TTL_SECONDS
     assert offers.resolve(world,state,expired.selection,scope)==(True,None)
+
+
+@pytest.mark.parametrize("phrase,accepted",[
+    ("执行「休息」",True),
+    ("我要执行「休息」，时长十分钟",True),
+    ("执行「休息」，时长十一分钟",False),
+    ("执行「休息」，产出「补给」1份",True),
+    ("执行「休息」，产出「补给」2份",False),
+    ("执行「休息」，产出「补给」1元",False),
+    ("执行「休息」，对象「不存在的人」",False),
+    ("执行「休」",False),
+    ("执行「休息」然后去打听",False),
+])
+def test_wp1_explicit_reviewed_parameter_preview_is_exact(phrase,accepted):
+    from app.services.jse_discovery import discover
+    from app.services.state_engine import create_initial_world_state
+    world=semantic_world()
+    world.world_bible.mechanics["attributes"]["supply"]["unit"]="份"
+    state=create_initial_world_state(world,NEUTRAL)
+    before=state.model_dump_json()
+    found=discover(world,state,phrase,scope=("ephemeral",))
+    assert bool(found) is accepted
+    if found:
+        assert found[0].selection.action_id=="rest"
+    assert state.model_dump_json()==before

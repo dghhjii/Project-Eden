@@ -42,7 +42,7 @@ def rights_alias(term):
     source=term.get("source") or "无转出方"
     recipient=term.get("recipient") or "无接收方"
     return (f"以{term['principal']}身份确认{term['name']}的{term['operation']}条款"
-            f"（标的{term['target']}，{source}至{recipient}，份额{term['units']}，金额{term['cash']}）")
+            f"（标的{term['target']}，{source}至{recipient}，份额{term['units']}，金额{term['cash']}{term.get('cash_unit') or '资金单位'}）")
 
 
 def rights_trade_aliases(term):
@@ -246,7 +246,7 @@ def resolve_explicit_wait(world,state,action):
     match=re.fullmatch(r"(?:我要|我决定|请)?(?:等待|等候|等)\s*([0-9]{1,3})\s*(分钟|小时|天)[。！!]?",action.strip())
     bound = split_duration(action)
     if match is None and (bound is None or not re.fullmatch(
-            r"(?:我要|我决定|我想|我打算|我准备|我希望|请)?(?:等待|等候|等)",bound[0])):
+            r"(?:我要|我决定|我想|我打算|我准备|请)?(?:等待|等候|等)",bound[0])):
         return None
     # A reviewed rule with this exact label may have explicit costs or
     # effects. Leave it to the existing ordinary-rule path.
@@ -350,7 +350,7 @@ def resolve_exact_reviewed_duration(world,state,action,*,scope):
         return None
     text=_norm(bound[0])
     labels={text}
-    for prefix in (*INTENT_PREFIXES,"我准备","我打算","我希望","请"):
+    for prefix in (*INTENT_PREFIXES,"我准备","我打算","请"):
         if text.startswith(prefix):
             labels.add(text[len(prefix):].strip())
     matches=[(key,rule) for key,rule in package.actions.items() if _norm(rule.label) in labels]

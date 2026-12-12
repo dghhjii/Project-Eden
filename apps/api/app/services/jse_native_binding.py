@@ -109,7 +109,8 @@ def resolve(world,state,action):
                      (any(body==p+x.name for p in _MOVE) or
                       any(body==p+q+x.name+end for p in (*_MOVE,"去")
                           for q,end in (("「","」"),("“","”"))))]
-            if len(matches)!=1 or matches[0].id not in _destinations(world,state,actor):
+            if (len(matches)!=1 or sum(l.name==matches[0].name for l in world.world_bible.locations)!=1
+                    or matches[0].id not in _destinations(world,state,actor)):
                 return None
             command=f"界面行动 {state.turn_index} 移动 {matches[0].id}"
             local_turn(world,state,command)
@@ -122,7 +123,7 @@ def resolve(world,state,action):
         match=_MEETING.fullmatch(body)
         if match:
             org=_unique(organizations,match[1])
-            if org is None:
+            if org is None or not _unambiguous_party(world,org["name"]):
                 return None
             command=f"组织 {org['id']} 会议"
             panel=_institution_panel(world,state,"organization:"+org["id"])
@@ -131,7 +132,8 @@ def resolve(world,state,action):
         if match:
             person=_unique(people,match[1])
             org=_unique(organizations,match[2])
-            if not person or not org or not _unambiguous_party(world,person["name"]):
+            if (not person or not org or not _unambiguous_party(world,person["name"])
+                    or not _unambiguous_party(world,org["name"])):
                 return None
             command=f"组织关系 邀请 {org['id']} {person['id']}"
             panel=_institution_panel(world,state,"organization:"+org["id"],person["id"])
@@ -140,7 +142,8 @@ def resolve(world,state,action):
         if match:
             org=_unique(organizations,match[1])
             person=_unique(people,match[2])
-            if not person or not org or not _unambiguous_party(world,person["name"]):
+            if (not person or not org or not _unambiguous_party(world,person["name"])
+                    or not _unambiguous_party(world,org["name"])):
                 return None
             panel=_institution_panel(world,state,"organization:"+org["id"],person["id"])
             from app.services.oae_organization import policies

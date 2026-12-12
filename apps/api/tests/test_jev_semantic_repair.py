@@ -386,11 +386,11 @@ def test_wp1_large_reviewed_effect_needs_confirmation_at_high_confidence(monkeyp
     from app.services.decision_router import route_player_action
     monkeypatch.setenv("EDEN_BUDGET_ENABLED","false")
     world,state=fixture()
-    world.world_bible.mechanics["actions"]["practice"]["costs"][0]["value"]=-25
+    world.world_bible.mechanics["attributes"]["energy"].update(minimum=30,maximum=50)
     request=GameTurnRequest(world=world,world_state=state,player_action="我想练习")
     jev=MockJevClient([choice("local_0",.99)])
     route=asyncio.run(route_player_action(request,jev_client=jev,extended_semantics=True))
-    assert route.disposition in {"confirm","reject","unresolved"}
+    assert route.disposition=="confirm" and route.reason=="binding_confirmation_required"
     assert route.mode!="local" and not route.action_id
 
 
