@@ -140,10 +140,17 @@ def test_actual_structured_saved_ephemeral_local_consumer(offline, monkeypatch, 
     assert stale.status_code == 409 and stale.json()["detail"]["code"] == "invalid_action_option"
     assert get_session(sid)["world_state"] == committed["world_state"]
     assert not fake.calls and calls == [1, 1]
-    # Legacy free-text still uses its existing routing path.
+    # Read-only text and a real subsequent reviewed action share the same
+    # authoritative save; observation must not consume a round or a provider.
     legacy = ok(offline.post(f"/api/sessions/{sid}/turns", json={
         "player_action": "观察", "request_id": "legacy"}))
-    assert legacy["world_state"]["turn_index"] == 2 and fake.calls == [1]
+    assert legacy["execution_status"]=="read_only"
+    assert legacy["world_state"]==committed["world_state"].model_dump(mode="json")
+    assert not fake.calls
+    advanced=ok(offline.post(f"/api/sessions/{sid}/turns",json={
+        "player_action":"等待1分钟","request_id":"explicit-next"}))
+    assert advanced["world_state"]["turn_index"]==2
+    assert advanced["world_state"]["entity_attributes"]["character:hero"][resource]==0
 
 
 @pytest.mark.parametrize("fault,status", [
@@ -302,9 +309,12 @@ def test_ephemeral_initial_options_and_mixed_turns_keep_authoritative_snapshot(o
     assert stale.status_code == 409
     text = ok(offline.post("/api/game/turn", json={
         **body, "world_state": state, "player_action": "观察"}))
-    after = text["world_state"]
-    assert after["turn_index"] == 2
-    assert after["entity_attributes"]["character:hero"]["supply"] == 0
+    assert text["execution_status"]=="read_only" and text["world_state"]==state
+    advanced=ok(offline.post("/api/game/turn",json={
+        **body,"world_state":state,"player_action":"等待1分钟"}))
+    after=advanced["world_state"]
+    assert after["turn_index"]==2
+    assert after["entity_attributes"]["character:hero"]["supply"]==0
     options = ephemeral_options(offline, world, after)
     assert options["revision"] == 2
     assert [o["selection"]["action_id"] for o in options["options"]] == ["inspect"]
@@ -848,7 +858,12 @@ def open_structured_slot(offline, monkeypatch, *, gated=False):
     fake, calls = configure_api(monkeypatch, payload)
     sid = seed(world, initial)
     assert not saved_options(offline, sid)["options"]
-    opened = both(offline, world, initial.model_dump(mode="json"), sid, "观察", "open")
+    observed=both(offline,world,initial.model_dump(mode="json"),sid,"观察","read-only-before-open")
+    assert observed["execution_status"]=="read_only"
+    assert not records(observed["world_state"]) and not fake.calls and not calls
+    # The F7 fixture deliberately supplies a legal story delta and uses the
+    # existing fake narrative adapter. It is not an observation or JEV grant.
+    opened=both(offline,world,initial.model_dump(mode="json"),sid,"与米拉共同推进当前剧情任务","open")
     snapshot = opened["world_state"]
     assert records(snapshot)[0]["claimed_turn"] is None
     return world, initial, snapshot, sid, fake, calls

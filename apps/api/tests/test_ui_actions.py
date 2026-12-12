@@ -131,7 +131,11 @@ def test_opportunity_workbench_uses_real_open_claim_and_saved_revision(offline,m
     sid=seed(world,initial)
     url=f"/api/sessions/{sid}/ui-actions?opportunities=true"
     assert ok(offline.get(url))["opportunities"]==[]
-    opened=ok(offline.post(f"/api/sessions/{sid}/turns",json={"player_action":"观察","request_id":"ui-open"}))
+    observed=ok(offline.post(f"/api/sessions/{sid}/turns",json={"player_action":"观察","request_id":"ui-view"}))
+    assert observed["execution_status"]=="read_only"
+    assert ok(offline.get(url))["opportunities"]==[]
+    opened=ok(offline.post(f"/api/sessions/{sid}/turns",json={
+        "player_action":"与米拉共同推进当前剧情任务","request_id":"ui-open"}))
     before=get_session(sid)["world_state"]
     for mode in ("true","false"):
         panel=ok(offline.get(url+"&all_information="+mode))

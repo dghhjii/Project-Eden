@@ -41,6 +41,10 @@ def main():
             patch.setattr(api, "review_workspace", world_review.ReviewWorkspace())
             world = make_world()
             world.world_bible.mechanics = semantic_world().world_bible.mechanics
+            # Reviewed map connection: no speculative model movement to an
+            # unknown or inaccessible location is needed in the browser flow.
+            next(l for l in world.world_bible.locations if l.id=="harbor").connections=["archive"]
+            next(l for l in world.world_bible.locations if l.id=="archive").connections=["harbor"]
             world.title = "港口浏览器验收"
             install_mock(patch, world.model_dump(mode="json"))
             jev = MockJevClient([{"answers": {"route": {

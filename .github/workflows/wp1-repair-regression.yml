@@ -1,4 +1,4 @@
-name: W1 repair regression no providers
+name: W1 repair regression no providers (observation and F7)
 on:
   push:
     branches: ['f10/architecture-remediation-20261212']

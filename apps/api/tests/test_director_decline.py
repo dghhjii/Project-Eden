@@ -60,7 +60,8 @@ def open_slot(offline, monkeypatch, *, opt_in=True):
         configure_decline(world)
     fake, calls = fake_api(monkeypatch, {"time_advance_minutes": 0})
     sid = seed(world, initial)
-    result = both(offline, world, initial.model_dump(mode="json"), sid, "观察", "open")
+    result = both(offline, world, initial.model_dump(mode="json"), sid,
+                  "与米拉共同推进当前剧情任务", "open")
     snapshot = result["world_state"]
     assert opened_ids(snapshot) == [BASE]
     assert component(snapshot)["schema_version"] == 1

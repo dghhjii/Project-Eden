@@ -856,10 +856,15 @@ async def coordinate_turn(
             route=ActionRoute(mode="deepseek",reason="local_read_only",model="local-rule-engine",
                 semantic_unresolved=True,disposition="display")
         elif not route.semantic_narrative_only:
+            unavailable=route.disposition=="unavailable"
+            reason=route.reason if unavailable else "local_read_only"
             route=replace(route,mode="deepseek",action_id="",action_label="",binding=None,
+                reason=reason,reason_code=reason,
                 semantic_unresolved=True,semantic_story_interaction=False,
                 semantic_confirmation_required=False,semantic_confirmation_option=None,
-                disposition="display" if route.disposition!="unavailable" else "unavailable")
+                semantic_candidate_id=None,semantic_candidate_label=None,
+                semantic_candidate_confidence=None,required_arguments=(),
+                disposition="unavailable" if unavailable else "display")
     if route is not None and route.semantic_confirmation_required:
         # A suggestion carries no execution authority. Recompute the exact
         # F8 option in this save/snapshot namespace before giving it to UI.
