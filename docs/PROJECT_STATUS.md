@@ -1,4 +1,12 @@
-# 当前阶段状态（2026-12-10）
+# 当前阶段状态（2026-12-12）
+
+## F10 架构修复 W1 / W2 — OFFLINE_ACCEPTED / PHASE_EXITED（2026-12-12）
+
+根据用户最新决定，W1、W2 按离线专项有界验收退出，W3 READY，尚未开发；W4 随后。真实模型统一留至 W1–W4 全部开发完成后的最终整体验收；不等于 F10 整体完成或已合入 main。分支 `f10/architecture-remediation-20261212`，冻结源候选 `cf14244612c05abd46c8a8f22474ca48d6dab6cc`。
+
+W1 原专项 [48973779245](https://github.com/dghhjii/Project-Eden/actions/runs/48973779245) 504 后端 + 44 Web/浏览器通过。W2 专项 [48981529572](https://github.com/dghhjii/Project-Eden/actions/runs/48981529572) 156 通过。整合 W1 复验 [48982322685](https://github.com/dghhjii/Project-Eden/actions/runs/48982322685) 501 后端通过、3 失败，Web 44 通过；修复 SQLite 错误分类（500 而非 409）并强化恢复后请求 ID 防重放测试。最终增量 [48982738740](https://github.com/dghhjii/Project-Eden/actions/runs/48982738740) 231 通过、0 失败、1 warning（24.19s）。未变化的证据复用，不累加重叠测试，不宣称项目全量已跑。真实模型、全消费者结算矩阵、极端进程崩溃恢复和长测历史引用边界的剩余证据纳入最终验收清单，见 [ACTIVE_WORK](../ACTIVE_WORK.md)。本次未调用真实模型、未接触真实玩家存档、未发 PR 或合并。
+
+## 历史阶段状态（2026-12-10，以下为既有验收记录）
 
 2026-12-10 最新用户决定：F11 → OAE 1.0 → NPL 3.0 → OAE 2.0 → OAE 2.1 → AME → URS → 世界构筑升级（WCS）→ WSI 全系统集成 → NPL 3.1 → UWE → UI 2.0 → F10。各项功能依次开发并正式退出；F10仍为全部功能完成后的最终真实模型验收，不是新增功能开发。此前冲突排期均为历史。
 
