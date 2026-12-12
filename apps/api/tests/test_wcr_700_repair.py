@@ -348,7 +348,11 @@ def test_saved_story_retry_commits_two_distinct_usage_rows(offline,monkeypatch):
     sid=create_session(w,OPENING)["session_id"]
     before=get_session(sid)
     endpoint="/api/sessions/"+sid+"/turns"
-    body={"player_action":"检查目前的情况","request_id":"dual-retry-ledger","director_preference":"no_intervention"}
+    from app.services.decision_router import ActionRoute
+    async def approved_conversation(*args,**kwargs):
+        return ActionRoute(mode="deepseek",reason="jev_escalated",semantic_story_interaction=True)
+    monkeypatch.setattr(api,"route_player_action",approved_conversation)
+    body={"player_action":"与在场人物交流","request_id":"dual-retry-ledger","director_preference":"no_intervention"}
     r=offline.post(endpoint,json=body)
     assert r.status_code==200,r.text
     after=get_session(sid)

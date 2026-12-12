@@ -102,6 +102,20 @@ def test_common_pipeline_and_legacy_route_policy(monkeypatch, case):
     expected_calls = ["story"]
     if case not in {"budget_blocked", "story_exception"}:
         expected_calls.append("social")
+    if case in {"route_unavailable","route_budget_skipped"}:
+        assert [name for name,_ in calls]==expected_calls+["route"]
+        assert saved.json()["execution_status"]=="read_only"
+        assert saved.json()["disposition"]=="unavailable"
+        assert saved.json()["world_state"]==initial["world_state"].model_dump(mode="json")
+        assert get_session(sid)["turn_count"]==0
+        assert get_session(sid)["runtime_metadata"]==initial["runtime_metadata"]
+        if case=="route_budget_skipped":
+            assert saved.json()["cache"]["budget_blocked"]
+            assert any("预算" in w for w in saved.json()["state_warnings"])
+        prior_calls=list(calls)
+        assert client.post(saved_url,json=saved_payload).status_code==409
+        assert calls==prior_calls
+        return
     assert [name for name, _ in calls] == expected_calls + ["route"] + expected_calls
     if expected != 200:
         loaded = get_session(sid)

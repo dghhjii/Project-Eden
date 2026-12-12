@@ -421,3 +421,17 @@ def test_wp1_invalid_model_response_is_not_paid_repair(monkeypatch):
     assert route.reason=="jev_invalid_response" and route.semantic_unresolved
     assert len(jev.calls)==1 and not primary.calls
     assert route.semantic_decisions[0][-1]=="unknown_choice"
+
+
+def test_wp1_colloquial_single_action_is_discovered_but_compound_is_not(monkeypatch):
+    from app.services.structured_actions import semantic_intent_discovery
+    from test_structured_actions import semantic_world,NEUTRAL
+    from app.services.state_engine import create_initial_world_state
+    world=semantic_world()
+    state=create_initial_world_state(world,NEUTRAL)
+    text="我想先缓一缓，歇息片刻"
+    req=GameTurnRequest(world=world,world_state=state,player_action=text)
+    assert any(key=="rest" for key,_,_ in semantic_intent_discovery(req))
+    for phrase in ("我想先休息，然后检查库存","我想先休息，检查库存","我不想先休息"):
+        req=GameTurnRequest(world=world,world_state=state,player_action=phrase)
+        assert not semantic_intent_discovery(req)

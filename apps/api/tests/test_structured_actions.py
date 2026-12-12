@@ -1230,7 +1230,12 @@ def test_ephemeral_semantic_preserves_legacy_direct_story(offline, monkeypatch, 
         "world": world.model_dump(mode="json"), "world_state": snapshot, "player_action": phrase}))
     assert data["world_state"]["entity_attributes"]["character:hero"]["supply"] == 2
     assert not any(e["task_type"] == "action_routing" for e in data["world_state"]["model_usage"])
-    assert len(fake.calls) == 1 and calls == [1]
+    if phrase=="我想歇10分钟":
+        assert data["execution_status"]=="read_only"
+        assert data["world_state"]["turn_index"]==snapshot["turn_index"]
+        assert not fake.calls and not calls
+    else:
+        assert len(fake.calls) == 1 and calls == [1]
     assert_session_unchanged(sid, before)
 
 
@@ -1311,9 +1316,9 @@ def test_semantic_revalidation_rejects_stale_decision_at_actual_api(offline, mon
     original = structured_actions.semantic_intent_options
     reads = []
 
-    def changed_read(request):
+    def changed_read(request, **kwargs):
         if not jev.calls:
-            pool = original(request)
+            pool = original(request, **kwargs)
             reads.append(("before", [o.selection.action_id for o in pool]))
             return pool
         detached = request.model_copy(deep=True)
@@ -1327,7 +1332,7 @@ def test_semantic_revalidation_rejects_stale_decision_at_actual_api(offline, mon
             detached.world.protagonist_name = "缺失人物"
         else:
             detached.world_state.current_location_id = None
-        pool = original(detached)
+        pool = original(detached, **kwargs)
         reads.append(("after", [o.selection.action_id for o in pool]))
         return pool
 
@@ -1346,11 +1351,15 @@ def test_semantic_revalidation_rejects_stale_decision_at_actual_api(offline, mon
     state = result["world_state"]
     assert state["entity_attributes"]["character:hero"]["supply"] == 2
     assert not any(e["id"] == "turn-1-rule-rest" for e in state["events"])
-    assert state["turn_index"] == 1
-    assert len(jev.calls) == len(fake.calls) == 1 and calls == [1]
-    assert sum(e["task_type"] == "action_routing" for e in state["model_usage"]) == 1
-    if entry == "saved":
-        assert get_session(sid)["world_state"].model_dump(mode="json") == state
+    assert result["execution_status"]=="read_only"
+    assert result["reason_code"]=="binding_snapshot_changed"
+    assert state["turn_index"]==snapshot["turn_index"]
+    assert len(jev.calls)==1 and not fake.calls and not calls
+    assert result["recipe_usage"]["pending_calls"]==1
+    if entry=="saved":
+        assert_session_unchanged(sid,before)
+    else:
+        assert sum(e["task_type"]=="action_routing" for e in state["model_usage"])==1
 
 
 @pytest.mark.parametrize("entry", ["saved", "ephemeral"])
@@ -1358,6 +1367,8 @@ def test_semantic_attempt_usage_precedes_primary_budget_check(offline, monkeypat
     from functools import partial
     from app.services.decision_router import route_player_action
     from app.services.mock_jev_client import MockJevClient
+    from app.services.mock_deepseek_client import MockDeepSeekClient
+    from app.services.semantic_repair import route_with_semantic_repair
 
     world = semantic_world()
     sid, snapshot = saved_fixture(world)
@@ -1376,9 +1387,13 @@ def test_semantic_attempt_usage_precedes_primary_budget_check(offline, monkeypat
     # Synthetic provider usage deliberately exceeds its small preflight
     # estimate. The remaining 0.05 cannot cover even primary output (0.18).
     jev = MockJevClient([{"answers": {"route": {
-        "type": "choice", "choice": "none", "confidence": .95}},
+        "type": "choice", "choice": "deepseek", "confidence": .95}},
         "usage": {"input_tokens": 950000, "output_tokens": 0}}])
-    monkeypatch.setattr(main_module, "route_player_action", partial(route_player_action, jev_client=jev))
+    primary=MockDeepSeekClient([])
+    async def route(request,*,runtime_metadata=None):
+        return await route_with_semantic_repair(request,runtime_metadata=runtime_metadata,
+            jev_client=jev,completion_client=primary)
+    monkeypatch.setattr(main_module,"_route_runtime_player",route)
     if entry == "saved":
         result = ok(offline.post(f"/api/sessions/{sid}/turns", json={
             "player_action": "我想歇一会儿", "request_id": "semantic-budget"}))
@@ -1389,14 +1404,19 @@ def test_semantic_attempt_usage_precedes_primary_budget_check(offline, monkeypat
         assert_session_unchanged(sid, before)
     state = result["world_state"]
     assert result["model"] == "budget-fallback"
-    assert len(jev.calls) == 1 and not fake.calls and not calls
-    assert state["model_usage_total_calls"] == 1
-    assert state["budget_spent_usd"] == pytest.approx(.95)
-    assert state["total_estimated_cost_usd"] == pytest.approx(.95)
-    assert state["model_usage"][0]["task_type"] == "action_routing"
-    assert state["entity_attributes"]["character:hero"]["supply"] == 2
-    if entry == "saved":
-        assert get_session(sid)["world_state"].model_dump(mode="json") == state
+    assert result["reason_code"]=="budget_skipped_semantic_repair"
+    assert result["execution_status"]=="read_only" and result["cache"]["budget_blocked"]
+    assert len(jev.calls)==1 and not primary.calls and not fake.calls and not calls
+    assert state["turn_index"]==snapshot["turn_index"]
+    assert result["recipe_usage"]["pending_calls"]==1
+    assert result["recipe_usage"]["budget_spent_usd"]==pytest.approx(.95)
+    assert state["entity_attributes"]["character:hero"]["supply"]==2
+    if entry=="saved":
+        assert_session_unchanged(sid,before)
+    else:
+        assert state["model_usage_total_calls"]==1
+        assert state["budget_spent_usd"]==pytest.approx(.95)
+        assert state["model_usage"][0]["task_type"]=="action_routing"
 
 
 @pytest.mark.parametrize("kind", ["target", "same_location", "invalid_same_location", "high_impact", "duplicate_label", "ure", "overflow"])
@@ -1544,9 +1564,14 @@ def test_f8_reviewed_world_to_play_and_restore_actual_api(offline, monkeypatch):
     assert len(compiler.calls) == 1
 
     fake, calls = configure_api(monkeypatch, {"time_advance_minutes": 0})
-    jev = MockJevClient([{"answers": {"route": {"type": "choice", "choice": "local_1", "confidence": .95}},
-                          "usage": {"input_tokens": 12, "output_tokens": 2}}])
-    monkeypatch.setattr(main_module, "route_player_action", partial(route_player_action, jev_client=jev))
+    jev=MockJevClient([{"answers":{"route":{"type":"choice","choice":"local_1","confidence":.95}},
+                        "usage":{"input_tokens":12,"output_tokens":2}},
+                       {"answers":{"route":{"type":"choice","choice":"story","confidence":.95}},
+                        "usage":{"input_tokens":12,"output_tokens":2}}])
+    async def route(request,*,runtime_metadata=None):
+        return await route_player_action(request,runtime_metadata=runtime_metadata,
+            jev_client=jev,extended_semantics=request.player_action=="与在场人物交流")
+    monkeypatch.setattr(main_module,"route_player_action",route)
     initial_options = saved_options(offline, sid)
     assert [o["selection"]["action_id"] for o in initial_options["options"]] == ["inspect", "rest"]
     first_turn = ok(saved_turn(offline, sid, choose(initial_options, "inspect"), "flow-button"))
@@ -1558,15 +1583,19 @@ def test_f8_reviewed_world_to_play_and_restore_actual_api(offline, monkeypatch):
         "player_action": "我想歇一会儿", "request_id": "flow-semantic"}))
     assert second["world_state"]["turn_index"] == 2
     assert second["world_state"]["entity_attributes"][actor_key]["supply"] == 3
-    # The existing story-choice text consumer remains usable.
-    choice = next(c["label"] for c in second["turn"]["choices"] if c["id"] == "observe-change")
+    # Observation is a read-only choice; a separate conversation advances.
+    observe=next(c["label"] for c in second["turn"]["choices"] if c["id"]=="observe-change")
+    viewed=ok(offline.post(f"/api/sessions/{sid}/turns",json={
+        "player_action":observe,"request_id":"flow-observe"}))
+    assert viewed["execution_status"]=="read_only" and viewed["world_state"]==second["world_state"]
+    choice=next(c["label"] for c in second["turn"]["choices"] if c["id"]=="interact-scene")
     third = ok(offline.post(f"/api/sessions/{sid}/turns", json={
         "player_action": choice, "request_id": "flow-story"}))
     state = third["world_state"]
     assert state["turn_index"] == 3
     assert state["entity_attributes"][actor_key]["supply"] == 3
-    assert len(jev.calls) == len(fake.calls) == 1 and calls == [1, 2, 3]
-    assert state["model_usage_total_calls"] == 2
+    assert len(jev.calls)==2 and len(fake.calls)==1 and calls==[1,2,3]
+    assert state["model_usage_total_calls"]==3
     assert {e["id"] for e in state["events"]} >= {"opening-scene", "turn-1-rule-inspect", "turn-2-rule-rest"}
 
     with TestClient(main_module.app) as reloaded:
@@ -1595,9 +1624,9 @@ def test_f8_reviewed_world_to_play_and_restore_actual_api(offline, monkeypatch):
         fourth = ok(saved_turn(reloaded, sid, fresh, "flow-restored"))
         assert fourth["world_state"]["turn_index"] == 4
         assert fourth["world_state"]["entity_attributes"][actor_key]["supply"] == 4
-        assert fourth["world_state"]["model_usage_total_calls"] == 2
+        assert fourth["world_state"]["model_usage_total_calls"]==3
         assert ok(reloaded.get("/api/sessions/" + sid))["world_state"] == fourth["world_state"]
-    assert len(compiler.calls) == len(jev.calls) == len(fake.calls) == 1 and calls == [1, 2, 3, 4]
+    assert len(compiler.calls)==len(fake.calls)==1 and len(jev.calls)==2 and calls==[1,2,3,4]
 
 
 def test_reviewed_boolean_gate_transitions_are_public_but_arbitrary_boolean_writes_are_not():
@@ -2026,6 +2055,13 @@ def test_f5_cohort_promotion_uses_dedicated_public_route_and_keeps_ledger_author
     before_story_sqlite = sqlite_session_snapshot()
     with monkeypatch.context() as patch:
         patch.setattr(main_module, "direct_story_turn", attempted_story)
+        # Explicitly inject the legacy story lane to test the defense-in-depth
+        # F5 prompt and settlement fence, rather than require an unresolved
+        # natural-language request to fall through to the story provider.
+        from app.services.decision_router import ActionRoute
+        async def legacy_story_route(*args,**kwargs):
+            return ActionRoute(mode="deepseek",reason="test")
+        patch.setattr(main_module,"route_player_action",legacy_story_route)
         patch.setattr(turn_coordinator.StateTransitionService, "apply_with_outcome", forbidden_f3)
         patch.setattr(main_module, "append_turn", forbidden_append)
         patch.setattr(turn_coordinator, "append_runtime_usage", forbidden_usage)

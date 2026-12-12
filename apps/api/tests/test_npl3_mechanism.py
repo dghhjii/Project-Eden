@@ -150,7 +150,9 @@ def test_actual_http_local_command_and_period(offline, monkeypatch, saved):
         response = offline.post(endpoint,json=body)
         assert response.status_code == 200,response.text
         return WorldState.model_validate(response.json()["world_state"]), response.json()
-    after, result = call(state,"观察")
+    observed, response=call(state,"观察")
+    assert observed==state and response["execution_status"]=="read_only"
+    after, result = call(state,"等待15分钟")
     assert balance(after) == 25
     assert "资金+5" in result["turn"]["narration"]
     view, result = call(after,"机制 bonus 查看")

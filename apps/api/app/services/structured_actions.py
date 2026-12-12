@@ -653,9 +653,9 @@ def _semantic_intent_keys(request, *, extended=False):
     eligibility as structured submission. Large pools are relevance-ranked;
     an empty or tied cutoff is withheld for player clarification.
     """
-    from app.services.decision_router import explicit_nonexecution_intent
+    from app.services.decision_router import explicit_nonexecution_intent, explicit_scene_observation
     category = classify_player_task(request).category
-    if explicit_nonexecution_intent(request.player_action):
+    if explicit_nonexecution_intent(request.player_action) or explicit_scene_observation(request.player_action):
         return ()
     if category != "unknown" and not (extended and category == "narrative"):
         return ()
@@ -668,7 +668,7 @@ def _semantic_intent_keys(request, *, extended=False):
         if len(text) > 180:
             return ()
         phrase = text[len(prefix):].strip() if prefix else text
-        if not re.fullmatch(r"[\u4e00-\u9fff]{1,80}|[a-z]+(?: [a-z]+){0,23}", phrase):
+        if not re.fullmatch(r"[\u4e00-\u9fff]{1,80}|[\u4e00-\u9fff]{1,40}[，,][\u4e00-\u9fff]{1,40}|[a-z]+(?: [a-z]+){0,23}", phrase):
             return ()
     else:
         prefix = next((p for p in _SEMANTIC_PREFIXES if text.startswith(p)), None)
@@ -686,6 +686,14 @@ def _semantic_intent_keys(request, *, extended=False):
     package = resolve_world_profile(request.world.world_bible).rule_package
     if package is None:
         return ()
+    # A two-clause paraphrase can name a single action twice, but distinct
+    # reviewed rule labels across its clauses are evidence of multiple actions.
+    if extended and re.search("[，,]",phrase):
+        clauses=re.split("[，,]",phrase)
+        named={key for key,rule in package.actions.items()
+               if any(rule.label.casefold() in clause for clause in clauses)}
+        if len(named)>1:
+            return ()
     # Filter semantic authority before the shared bounded F8 preflight. An
     # otherwise valid special-purpose button must not crowd ordinary rules out
     # of this pool, nor become an implicitly authorized model selection.

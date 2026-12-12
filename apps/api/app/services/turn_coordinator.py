@@ -850,13 +850,14 @@ async def coordinate_turn(
     # the model is offline, unavailable or a legacy adapter has no candidate.
     if (structured_route is None and interface_turn is None and reviewed_alias_route is None
             and explicit_scene_observation(request.player_action)
-            and (route is None or route.mode!="local")
+            and (route is None or route.mode!="local" or route.reason!="deterministic_rule")
             and not (route and (route.recipe_planning_only or route.institution_planning_only))):
         if route is None:
             route=ActionRoute(mode="deepseek",reason="local_read_only",model="local-rule-engine",
                 semantic_unresolved=True,disposition="display")
         elif not route.semantic_narrative_only:
-            route=replace(route,semantic_unresolved=True,semantic_story_interaction=False,
+            route=replace(route,mode="deepseek",action_id="",action_label="",binding=None,
+                semantic_unresolved=True,semantic_story_interaction=False,
                 semantic_confirmation_required=False,semantic_confirmation_option=None,
                 disposition="display" if route.disposition!="unavailable" else "unavailable")
     if route is not None and route.semantic_confirmation_required:

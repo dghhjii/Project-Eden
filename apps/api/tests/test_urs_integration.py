@@ -226,7 +226,10 @@ def test_real_http_external_shareholder_vote_and_own_view(offline,monkeypatch,sa
     call("组织治理 罢免 guild worker")
     motion=gov.records(state)[-1]
     call(f"组织治理 表决 {gov.identity(motion)} 赞成")
+    before=state
     call("观察")
+    assert state==before
+    call("等待15分钟")
     assert gov.records(state)[-1].status=="passed"
     assert not permitted(world,state,"guild","worker","internal_reform")
     if saved:
@@ -409,7 +412,7 @@ def test_real_checkpoint_rolls_back_units_cash_and_pending_signatures(offline,mo
     state=call("权益 同意 equity sale character:hero")
     assert u.direct_fraction(world,state,H,G,"ownership")==0
     for _ in range(3):
-        state=call("观察")
+        state=call("等待15分钟")
         if u.direct_fraction(world,state,H,G,"ownership")>0:
             break
     assert u.direct_fraction(world,state,H,G,"ownership")==Fraction(3,5)
