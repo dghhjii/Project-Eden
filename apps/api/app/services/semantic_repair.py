@@ -62,6 +62,42 @@ def _messages(request, route, labels):
     ]
 
 
+def _rewrite_preserves_constraints(original, rewritten):
+    """Fail closed if a paraphrase changes polarity, quantity, scope or intent mode."""
+    import re
+
+    if not isinstance(original, str) or not isinstance(rewritten, str):
+        return False
+    original = original.strip()
+    rewritten = rewritten.strip()
+    numbers = lambda value: re.findall(r"\d+(?:\.\d+)?|[零〇一二两三四五六七八九十百千万亿]+", value)
+    quotes = lambda value: re.findall(r"[“「『\"'](.*?)[”」』\"']", value)
+    if numbers(original) != numbers(rewritten) or quotes(original) != quotes(rewritten):
+        return False
+
+    groups = (
+        ("negation", ("不", "没", "未", "无", "不要", "禁止", "不能", "不可",
+                      "不是", "尚未", "没有", "别", "不得", "未授权")),
+        ("alternative", ("还是", "或者", "或", "要么")),
+        ("sequence", ("然后", "之后", "再", "同时", "并且", "以及", "和", "跟", "先")),
+        ("hypothetical", ("如果", "假如", "假设", "要是", "万一", "设想")),
+        ("question", ("吗", "是否", "能否", "可以吗", "为什么", "怎么", "什么",
+                      "哪一个", "是不是", "能不能", "可不可以")),
+        ("desire", ("希望", "想", "想要", "打算", "准备", "计划", "愿意")),
+        ("scope", ("只", "仅", "全部", "所有", "一半", "半")),
+    )
+    for _, markers in groups:
+        before = any(marker in original for marker in markers)
+        after = any(marker in rewritten for marker in markers)
+        if before != after:
+            return False
+    temporal = ("今天", "明天", "后天", "现在", "立即", "马上", "将来",
+                "未来", "以后", "本周", "下周", "本月", "下个月", "今年", "明年")
+    if {m for m in temporal if m in original} != {m for m in temporal if m in rewritten}:
+        return False
+    return True
+
+
 def _wording(content, original):
     if not isinstance(content, str):
         return None
@@ -71,6 +107,8 @@ def _wording(content, original):
             or any(ch in text for ch in ("\n", "\r", "`", "{", "}", "[", "]", "？", "?"))
             or text.startswith(("请澄清", "请确认", "请明确", "请补充", "请选择"))
             or text.rstrip("。.!！").endswith(("对吗", "是吗", "可以吗", "是否正确"))):
+        return None
+    if not _rewrite_preserves_constraints(original, text):
         return None
     return text
 

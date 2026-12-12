@@ -205,18 +205,19 @@ def action_binding_for_option(
 def native_action_binding_for_command(world, state, source_text, command, *, scope):
     """Bind a menu-derived native command to its exact current consumer and snapshot."""
     prefixes = {
-        "权益": "urs.rights_transactions",
-        "组织治理": "oae2.governance",
-        "组织关系": "oae2.membership",
-        "组织权限": "oae2.authority",
-        "组织演化": "oae2.lifecycle",
-        "组织": "oae.management",
+        "权益": "StateTransitionService.apply_urs_rights",
+        "组织治理": "StateTransitionService.apply_oae2_governance",
+        "组织关系": "StateTransitionService.apply_oae2_membership",
+        "组织权限": "StateTransitionService.apply_oae2_authority",
+        "组织演化": "StateTransitionService.apply_oae2_lifecycle",
+        "组织": "oae_management.parse_command",
         "界面行动": "ui_actions.local_turn",
     }
     parts = command.strip().split(maxsplit=1)
     if not parts or not isinstance(source_text, str) or not source_text.strip():
         return None
-    consumer_id = prefixes.get(parts[0])
+    consumer_id = ("urs_governance.player_view" if command.strip() == "权益 查看"
+                   else prefixes.get(parts[0]))
     if consumer_id is None:
         return None
     actors = [item for item in world.world_bible.characters

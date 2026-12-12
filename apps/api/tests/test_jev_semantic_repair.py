@@ -149,7 +149,7 @@ def test_nonexecution_veto(text,expected):
     ("玩家想练习，对吗？", None),
     ("玩家想练习，对吗", None),
     ("我想练习。", None),
-    ("玩家只查询报价，未授权交易", "玩家只查询报价，未授权交易"),
+    ("玩家只查询报价，未授权交易", None),
 ])
 def test_repair_statement_not_confirmation(text,expected):
     from app.services.semantic_repair import _wording
@@ -159,7 +159,7 @@ def test_repair_statement_not_confirmation(text,expected):
 @pytest.mark.parametrize("choice_name,confidence,repair_expected", [
     ("none",.60,False), ("none",.59,True),
     ("narrative",.49,True), ("narrative",.50,False), ("narrative",.70,False),
-    ("local_0",.74,True), ("local_0",.75,False),
+    ("local_0",.74,False), ("local_0",.75,False),
 ])
 def test_runtime_nonexecution_calibration(choice_name,confidence,repair_expected,monkeypatch):
     monkeypatch.setenv("EDEN_BUDGET_ENABLED","false")
@@ -266,3 +266,31 @@ def test_v4_thresholds_use_candidate_roles_not_gold():
     assert _admit(row,"write",.75)=="write"
     assert _admit(row,"none",.59)=="UNRESOLVED"
     assert _admit(row,"none",.60)=="none"
+
+
+@pytest.mark.parametrize("original,rewritten", [
+    ("我不想练习", "玩家明确希望进行练习"),
+    ("练习还是休息", "玩家明确希望进行练习"),
+    ("先练习然后和她谈谈", "玩家明确希望进行练习"),
+    ("我想练习15分钟", "玩家明确希望进行练习20分钟"),
+    ("如果我成为掌门", "我将成为掌门"),
+    ("请按“练习”这个按钮", "请执行练习"),
+])
+def test_semantic_rewrite_cannot_drop_protected_intent(original, rewritten):
+    from app.services.semantic_repair import _rewrite_preserves_constraints, _wording
+    assert not _rewrite_preserves_constraints(original, rewritten)
+    assert _wording(rewritten, original) is None
+
+
+def test_low_confidence_safe_candidate_requires_confirmation_without_second_provider(monkeypatch):
+    monkeypatch.setenv("EDEN_BUDGET_ENABLED", "false")
+    world, state = fixture()
+    request = GameTurnRequest(world=world, world_state=state, player_action="我想练习")
+    jev = MockJevClient([choice("local_0", .74)])
+    primary = MockDeepSeekClient([])
+    route = asyncio.run(route_with_semantic_repair(
+        request, jev_client=jev, completion_client=primary))
+    assert route.semantic_unresolved and route.semantic_confirmation_required
+    assert route.semantic_candidate_label == "练习"
+    assert route.disposition == "confirm"
+    assert len(jev.calls) == 1 and not primary.calls
