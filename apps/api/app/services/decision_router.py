@@ -129,7 +129,8 @@ class ActionRoute:
 
     @property
     def provider_attempted(self) -> bool:
-        return self.usage is not None or bool(self.semantic_attempts)
+        return (self.usage is not None or self.estimated_cost_usd is not None
+                or bool(self.semantic_attempts))
 
 
 _PLAYER_PLAN_UNSET = object()

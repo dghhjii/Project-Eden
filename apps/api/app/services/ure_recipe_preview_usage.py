@@ -120,15 +120,20 @@ def load_pending(session_id, session):
     validate_runtime_money(base)
     validate_runtime_money(pending)
     added = pending.total_calls - base.total_calls
-    if not 1 <= added <= MAX_PENDING:
+    if not 0 <= added <= MAX_PENDING or (added == 0 and not data["requests"]):
         raise ValueError("invalid preview usage count")
-    entries = pending.usage_ledger[-added:]
+    entries = pending.usage_ledger[-added:] if added else []
     ids = {entry.id for entry in entries}
     if len(ids) != added or any(not entry.id.startswith("u11-preview-") for entry in entries):
         raise ValueError("invalid preview usage identities")
     # A crash after the SQLite commit but before journal cleanup is harmless.
     committed = {entry.id: entry for entry in prior.usage_ledger}
-    if all(committed.get(entry.id) == entry for entry in entries):
+    if entries and all(committed.get(entry.id) == entry for entry in entries):
+        path.unlink(missing_ok=True)
+        return prior, None
+    # A zero-usage journal carries request identities only. Once the save
+    # advances, these identities expire; there is no provider charge to recover.
+    if not entries and data["snapshot"] != _snapshot(session):
         path.unlink(missing_ok=True)
         return prior, None
     if (prior != base or data["snapshot"] != _snapshot(session)
@@ -148,7 +153,9 @@ def check_preview_capacity(session, pending, journal, request_id, *, reserve=1):
         raise ValueError("preview usage capacity reached; commit a game turn first")
     if journal is not None and request_id is not None:
         if _digest(request_id) in journal["requests"]:
-            raise ValueError("preview request already billed; use a new request identity")
+            raise ValueError("preview request already processed; use a new request identity")
+        if len(journal["requests"]) >= MAX_PENDING:
+            raise ValueError("preview request capacity reached; commit a game turn first")
 
 
 def store_preview_usage(session_id, session, pending, journal, request_id, route,
@@ -201,6 +208,8 @@ def store_preview_usage(session_id, session, pending, journal, request_id, route
         digest = _digest(request_id)
         if digest in requests:
             raise ValueError("preview request already billed; use a new request identity")
+        if len(requests) >= MAX_PENDING:
+            raise ValueError("preview request capacity reached; commit a game turn first")
         requests.append(digest)
     _write(_path(session_id), {"version": 1, "snapshot": _snapshot(session),
                               "base": prior.model_dump(mode="json"),

@@ -469,8 +469,10 @@ def test_action_route_exposes_explicit_disposition_and_reason():
     assert execute.reason_code == "deterministic_rule"
     assert execute.provider_attempted is False
 
-    display = ActionRoute(mode="deepseek", reason="no_unambiguous_local_rule")
+    display = ActionRoute(mode="deepseek", reason="jev_escalated", semantic_narrative_only=True)
     assert display.disposition == "display"
+    unresolved = ActionRoute(mode="deepseek", reason="no_unambiguous_local_rule")
+    assert unresolved.disposition == "unresolved"
 
     unavailable = ActionRoute(mode="deepseek", reason="jev_unavailable")
     assert unavailable.disposition == "unavailable"
@@ -535,3 +537,13 @@ def test_unavailable_or_unresolved_route_never_falls_through_to_story(reason, mo
     assert result.semantic_read_only is True
     assert result.world_state.turn_index == state.turn_index
     assert result.world_state.minute_of_day == state.minute_of_day
+
+
+def test_semantic_route_replacement_recomputes_derived_status():
+    from app.services.semantic_repair import _replace_route
+    base = ActionRoute(mode="deepseek", reason="jev_low_confidence")
+    confirm = _replace_route(base, semantic_unresolved=True, semantic_confirmation_required=True)
+    assert confirm.disposition == "confirm"
+    denied = _replace_route(confirm, reason="semantic_non_execution_intent", semantic_confirmation_required=False)
+    assert denied.disposition == "unresolved"
+    assert denied.reason_code == "semantic_non_execution_intent"

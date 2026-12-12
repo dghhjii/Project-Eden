@@ -58,7 +58,7 @@ def test_bounded_route(mode, expected, monkeypatch):
     if mode == "first":
         assert route.action_id == "practice" and not route.semantic_unresolved
         assert route.binding is not None and route.binding.source_entry == "natural_language"
-        candidates = jev.calls[0].questions["route"]["candidate_actions"]
+        candidates = json.loads(jev.calls[0].state)["candidate_actions"]
         practice = next(row for row in candidates if row["id"] == "practice")
         assert practice["parameters"].startswith("fixed reviewed action")
         assert "conditions" in practice and "costs" in practice
@@ -87,8 +87,8 @@ def test_repair_never_widens_protected_original_intent(text, monkeypatch):
         jev_client=jev, completion_client=primary))
     assert route.mode == "deepseek" and not route.action_id
     assert route.semantic_unresolved
-    # Unsafe paraphrase is rejected before a second JEV interpretation.
-    assert len(jev.calls) == 1 and len(primary.calls) == 1
+    # Explicitly non-executable input never needs a paid paraphrase.
+    assert len(jev.calls) == 1 and not primary.calls
     assert all(not any(k.startswith("local_") for k in c.questions["route"]["criteria"])
                for c in jev.calls)
 

@@ -1127,11 +1127,16 @@ async def _create_session_turn(session_id, request):
                 model=route.model, cache=CacheMetrics(), recipe_usage=usage_summary(runtime, session["runtime_metadata"]),
                 recipe_proposal=issue_recipe_offer(session["world"], session["world_state"], route.recipe_proposal,
                                                    scope=_saved_option_scope(session_id, session)),
-                session_id=session_id, turn_index=session["turn_count"])
+                session_id=session_id, turn_index=session["turn_count"],
+                **_turn_response_fields(route, preview=True))
         session = _load_session_or_conflict(session_id, recent_scene_history=True)
         if session is None:
             raise HTTPException(status_code=404, detail="存档不存在。")
     pending_runtime, pending_journal = load_pending(session_id, session)
+    if pending_journal is not None and request.request_id is not None:
+        from app.services.ure_recipe_preview_usage import _digest as preview_request_digest
+        if preview_request_digest(request.request_id) in pending_journal["requests"]:
+            raise HTTPException(status_code=409, detail="此只读请求已处理，请使用新的请求 ID。")
     structured_identity = ({"structured_action": request.structured_action}
                            if request.structured_action is not None else {})
     if request.request_id is not None:

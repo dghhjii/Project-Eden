@@ -4,6 +4,11 @@ from __future__ import annotations
 import json
 from dataclasses import replace
 
+
+def _replace_route(route, **changes):
+    # dataclasses.replace otherwise carries derived status from the old route.
+    return replace(route, disposition=None, reason_code=None, **changes)
+
 from app.compat.legacy_runtime import (
     project_runtime_metadata_to_legacy_state, runtime_metadata_from_legacy_state,
 )
@@ -178,39 +183,33 @@ async def route_with_semantic_repair(request, *, runtime_metadata=None,
     first = await route_call(request, runtime_metadata=runtime_metadata,
                              jev_client=jev, extended_semantics=True)
     if (first.recipe_planning_only or first.institution_planning_only
-            or first.semantic_unresolved or first.semantic_narrative_only
-            or first.semantic_story_interaction):
+            or first.semantic_narrative_only or first.semantic_story_interaction):
         return first
+    # A recognized observation still gets the read-only literary lane.
+    if (primary.configured and first.usage is not None
+            and decision_router.explicit_scene_observation(request.player_action)):
+        return _replace_route(first, semantic_narrative_only=True, semantic_unresolved=False)
     if decision_router.explicit_nonexecution_intent(request.player_action):
-        return replace(
+        return _replace_route(
             first, mode="deepseek", reason="semantic_non_execution_intent",
             action_id="", action_label="", binding=None,
             npl_player_program=None, npl_player_target=None,
             semantic_unresolved=True, semantic_confirmation_required=False,
             semantic_candidate_id=None, semantic_candidate_label=None,
-            semantic_candidate_confidence=0.0, semantic_attempts=tuple(_route_usage(first)),
+            semantic_candidate_confidence=None,
         )
-    if first.mode == "local":
+    if first.mode == "local" or first.semantic_unresolved:
         return first
     # A safe, exact local candidate below the execution threshold should be
     # shown for explicit confirmation, not trigger a second paid interpretation.
     if (first.semantic_candidate_id is not None
             and first.confidence >= decision_router.semantic_choice_threshold(no_execution=True)
             and first.reason == "jev_low_confidence"):
-        return replace(first, semantic_unresolved=True,
+        return _replace_route(first, semantic_unresolved=True,
                        semantic_confirmation_required=True)
-    # A narrow explicit scene observation may receive a grounded display
-    # response after JEV abstains. It cannot change rule or event state.
-    if (primary.configured and first.usage is not None
-            and decision_router.explicit_scene_observation(request.player_action)):
-        return replace(first, semantic_narrative_only=True, semantic_unresolved=False)
     if (not primary.configured or first.usage is None or
             first.reason not in {"jev_escalated", "jev_low_confidence"}):
-        return replace(first, semantic_unresolved=True)
-    if decision_router.explicit_nonexecution_intent(request.player_action):
-        # A wish or information request is not execution authority, even when
-        # the action catalogue happens to contain a superficially related rule.
-        return replace(first, semantic_unresolved=True)
+        return _replace_route(first, semantic_unresolved=True)
     labels = _labels(request)
     ledger = (runtime_metadata.model_copy(deep=True) if runtime_metadata is not None
               else runtime_metadata_from_legacy_state(request.world_state))
@@ -224,7 +223,7 @@ async def route_with_semantic_repair(request, *, runtime_metadata=None,
                              estimated_cost_usd=cost)
 
     def unresolved():
-        return replace(first, semantic_unresolved=True, semantic_attempts=tuple(attempts))
+        return _replace_route(first, semantic_unresolved=True, semantic_attempts=tuple(attempts))
 
     account("jev", first.model, first.usage, first.estimated_cost_usd)
     messages = _messages(request, first, labels)
@@ -262,18 +261,18 @@ async def route_with_semantic_repair(request, *, runtime_metadata=None,
         elif (second.semantic_candidate_id == first.semantic_candidate_id
               and second.confidence >= decision_router.semantic_choice_threshold(no_execution=True)
               and second.reason == "jev_low_confidence"):
-            return replace(second, semantic_unresolved=True,
+            return _replace_route(second, semantic_unresolved=True,
                            semantic_confirmation_required=True,
                            semantic_first_candidate_id=first.semantic_candidate_id,
                            semantic_attempts=tuple(attempts))
         else:
-            return replace(first, semantic_unresolved=True,
+            return _replace_route(first, semantic_unresolved=True,
                            semantic_confirmation_required=False,
                            semantic_attempts=tuple(attempts),
                            semantic_first_candidate_id=first.semantic_candidate_id)
     # The coordinator separately validates literary-only output, discarding
     # every model-authored state proposal.
-    return replace(second, semantic_unresolved=(second.mode != "local"
+    return _replace_route(second, semantic_unresolved=(second.mode != "local"
                    and not second.semantic_narrative_only and not second.semantic_story_interaction),
                    semantic_first_candidate_id=first.semantic_candidate_id,
                    semantic_attempts=tuple(attempts))
