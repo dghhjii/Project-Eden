@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import os
+import json
+import logging
 import sqlite3
 import tempfile
 import threading
@@ -592,6 +594,57 @@ def create_database_backup() -> bytes:
             return backup_path.read_bytes()
 
 
+def _preserve_technical_floors_before_restore(connection: sqlite3.Connection) -> None:
+    """Archive readable accounting and request fences before replacing game SQLite.
+
+    The independent ledger is not copied into a fictional backup. No player
+    prose, world snapshots, or raw request IDs enter it. A damaged old game row
+    cannot manufacture financial evidence or prevent recovery of valid rows.
+    """
+    from app.services.model_attempts import preserve_account_floor, archive_restored_requests
+    from app.services.ure_recipe_preview_usage import preserve_before_database_restore
+    from app.domain.runtime import load_persisted_runtime_metadata
+    from app.services.wcs_tasks import Task
+    tables = {row[0] for row in connection.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    if "game_sessions" in tables:
+        columns = {row[1] for row in connection.execute("PRAGMA table_info(game_sessions)")}
+        if "world_state_json" in columns:
+            runtime_column = "runtime_metadata_json" if "runtime_metadata_json" in columns else "NULL"
+            for sid, turn_count, raw_state, raw_runtime in connection.execute(
+                    f"SELECT id,turn_count,world_state_json,{runtime_column} FROM game_sessions"):
+                try:
+                    metadata = (load_persisted_runtime_metadata(raw_runtime) if raw_runtime is not None
+                                else runtime_metadata_from_legacy_payload(json.loads(raw_state)))
+                except (ValueError, TypeError, KeyError, OverflowError):
+                    logging.getLogger(__name__).warning("Unreadable legacy runtime row during backup restore")
+                    continue
+                preserve_account_floor("saved", sid, float(metadata.budget.spent_usd),
+                                       metadata.budget.unpriced_calls)
+                try:
+                    preserve_before_database_restore(sid, metadata, turn_count)
+                except (ValueError, TypeError, KeyError):
+                    # Keep the original journal intact; never silently zero it.
+                    logging.getLogger(__name__).warning("Unreadable preview journal retained during restore")
+    if "session_turns" in tables:
+        columns = {row[1] for row in connection.execute("PRAGMA table_info(session_turns)")}
+        if {"session_id","request_id"} <= columns:
+            archive_restored_requests(connection.execute(
+                "SELECT session_id,request_id FROM session_turns WHERE request_id IS NOT NULL"))
+    if "npl3_rewound_requests" in tables:
+        archive_restored_requests(connection.execute("SELECT session_id,request_id FROM npl3_rewound_requests"))
+    if "wcs_tasks" in tables:
+        for task_id, raw in connection.execute("SELECT id,payload_json FROM wcs_tasks"):
+            try:
+                task = Task.model_validate_json(raw)
+                if task.task_id != task_id:
+                    raise ValueError("task identity mismatch")
+            except (ValueError, TypeError, KeyError):
+                logging.getLogger(__name__).warning("Unreadable legacy WCS accounting during restore")
+                continue
+            charged = sum(c.reserved if c.source == "reserved" else c.charged for c in task.charges)
+            preserve_account_floor("wcs", task_id, charged / 1e8)
+
+
 def restore_database_backup(data: bytes) -> int:
     """Validate, migrate if supported, and atomically replace the local save database."""
     global _DATABASE_GENERATION
@@ -715,6 +768,7 @@ def restore_database_backup(data: bytes) -> int:
                 current = sqlite3.connect(str(database_path), timeout=15)
                 try:
                     current.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+                    _preserve_technical_floors_before_restore(current)
                 finally:
                     current.close()
 
