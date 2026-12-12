@@ -161,6 +161,13 @@ def test_deepseek_repair_limit_and_rejected_usage(monkeypatch):
     ("我希望登记长期学习目标",False),
     ("我想练习",False),
     ("我决定执行工作",False),
+    ("能不能练习",True),
+    ("我可以执行练习吗",True),
+    ("我不想练习",True),
+    ("练习还是休息",True),
+    ("先练习然后休息",True),
+    ("如果我执行练习",True),
+    ("我想明天练习",True),
 ])
 def test_nonexecution_veto(text,expected):
     from app.services.decision_router import explicit_nonexecution_intent

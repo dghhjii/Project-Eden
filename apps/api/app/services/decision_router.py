@@ -801,12 +801,23 @@ def explicit_story_interaction(text):
 
 
 def explicit_nonexecution_intent(text):
-    """A narrow veto on unmistakably speculative/observational free text.
+    """Conservatively veto questions, negation, alternatives and non-immediate intent.
 
-    Never grants authority or resolves a target; complex mixed requests go
-    through the existing explicit/native/confirmation paths.
+    This function never grants authority or resolves a target. Explicit/native
+    commands are admitted only when the text is affirmative and unambiguous.
     """
     normalized = text.strip().casefold()
+    non_execution = (
+        "请问", "吗", "是否", "能否", "可否", "可以吗", "为什么", "怎么", "什么",
+        "哪一个", "是不是", "能不能", "可不可以", "?", "？",
+        "如果", "假如", "假设", "要是", "万一", "设想",
+        "不", "没", "未", "无", "不要", "禁止", "不能", "不可", "不是",
+        "尚未", "没有", "别", "不得",
+        "还是", "或者", "或", "要么",
+        "然后", "之后", "再", "同时", "并且", "以及", "和", "跟", "先",
+    )
+    if any(marker in normalized for marker in non_execution):
+        return True
     # Explicit recording/application is different from expressing a wish.
     explicit = ("登记", "提交", "发起", "申请", "设立", "执行", "创建", "建立", "安排",
                 "record", "register", "submit", "execute", "create")
@@ -815,7 +826,12 @@ def explicit_nonexecution_intent(text):
     wish = normalized.startswith(("我希望", "我真希望", "我梦想", "希望有一天", "如果能", "i hope ", "i wish "))
     query = normalized.startswith(("我想了解", "我想知道", "我只想了解", "我只是想知道", "我只是好奇",
                                    "what if ", "i want to know ", "i wonder "))
-    return wish or query
+    future_desire = (
+        any(marker in normalized for marker in ("我想", "我希望", "我打算", "我计划", "我愿意"))
+        and any(marker in normalized for marker in ("明天", "后天", "将来", "未来", "以后",
+                                                    "下周", "下个月", "明年", "有一天", "有朝一日"))
+    )
+    return wish or query or future_desire
 
 
 def build_local_action_turn(
