@@ -276,8 +276,8 @@ def test_paid_response_then_game_failure_keeps_fee_and_replay_fence(
     else:
         original = sessions.get_connection
         @contextmanager
-        def fail_insert():
-            with original() as db:
+        def fail_insert(**kwargs):
+            with original(**kwargs) as db:
                 class FaultConnection:
                     def execute(self, sql, parameters=()):
                         result = db.execute(sql, parameters)
