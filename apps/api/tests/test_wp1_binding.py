@@ -125,3 +125,28 @@ def test_wp1_duration_exact_binding_executes_real_reviewed_rule(offline,monkeypa
     assert not fake.calls
     if saved:
         assert get_session(sid)["world_state"].model_dump(mode="json")==accepted["world_state"]
+
+
+def test_wp1_confirmation_single_use_expiration_and_identity(monkeypatch):
+    from app.services import action_confirmation as offers
+    from app.services.structured_actions import _action_options
+    from app.services.state_engine import create_initial_world_state
+    world=semantic_world()
+    state=create_initial_world_state(world,NEUTRAL)
+    scope=("ephemeral",)
+    option=next(o for o in _action_options(world,state,scope,
+        rule_keys={"rest"},catalogue=True,include_cohort_promotions=False)
+        if o.selection.action_id=="rest")
+    clock=[100.0]
+    monkeypatch.setattr(offers,"monotonic",lambda:clock[0])
+    issued=offers.issue(option,scope,"preview-1")
+    assert issued.selection.option_id!=option.selection.option_id
+    assert offers.resolve(world,state,issued.selection,("saved","other","generation"))==(True,None)
+    forged=issued.selection.model_copy(update={"action_id":"inspect"})
+    assert offers.resolve(world,state,forged,scope)==(True,None)
+    recognized,route=offers.resolve(world,state,issued.selection,scope)
+    assert recognized and route.binding.selection==option.selection
+    assert offers.resolve(world,state,issued.selection,scope)==(False,None)
+    expired=offers.issue(option,scope,"preview-2")
+    clock[0]+=offers.TTL_SECONDS
+    assert offers.resolve(world,state,expired.selection,scope)==(True,None)

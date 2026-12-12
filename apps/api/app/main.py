@@ -567,7 +567,10 @@ def _structured_route_or_conflict(world, state, selection, scope, *, contest_rev
                            action_label=binding.rule.label, confidence=1.0, model="local-rule-engine",
                            task_category="deterministic_rule", initial_route="local",
                            eligibility_reason="exact_rule", dynamic_recipe=binding)
-    route = resolve_selection(world, state, selection, scope, contest_review=contest_review)
+    from app.services.action_confirmation import resolve as resolve_confirmation
+    recognized,route = resolve_confirmation(world,state,selection,scope,contest_review=contest_review)
+    if not recognized:
+        route = resolve_selection(world, state, selection, scope, contest_review=contest_review)
     if route is None:
         raise HTTPException(status_code=409, detail={
             "code": "invalid_action_option",
@@ -781,7 +784,8 @@ async def design_saved_mechanism(session_id: str, request: npl3_configuration.De
         raise HTTPException(status_code=409,detail="机制配置预览不可用，存档未提交。") from None
 
 
-def _turn_response_fields(route, *, final_route="deepseek", read_only=False, preview=False):
+def _turn_response_fields(route, *, final_route="deepseek", read_only=False, preview=False,
+                          confirmation_scope=None, confirmation_request_id=None):
     if route is None:
         disposition = "execute" if final_route == "local" else "display"
         reason_code = "local_command" if final_route == "local" else "story_turn"
@@ -800,6 +804,10 @@ def _turn_response_fields(route, *, final_route="deepseek", read_only=False, pre
         execution_status = "not_executed"
     else:
         execution_status = "accepted"
+    confirmation=None
+    if route is not None and read_only and disposition=="confirm" and confirmation_scope is not None:
+        from app.services.action_confirmation import issue
+        confirmation=issue(route.semantic_confirmation_option,confirmation_scope,confirmation_request_id)
     return {
         "disposition": disposition,
         "reason_code": reason_code,
@@ -807,8 +815,7 @@ def _turn_response_fields(route, *, final_route="deepseek", read_only=False, pre
         "provider_attempted": provider_attempted,
         "recognized_action": recognized_action,
         "required_arguments": list(route.required_arguments) if route is not None else [],
-        "confirmation_option": (route.semantic_confirmation_option
-                                if route is not None and read_only and disposition=="confirm" else None),
+        "confirmation_option": confirmation,
     }
 
 
@@ -895,7 +902,7 @@ async def game_turn_endpoint(request: GameTurnRequest) -> GameTurnResponse:
             recipe_usage={**usage_summary(after_runtime, prior_runtime),
                           "semantic_read_only": True},
             **_turn_response_fields(candidate.route_decision, final_route=candidate.final_route,
-                                    read_only=True),
+                                    read_only=True, confirmation_scope=("ephemeral",)),
         )
     response = GameTurnResponse(
         turn=candidate.turn,
@@ -1243,7 +1250,8 @@ async def _create_session_turn(session_id, request):
             recipe_usage={**usage_summary(runtime, session["runtime_metadata"]),
                           "semantic_read_only": True},
             **_turn_response_fields(candidate.route_decision, final_route=candidate.final_route,
-                                    read_only=True),
+                                    read_only=True, confirmation_scope=_saved_option_scope(session_id,session),
+                                    confirmation_request_id=request.request_id),
         )
     # Only the saved-turn caller commits. Never fall back to legacy runtime
     # metadata here: the captured typed authority must survive the candidate.
