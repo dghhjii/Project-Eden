@@ -466,7 +466,7 @@ async def run_stage(task_id,generation,stage,*,_repair=False):
     try:
         with attempt_scope("wcs", task_id, f"stage-{stage}-charge-{charge_count}"):
             bind_revision(stage, generation)
-            authorize_budget("primary", legacy_spent/1e8, LIMIT/1e8, reserve/1e8, audit_reserve/1e8)
+            authorize_budget("primary", legacy_spent/1e8, LIMIT/1e8, reserve/1e8, audit_reserve/1e8, purpose="wcs_stage")
             check_request_replay()
             result=await client.complete(messages,max_tokens=output_ceiling)
         if len(result.content.encode("utf-8"))>256_000:
@@ -644,7 +644,7 @@ async def run_urc_batch(task_id,generation,stage):
     try:
         with attempt_scope("wcs", task_id, f"{kind}-charge-{charge_count}"):
             bind_revision(stage, generation)
-            authorize_budget("jev", legacy_spent/1e8, LIMIT/1e8, reserve/1e8, AUDIT_RESERVE/1e8)
+            authorize_budget("jev", legacy_spent/1e8, LIMIT/1e8, reserve/1e8, AUDIT_RESERVE/1e8, purpose="wcs_"+kind)
             check_request_replay()
             async with asyncio.timeout(45):
                 result=await client.evaluate(batch.state,batch.questions)
