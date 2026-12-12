@@ -679,11 +679,14 @@ async def request_dynamic_recipe(
     try:
         result = await port.evaluate(request.state, request.questions)
     except Exception as error:
+        from app.services.model_attempts import AttemptAdmissionError
+        if isinstance(error, AttemptAdmissionError):
+            return _outcome("provider_error", "Durable budget admission refused; no request sent", telemetry, provider_called=False)
         if runtime_metadata is not None:
             append_runtime_usage(
                 runtime_metadata, turn_index=state.turn_index, provider="jev",
                 task_type="recipe_planning", model=getattr(port, "model", "unknown"),
-                usage={}, estimated_cost_usd=budget_decision.estimated_cost_usd,
+                usage=getattr(error, "eden_attempt_usage", {}), estimated_cost_usd=budget_decision.estimated_cost_usd,
             )
         return _outcome("provider_error", f"JEV recipe request failed: {type(error).__name__}",
                         telemetry, provider_called=True)
