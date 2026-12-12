@@ -894,7 +894,8 @@ async def route_player_action(
             model=result.model, usage=result.usage,
             estimated_cost_usd=budget_decision.estimated_cost_usd, **metadata,
         )
-    if extended_semantics and not automatic_ordinary(package,action_id):
+    if (_objective_confirmation_required(package.actions[action_id])
+            or extended_semantics and not automatic_ordinary(package,action_id)):
         return ActionRoute(mode="deepseek",reason="binding_confirmation_required",
             model=result.model,usage=result.usage,estimated_cost_usd=budget_decision.estimated_cost_usd,
             confidence=confidence,semantic_unresolved=True,semantic_confirmation_required=True,
@@ -916,12 +917,23 @@ async def route_player_action(
     )
 
 
+def _objective_confirmation_required(rule):
+    # These F3 rules require explicit selection even for a small effect.
+    # Ungated Work-v1 retains its narrower, re-probed automatic route.
+    return any(spec is not None for spec in (
+        rule.objective_check, rule.objective_contest,
+        rule.objective_allocation_gate, rule.objective_work_gate,
+    ))
+
+
 def automatic_ordinary(package, action_id):
     from app.services.rule_engine import ActionRule
     from app.services.task_routing import _high_impact
     rule=package.actions[action_id]
     if (type(rule) is not ActionRule or rule.success_percent!=100
             or not 1<=rule.minutes<=60 or _high_impact(rule,rule.label.casefold())):
+        return False
+    if _objective_confirmation_required(rule):
         return False
     amounts={}
     for e in (*rule.costs,*rule.success_effects,*rule.failure_effects):

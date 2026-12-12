@@ -2449,3 +2449,55 @@ def test_w1_product_saved_route_uses_read_only_confirmation(
         assert saved_turn(offline, sid, selection, request_id=request_id).status_code == 409
         assert_session_unchanged(sid, committed)
     assert len(jev.calls) == 1
+
+
+def test_w1_product_objective_check_never_commits_without_selection(offline, monkeypatch):
+    from types import SimpleNamespace
+    from app.services import decision_router, semantic_repair
+    from app.services.mock_jev_client import MockJevClient
+    from test_objective_resolution import mechanics
+
+    world = semantic_world()
+    world.world_bible.mechanics = mechanics()
+    practice = world.world_bible.mechanics["actions"]["practice"]
+    practice.update(label="研发能力检定",
+                    success_effects=[{"attribute": "progress", "op": "add", "value": 2}])
+    sid, snapshot = saved_fixture(world)
+    before = get_session(sid)
+    fake, calls = configure_api(monkeypatch, {"time_advance_minutes": 0})
+    monkeypatch.setattr(main_module, "route_player_action", decision_router.route_player_action)
+    jev = MockJevClient([{"answers": {"route": {"type": "choice",
+                                               "choice": "local_0",
+                                               "confidence": .99}},
+                         "usage": {"input_tokens": 12, "output_tokens": 2}}])
+    monkeypatch.setattr(decision_router, "JevClient", lambda: jev)
+    monkeypatch.setattr(semantic_repair, "OpenAICompatibleClient",
+                        lambda: SimpleNamespace(configured=False))
+    response = ok(offline.post(f"/api/sessions/{sid}/turns", json={
+        "player_action": "我想研发能力检定", "request_id": "objective-preview",
+    }))
+    assert response["execution_status"] == "read_only"
+    assert response["disposition"] == "confirm"
+    assert response["reason_code"] == "binding_confirmation_required"
+    assert response["world_state"] == snapshot
+    assert get_session(sid)["world_state"] == before["world_state"]
+    assert get_session(sid)["history"] == before["history"]
+    assert not calls and not fake.calls and len(jev.calls) == 1
+
+    selection = response["confirmation_option"]["selection"]
+    assert selection["action_id"] == "practice"
+    confirmed = ok(saved_turn(offline, sid, selection, request_id="objective-approval"))
+    final = confirmed["world_state"]
+    assert final["turn_index"] == snapshot["turn_index"] + 1
+    assert final["minute_of_day"] == snapshot["minute_of_day"] + 15
+    assert final["entity_attributes"]["character:hero"]["energy"] == (
+        snapshot["entity_attributes"]["character:hero"]["energy"] - 5)
+    assert not any("客观检定需要玩家明确选择" in w for w in confirmed["state_warnings"])
+    assert final["entity_attributes"]["character:hero"]["progress"] == (
+        snapshot["entity_attributes"]["character:hero"]["progress"] + 2)
+    assert sum(e["id"] == f"turn-{final['turn_index']}-rule-practice" for e in final["events"]) == 1
+    persisted = get_session(sid)
+    assert persisted["world_state"].model_dump(mode="json") == final
+    assert saved_turn(offline, sid, selection, request_id="objective-replay").status_code == 409
+    assert_session_unchanged(sid, persisted)
+    assert not fake.calls and len(jev.calls) == 1
