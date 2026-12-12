@@ -177,9 +177,20 @@ async def route_with_semantic_repair(request, *, runtime_metadata=None,
         return await route_call(request, runtime_metadata=runtime_metadata, jev_client=jev)
     first = await route_call(request, runtime_metadata=runtime_metadata,
                              jev_client=jev, extended_semantics=True)
-    if (first.mode == "local" or first.recipe_planning_only or first.institution_planning_only
+    if (first.recipe_planning_only or first.institution_planning_only
             or first.semantic_unresolved or first.semantic_narrative_only
             or first.semantic_story_interaction):
+        return first
+    if decision_router.explicit_nonexecution_intent(request.player_action):
+        return replace(
+            first, mode="deepseek", reason="semantic_non_execution_intent",
+            action_id="", action_label="", binding=None,
+            npl_player_program=None, npl_player_target=None,
+            semantic_unresolved=True, semantic_confirmation_required=False,
+            semantic_candidate_id=None, semantic_candidate_label=None,
+            semantic_candidate_confidence=0.0, semantic_attempts=tuple(_route_usage(first)),
+        )
+    if first.mode == "local":
         return first
     # A safe, exact local candidate below the execution threshold should be
     # shown for explicit confirmation, not trigger a second paid interpretation.

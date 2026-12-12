@@ -29,7 +29,7 @@ EligibilityReason = Literal[
 RouteDecisionReason = Literal[
     "deterministic_rule", "no_unambiguous_local_rule", "jev_unavailable",
     "budget_skipped_jev", "jev_request_failed", "jev_escalated", "jev_invalid_request",
-    "jev_low_confidence", "jev_confirmed_simple_action",
+    "jev_low_confidence", "jev_confirmed_simple_action", "semantic_non_execution_intent",
 ]
 # Normalize only terminal punctuation before applying the entire-input grammar.
 # This keeps punctuation variants from falling through to StoryDirector as narrative.

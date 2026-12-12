@@ -757,6 +757,7 @@ async def coordinate_turn(
                 "jev_request_failed": "JEV 请求未成功，未执行行动。",
                 "jev_invalid_request": "当前候选规则超出可安全判断的范围，未执行行动。",
                 "jev_low_confidence": "尚不能确认行动与可用规则完全一致，未执行行动。",
+                "semantic_non_execution_intent": "原文表达的是愿望或信息请求，不代表已经授权执行行动；本次没有改变世界状态。",
             }
             if route.semantic_confirmation_required and route.semantic_candidate_label:
                 chapter = "行动待确认"

@@ -646,7 +646,10 @@ def semantic_intent_options(request, *, extended=False, scope=None):
     eligibility as structured submission. Large pools are relevance-ranked;
     an empty or tied cutoff is withheld for player clarification.
     """
+    from app.services.decision_router import explicit_nonexecution_intent
     category = classify_player_task(request).category
+    if explicit_nonexecution_intent(request.player_action):
+        return ()
     if category != "unknown" and not (extended and category == "narrative"):
         return ()
     text = request.player_action.strip().casefold()

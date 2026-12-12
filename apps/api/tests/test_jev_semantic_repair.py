@@ -357,3 +357,19 @@ def test_repaired_same_candidate_in_confirmation_band_does_not_execute(monkeypat
     assert route.disposition == "confirm"
     assert len(jev.calls) == 2 and len(primary.calls) == 1
     assert route.action_id == ""
+
+
+def test_high_confidence_candidate_cannot_override_explicit_wish(monkeypatch):
+    monkeypatch.setenv("EDEN_BUDGET_ENABLED", "false")
+    world, state = fixture()
+    request = GameTurnRequest(world=world, world_state=state, player_action="我希望练习")
+    jev = MockJevClient([choice("local_0", .99)])
+    primary = MockDeepSeekClient([])
+    route = asyncio.run(route_with_semantic_repair(
+        request, jev_client=jev, completion_client=primary))
+    assert route.mode == "deepseek"
+    assert route.reason == "semantic_non_execution_intent"
+    assert route.semantic_unresolved and route.action_id == ""
+    assert route.disposition == "unresolved"
+    assert route.binding is None
+    assert len(jev.calls) == 1 and not primary.calls
