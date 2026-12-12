@@ -1,5 +1,6 @@
 import logging
 import os
+import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -72,7 +73,7 @@ from app.services.ure_dynamic_recipe import issue_recipe_offer, resolve_recipe_o
 from app.services.urc_institution import planning_request as institution_planning_request, planning_text as institution_planning_text, confirmed_proposal as confirmed_institution_proposal, issue_offer as issue_institution_offer, is_confirmation as is_institution_confirmation, resolve_offer as resolve_institution_offer
 from app.services.turn_coordinator import TurnRejected, coordinate_turn
 from app.services.model_attempts import (attempt_scope, bind_revision, mark_game_outcome,
-                                         bind_account, account_balance, check_request_replay)
+                                         bind_account, account_balance, check_request_replay, recent_attempts)
 from app.services.routing_telemetry import record, trace_turn
 from app.services.llm_client import OpenAICompatibleClient, cache_metrics_from_usage
 from app.services.budget_manager import load_budget_config
@@ -736,7 +737,13 @@ def saved_mechanisms(session_id: str):
 
 @app.post("/api/game/mechanisms/design")
 async def design_ephemeral_mechanism(request: npl3_configuration.EphemeralDesignInput):
+    with attempt_scope("ephemeral", request.world.id):
+        return await _design_ephemeral_with_attempt_scope(request)
+
+
+async def _design_ephemeral_with_attempt_scope(request):
     state=_ephemeral_snapshot(request.world,request.world_state)
+    bind_revision(state.turn_index + 1)
     try:
         npl3_configuration.panel(request.world,state)
         prior=runtime_metadata_from_legacy_state(state)
@@ -747,6 +754,7 @@ async def design_ephemeral_mechanism(request: npl3_configuration.EphemeralDesign
                 task_type="action_routing",model=result.model,usage=result.usage,
                 estimated_cost_usd=result.estimated_cost_usd)
         projected=project_runtime_metadata_to_legacy_state(state,runtime)
+        mark_game_outcome("read_only")
         return {**npl3_configuration.issue(request.world,projected,result,("ephemeral","ephemeral")),
                 "world_state":projected.model_dump(mode="json"),"usage":usage_summary(runtime,prior)}
     except (ValueError,TypeError,KeyError,StopIteration):
@@ -776,17 +784,18 @@ async def design_saved_mechanism(session_id: str, request: npl3_configuration.De
                 check_request_replay()
                 result=await npl3_configuration.propose(world,state,request,
                     prepare_runtime_budget(pending,state.turn_index),JevClient())
-            runtime=store_preview_usage(session_id,session,pending,journal,request.request_id,result)
-            fresh=get_session(session_id,read_only=True)
-            if (fresh is None or fresh["database_generation"]!=session["database_generation"]
-                    or fresh["world"]!=world or fresh["world_state"]!=state
-                    or fresh["runtime_metadata"]!=session["runtime_metadata"]):
-                raise ValueError("stale configuration preview")
-            return {**npl3_configuration.issue(world,state,result,("saved",session_id)),
-                    "usage":usage_summary(runtime,session["runtime_metadata"])}
+                runtime=store_preview_usage(session_id,session,pending,journal,request.request_id,result)
+                fresh=get_session(session_id,read_only=True)
+                if (fresh is None or fresh["database_generation"]!=session["database_generation"]
+                        or fresh["world"]!=world or fresh["world_state"]!=state
+                        or fresh["runtime_metadata"]!=session["runtime_metadata"]):
+                    raise ValueError("stale configuration preview")
+                mark_game_outcome("read_only")
+                return {**npl3_configuration.issue(world,state,result,("saved",session_id)),
+                        "usage":usage_summary(runtime,session["runtime_metadata"])}
     except TurnRequestIdentityError as exc:
         raise _turn_identity_http_error(exc) from exc
-    except (ValueError,TypeError,KeyError,StopIteration,OSError):
+    except (ValueError,TypeError,KeyError,StopIteration,OSError,sqlite3.Error):
         raise HTTPException(status_code=409,detail="机制配置预览不可用，存档未提交。") from None
 
 
@@ -938,7 +947,7 @@ async def _game_turn_with_attempt_scope(request: GameTurnRequest) -> GameTurnRes
                          if candidate.route_decision is not None else None),
         **_turn_response_fields(candidate.route_decision, final_route=candidate.final_route),
     )
-    mark_game_outcome("committed")
+    mark_game_outcome("not_applicable")
     record("turn_end", "ephemeral_returned")
     return response
 
@@ -992,11 +1001,17 @@ def session_model_budget(session_id: str):
     if session is None:
         raise HTTPException(status_code=404, detail="存档不存在。")
     metadata = session["runtime_metadata"]
-    pending, _ = load_pending(session_id, session)
+    pending_conflict = False
+    try:
+        pending, _ = load_pending(session_id, session)
+    except (ValueError, OSError):
+        pending = metadata
+        pending_conflict = True
     effective, unknown, attempts = account_balance("saved", session_id, float(pending.budget.spent_usd))
     config = prepare_runtime_budget(pending, session["turn_count"]).budget
     return {"session_id": session_id, "projected_spent_usd": float(metadata.budget.spent_usd),
             "effective_spent_usd": effective, "unpriced_attempts": unknown, "attempts": attempts,
+            "recent_attempts": recent_attempts("saved", session_id), "pending_conflict": pending_conflict,
             "limit_usd": config.limit_usd, "budget_enabled": config.enabled,
             "remaining_usd": (0.0 if unknown else round(max(0.0, float(config.limit_usd)-effective), 8))
                 if config.enabled and config.limit_usd is not None else None}
@@ -1134,7 +1149,9 @@ async def create_session_turn_endpoint(
                      or _explicit_recipe_request(request.player_action)
                      or institution_planning_text(request.player_action))))):
             if rewind is not None:
-                session=execute_rewind(session_id,*rewind,request_id=request.request_id)
+                with attempt_scope("saved", session_id, request.request_id):
+                    check_request_replay()
+                    session=execute_rewind(session_id,*rewind,request_id=request.request_id)
                 return SessionTurnResponse(turn=session['current_turn'],world_state=session['world_state'],
                     session_id=session_id,turn_index=session['turn_count'],model='local-rule-engine',cache=CacheMetrics(),
                     rewind_history=session['history'])
@@ -1142,7 +1159,7 @@ async def create_session_turn_endpoint(
                 return await _create_session_turn(session_id, request)
     except TurnRequestIdentityError as exc:
         raise _turn_identity_http_error(exc) from exc
-    except (ValueError, OSError) as exc:
+    except (ValueError, OSError, sqlite3.Error) as exc:
         raise HTTPException(status_code=409, detail="存档或规划用量账本暂不可用，本回合未提交。") from exc
 
 
