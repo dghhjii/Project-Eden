@@ -71,6 +71,7 @@ from app.compat.legacy_runtime import (runtime_metadata_from_legacy_state,
 from app.services.ure_dynamic_recipe import issue_recipe_offer, resolve_recipe_offer
 from app.services.urc_institution import planning_request as institution_planning_request, planning_text as institution_planning_text, confirmed_proposal as confirmed_institution_proposal, issue_offer as issue_institution_offer, is_confirmation as is_institution_confirmation, resolve_offer as resolve_institution_offer
 from app.services.turn_coordinator import TurnRejected, coordinate_turn
+from app.services.model_attempts import attempt_scope, bind_revision, mark_game_outcome
 from app.services.routing_telemetry import record, trace_turn
 from app.services.llm_client import OpenAICompatibleClient, cache_metrics_from_usage
 from app.services.budget_manager import load_budget_config
@@ -864,7 +865,13 @@ def _configured_npl_recipe_port():
 @app.post("/api/game/turn", response_model=GameTurnResponse)
 @trace_turn("ephemeral")
 async def game_turn_endpoint(request: GameTurnRequest) -> GameTurnResponse:
+    with attempt_scope("ephemeral", request.world.id):
+        return await _game_turn_with_attempt_scope(request)
+
+
+async def _game_turn_with_attempt_scope(request: GameTurnRequest) -> GameTurnResponse:
     current_state = _ephemeral_snapshot(request.world, request.world_state)
+    bind_revision(current_state.turn_index + 1)
     preview_request = request.model_copy(update={"world_state": current_state})
     if request.structured_action is None and not request.player_action.strip().startswith("机制 ") and (is_recipe_planning_request(preview_request) or institution_planning_request(preview_request)):
         prior = runtime_metadata_from_legacy_state(current_state)
@@ -875,6 +882,7 @@ async def game_turn_endpoint(request: GameTurnRequest) -> GameTurnResponse:
                                  provider="jev", task_type="action_routing", model=route.model,
                                  usage=route.usage, estimated_cost_usd=route.estimated_cost_usd)
         projected = project_runtime_metadata_to_legacy_state(current_state, runtime)
+        mark_game_outcome("read_only")
         return GameTurnResponse(turn=_preview_turn(preview_request, route), world_state=projected,
             model=route.model, cache=CacheMetrics(), recipe_usage=usage_summary(runtime, prior),
             recipe_proposal=issue_recipe_offer(request.world, current_state, route.recipe_proposal,
@@ -903,6 +911,7 @@ async def game_turn_endpoint(request: GameTurnRequest) -> GameTurnResponse:
         raise _turn_rejected_http_error(error) from None
     if candidate.semantic_read_only:
         after_runtime = runtime_metadata_from_legacy_state(candidate.world_state)
+        mark_game_outcome("read_only")
         record("turn_end", "ephemeral_read_only")
         return GameTurnResponse(
             turn=candidate.turn, world_state=candidate.world_state,
@@ -1106,7 +1115,8 @@ async def create_session_turn_endpoint(
                 return SessionTurnResponse(turn=session['current_turn'],world_state=session['world_state'],
                     session_id=session_id,turn_index=session['turn_count'],model='local-rule-engine',cache=CacheMetrics(),
                     rewind_history=session['history'])
-            return await _create_session_turn(session_id, request)
+            with attempt_scope("saved", session_id, request.request_id):
+                return await _create_session_turn(session_id, request)
     except TurnRequestIdentityError as exc:
         raise _turn_identity_http_error(exc) from exc
     except (ValueError, OSError) as exc:
@@ -1119,6 +1129,7 @@ async def _create_session_turn(session_id, request):
     session = (get_session(session_id, read_only=True) if potential_preview else _load_session_or_conflict(session_id, recent_scene_history=True))
     if session is None:
         raise HTTPException(status_code=404, detail="存档不存在或已被删除。")
+    bind_revision(session["turn_count"] + 1, session["database_generation"])
     if potential_preview:
         preview = GameTurnRequest(world=session["world"], world_state=session["world_state"],
                                   history=session["history"], player_action=request.player_action,
@@ -1140,6 +1151,7 @@ async def _create_session_turn(session_id, request):
                     or fresh["runtime_metadata"] != session["runtime_metadata"]
                     or fresh["turn_count"] != session["turn_count"]):
                 raise HTTPException(status_code=409, detail="规划期间存档已更新。")
+            mark_game_outcome("read_only")
             return SessionTurnResponse(turn=_preview_turn(preview, route, scope=_saved_option_scope(session_id, session)), world_state=session["world_state"],
                 model=route.model, cache=CacheMetrics(), recipe_usage=usage_summary(runtime, session["runtime_metadata"]),
                 recipe_proposal=issue_recipe_offer(session["world"], session["world_state"], route.recipe_proposal,
@@ -1149,6 +1161,7 @@ async def _create_session_turn(session_id, request):
         session = _load_session_or_conflict(session_id, recent_scene_history=True)
         if session is None:
             raise HTTPException(status_code=404, detail="存档不存在。")
+    bind_revision(session["turn_count"] + 1, session["database_generation"])
     pending_runtime, pending_journal = load_pending(session_id, session)
     if pending_journal is not None and request.request_id is not None:
         from app.services.ure_recipe_preview_usage import _digest as preview_request_digest
@@ -1251,6 +1264,7 @@ async def _create_session_turn(session_id, request):
                 or fresh["runtime_metadata"] != session["runtime_metadata"]
                 or fresh["turn_count"] != session["turn_count"]):
             raise HTTPException(status_code=409, detail="语义判断期间存档已更新。")
+        mark_game_outcome("read_only")
         record("turn_end", "saved_read_only")
         return SessionTurnResponse(
             turn=candidate.turn, world_state=session["world_state"], model=candidate.model,
@@ -1307,6 +1321,7 @@ async def _create_session_turn(session_id, request):
         )
 
     # append_turn returned a committed revision; candidate-ready is not commit.
+    mark_game_outcome("committed")
     clear_committed(session_id, pending_journal)
     record("turn_end", "saved_committed")
     if turn_index==0:
