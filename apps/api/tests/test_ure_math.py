@@ -694,7 +694,9 @@ def test_v2_backup_restore_preserves_retained_proof_and_logical_attempt(offline,
     assert saved_turn(offline, sid, original, "v2-restore").status_code == 409
     fresh = choose(saved_options(offline, sid), "practice")
     assert fresh["option_id"] != original["option_id"]
-    b = saved_turn(offline, sid, fresh, "v2-restore")
+    # A fresh option cannot bypass the durable fence of a discarded request.
+    assert saved_turn(offline, sid, fresh, "v2-restore").status_code == 409
+    b = saved_turn(offline, sid, fresh, "v2-restore-fresh-request")
     assert b.status_code == 200, b.text
     second = accepted_v2_event(b.json()["world_state"])
     assert second == first

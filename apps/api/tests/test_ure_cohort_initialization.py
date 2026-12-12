@@ -111,7 +111,9 @@ def test_actual_cohort_saved_ephemeral_promotion_replay_and_restore(api, monkeyp
     assert ok(api.post("/api/system/restore", content=backup))["restored"]
     assert sessions.get_session(sid)["world_state"] == state
     assert saved_turn(api, sid, second, "cohort-second").status_code == 409
-    retried = ok(saved_turn(api, sid, choose(saved_options(api, sid), "meet_member"), "cohort-second"))
+    # A fresh option cannot bypass the durable fence of a discarded request.
+    assert saved_turn(api, sid, choose(saved_options(api, sid), "meet_member"), "cohort-second").status_code == 409
+    retried = ok(saved_turn(api, sid, choose(saved_options(api, sid), "meet_member"), "cohort-second-fresh-request"))
     assert cohort_ledger(world, WorldState.model_validate(retried["world_state"])).members == facts
     assert not fake.calls
 

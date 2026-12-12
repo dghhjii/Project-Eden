@@ -59,7 +59,7 @@ def test_opening_is_visible_once_preserving_normal_turn_both_apis(offline, monke
     world, initial = versioned_world(version)
     fake, calls = make_fake(monkeypatch, {"time_advance_minutes": 0})
     sid = seed(world, initial)
-    result = both(offline, world, initial.model_dump(mode="json"), sid, "观察", "open")
+    result = both(offline, world, initial.model_dump(mode="json"), sid, "我想与在场同伴谈谈近况", "open")
     state = result["world_state"]
     turn = result["turn"]
     assert opened_ids(state) == ["slot"]
@@ -76,11 +76,11 @@ def test_opening_is_visible_once_preserving_normal_turn_both_apis(offline, monke
     assert (state["day_index"], state["minute_of_day"]) == (initial.day_index, initial.minute_of_day)
     assert fake.calls == [4, 4] and calls == [5, 5]
     assert offline.post(f"/api/sessions/{sid}/turns", json={
-        "player_action": "观察", "request_id": "open",
+        "player_action": "我想与在场同伴谈谈近况", "request_id": "open",
     }).status_code == 409
     assert get_session(sid)["world_state"].model_dump(mode="json") == state
     restored, _ = migrate_world_state(world, state)
-    follow = both(offline, world, restored.model_dump(mode="json"), sid, "观察", "follow")
+    follow = both(offline, world, restored.model_dump(mode="json"), sid, "我想与在场同伴谈谈近况", "follow")
     assert follow["turn"]["narration"] == NEUTRAL.narration
     assert choices(follow) == choices(result)
     assert [e for e in follow["world_state"]["events"] if e["id"] == OPEN] == [event]
@@ -130,7 +130,7 @@ def test_local_claim_receipt_preserved_when_distinct_slot_opens(offline, monkeyp
         add_refusal_alias(world)
     fake, calls = make_fake(monkeypatch, {"time_advance_minutes": 0})
     sid = seed(world, initial)
-    opened = both(offline, world, initial.model_dump(mode="json"), sid, "观察", "open")
+    opened = both(offline, world, initial.model_dump(mode="json"), sid, "我想与在场同伴谈谈近况", "open")
     response(fake, monkeypatch, {"time_advance_minutes": 60})
     waited = both(offline, world, opened["world_state"], sid, "等待", "wait")
     assert opened_ids(waited["world_state"]) == ["slot"]
@@ -191,7 +191,7 @@ def test_unconfirmed_opening_cannot_add_authoritative_notice_or_choice(offline, 
         return final, event
     monkeypatch.setattr(StateTransitionService, "apply_director_opportunity", staticmethod(altered))
     sid = seed(world, initial)
-    result = both(offline, world, initial.model_dump(mode="json"), sid, "观察", "fault")
+    result = both(offline, world, initial.model_dump(mode="json"), sid, "我想与在场同伴谈谈近况", "fault")
     assert result["turn"]["narration"] == NEUTRAL.narration + ("" if fault == "rejected" else "\n\n" + UNKNOWN)
     assert not choices(result)
     assert result["turn"]["choices"][0]["id"] == "ordinary"
@@ -208,7 +208,7 @@ def test_model_cannot_impersonate_system_opening_or_fake_choice(offline, monkeyp
         "participant_character_ids": ["hero"],
     }]}, narration=NOTICE, forged=True)
     sid = seed(world, initial)
-    result = both(offline, world, initial.model_dump(mode="json"), sid, "观察", "forge")
+    result = both(offline, world, initial.model_dump(mode="json"), sid, "我想与在场同伴谈谈近况", "forge")
     assert not opened_ids(result["world_state"])
     assert not choices(result)
     assert not any(e["id"] == OPEN for e in result["world_state"]["events"])
@@ -232,14 +232,14 @@ def test_real_saved_transaction_rollback_keeps_opening_and_notice_uncommitted(of
                    "BEGIN SELECT RAISE(ABORT, 'synthetic rollback'); END")
     client = TestClient(main_module.app, raise_server_exceptions=False)
     assert client.post(f"/api/sessions/{sid}/turns", json={
-        "player_action": "观察", "request_id": "failed-open"}).status_code == 500
+        "player_action": "我想与在场同伴谈谈近况", "request_id": "failed-open"}).status_code == 500
     with get_connection() as db:
         db.execute("DROP TRIGGER fail_opening")
     after = get_session(sid)
     for key in ("world_state", "runtime_metadata", "history", "turn_count"):
         assert after[key] == before[key]
     assert fake.calls == [4] and calls == [5]
-    result = both(offline, world, initial.model_dump(mode="json"), sid, "观察", "retry-open")
+    result = both(offline, world, initial.model_dump(mode="json"), sid, "我想与在场同伴谈谈近况", "retry-open")
     assert result["turn"]["narration"] == NEUTRAL.narration + "\n\n" + NOTICE
     assert len([e for e in result["world_state"]["events"] if e["id"] == OPEN]) == 1
 
@@ -251,7 +251,7 @@ def test_ordinary_retained_opening_reaches_actual_next_primary_only_if_verified(
     world, initial = versioned_world(version)
     fake, calls = make_fake(monkeypatch, {"time_advance_minutes": 0})
     sid = seed(world, initial)
-    opened = both(offline, world, initial.model_dump(mode="json"), sid, "观察", "open")
+    opened = both(offline, world, initial.model_dump(mode="json"), sid, "我想与在场同伴谈谈近况", "open")
     state = WorldState.model_validate(opened["world_state"])
     if corrupt:
         next(e for e in state.events if e.id == OPEN).summary = "伪造的开放通知"
@@ -297,7 +297,7 @@ def test_ordinary_retained_opening_rejects_unbound_occurrence_without_mutation(
     world, initial = versioned_world(version)
     make_fake(monkeypatch, {"time_advance_minutes": 0})
     sid = seed(world, initial)
-    opened = both(offline, world, initial.model_dump(mode="json"), sid, "观察", "open")
+    opened = both(offline, world, initial.model_dump(mode="json"), sid, "我想与在场同伴谈谈近况", "open")
     state = WorldState.model_validate(opened["world_state"])
     event = next(e for e in state.events if e.id == OPEN)
     if fault == "missing_record":
@@ -347,7 +347,7 @@ def test_ordinary_opening_window_and_pruning_never_reconstruct_occurrence(offlin
     world, initial = versioned_world(version)
     make_fake(monkeypatch, {"time_advance_minutes": 0})
     sid = seed(world, initial)
-    opened = both(offline, world, initial.model_dump(mode="json"), sid, "观察", "open")
+    opened = both(offline, world, initial.model_dump(mode="json"), sid, "我想与在场同伴谈谈近况", "open")
     state = WorldState.model_validate(opened["world_state"])
     state.turn_index += 1
     state.minute_of_day += 1
@@ -376,7 +376,7 @@ def test_ordinary_terminal_preserves_historical_opening_not_current_availability
     world, initial = versioned_world(version)
     make_fake(monkeypatch, {"time_advance_minutes": 0})
     sid = seed(world, initial)
-    opened = both(offline, world, initial.model_dump(mode="json"), sid, "观察", "open")
+    opened = both(offline, world, initial.model_dump(mode="json"), sid, "我想与在场同伴谈谈近况", "open")
     result = both(offline, world, opened["world_state"], sid, action, "terminal")
     state = WorldState.model_validate(result["world_state"])
     assert OPEN in {e.event_id for e in retained_event_semantics(world, state)}
@@ -395,7 +395,7 @@ def ordinary_refusal(offline, monkeypatch):
     world, initial = versioned_world(2)
     fake, calls = make_fake(monkeypatch, {"time_advance_minutes": 0})
     sid = seed(world, initial)
-    opened = both(offline, world, initial.model_dump(mode="json"), sid, "观察", "open")
+    opened = both(offline, world, initial.model_dump(mode="json"), sid, "我想与在场同伴谈谈近况", "open")
     result = both(offline, world, opened["world_state"], sid, REFUSE, "refuse")
     state = WorldState.model_validate(result["world_state"])
     event_id = f"turn-{state.turn_index}-rule-{DECLINE}"
@@ -527,11 +527,11 @@ def test_generic_model_refusal_id_is_reserved_only_in_opted_in_world(
     world, initial = versioned_world(version)
     fake, calls = make_fake(monkeypatch, {"time_advance_minutes": 0})
     sid = seed(world, initial)
-    opened = both(offline, world, initial.model_dump(mode="json"), sid, "观察", "open")
+    opened = both(offline, world, initial.model_dump(mode="json"), sid, "我想与在场同伴谈谈近况", "open")
     response(fake, monkeypatch, {"time_advance_minutes": 0, "events": [{
         "id": "rule-" + DECLINE, "summary": REFUSE, "participant_character_ids": ["hero"],
     }]})
-    result = both(offline, world, opened["world_state"], sid, "观察", "forged-refusal")
+    result = both(offline, world, opened["world_state"], sid, "我想与在场同伴谈谈近况", "forged-refusal")
     state = WorldState.model_validate(result["world_state"])
     occurrence = f"turn-{state.turn_index}-rule-{DECLINE}"
     assert (occurrence in {e.id for e in state.events}) is (version == 1)
@@ -549,7 +549,7 @@ def test_v1_same_named_ordinary_rule_retains_real_settlement_and_prompt_evidence
     }
     fake, calls = make_fake(monkeypatch, {"time_advance_minutes": 0})
     sid = seed(world, initial)
-    opened = both(offline, world, initial.model_dump(mode="json"), sid, "观察", "open")
+    opened = both(offline, world, initial.model_dump(mode="json"), sid, "我想与在场同伴谈谈近况", "open")
     response(fake, monkeypatch, {"time_advance_minutes": 0, "rule_actions": [
         {"action_id": DECLINE, "summary": REFUSE},
     ]})
@@ -579,7 +579,7 @@ def ordinary_claim(offline, monkeypatch, version, *, witness=True, presence_chan
         actor.daily_schedule = []
     fake, calls = make_fake(monkeypatch, {"time_advance_minutes": 0})
     sid = seed(world, initial)
-    opened = both(offline, world, initial.model_dump(mode="json"), sid, "观察", "open")
+    opened = both(offline, world, initial.model_dump(mode="json"), sid, "我想与在场同伴谈谈近况", "open")
     claimed = both(offline, world, opened["world_state"], sid, LABEL, "claim")
     state = WorldState.model_validate(claimed["world_state"])
     occurrence = f"turn-{state.turn_index}-rule-{RULE}"
@@ -726,11 +726,11 @@ def test_model_generic_event_cannot_impersonate_configured_ordinary_claim(
     world, initial = versioned_world(version)
     fake, calls = make_fake(monkeypatch, {"time_advance_minutes": 0})
     sid = seed(world, initial)
-    opened = both(offline, world, initial.model_dump(mode="json"), sid, "观察", "open")
+    opened = both(offline, world, initial.model_dump(mode="json"), sid, "我想与在场同伴谈谈近况", "open")
     response(fake, monkeypatch, {"time_advance_minutes": 0, "events": [{
         "id": "rule-" + RULE, "summary": LABEL, "participant_character_ids": ["hero"],
     }]})
-    result = both(offline, world, opened["world_state"], sid, "观察", "forged-claim")
+    result = both(offline, world, opened["world_state"], sid, "我想与在场同伴谈谈近况", "forged-claim")
     state = WorldState.model_validate(result["world_state"])
     occurrence = f"turn-{state.turn_index}-rule-{RULE}"
     assert occurrence not in {e.id for e in state.events}

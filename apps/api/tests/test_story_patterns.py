@@ -180,8 +180,8 @@ def test_actual_api_candidate_and_content_free_trace_no_replay(offline, monkeypa
     snapshot = initial.model_dump(mode="json")
     for revision in (5, 6):
         ep = ok(offline.post("/api/game/turn", json={"world": world.model_dump(mode="json"),
-                    "world_state": snapshot, "player_action": "观察"}))
-        saved = ok(offline.post(f"/api/sessions/{sid}/turns", json={"player_action": "观察",
+                    "world_state": snapshot, "player_action": "我想与在场同伴谈谈近况"}))
+        saved = ok(offline.post(f"/api/sessions/{sid}/turns", json={"player_action": "我想与在场同伴谈谈近况",
                     "request_id": f"joint-{revision}"}))
         assert saved["model"] == ep["model"] == fake.model
         snapshot = saved["world_state"]

@@ -136,7 +136,7 @@ def test_legacy_and_terminal_cases(offline, monkeypatch, mode):
                 "label": REFUSE, "success_percent": 100, "minutes": 0}
         fake, calls = fake_api(monkeypatch, {"time_advance_minutes": 0})
         sid = seed(world, initial)
-        opened = both(offline, world, initial.model_dump(mode="json"), sid, "观察", "open")["world_state"]
+        opened = both(offline, world, initial.model_dump(mode="json"), sid, "我想与在场同伴谈谈近况", "open")["world_state"]
     elif mode == "waiver":
         world, opened, sid, fake, calls = open_shared(offline, monkeypatch, preference=10)
     else:
@@ -178,7 +178,7 @@ def test_model_cannot_forge_expiry_before_deadline(offline, monkeypatch):
     response(fake, monkeypatch, {"time_advance_minutes": 0, "events": [{
         "id": "expire-opportunity-slot", "summary": NOTICE, "location_id": "port",
         "participant_character_ids": ["hero", "mira"]}]}, fake_choice=True)
-    result = both(offline, world, opened, sid, "观察", "forged")
+    result = both(offline, world, opened, sid, "我想与在场同伴谈谈近况", "forged")
     assert not expires(result["world_state"])
     assert component(result["world_state"]) == component(opened)
     assert choices(result) == {"director-opportunity-slot": LABEL}
@@ -383,7 +383,7 @@ def test_expiry_does_not_auto_replace_with_another_legal_slot(offline, monkeypat
     }
     fake, calls = fake_api(monkeypatch, {"time_advance_minutes": 0})
     sid = seed(world, initial)
-    opened = both(offline, world, initial.model_dump(mode="json"), sid, "观察", "open")["world_state"]
+    opened = both(offline, world, initial.model_dump(mode="json"), sid, "我想与在场同伴谈谈近况", "open")["world_state"]
     response(fake, monkeypatch, {"time_advance_minutes": 120})
     result = both(offline, world, opened, sid, "等待", "expiry")
     state = WorldState.model_validate(result["world_state"])
@@ -393,6 +393,6 @@ def test_expiry_does_not_auto_replace_with_another_legal_slot(offline, monkeypat
     later = state.model_copy(update={"turn_index": state.turn_index+1}, deep=True)
     assert open_legal(world, later, "z-next")
     response(fake, monkeypatch, {"time_advance_minutes": 0})
-    next_turn = both(offline, world, result["world_state"], sid, "观察", "next")
+    next_turn = both(offline, world, result["world_state"], sid, "我想与在场同伴谈谈近况", "next")
     assert choices(next_turn) == {"director-opportunity-z-next": "领取另一名额"}
     assert expires(next_turn["world_state"]) == expires(result["world_state"])

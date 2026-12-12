@@ -117,7 +117,7 @@ def test_actual_apis_fresh_bound_progress_changes_legal_decision(offline, monkey
         initial.current_location_id = None
     fake, calls = configure_api(monkeypatch, payload)
     sid = seed(world, initial)
-    result = both(offline, world, initial.model_dump(mode="json"), sid, "观察", "director-1")
+    result = both(offline, world, initial.model_dump(mode="json"), sid, "我想与在场同伴谈谈近况", "director-1")
     snapshot = result["world_state"]
     rev = initial.turn_index + 1
     assert snapshot["turn_index"] == rev
@@ -141,7 +141,7 @@ def test_actual_apis_fresh_bound_progress_changes_legal_decision(offline, monkey
         assert records(snapshot)[0]["claimed_turn"] is None
         assert snapshot["entity_attributes"]["character:hero"]["credit"] == 0
     repeated = offline.post(f"/api/sessions/{sid}/turns", json={
-        "player_action": "观察", "request_id": "director-1",
+        "player_action": "我想与在场同伴谈谈近况", "request_id": "director-1",
     })
     assert repeated.status_code == 409
     assert get_session(sid)["world_state"].model_dump(mode="json") == snapshot
@@ -153,7 +153,7 @@ def test_open_claim_and_retry_actual_apis(offline, monkeypatch):
     configure(world, goal="g2")
     fake, calls = configure_api(monkeypatch, payload)
     sid = seed(world, initial)
-    opened = both(offline, world, initial.model_dump(mode="json"), sid, "观察", "open")
+    opened = both(offline, world, initial.model_dump(mode="json"), sid, "我想与在场同伴谈谈近况", "open")
     before = opened["world_state"]
     assert records(before)[0]["claimed_turn"] is None
     claimed = both(offline, world, before, sid, LABEL, "claim")
@@ -251,7 +251,7 @@ def test_failed_saved_append_leaves_opening_and_usage_uncommitted(offline, monke
         return None
     monkeypatch.setattr(main_module, "append_turn", reject_append)
     result = offline.post(f"/api/sessions/{sid}/turns", json={
-        "player_action": "观察", "request_id": "failed-opening",
+        "player_action": "我想与在场同伴谈谈近况", "request_id": "failed-opening",
     })
     assert result.status_code == 409
     after = get_session(sid)
@@ -295,7 +295,7 @@ def test_expiry_real_api_clock_and_denied_claim(offline, monkeypatch):
     configure(world, goal="g2", duration=120)
     fake, calls = configure_api(monkeypatch, payload)
     sid = seed(world, initial)
-    opened = both(offline, world, initial.model_dump(mode="json"), sid, "观察", "open")
+    opened = both(offline, world, initial.model_dump(mode="json"), sid, "我想与在场同伴谈谈近况", "open")
     assert records(opened["world_state"])
     async def advance(messages, **kwargs):
         revision = json.loads(messages[2]["content"].split("\n", 1)[1])["turn_index"]
@@ -421,7 +421,7 @@ def test_terminal_goal_blocks_only_its_own_new_opportunity_and_is_not_story_endi
     fake, _ = configure_lifecycle_api(monkeypatch, {initial.turn_index: payload})
     sid = seed(world, initial)
     result = both(offline, world, initial.model_dump(mode="json"), sid,
-                  "观察", "e03-terminal-" + status)
+                  "我想与在场同伴谈谈近况", "e03-terminal-" + status)
     snapshot = result["world_state"]
     goals = {(g["character_id"], g["goal_id"]): g for g in snapshot["npc_goals"]}
     assert goals[("mira", "g1")]["status"] == status
@@ -449,7 +449,7 @@ def test_terminal_goal_blocks_only_its_own_new_opportunity_and_is_not_story_endi
     assert not any(node.key[0] in {"story_thread", "ending"} for node in graph.nodes)
 
     duplicate = offline.post(f"/api/sessions/{sid}/turns", json={
-        "player_action": "观察", "request_id": "e03-terminal-" + status,
+        "player_action": "我想与在场同伴谈谈近况", "request_id": "e03-terminal-" + status,
     })
     assert duplicate.status_code == 409
     assert get_session(sid)["world_state"].model_dump(mode="json") == snapshot
@@ -466,7 +466,7 @@ def test_previously_opened_opportunity_survives_goal_terminal_and_still_requires
     sid = seed(world, initial)
 
     opened = both(offline, world, initial.model_dump(mode="json"), sid,
-                  "观察", "e03-open-before-terminal")
+                  "我想与在场同伴谈谈近况", "e03-open-before-terminal")
     opened_state = opened["world_state"]
     assert opened_state["turn_index"] == initial.turn_index + 1
     assert records(opened_state)[0]["claimed_turn"] is None
@@ -721,7 +721,7 @@ def test_numeric_transition_allocation_actual_both_apis(offline, monkeypatch):
     configure_numeric_allocation(world, initial)
     fake, calls = configure_api(monkeypatch, payload)
     sid = seed(world, initial)
-    denied = both(offline, world, initial.model_dump(mode="json"), sid, "观察", "numeric-open-denied")
+    denied = both(offline, world, initial.model_dump(mode="json"), sid, "我想与在场同伴谈谈近况", "numeric-open-denied")
     assert not records(denied["world_state"])
     assert not any(c["id"] == "director-opportunity-slot" for c in denied["turn"]["choices"])
     response(fake, monkeypatch, {"time_advance_minutes": 0, "rule_actions": [

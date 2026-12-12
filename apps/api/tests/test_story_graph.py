@@ -233,8 +233,8 @@ def test_saved_ephemeral_restore_and_idempotent_replay_graph(offline, monkeypatc
         expected.append(json.loads(json.dumps(director_graph_context(
             build_story_graph(world, migrate_world_state(world, snapshot)[0])))))
         ep = ok(offline.post("/api/game/turn", json={"world": world.model_dump(mode="json"),
-                    "world_state": snapshot, "player_action": "观察"}))
-        body = {"player_action": "观察", "request_id": f"graph-{revision}"}
+                    "world_state": snapshot, "player_action": "我想与在场同伴谈谈近况"}))
+        body = {"player_action": "我想与在场同伴谈谈近况", "request_id": f"graph-{revision}"}
         saved = ok(offline.post(f"/api/sessions/{sid}/turns", json=body))
         assert saved["model"] == ep["model"] == fake.model
         snapshot = saved["world_state"]

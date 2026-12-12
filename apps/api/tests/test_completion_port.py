@@ -13,7 +13,7 @@ from app.repositories.sessions import create_session, get_session
 from app.schemas import CacheMetrics, GameTurnRequest
 from app.services import llm_client
 from app.services.completion_port import CompletionResponseError
-from app.services.decision_router import route_player_action
+from app.services.decision_router import ActionRoute
 from app.services.mock_deepseek_client import MockDeepSeekClient
 from app.services.mock_jev_client import MockJevClient
 from app.services.social_transition import run_jev_social_simulation
@@ -197,7 +197,11 @@ def script(case):
 def wire_clients(monkeypatch, mock, social_calls):
     jev = MockJevClient(configured=False)
     monkeypatch.setattr(main_module, "direct_story_turn", partial(direct_story_turn, completion_client=mock))
-    monkeypatch.setattr(main_module, "route_player_action", partial(route_player_action, jev_client=jev))
+    async def admitted_story(_request, *, runtime_metadata=None):
+        # These cases exercise the already-admitted transport and SQL seams.
+        # Production unavailable routes remain read-only, covered separately.
+        return ActionRoute(mode="deepseek", reason="jev_unavailable", disposition="display")
+    monkeypatch.setattr(main_module, "route_player_action", admitted_story)
     async def social(world, previous, state, turn_index, **kwargs):
         social_calls.append(state.model_usage_total_calls)
         return await run_jev_social_simulation(world, previous, state, turn_index,

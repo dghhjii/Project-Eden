@@ -55,7 +55,7 @@ def opened(offline, monkeypatch, world, initial, expected="slot"):
     # Keep this mechanism-dedup test independent of N12's balanced ranking:
     # the original slot is competitive, while a V1 alias is a routine offer.
     # Epic style deliberately ranks the competitive slot first.
-    result = both(offline, world, initial.model_dump(mode="json"), sid, "观察", "open",
+    result = both(offline, world, initial.model_dump(mode="json"), sid, "我想与在场同伴谈谈近况", "open",
                   director_style="epic")
     assert opened_ids(result["world_state"]) == [expected]
     assert choices(result)["director-opportunity-" + expected] == (LABEL if expected == "slot" else ALIAS_LABEL)
@@ -124,7 +124,7 @@ def test_actual_expiry_then_equivalent_or_distinct_opening(offline, monkeypatch,
     else:
         assert occurrence is not None and occurrence.id == event_id(ALIAS, 7)
     response(fake, monkeypatch, {"time_advance_minutes": 0})
-    result = both(offline, world, prior, sid, "观察", "later")
+    result = both(offline, world, prior, sid, "我想与在场同伴谈谈近况", "later")
     final = result["world_state"]
     assert final["turn_index"] == 7
     assert (final["day_index"], final["minute_of_day"]) == (3, 110)
@@ -136,7 +136,7 @@ def test_actual_expiry_then_equivalent_or_distinct_opening(offline, monkeypatch,
     restored, _ = migrate_world_state(world, final)
     assert restored.model_dump(mode="json") == final
     assert offline.post(f"/api/sessions/{sid}/turns", json={
-        "player_action": "观察", "request_id": "later",
+        "player_action": "我想与在场同伴谈谈近况", "request_id": "later",
     }).status_code == 409
     assert get_session(sid)["world_state"].model_dump(mode="json") == final
     if not duplicate:
@@ -177,7 +177,7 @@ def test_unopened_earlier_id_does_not_reserve_mechanism(offline, monkeypatch):
     response(fake, monkeypatch, {"time_advance_minutes": 120})
     expired = both(offline, world, snapshot, sid, "等待", "expire")["world_state"]
     response(fake, monkeypatch, {"time_advance_minutes": 0})
-    result = both(offline, world, expired, sid, "观察", "later")
+    result = both(offline, world, expired, sid, "我想与在场同伴谈谈近况", "later")
     assert opened_ids(result["world_state"]) == [ALIAS]
     assert not choices(result)
 
@@ -191,7 +191,7 @@ def test_skip_equivalent_candidate_but_select_distinct_candidate(offline, monkey
     response(fake, monkeypatch, {"time_advance_minutes": 120})
     expired = both(offline, world, snapshot, sid, "等待", "expire")["world_state"]
     response(fake, monkeypatch, {"time_advance_minutes": 0})
-    result = both(offline, world, expired, sid, "观察", "later")
+    result = both(offline, world, expired, sid, "我想与在场同伴谈谈近况", "later")
     assert opened_ids(result["world_state"]) == ["slot", OTHER]
     assert choices(result) == {"director-opportunity-" + OTHER: OTHER_LABEL}
 
@@ -211,7 +211,7 @@ def test_refusal_and_waiver_expiry_cannot_be_repackaged_as_equivalent_slot(offli
         assert component(waited)["schema_version"] == 5
         assert component(waited)["data"]["player_declined_turn"] == 6
     response(fake, monkeypatch, {"time_advance_minutes": 0})
-    result = both(offline, world, waited, sid, "观察", "later")
+    result = both(offline, world, waited, sid, "我想与在场同伴谈谈近况", "later")
     assert opened_ids(result["world_state"]) == ["slot"]
     assert not choices(result)
     assert result["world_state"]["entity_attributes"] == snapshot["entity_attributes"]

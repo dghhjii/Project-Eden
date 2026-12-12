@@ -1,5 +1,11 @@
 # Project Eden — ACTIVE_WORK
 
+## 2026-12-12 — W4 release blocked by consolidated API; verified fixture-repair batch A
+
+- Integrated [48993084531](https://github.com/dghhjii/Project-Eden/actions/runs/48993084531): all five 200-action jobs and Windows real startup/save/restart passed. API full job: **5234 passed, 633 failed, 8 skipped**. Those failures are not 633 separately identified product defects. Precise Web-only test updates (F8 read-only feedback and UWE explicit clock action) retain original assertions; exact [48993648836](https://github.com/dghhjii/Project-Eden/actions/runs/48993648836) passed including production build.
+- Batch A corrects old **synthetic tests** that used observation as a story commit, isolates fake completion and storage rollback tests at their admitted transport seam, and checks that discarded request identities cannot be reused after backup restore even with a refreshed action selection. A fresh request still proves identical deterministic proof/ownership evolution. No product runtime changes or relaxed validation. Local 491 in opportunity, story and completion groups plus three targeted restore tests passed. Independent review and scoped CI verify this exact subset; the previous failures in those groups comprised 326 plus three restore examples. This is not a green full-project report.
+- Further API failure groups require classification and repair. Keep the paid acceptance workflow unpushed; no real play/model costs for this stage.
+
 ## 2026-12-12 — W4 integrated offline delivery candidate
 
 - Canonical institution evidence already passed [48992480713](https://github.com/dghhjii/Project-Eden/actions/runs/48992480713) after Astra review.

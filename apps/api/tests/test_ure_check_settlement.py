@@ -236,7 +236,9 @@ def test_actual_stochastic_original_replay_and_restore(offline, monkeypatch):
     assert fresh["option_id"] != option["option_id"]
     assert len(observed) == count + 2
     retry_start = len(observed)
-    retry = saved_turn(offline, sid, fresh, "graded-replay")
+    # A fresh option cannot bypass the durable fence of a discarded request.
+    assert saved_turn(offline, sid, fresh, "graded-replay").status_code == 409
+    retry = saved_turn(offline, sid, fresh, "graded-replay-fresh-request")
     assert retry.status_code == 200, retry.text
     assert len(observed) >= retry_start + 2
     assert all(x == first_receipt for x in observed[retry_start:])

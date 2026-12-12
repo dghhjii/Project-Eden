@@ -79,7 +79,7 @@ def open_slot(offline, monkeypatch, **kwargs):
     world, initial = setup(**kwargs)
     fake, calls = fake_api(monkeypatch, {"time_advance_minutes": 0})
     sid = seed(world, initial)
-    result = both(offline, world, initial.model_dump(mode="json"), sid, "观察", "open")
+    result = both(offline, world, initial.model_dump(mode="json"), sid, "我想与在场同伴谈谈近况", "open")
     state = result["world_state"]
     assert component(state)["schema_version"] == 1
     assert choices(result) == {"director-opportunity-slot": LABEL}
@@ -341,7 +341,7 @@ def test_numeric_player_eligibility_does_not_compel_npc_choice(offline, monkeypa
     configure_numeric_allocation(world, initial, qualified=1)
     fake, calls = fake_api(monkeypatch, {"time_advance_minutes": 0})
     sid = seed(world, initial)
-    opened = both(offline, world, initial.model_dump(mode="json"), sid, "观察", "numeric-open")
+    opened = both(offline, world, initial.model_dump(mode="json"), sid, "我想与在场同伴谈谈近况", "numeric-open")
     assert choices(opened) == {"director-opportunity-slot": LABEL}
     response(fake, monkeypatch, {"time_advance_minutes": 15})
     result = both(offline, world, opened["world_state"], sid, "等待", "numeric-npc")

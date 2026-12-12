@@ -138,7 +138,7 @@ def test_obstruction_changes_only_legal_selection_on_both_apis(offline, monkeypa
     fake, calls = fake_api(monkeypatch, payload)
     sid = seed(world, initial)
     snapshot = initial.model_dump(mode="json")
-    result = both(offline, world, snapshot, sid, "观察", "obstruction-select")
+    result = both(offline, world, snapshot, sid, "我想与在场同伴谈谈近况", "obstruction-select")
     state = result["world_state"]
     rev = initial.turn_index + 1
     assert state["turn_index"] == rev
@@ -164,7 +164,7 @@ def test_obstruction_changes_only_legal_selection_on_both_apis(offline, monkeypa
     assert state["entity_attributes"]["character:hero"]["credit"] == 0
     assert fake.calls == [initial.turn_index, initial.turn_index] and calls == [rev, rev]
     assert offline.post(f"/api/sessions/{sid}/turns", json={
-        "player_action": "观察", "request_id": "obstruction-select",
+        "player_action": "我想与在场同伴谈谈近况", "request_id": "obstruction-select",
     }).status_code == 409
     assert get_session(sid)["world_state"].model_dump(mode="json") == state
     assert fake.calls == [initial.turn_index, initial.turn_index] and calls == [rev, rev]
@@ -268,7 +268,7 @@ def test_actual_saved_and_ephemeral_consume_ranked_pool_once(offline, monkeypatc
     monkeypatch.setattr(director_opportunities, "ranked_opportunity_candidates", observe)
     fake, calls = fake_api(monkeypatch, payload)
     sid = seed(world, initial)
-    result = both(offline, world, initial.model_dump(mode="json"), sid, "观察", "ranked-pool")
+    result = both(offline, world, initial.model_dump(mode="json"), sid, "我想与在场同伴谈谈近况", "ranked-pool")
     assert observed == [(MATCH, BASE), (MATCH, BASE)]
     assert opened_ids(result["world_state"]) == [MATCH]
     assert len(opening_events(result["world_state"])) == 1
@@ -276,7 +276,7 @@ def test_actual_saved_and_ephemeral_consume_ranked_pool_once(offline, monkeypatc
     assert fake.calls == [initial.turn_index, initial.turn_index]
     assert calls == [initial.turn_index + 1, initial.turn_index + 1]
     assert offline.post(f"/api/sessions/{sid}/turns", json={
-        "player_action": "观察", "request_id": "ranked-pool",
+        "player_action": "我想与在场同伴谈谈近况", "request_id": "ranked-pool",
     }).status_code == 409
     assert observed == [(MATCH, BASE), (MATCH, BASE)]
     assert get_session(sid)["world_state"].model_dump(mode="json") == result["world_state"]
@@ -329,7 +329,7 @@ def test_actual_fake_director_choice_and_shared_attempt(offline, monkeypatch, ca
     monkeypatch.setattr(main_module, "coordinate_turn", partial(main_module.coordinate_turn, director_port=director))
     traces = capture_traces(monkeypatch)
     sid = seed(world, initial)
-    result = both(offline, world, initial.model_dump(mode="json"), sid, "观察", "fake-director")
+    result = both(offline, world, initial.model_dump(mode="json"), sid, "我想与在场同伴谈谈近况", "fake-director")
     snapshot = result["world_state"]
     assert opened_ids(snapshot) == ([selected] if selected else [])
     assert len(opening_events(snapshot)) == int(selected is not None)
@@ -364,7 +364,7 @@ def test_actual_fake_director_choice_and_shared_attempt(offline, monkeypatch, ca
         assert all(count(trace, "social_port", "attempted") == 1 for trace in traces)
         assert all(count(trace, "director_port", "attempted") == 0 for trace in traces)
     assert offline.post(f"/api/sessions/{sid}/turns", json={
-        "player_action": "观察", "request_id": "fake-director",
+        "player_action": "我想与在场同伴谈谈近况", "request_id": "fake-director",
     }).status_code == 409
     assert get_session(sid)["runtime_metadata"] == runtime
     assert len(director.calls) == 2 * int(attempted)
@@ -454,7 +454,7 @@ def test_fake_director_ledger_and_opening_rollback_restore(offline, monkeypatch)
                    "BEGIN SELECT RAISE(ABORT, 'fixture rollback'); END")
     client = TestClient(main_module.app, raise_server_exceptions=False)
     url = f"/api/sessions/{sid}/turns"
-    request = {"player_action": "观察", "request_id": "director-rollback"}
+    request = {"player_action": "我想与在场同伴谈谈近况", "request_id": "director-rollback"}
     assert client.post(url, json=request).status_code == 500
     after = get_session(sid)
     for field in ("world_state", "runtime_metadata", "history", "turn_count"):
@@ -494,7 +494,7 @@ def test_actual_claim_recovery_filters_local_and_fake_director_pool(offline, mon
     # Distinct mechanism (reward amount), no duplicate-mechanism exclusion.
     fake, calls = fake_api(monkeypatch, {"time_advance_minutes": 0})
     sid = seed(world, initial)
-    opened = both(offline, world, initial.model_dump(mode="json"), sid, "观察", "recovery-open")
+    opened = both(offline, world, initial.model_dump(mode="json"), sid, "我想与在场同伴谈谈近况", "recovery-open")
     assert opened_ids(opened["world_state"]) == [BASE]
     response(fake, monkeypatch, {"time_advance_minutes": 60})
     waited = both(offline, world, opened["world_state"], sid, "等待", "recovery-wait")
@@ -522,7 +522,7 @@ def test_actual_claim_recovery_filters_local_and_fake_director_pool(offline, mon
         assert open_legal(world, WorldState.model_validate(after), MATCH)
         # Repeated zero-time turns do not consume the game-time recovery window.
         response(fake, monkeypatch, {"time_advance_minutes": 0})
-        quiet = both(offline, world, after, sid, "观察", "recovery-zero")
+        quiet = both(offline, world, after, sid, "我想与在场同伴谈谈近况", "recovery-zero")
         assert opened_ids(quiet["world_state"]) == [BASE] and not choices(quiet)
         response(fake, monkeypatch, {"time_advance_minutes": 59})
         almost = both(offline, world, quiet["world_state"], sid, "等待", "recovery-59")
@@ -681,7 +681,7 @@ def test_invalid_explicit_preference_rejected_before_providers(offline, monkeypa
     world, initial, _ = prepare()
     fake, calls = fake_api(monkeypatch, {"time_advance_minutes": 0})
     sid = seed(world, initial)
-    payload = {"player_action": "观察", "director_preference": invalid}
+    payload = {"player_action": "我想与在场同伴谈谈近况", "director_preference": invalid}
     assert offline.post("/api/game/turn", json={
         **payload, "world": world.model_dump(mode="json"), "world_state": initial.model_dump(mode="json"),
     }).status_code == 422
@@ -699,7 +699,7 @@ def test_opt_out_preserves_existing_claim_choice_and_primary_settlement(offline,
     world, initial, _ = prepare()
     fake, calls = fake_api(monkeypatch, {"time_advance_minutes": 0})
     sid = seed(world, initial)
-    opened = both(offline, world, initial.model_dump(mode="json"), sid, "观察", "existing-open")
+    opened = both(offline, world, initial.model_dump(mode="json"), sid, "我想与在场同伴谈谈近况", "existing-open")
     response(fake, monkeypatch, {"time_advance_minutes": 60})
     def opted(state, action, rid):
         payload = {"player_action": action, "director_preference": "no_intervention"}

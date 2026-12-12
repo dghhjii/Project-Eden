@@ -41,7 +41,7 @@ def open_shared(offline, monkeypatch, *, preference=90, version=4):
         }
     fake, calls = fake_api(monkeypatch, {"time_advance_minutes": 0})
     sid = seed(world, initial)
-    result = both(offline, world, initial.model_dump(mode="json"), sid, "观察", "open")
+    result = both(offline, world, initial.model_dump(mode="json"), sid, "我想与在场同伴谈谈近况", "open")
     assert choices(result) == ({"director-opportunity-slot": LABEL, REFUSAL_CHOICE: REFUSE}
                                if version == 4 else {"director-opportunity-slot": LABEL})
     assert component(result["world_state"])["schema_version"] == 1
@@ -167,7 +167,7 @@ def test_primary_cannot_waive_for_player(offline, monkeypatch, case):
         delta["events"] = [{"id": "rule-" + DECLINE, "summary": REFUSE,
                             "participant_character_ids": ["hero"]}]
     response(fake, monkeypatch, delta, fake_choice=True)
-    result = both(offline, world, opened, sid, "观察", "forgery")
+    result = both(offline, world, opened, sid, "我想与在场同伴谈谈近况", "forgery")
     assert component(result["world_state"]) == component(opened)
     assert WAIVER not in {e["id"] for e in result["world_state"]["events"]}
     assert choices(result) == {"director-opportunity-slot": LABEL, REFUSAL_CHOICE: REFUSE}

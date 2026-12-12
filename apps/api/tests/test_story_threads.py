@@ -262,8 +262,8 @@ def test_real_prompt_consumer_changes_only_matching_goal_and_no_pattern_replay(o
         expected.append(json.loads(json.dumps(director_thread_context(
             build_story_graph(world, WorldState.model_validate(snapshot))))))
         ep = ok(offline.post("/api/game/turn", json={"world": world.model_dump(mode="json"),
-                    "world_state": snapshot, "player_action": "观察"}))
-        body = {"player_action": "观察", "request_id": f"thread-{revision}"}
+                    "world_state": snapshot, "player_action": "我想与在场同伴谈谈近况"}))
+        body = {"player_action": "我想与在场同伴谈谈近况", "request_id": f"thread-{revision}"}
         saved = ok(offline.post(f"/api/sessions/{sid}/turns", json=body))
         assert saved["model"] == ep["model"] == fake.model
         snapshot = saved["world_state"]
@@ -733,9 +733,9 @@ def test_terminal_goal_branch_choice_flows_through_saved_and_ephemeral_api_paths
         ephemeral = ok(offline.post("/api/game/turn", json={
             "world": world.model_dump(mode="json"),
             "world_state": state.model_dump(mode="json"),
-            "player_action": "观察",
+            "player_action": "我想与在场同伴谈谈近况",
         }))
-        request_body = {"player_action": "观察", "request_id": request_id}
+        request_body = {"player_action": "我想与在场同伴谈谈近况", "request_id": request_id}
         saved = ok(offline.post(f"/api/sessions/{session_id}/turns", json=request_body))
         assert saved["model"] == ephemeral["model"] == fake.model
         assert saved["turn"] == ephemeral["turn"]
@@ -1237,11 +1237,11 @@ def test_primary_director_consumes_persistent_merge_split_lineage_in_saved_and_e
 
     monkeypatch.setattr(main_module, "route_player_action", route)
     session_id = seed(world, state)
-    request_body = {"player_action": "观察", "request_id": "f7-e03-persistent-lineage"}
+    request_body = {"player_action": "我想与在场同伴谈谈近况", "request_id": "f7-e03-persistent-lineage"}
     ephemeral = ok(offline.post("/api/game/turn", json={
         "world": world.model_dump(mode="json"),
         "world_state": state.model_dump(mode="json"),
-        "player_action": "观察",
+        "player_action": "我想与在场同伴谈谈近况",
     }))
     saved = ok(offline.post(f"/api/sessions/{session_id}/turns", json=request_body))
 
@@ -1417,13 +1417,13 @@ def test_director_thread_relations_reach_api_prompt_without_actor_knowledge_leak
 
     session_id = seed(world, state)
     request_body = {
-        "player_action": "观察",
+        "player_action": "我想与在场同伴谈谈近况",
         "request_id": f"f7-e03-thread-relations-{kind}",
     }
     ephemeral = ok(offline.post("/api/game/turn", json={
         "world": world.model_dump(mode="json"),
         "world_state": state.model_dump(mode="json"),
-        "player_action": "观察",
+        "player_action": "我想与在场同伴谈谈近况",
     }))
     saved = ok(offline.post(f"/api/sessions/{session_id}/turns", json=request_body))
 
