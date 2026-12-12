@@ -253,6 +253,34 @@ def native_action_binding_for_command(world, state, source_text, command, *, sco
     )
 
 
+def _binding_for_local_candidate(request, action_id, scope):
+    """Resolve every automatic local route through the same reviewed F8 capability."""
+    from app.services.structured_actions import (
+        catalogue_page, registered_consumer_for_rule,
+    )
+    package = resolve_world_profile(request.world.world_bible).rule_package
+    if package is None or action_id not in package.actions:
+        return None
+    options, _, _ = catalogue_page(
+        request.world, request.world_state, scope, query=action_id)
+    option = next((row for row in options
+                   if row.selection.action_id == action_id and row.target is None), None)
+    if option is None:
+        return None
+    from app.services.npl_composition_executor import player_plan_for_rule
+    consumer_id = registered_consumer_for_rule(
+        package.actions[action_id],
+        player_entry_present=player_plan_for_rule(request.world, action_id) is not None,
+    )
+    if consumer_id is None:
+        return None
+    return action_binding_for_option(
+        request.world, request.world_state, option, scope=scope,
+        source_entry="natural_language", consumer_id=consumer_id,
+        capability_id=action_id,
+    )
+
+
 def _semantic_action_record(package, action_id, label, minutes):
     """Expose reviewed mechanics, not predicted outcomes or hidden execution authority."""
     rule = package.actions.get(action_id) if package is not None else None
@@ -359,9 +387,14 @@ async def route_player_action(
                         eligibility_reason="structured_rule_intent", semantic_extended=extended_semantics)
         actions = [(o.selection.action_id, o.label, o.minutes) for o in semantic_options]
     elif eligibility.route == "local":
+        binding_scope = getattr(request, "_action_scope", None) or ("semantic_intent",)
+        binding = _binding_for_local_candidate(request, candidate.action_id, binding_scope)
+        if binding is None:
+            return ActionRoute(mode="deepseek", reason="jev_invalid_request",
+                               semantic_unresolved=True, **metadata)
         return ActionRoute(mode="local", reason="deterministic_rule", action_id=candidate.action_id,
                            action_label=candidate.label, confidence=1.0,
-                           model="local-rule-engine", **metadata)
+                           model="local-rule-engine", binding=binding, **metadata)
     elif eligibility.route == "deepseek" or candidate is None:
         if not recipe_requested and not extended_semantics:
             return ActionRoute(mode="deepseek", reason="no_unambiguous_local_rule", **metadata)
@@ -636,18 +669,10 @@ async def route_player_action(
         )
     action_id, label, _minutes = action_map[selected]
     binding = None
-    if selected in semantic_option_map:
-        from app.services.structured_actions import registered_consumer_for_rule
-        semantic_option = semantic_option_map[selected]
-        consumer_id = registered_consumer_for_rule(
-            package.actions.get(semantic_option.selection.action_id),
-            player_entry_present=False,
-        )
-        binding_scope = getattr(request, "_action_scope", None) or ("semantic_intent",)
-        binding = action_binding_for_option(
-            request.world, request.world_state, semantic_option, scope=binding_scope,
-            source_entry="natural_language", consumer_id=consumer_id,
-        ) if consumer_id is not None else None
+    binding_scope = getattr(request, "_action_scope", None) or ("semantic_intent",)
+    binding = _binding_for_local_candidate(
+        request, action_id, binding_scope,
+    ) if selected in action_map else None
         if binding is None:
             return ActionRoute(
                 mode="deepseek", reason="jev_invalid_request", semantic_unresolved=True,
