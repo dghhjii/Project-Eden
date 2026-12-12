@@ -1185,6 +1185,10 @@ async def propose_jev_social_simulation(
     try:
         result = await client.evaluate(payload, questions)
     except Exception as error:
+        from app.services.model_attempts import AttemptAdmissionError
+        if isinstance(error, AttemptAdmissionError):
+            record("social_port", "budget_denied")
+            return None
         record_port_error("social_port", error)
         append_runtime_usage(
             runtime,
@@ -1192,7 +1196,7 @@ async def propose_jev_social_simulation(
             provider="jev",
             task_type="social_simulation",
             model=client.model,
-            usage=None,
+            usage=getattr(error, "eden_attempt_usage", None),
             estimated_cost_usd=budget_decision.estimated_cost_usd,
         )
         logger.warning("JEV social simulation skipped (%s)", type(error).__name__)
