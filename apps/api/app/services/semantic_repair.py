@@ -95,6 +95,13 @@ async def route_with_semantic_repair(request, *, runtime_metadata=None,
             or first.semantic_unresolved or first.semantic_narrative_only
             or first.semantic_story_interaction):
         return first
+    # A safe, exact local candidate below the execution threshold should be
+    # shown for explicit confirmation, not trigger a second paid interpretation.
+    if (first.semantic_candidate_id is not None
+            and first.confidence >= 0.55
+            and first.reason == "jev_low_confidence"):
+        return replace(first, semantic_unresolved=True,
+                       semantic_confirmation_required=True)
     # A narrow explicit scene observation may receive a grounded display
     # response after JEV abstains. It cannot change rule or event state.
     if (primary.configured and first.usage is not None
@@ -144,13 +151,23 @@ async def route_with_semantic_repair(request, *, runtime_metadata=None,
         return unresolved()
     projected = project_runtime_metadata_to_legacy_state(request.world_state, ledger)
     retry_request = request.model_copy(update={"world_state": projected})
+    retry_request._action_scope = getattr(request, "_action_scope", None)
     second = await route_call(retry_request,
         runtime_metadata=ledger if runtime_metadata is not None else None,
         jev_client=jev, extended_semantics=True, semantic_rewrite=wording)
     if second.usage is not None or second.estimated_cost_usd is not None:
         account("jev", second.model, second.usage, second.estimated_cost_usd)
+    # A rewrite may clarify wording, but it may not switch the player to a
+    # different mechanical action than the first JEV candidate.
+    if (first.semantic_candidate_id is not None and second.mode == "local"
+            and second.action_id != first.semantic_candidate_id):
+        return replace(first, semantic_unresolved=True,
+                       semantic_confirmation_required=False,
+                       semantic_attempts=tuple(attempts),
+                       semantic_first_candidate_id=first.semantic_candidate_id)
     # The coordinator separately validates literary-only output, discarding
     # every model-authored state proposal.
     return replace(second, semantic_unresolved=(second.mode != "local"
                    and not second.semantic_narrative_only and not second.semantic_story_interaction),
+                   semantic_first_candidate_id=first.semantic_candidate_id,
                    semantic_attempts=tuple(attempts))

@@ -176,7 +176,7 @@ def resolve_native_intent(world,state,action):
     return next(iter(matches)) if len(matches)==1 else None
 
 
-def resolve_reviewed_ordinary_intent(world,state,action):
+def resolve_reviewed_ordinary_intent(world,state,action,*,scope=None):
     """Explicit whole-label execution, not semantic similarity.
 
     Covers deterministic reviewed actions including objective work,
@@ -226,8 +226,9 @@ def resolve_reviewed_ordinary_intent(world,state,action):
     # The same existing finite catalogue probes all conditions, costs and
     # protected capabilities; no guessed label/amount is ever executed.
     from app.services.structured_actions import catalogue_page
+    action_scope = tuple(scope or ("native-ordinary","detached"))
     try:
-        options,_,_=catalogue_page(world,state,("native-ordinary","detached"),query=key)
+        options,_,_=catalogue_page(world,state,action_scope,query=key)
     except (ValueError,TypeError,KeyError,StopIteration):
         return None
     return rule.label if any(o.selection.action_id==key and o.target is None and o.label==rule.label for o in options) else None

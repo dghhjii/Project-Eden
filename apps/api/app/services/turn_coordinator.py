@@ -217,6 +217,29 @@ def _interaction_only_delta(request: GameTurnRequest, proposed: StateDelta) -> S
     return StateDelta(time_advance_minutes=min(15, proposed.time_advance_minutes), events=events)
 
 
+def _revalidate_native_action_binding(request, current_state, binding, original_text):
+    from app.services.decision_router import native_action_binding_for_command
+    from app.services.native_intent import resolve_explicit_wait, resolve_native_intent
+    from hashlib import sha256
+    if (binding.source_entry != "native_intent" or binding.selection is not None
+            or binding.native_command != request.player_action
+            or binding.permission_preflight != "allowed"
+            or binding.missing_fields
+            or binding.scope != tuple(getattr(request, "_action_scope", None) or binding.scope)
+            or binding.rule_revision != rule_package_revision(request.world)
+            or binding.actor_entity_id is None
+            or binding.source_text_fingerprint != sha256(original_text.encode("utf-8")).hexdigest()):
+        raise TurnRejected("primary_rejected") from None
+    command = (resolve_explicit_wait(request.world, current_state, original_text)
+               or resolve_native_intent(request.world, current_state, original_text))
+    if command != binding.native_command:
+        raise TurnRejected("primary_rejected") from None
+    expected = native_action_binding_for_command(
+        request.world, current_state, original_text, command, scope=binding.scope)
+    if expected != binding:
+        raise TurnRejected("primary_rejected") from None
+
+
 def _revalidate_action_binding(request, current_state, route, contest_review):
     binding = route.binding
     if binding is None:
@@ -225,7 +248,12 @@ def _revalidate_action_binding(request, current_state, route, contest_review):
             or binding.selection is None
             or binding.candidate_fingerprint != binding.selection.option_id
             or binding.capability_id != route.action_id
-            or not binding.scope):
+            or not binding.scope
+            or (binding.actor_entity_id is not None and binding.actor_entity_id !=
+                next((c.id for c in request.world.world_bible.characters
+                      if c.name == request.world.protagonist_name), None))
+            or (getattr(request, "_action_scope", None) is not None
+                and tuple(request._action_scope) != binding.scope)):
         raise TurnRejected("primary_rejected") from None
     package = resolve_world_profile(request.world.world_bible).rule_package
     if package is None or binding.rule_revision != rule_package_revision(request.world):
@@ -317,7 +345,9 @@ async def coordinate_turn(
     else:
         runtime = prepare_runtime_budget(runtime_metadata, current_state.turn_index)
         current_state = project_runtime_metadata_to_legacy_state(current_state, runtime)
+    action_scope = getattr(request, "_action_scope", None) or tuple(replay_scope or ("semantic_intent",))
     request = request.model_copy(update={"world_state": current_state, "director_preference": None})
+    request._action_scope = action_scope
     turn_index = current_state.turn_index + 1
 
     from app.services.npl3_life import dead, revival_command
@@ -364,29 +394,47 @@ async def coordinate_turn(
         record("candidate", "ready")
         return CandidateTurn(turn, state, command_warnings, "local-rule-engine", CacheMetrics(), runtime, final_route="local")
 
-    # Bind only explicit whole-input, current player-visible native aliases.
-    # The saved API keeps the original player_action for request identity and
-    # history; only this detached execution request uses the canonical command.
+    # Bind explicit native aliases to their current menu entry, save scope and
+    # exact command consumer before entering the existing domain handler.
     reviewed_alias_route = None
+    native_original_action = request.player_action
     if structured_route is None:
         from app.services.native_intent import resolve_native_intent, resolve_reviewed_ordinary_intent, resolve_explicit_wait
-        command_alias=(resolve_explicit_wait(request.world,current_state,request.player_action)
-                       or resolve_native_intent(request.world,current_state,request.player_action))
+        command_alias=(resolve_explicit_wait(request.world,current_state,native_original_action)
+                       or resolve_native_intent(request.world,current_state,native_original_action))
         if command_alias is not None:
+            from app.services.decision_router import native_action_binding_for_command
+            native_binding = native_action_binding_for_command(
+                request.world, current_state, native_original_action, command_alias,
+                scope=request._action_scope,
+            )
+            if native_binding is None:
+                raise TurnRejected("primary_rejected") from None
             request=request.model_copy(update={"player_action":command_alias})
+            request._action_scope = native_binding.scope
+            _revalidate_native_action_binding(request, current_state, native_binding, native_original_action)
             record("native_intent","bound")
         else:
-            label=resolve_reviewed_ordinary_intent(request.world,current_state,request.player_action)
+            label=resolve_reviewed_ordinary_intent(
+                request.world,current_state,native_original_action,scope=request._action_scope)
             if label is not None:
                 from app.services.task_routing import classify_player_task
+                from app.services.structured_actions import catalogue_page, resolve_selection
                 canonical=request.model_copy(update={"player_action":label})
                 eligibility=classify_player_task(canonical)
                 if eligibility.route=="local" and eligibility.candidate is not None:
-                    reviewed_alias_route=ActionRoute(mode="local",reason="deterministic_rule",
-                        action_id=eligibility.candidate.action_id,action_label=label,confidence=1.0,
-                        model="local-rule-engine",task_category="deterministic_rule",
-                        initial_route="local",eligibility_reason="exact_rule")
+                    options,_,_=catalogue_page(
+                        request.world,current_state,request._action_scope,query=eligibility.candidate.action_id)
+                    selected=next((o for o in options
+                                   if o.selection.action_id==eligibility.candidate.action_id
+                                   and o.target is None and o.label==label),None)
+                    reviewed_alias_route=(resolve_selection(
+                        request.world,current_state,selected.selection,request._action_scope,
+                        source_entry="native_intent") if selected is not None else None)
+                    if reviewed_alias_route is None:
+                        raise TurnRejected("primary_rejected") from None
                     request=canonical
+                    request._action_scope = action_scope
                     record("native_intent","bound")
     from app.services.oae_management import parse_command, render_view, command_choices, visible_shift_notices
     if structured_route is None and (request.player_action.strip()=="组织权限" or request.player_action.strip().startswith("组织权限 ")):
