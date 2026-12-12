@@ -279,3 +279,135 @@ def test_actual_social_bridge_both_apis_with_fake_jev(monkeypatch, case):
     assert b["turn"]["chapter"] == "事件待确认"
     assert get_session(sid)["world_state"].model_dump(mode="json") == state
     assert get_session(sid)["runtime_metadata"].total_calls == state["model_usage_total_calls"]
+
+
+
+def test_semantic_read_only_keeps_ephemeral_and_saved_turns_uncommitted(monkeypatch):
+    from app.services import turn_coordinator as coordinator_module
+    from app.services.ure_recipe_preview_usage import load_pending
+
+    world, _ = fixture()
+    created = create_session(world, make_opening())
+    sid = created["session_id"]
+    initial = get_session(sid)
+    route_calls = []
+    attempts = (
+        ("jev", "fake-jev", {"input_tokens": 10, "output_tokens": 1}, 0.001),
+        ("primary", "fake-deepseek", {"input_tokens": 12, "output_tokens": 2}, 0.002),
+        ("jev", "fake-jev", {"input_tokens": 11, "output_tokens": 1}, 0.001),
+    )
+
+    async def route(request, *, runtime_metadata=None):
+        route_calls.append(request.player_action)
+        if request.player_action == "练习":
+            return ActionRoute(
+                mode="local", reason="deterministic_rule", action_id="practice",
+                action_label="练习", confidence=1.0, model="local-rule-engine",
+            )
+        return ActionRoute(
+            mode="deepseek", reason="jev_low_confidence", model="fake-jev",
+            semantic_unresolved=True, semantic_attempts=attempts,
+        )
+
+    async def forbidden(*args, **kwargs):
+        pytest.fail("unresolved semantic input must not call StoryDirector or NPC dispatch")
+
+    async def social(world, previous, state, turn_index, *, runtime_metadata=None, dispatcher=None):
+        return state, []
+
+    monkeypatch.setattr(coordinator_module, "runtime_semantics_enabled", lambda: True)
+    monkeypatch.setattr(main_module, "runtime_semantics_enabled", lambda: True)
+    monkeypatch.setattr(main_module, "_route_runtime_player", route)
+    monkeypatch.setattr(main_module, "direct_story_turn", forbidden)
+    monkeypatch.setattr(main_module, "run_jev_social_simulation", forbidden)
+    client = TestClient(main_module.app, raise_server_exceptions=False)
+    action = "我想做一个无法匹配的行动"
+
+    ephemeral = client.post("/api/game/turn", json={
+        "world": world.model_dump(mode="json"),
+        "world_state": initial["world_state"].model_dump(mode="json"),
+        "history": [],
+        "player_action": action,
+    })
+    assert ephemeral.status_code == 200, ephemeral.text
+    ephemeral_data = ephemeral.json()
+    assert ephemeral_data["world_state"]["turn_index"] == initial["turn_count"]
+    assert ephemeral_data["world_state"]["minute_of_day"] == initial["world_state"].minute_of_day
+    assert ephemeral_data["world_state"]["model_usage_total_calls"] == 3
+    assert ephemeral_data["recipe_usage"]["pending_calls"] == 3
+    assert ephemeral_data["recipe_usage"]["semantic_read_only"] is True
+
+    saved_url = f"/api/sessions/{sid}/turns"
+    payload = {"player_action": action, "request_id": "semantic-read-only-001"}
+    saved = client.post(saved_url, json=payload)
+    assert saved.status_code == 200, saved.text
+    saved_data = saved.json()
+    assert saved_data["turn_index"] == initial["turn_count"]
+    assert saved_data["world_state"] == initial["world_state"].model_dump(mode="json")
+    assert saved_data["recipe_usage"]["pending_calls"] == 3
+    assert saved_data["recipe_usage"]["semantic_read_only"] is True
+
+    unchanged = get_session(sid)
+    assert unchanged["turn_count"] == initial["turn_count"]
+    assert unchanged["world_state"] == initial["world_state"]
+    assert unchanged["runtime_metadata"] == initial["runtime_metadata"]
+    assert client.post(saved_url, json=payload).status_code == 409
+    assert route_calls == [action, action]
+
+    monkeypatch.setattr(main_module, "run_jev_social_simulation", social)
+    accepted = client.post(saved_url, json={
+        "player_action": "练习", "request_id": "semantic-read-only-followup",
+    })
+    assert accepted.status_code == 200, accepted.text
+    committed = get_session(sid)
+    assert committed["turn_count"] == 1
+    assert committed["runtime_metadata"].total_calls == 3
+    assert committed["world_state"].model_usage_total_calls == 3
+    pending, journal = load_pending(sid, committed)
+    assert journal is None
+    assert pending.total_calls == 3
+
+
+def test_semantic_narrative_only_discards_proposed_world_delta(monkeypatch):
+    from app.services import turn_coordinator as coordinator_module
+    from app.schemas import StoryTurn
+
+    world, state = fixture()
+    request = GameTurnRequest(
+        world=world, world_state=state, player_action="我想了解当前情况",
+    )
+    route = ActionRoute(
+        mode="deepseek", reason="jev_escalated", semantic_narrative_only=True,
+    )
+
+    async def route_read_only(_request, *, runtime_metadata=None):
+        return route
+
+    async def narrative(_request, *, runtime_metadata=None, narrative_only=False):
+        assert narrative_only is True
+        return (
+            StoryTurn(
+                chapter="场景观察", narration="当前场景信息已整理。",
+                speaker_name=world.protagonist_name, speaker_role=world.protagonist_role,
+                dialogue="这只是观察反馈。", choices=[],
+            ),
+            StateDelta(time_advance_minutes=90),
+            "fake-story",
+            CacheMetrics(estimated_cost_usd=0.01),
+        )
+
+    async def forbidden(*args, **kwargs):
+        pytest.fail("read-only narrative must not run NPC dispatch")
+
+    monkeypatch.setattr(coordinator_module, "runtime_semantics_enabled", lambda: True)
+    result = asyncio.run(coordinate_turn(
+        request, direct_story=narrative, run_social=forbidden,
+        ephemeral_semantic_route=route_read_only,
+    ))
+    assert result.semantic_read_only is True
+    assert result.world_state.turn_index == state.turn_index
+    assert result.world_state.minute_of_day == state.minute_of_day
+    assert result.world_state.day_index == state.day_index
+    assert result.world_state.events == state.events
+    assert result.world_state.model_usage_total_calls == 1
+    assert result.turn.narration == "当前场景信息已整理。"
