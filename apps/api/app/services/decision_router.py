@@ -283,9 +283,10 @@ def _binding_for_local_candidate(request, action_id, scope):
         return None
     from app.services.npl_composition_executor import player_plan_for_rule
     try:
-        player_entry_present = player_plan_for_rule(request.world, action_id) is not None
+        player_plan = player_plan_for_rule(request.world, action_id)
     except (ValueError, TypeError, KeyError):
         return None
+    player_entry_present = player_plan is not None
     consumer_id = registered_consumer_for_rule(
         package.actions[action_id], player_entry_present=player_entry_present,
     )
