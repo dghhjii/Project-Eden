@@ -1,0 +1,32 @@
+name: W1 W2 exit increment - rollback HTTP contract
+on:
+  push:
+    branches: ['f10/architecture-remediation-20261212']
+    paths: ['.github/workflows/wp12-exit-increment.yml']
+permissions:
+  contents: read
+env:
+  LLM_API_KEY: ''
+  LLM_BASE_URL: ''
+  JEV_API_KEY: ''
+  JEV_ENABLED: 'false'
+jobs:
+  increment:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: apps/api/requirements.txt
+      - run: python -m pip install -r apps/api/requirements.txt
+      - name: Regression of affected F3 and billing consumers
+        working-directory: apps/api
+        env:
+          EDEN_DATABASE_PATH: ${{ runner.temp }}/eden-wp12-exit.db
+        run: |
+          git rev-parse HEAD
+          python -m compileall -q app
+          python -m pytest -q -ra --tb=short tests/test_structured_actions.py tests/test_model_attempts.py
