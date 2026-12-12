@@ -90,6 +90,23 @@ def capability_coverage(requested,world):
     package=resolve_world_profile(world.world_bible).rule_package
     native_rules=list(package.actions.values()) if package else []
     _, missing_recovery=recovery_candidates(mechanics)
+    # An empty world has no recovery gap only vacuously; it does not
+    # satisfy an explicit recovery requirement. Require an actual typed
+    # resource with both a consumption path and a replenishment candidate.
+    consumed={e.attribute for rule in native_rules
+              for e in rule.costs+rule.success_effects+rule.failure_effects
+              if e.role=="actor" and e.op=="add" and type(e.value) is int and e.value<0}
+    replenished=set()
+    if package:
+        for rule in native_rules:
+            for e in rule.success_effects:
+                spec=package.attributes.get(e.attribute)
+                if (e.role=="actor" and type(e.value) is int
+                    and getattr(spec,"kind",None)=="integer"
+                    and ((e.op=="add" and e.value>0)
+                         or (e.op=="set" and getattr(spec,"minimum",None) is not None
+                             and e.value>spec.minimum))):
+                    replenished.add(e.attribute)
     checks={
         "organization":bool(roots),
         "market":bool(market_specs),
@@ -99,7 +116,7 @@ def capability_coverage(requested,world):
         "long_projects":any(getattr(r,"objective_work",None) is not None for r in native_rules)
             or any(m.society and m.society.projects for m in market_specs)
             or any(p.opportunities or p.order_opportunities for p in organizations.values()),
-        "recovery":not missing_recovery,
+        "recovery":bool(consumed & replenished) and not missing_recovery,
     }
     return [{"capability":key,"status":"candidate_present" if checks[key] else "missing",
              "authority":"pending_review"} for key in dict.fromkeys(requested) if key in checks]

@@ -68,6 +68,8 @@ def test_financial_claim_requires_real_settlement_even_with_matching_unit():
 
 def test_capability_gap_is_not_a_granted_system():
     w,_=case()
+    w.world_bible.mechanics={}
+    assert capability_coverage(["recovery"],w)[0]["status"]=="missing"
     w.world_bible.mechanics=stamina_mechanics()
     w.world_bible.entities=[]
     rows=capability_coverage(["organization","market","rights","technology","finance","recovery"],w)
