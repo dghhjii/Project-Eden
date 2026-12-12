@@ -219,7 +219,7 @@ async def request_oae_creative_recipe(world, state, local_plans, *, scheduler,
                                               ensure_ascii=False, separators=(",", ":"))},
     ]
     budget = check_runtime_budget(runtime_metadata.budget, "primary",
-        json.dumps(messages, ensure_ascii=False), NPC_RECIPE_OUTPUT_TOKENS, reserve_story_budget=True)
+        json.dumps(messages, ensure_ascii=False), NPC_RECIPE_OUTPUT_TOKENS, reserve_story_budget=True, purpose="social_simulation")
     metadata = {NPC_RECIPE_QUESTION: {"entity_type": "npc", "entity_id": plan.character_id,
                  "decision_type": "npc_recipe", "source_event_ids": [plan.source_event_id]}}
     admission = scheduler.admit_batch(accepted_state, context, question, metadata,
@@ -228,14 +228,20 @@ async def request_oae_creative_recipe(world, state, local_plans, *, scheduler,
         return True, None
     record("social_port", "attempted", 1)
     result = None
+    failed_usage = None
     try:
         result = await port.complete(messages, max_tokens=NPC_RECIPE_OUTPUT_TOKENS)
         record("social_port", "received")
     except Exception as error:
+        from app.services.model_attempts import AttemptAdmissionError
+        if isinstance(error, AttemptAdmissionError):
+            record("social_port", "budget_denied")
+            return True, None
+        failed_usage = getattr(error, "eden_attempt_usage", None)
         record_port_error("social_port", error)
     append_runtime_usage(runtime_metadata, turn_index=turn_index, provider="primary",
         task_type="social_simulation", model=result.model if result is not None else port.model,
-        usage=result.usage if result is not None else None, estimated_cost_usd=budget.estimated_cost_usd)
+        usage=result.usage if result is not None else failed_usage, estimated_cost_usd=budget.estimated_cost_usd)
     try:
         if result is None or len(result.content) > 20000:
             return True, None
