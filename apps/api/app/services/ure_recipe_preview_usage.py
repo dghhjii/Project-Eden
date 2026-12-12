@@ -22,6 +22,8 @@ from app.database import get_database_path
 from app.domain.runtime import SessionRuntimeMetadata, runtime_continues, validate_runtime_money
 from app.services.budget_manager import prepare_runtime_budget
 from app.services.usage_tracking import append_runtime_usage
+from app.services.model_attempts import (receipt_belongs_to_save, preview_archived,
+                                         archive_preview, preserve_account_floor)
 from app.services.ure_dynamic_recipe import RUNTIME_FIELDS
 
 MAX_PENDING = 64
@@ -124,7 +126,8 @@ def load_pending(session_id, session):
         raise ValueError("invalid preview usage count")
     entries = pending.usage_ledger[-added:] if added else []
     ids = {entry.id for entry in entries}
-    if len(ids) != added or any(not entry.id.startswith("u11-preview-") for entry in entries):
+    if len(ids) != added or any(not (entry.id.startswith("u11-preview-") or
+            (entry.id.startswith("model-attempt-") and receipt_belongs_to_save(entry.id, session_id))) for entry in entries):
         raise ValueError("invalid preview usage identities")
     # A crash after the SQLite commit but before journal cleanup is harmless.
     committed = {entry.id: entry for entry in prior.usage_ledger}
@@ -136,8 +139,21 @@ def load_pending(session_id, session):
     if not entries and data["snapshot"] != _snapshot(session):
         path.unlink(missing_ok=True)
         return prior, None
-    if (prior != base or data["snapshot"] != _snapshot(session)
-            or not runtime_continues(base, pending, session["turn_count"] + 1)):
+    if prior != base or data["snapshot"] != _snapshot(session):
+        # A database restore may invalidate the fictional snapshot, never the
+        # independent technical charges. Only discard an exact archived
+        # legacy journal or one backed completely by verified real receipts.
+        if preview_archived(session_id, data) or (entries and all(
+                entry.id.startswith("model-attempt-") and receipt_belongs_to_save(entry.id, session_id)
+                for entry in entries)
+                and runtime_continues(base, pending, entries[0].turn_index)):
+            preserve_account_floor("saved", session_id, float(pending.budget.spent_usd),
+                                   pending.budget.unpriced_calls)
+            archive_preview(session_id, data)
+            path.unlink(missing_ok=True)
+            return prior, None
+        raise ValueError("preview usage belongs to another save revision")
+    if not runtime_continues(base, pending, session["turn_count"] + 1):
         raise ValueError("preview usage belongs to another save revision")
     refreshed = prepare_runtime_budget(pending, session["turn_count"])
     if refreshed.budget != pending.budget:
@@ -180,7 +196,8 @@ def store_preview_usage(session_id, session, pending, journal, request_id, route
             if len(entries) != added:
                 raise ValueError("preview runtime entries are incomplete")
             for entry in entries:
-                entry.id = "u11-preview-" + token_hex(16)
+                if not entry.id.startswith("model-attempt-"):
+                    entry.id = "u11-preview-" + token_hex(16)
         elif request_id is None:
             return pending
         elif pending.total_calls==prior.total_calls:
@@ -194,10 +211,12 @@ def store_preview_usage(session_id, session, pending, journal, request_id, route
             return pending
         candidate = prepare_runtime_budget(pending, session["turn_count"])
         for provider, model, usage, cost in attempts:
+            before = candidate.total_calls
             append_runtime_usage(candidate, turn_index=next_turn_index, provider=provider,
                                  task_type="action_routing", model=model, usage=usage,
                                  estimated_cost_usd=cost)
-            candidate.usage_ledger[-1].id = "u11-preview-" + token_hex(16)
+            if candidate.total_calls > before and not candidate.usage_ledger[-1].id.startswith("model-attempt-"):
+                candidate.usage_ledger[-1].id = "u11-preview-" + token_hex(16)
         added = candidate.total_calls - pending.total_calls
         if added < 0:
             raise ValueError("preview usage call count moved backwards")
@@ -222,6 +241,28 @@ def store_preview_usage(session_id, session, pending, journal, request_id, route
                               "pending": candidate.model_dump(mode="json"),
                               "requests": requests})
     return candidate
+
+
+def preserve_before_database_restore(session_id, prior, turn_count):
+    """Validate the old preview journal before its game snapshot disappears."""
+    data = _load(_path(session_id))
+    if data is None:
+        return
+    base = SessionRuntimeMetadata.model_validate(data["base"])
+    pending = SessionRuntimeMetadata.model_validate(data["pending"])
+    validate_runtime_money(base)
+    validate_runtime_money(pending)
+    added = pending.total_calls - base.total_calls
+    if not 0 <= added <= MAX_PENDING:
+        raise ValueError("invalid preview usage before restore")
+    entries = pending.usage_ledger[-added:] if added else []
+    if not (prior == base and runtime_continues(base, pending, turn_count + 1)):
+        committed = {entry.id: entry for entry in prior.usage_ledger}
+        if not (entries and all(committed.get(entry.id) == entry for entry in entries)):
+            return
+    preserve_account_floor("saved", session_id, float(pending.budget.spent_usd),
+                           pending.budget.unpriced_calls)
+    archive_preview(session_id, data)
 
 
 def clear_committed(session_id, journal):
