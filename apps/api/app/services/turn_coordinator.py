@@ -780,6 +780,7 @@ async def coordinate_turn(
                 "budget_skipped_jev": "当前预算不足以判断这个行动，未执行行动。",
                 "jev_request_failed": "JEV 请求未成功，未执行行动。",
                 "jev_invalid_request": "当前候选规则超出可安全判断的范围，未执行行动。",
+                "binding_preflight_failed": "已识别的行动未通过当前条件或绑定预检；没有执行，也不会改为其他行动。",
                 "jev_low_confidence": "尚不能确认行动与可用规则完全一致，未执行行动。",
                 "semantic_non_execution_intent": "原文表达的是愿望或信息请求，不代表已经授权执行行动；本次没有改变世界状态。",
             }

@@ -2243,3 +2243,32 @@ def test_exact_reviewed_native_alias_is_not_hidden_by_catalogue_substring_page(o
     assert state["minute_of_day"] == snapshot["minute_of_day"] + 10
     assert any(event["id"] == f"turn-{state['turn_index']}-rule-zz_target" for event in state["events"])
     assert not fake.calls
+
+
+@pytest.mark.parametrize("confidence", [.65, .95])
+def test_wp1_discovery_keeps_blocked_intent_without_substitution(confidence):
+    import asyncio
+    import json
+    from app.schemas import GameTurnRequest
+    from app.services.decision_router import route_player_action
+    from app.services.state_engine import create_initial_world_state
+    from app.services.structured_actions import semantic_intent_discovery, semantic_intent_options
+    from app.services.mock_jev_client import MockJevClient
+
+    world = semantic_world()
+    state = create_initial_world_state(world, NEUTRAL)
+    state.entity_attributes["character:hero"]["supply"] = 5
+    request = GameTurnRequest(world=world, world_state=state, player_action="我想歇一会儿")
+    before = request.model_dump_json()
+    assert [row[0] for row in semantic_intent_discovery(request)] == ["inspect", "rest"]
+    assert [row.selection.action_id for row in semantic_intent_options(request, extended=True)] == ["inspect"]
+    jev = MockJevClient([{"answers": {"route": {"type": "choice", "choice": "local_1",
+        "confidence": confidence}}, "usage": {"input_tokens": 12, "output_tokens": 2}}])
+    route = asyncio.run(route_player_action(request, jev_client=jev, extended_semantics=True))
+    assert len(jev.calls) == 1
+    assert [row["id"] for row in json.loads(jev.calls[0].state)["candidate_actions"]] == ["inspect", "rest"]
+    assert route.reason == "binding_preflight_failed"
+    assert route.disposition == ("reject" if confidence >= .75 else "unresolved")
+    assert route.semantic_unresolved and not route.semantic_confirmation_required
+    assert route.binding is None and not route.action_id
+    assert request.model_dump_json() == before

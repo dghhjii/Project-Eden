@@ -393,22 +393,26 @@ async def route_player_action(
         metadata.update(institution_planning_only=True)
         recipe_requested = False
     semantic_options = ()
+    semantic_discovery = ()
     semantic_text = request.player_action
     if (eligibility.category == "unknown" or
             (extended_semantics and eligibility.category == "narrative")) and not institution_requested:
         # Lazy import avoids the existing structured action / ActionRoute cycle.
-        from app.services.structured_actions import semantic_intent_options
+        from app.services.structured_actions import semantic_intent_options, semantic_intent_discovery
         binding_scope = getattr(request, "_action_scope", None) or ("semantic_intent",)
-        semantic_options = (semantic_intent_options(request, extended=True, scope=binding_scope)
-                            if extended_semantics else semantic_intent_options(request, scope=binding_scope))
+        if extended_semantics:
+            semantic_discovery = semantic_intent_discovery(request)
+        else:
+            semantic_options = semantic_intent_options(request, scope=binding_scope)
     if institution_requested:
         if not institution_options:
             return ActionRoute(mode="deepseek", reason="no_unambiguous_local_rule", **metadata)
         actions = []
-    elif semantic_options:
+    elif semantic_discovery or semantic_options:
         metadata = dict(task_category="structured_intent", initial_route="jev",
                         eligibility_reason="structured_rule_intent", semantic_extended=extended_semantics)
-        actions = [(o.selection.action_id, o.label, o.minutes) for o in semantic_options]
+        actions = list(semantic_discovery) if semantic_discovery else [
+            (o.selection.action_id, o.label, o.minutes) for o in semantic_options]
     elif eligibility.route == "local":
         binding_scope = getattr(request, "_action_scope", None) or ("semantic_intent",)
         binding = _binding_for_local_candidate(request, candidate.action_id, binding_scope)
@@ -447,6 +451,7 @@ async def route_player_action(
         metadata["recipe_planning_only"] = True
         actions = []
         semantic_options = ()
+        semantic_discovery = ()
 
     client = jev_client if jev_client is not None else JevClient()
     if not client.configured:
@@ -570,7 +575,11 @@ async def route_player_action(
             questions.update(question_payload())
     if not questions:
         return ActionRoute(mode="deepseek", reason="no_unambiguous_local_rule", **metadata)
-    if semantic_options:
+    if semantic_discovery:
+        state["routing_policy"].append(
+            "候选仅代表已审核的动作定义，不代表当前有资格执行。"
+            "应识别玩家原意，即使动作的条件或成本暂时不能满足；不得改选另一可执行动作。")
+    if semantic_options or semantic_discovery:
         location = next((loc for loc in request.world.world_bible.locations
                          if loc.id == request.world_state.current_location_id), None)
         state["scene"] = {"location": location.name if location is not None else ""}
@@ -634,13 +643,14 @@ async def route_player_action(
             recipe_proposal["revision"] = request.world_state.turn_index
     if "route" in questions:
         answer = result.answers.get("route", {})
-        if semantic_options:
+        if semantic_options or semantic_discovery:
             selected, confidence = _strict_semantic_answer(answer, criteria)
-            if (selected in action_map and
-                    (request.player_action != semantic_text or
-                     (semantic_intent_options(request, extended=True) if extended_semantics
-                      else semantic_intent_options(request)) != semantic_options)):
-                selected, confidence = None, 0.0
+            if selected in action_map:
+                current_candidates = (semantic_intent_discovery(request) if semantic_discovery
+                                      else semantic_intent_options(request, scope=binding_scope))
+                expected_candidates = semantic_discovery or semantic_options
+                if request.player_action != semantic_text or current_candidates != expected_candidates:
+                    selected, confidence = None, 0.0
         elif semantic_rewrite is not None or extended_semantics:
             selected, confidence = _strict_semantic_answer(answer, criteria)
         else:
@@ -672,6 +682,19 @@ async def route_player_action(
         return ActionRoute(mode="deepseek", reason="semantic_non_execution_intent", confidence=confidence,
             model=result.model, usage=result.usage, estimated_cost_usd=budget_decision.estimated_cost_usd,
             semantic_unresolved=True, **metadata)
+    # Discovery is separate from execution eligibility. Even a confident
+    # model match cannot substitute a different eligible rule for a blocked one.
+    discovered_binding = None
+    if semantic_discovery and selected in action_map:
+        discovered_binding = _binding_for_local_candidate(request, action_map[selected][0], binding_scope)
+        if discovered_binding is None:
+            return ActionRoute(
+                mode="deepseek", reason="binding_preflight_failed",
+                semantic_unresolved=True,
+                disposition="reject" if confidence >= MIN_LOCAL_ROUTE_CONFIDENCE else "unresolved",
+                confidence=confidence, model=result.model, usage=result.usage,
+                estimated_cost_usd=budget_decision.estimated_cost_usd, **metadata,
+            )
     if selected not in action_map or confidence < MIN_LOCAL_ROUTE_CONFIDENCE:
         candidate_id = action_map[selected][0] if selected in action_map else None
         candidate_label = action_map[selected][1] if selected in action_map else None
@@ -692,9 +715,9 @@ async def route_player_action(
     action_id, label, _minutes = action_map[selected]
     binding = None
     binding_scope = getattr(request, "_action_scope", None) or ("semantic_intent",)
-    binding = _binding_for_local_candidate(
+    binding = discovered_binding or _binding_for_local_candidate(
         request, action_id, binding_scope,
-    ) if selected in action_map else None
+    )
     if binding is None:
         return ActionRoute(
             mode="deepseek", reason="jev_invalid_request", semantic_unresolved=True,

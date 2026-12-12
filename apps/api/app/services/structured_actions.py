@@ -637,7 +637,7 @@ _SEMANTIC_UNSAFE = (
 )
 
 
-def semantic_intent_options(request, *, extended=False, scope=None):
+def _semantic_intent_keys(request, *, extended=False):
     """Read-only ordinary candidates for an affirmative unrecognized phrase.
 
     Preserve all old exact, ambiguous, complex and narrative classifications.
@@ -685,11 +685,32 @@ def semantic_intent_options(request, *, extended=False, scope=None):
     keys = _semantic_rule_keys(request, package)
     if not keys:
         return ()
-    scope = tuple(scope or getattr(request, "_action_scope", None) or ("semantic_intent",))
     ranked_keys = _rank_semantic_rule_keys(package, keys, phrase.casefold(), limit=16)
-    if ranked_keys is None:
+    return tuple(sorted(ranked_keys)) if ranked_keys is not None else ()
+
+
+def semantic_intent_discovery(request):
+    """WP1: discover reviewed ordinary intent before testing current eligibility.
+
+    Only the existing conservative actor-only semantic authority is considered.
+    A discovered row is never a capability grant or an executable F8 selection.
+    """
+    keys = _semantic_intent_keys(request, extended=True)
+    if not keys:
         return ()
-    keys = set(ranked_keys)
+    package = resolve_world_profile(request.world.world_bible).rule_package
+    if package is None:
+        return ()
+    return tuple((key, package.actions[key].label, package.actions[key].minutes)
+                 for key in keys)
+
+
+def semantic_intent_options(request, *, extended=False, scope=None):
+    """Eligible, snapshot-bound ordinary options; preserve legacy F8 callers."""
+    keys = set(_semantic_intent_keys(request, extended=extended))
+    if not keys:
+        return ()
+    scope = tuple(scope or getattr(request, "_action_scope", None) or ("semantic_intent",))
     options = tuple(option for option in _action_options(
         request.world, request.world_state, scope,
         include_cohort_promotions=False, rule_keys=keys)
