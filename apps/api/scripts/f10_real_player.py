@@ -296,11 +296,11 @@ def fixture(client,case,result):
         result["fixture_reviewed"]=True
         return saved["session_id"]
     return create_session(world,OPENING)["session_id"]
-def archive_story(case, kind, saved, turn, *, player_input=None, request_id=None, old=None):
+def archive_story(case, kind, saved, turn, *, player_input=None, request_id=None, old=None, timeline_kind=None):
     path=os.environ.get("EDEN_F10_STORY_PATH")
     if not path:
         return
-    from scripts.f10_turn_evidence import append_story_record, story_record
+    from scripts.f10_turn_evidence import append_story_record, story_record, story_manifest_entry
     world=saved.get("world") or {}
     player_ids=[c.get("id") for c in (world.get("world_bible") or {}).get("characters",[])
                 if c.get("name")==world.get("protagonist_name")]
@@ -312,7 +312,13 @@ def archive_story(case, kind, saved, turn, *, player_input=None, request_id=None
     record=story_record(case,kind,saved["turn_count"],turn,player_input=player_input,receipt_ids=receipts)
     record["request_id"]=request_id
     record["sha"]=os.getenv("GITHUB_SHA") or None
+    record["run_id"]=os.getenv("GITHUB_RUN_ID") or None
+    record["run_attempt"]=os.getenv("GITHUB_RUN_ATTEMPT") or None
+    record["timeline_kind"]=timeline_kind
     append_story_record(path,record)
+    RESULT["story_source"]={key:record[key] for key in ("sha","run_id","run_attempt")}
+    RESULT.setdefault("story_manifest",[]).append(story_manifest_entry(record))
+    save()
 
 
 def read_ordinary_options(client, path, expected_revision):

@@ -309,7 +309,7 @@ def play(client,sid,result,db,*,target=TARGET,max_attempts=MAX_ATTEMPTS,prompts=
             coverage["anchor"]+=1
             before_saved=saved
             before=saved["world_state"]
-            audit.archive_story(result["case"],"timeline",saved,saved["current_turn"],player_input=input_text,request_id=body["request_id"])
+            audit.archive_story(result["case"],"timeline",saved,saved["current_turn"],player_input=input_text,request_id=body["request_id"],timeline_kind="anchor")
             rejected_previous=True
             audit.save()
             continue
@@ -420,8 +420,8 @@ def play(client,sid,result,db,*,target=TARGET,max_attempts=MAX_ATTEMPTS,prompts=
         rewind=classify_saved(before_saved,restored_save,response.status_code,rewind_payload,timeline=True)
         if rewind.kind=="timeline":
             audit.archive_story(result["case"],"timeline",restored_save,restored_save["current_turn"],
-                                player_input="机制 career-anchor 回溯",request_id=request_prefix+"post-"+str(target)+"-rewind")
-        result["post_300_rewind"]={"http":response.status_code,"before":original["turn_index"],"after":restored["turn_index"]}
+                                player_input="机制 career-anchor 回溯",request_id=request_prefix+"post-"+str(target)+"-rewind",timeline_kind="rewind")
+        result["post_300_rewind"]={"http":response.status_code,"before":original["turn_index"],"after":restored["turn_index"],"outcome":rewind.kind}
         if rewind.kind!="timeline" or restored["turn_index"]>=original["turn_index"]:findings.append({"kind":"post_target_rewind","http":response.status_code})
     else:
         result["post_300_rewind"]={"status":"not_exercised"}

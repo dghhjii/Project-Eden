@@ -116,6 +116,15 @@ def story_record(case, kind, revision, turn, *, player_input=None, receipt_ids=(
     }
 
 
+
+def story_manifest_entry(record):
+    from hashlib import sha256
+    import json
+    raw=json.dumps(record,ensure_ascii=False,sort_keys=True,separators=(",",":"))
+    return {**{key:record.get(key) for key in ("case","kind","revision","request_id","timeline_kind")},
+            "sha256":sha256(raw.encode("utf-8")).hexdigest()}
+
+
 def append_story_record(path, record):
     """Persist each completed record; interrupted runs retain the prior lines."""
     import json

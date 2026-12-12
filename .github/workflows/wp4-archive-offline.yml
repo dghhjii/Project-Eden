@@ -1,0 +1,28 @@
+name: W4 attributable story archive - offline
+on:
+  push:
+    branches: ['f10/architecture-remediation-20261212']
+    paths: ['.github/workflows/wp4-archive-offline.yml']
+permissions:
+  contents: read
+env:
+  LLM_API_KEY: ''
+  LLM_BASE_URL: ''
+  JEV_API_KEY: ''
+  JEV_ENABLED: 'false'
+jobs:
+  archive:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: apps/api/requirements.txt
+      - run: python -m pip install -r apps/api/requirements.txt
+      - working-directory: apps/api
+        run: |
+          python -m py_compile scripts/f10_real_player.py scripts/f10_enterprise_300.py scripts/f10_turn_evidence.py scripts/f10_story_delivery.py
+          python -m pytest -q tests/test_f10_turn_evidence.py tests/test_f10_story_delivery.py tests/test_f10_delivery_consumer_matrix.py

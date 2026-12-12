@@ -1,5 +1,12 @@
 # Project Eden — ACTIVE_WORK
 
+## 2026-12-12 — W4 IN_PROGRESS: attributable story archive
+
+- First scoped offline check [48991559093](https://github.com/dghhjii/Project-Eden/actions/runs/48991559093) passed: 35 API tests, web typecheck, 40 unit tests and 7 browser checks. It is not W4 exit or live gameplay.
+- Opt-in synthetic gameplay archives bind the technical run to the exact commit, run ID and attempt. The renderer compares ordered record digests, checks per-case accepted revision continuity and checkpoint/rewind evidence, then emits readable Markdown and a machine-readable index. Missing or inconsistent evidence renders only a partial archive and returns nonzero. No provider was called for this archive change.
+- Five synthetic genres now compare the direct UI option and natural-language confirmation against the same deterministic settled state and rule receipt. Both paths restore from SQLite backup, reject the original executed request, and continue on a fresh action. This is rule consumer coverage, not complete institution coverage.
+- Remaining: exact institution-effect and broader consumer coverage, end-to-end continuation evidence, safe artifact delivery and final offline gate before the authorized two-model gameplay.
+
 ## 2026-12-12 — W4 IN_PROGRESS: player feedback and verified short-run results
 
 - UI parses general action status independently of recipe billing and labels read-only, confirmation, missing-argument and rejected outcomes. They do not replace the accepted scene, add fictional history or emit a settlement receipt. Existing recipe/version tokens remain authoritative; unknown statuses fail closed. A Chromium regression strips recipe-usage fields from a real WCS/API observation and proves the UI and save stay unchanged.
