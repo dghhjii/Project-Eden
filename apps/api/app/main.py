@@ -57,7 +57,7 @@ from app.repositories.sessions import (
     list_sessions,
 )
 from app.services.story_director import direct_story_turn
-from app.services.semantic_repair import route_with_semantic_repair
+from app.services.semantic_repair import route_with_semantic_repair, runtime_semantics_enabled
 from app.services.decision_router import (ActionRoute, route_player_action, is_recipe_planning_request,
                                           _explicit_recipe_request)
 from app.services.ure_recipe_preview_usage import (
@@ -842,6 +842,7 @@ async def game_turn_endpoint(request: GameTurnRequest) -> GameTurnResponse:
         request.world, current_state, request.structured_action, ("ephemeral",))
     request = request.model_copy(update={"world_state": current_state, "structured_action": None,
         "player_action": structured_route.action_label if structured_route else request.player_action})
+    prior_runtime = runtime_metadata_from_legacy_state(current_state)
     try:
         candidate = await coordinate_turn(
             request, direct_story=direct_story_turn, run_social=run_jev_social_simulation,
@@ -852,6 +853,15 @@ async def game_turn_endpoint(request: GameTurnRequest) -> GameTurnResponse:
         )
     except TurnRejected as error:
         raise _turn_rejected_http_error(error) from None
+    if candidate.semantic_read_only:
+        after_runtime = runtime_metadata_from_legacy_state(candidate.world_state)
+        record("turn_end", "ephemeral_read_only")
+        return GameTurnResponse(
+            turn=candidate.turn, world_state=candidate.world_state,
+            model=candidate.model, cache=candidate.cache,
+            recipe_usage={**usage_summary(after_runtime, prior_runtime),
+                          "semantic_read_only": True},
+        )
     response = GameTurnResponse(
         turn=candidate.turn,
         world_state=candidate.world_state,
@@ -1037,7 +1047,9 @@ async def create_session_turn_endpoint(
     rewind=parse_rewind(request.player_action) if request.structured_action is None else None
     try:
         with saved_turn_lease(session_id, exclusive=(rewind is not None or (request.structured_action is None
-                and (_explicit_recipe_request(request.player_action) or institution_planning_text(request.player_action))))):
+                and ((runtime_semantics_enabled() and not request.player_action.strip().startswith("机制 "))
+                     or _explicit_recipe_request(request.player_action)
+                     or institution_planning_text(request.player_action))))):
             if rewind is not None:
                 session=execute_rewind(session_id,*rewind,request_id=request.request_id)
                 return SessionTurnResponse(turn=session['current_turn'],world_state=session['world_state'],
@@ -1147,6 +1159,13 @@ async def _create_session_turn(session_id, request):
         director_style=request.director_style,
     )
     game_request._accepted_scene_history = tuple(session.get("recent_scene_history", ()))
+    if request.structured_action is None and runtime_semantics_enabled():
+        from app.services.task_routing import classify_player_task
+        if classify_player_task(game_request).route != "local":
+            # Reserve the maximum bounded JEV -> DeepSeek -> JEV path plus one
+            # optional read-only literary response before any external call.
+            check_preview_capacity(session, pending_runtime, pending_journal,
+                                   request.request_id, reserve=4)
     try:
         candidate = await coordinate_turn(
             game_request,
@@ -1162,6 +1181,26 @@ async def _create_session_turn(session_id, request):
         )
     except TurnRejected as error:
         raise _turn_rejected_http_error(error) from None
+    if candidate.semantic_read_only:
+        if candidate.runtime_metadata is None:
+            raise RuntimeError("Read-only saved candidate has no runtime metadata")
+        runtime = store_preview_usage(
+            session_id, session, pending_runtime, pending_journal, request.request_id,
+            candidate.route_decision, runtime_metadata=candidate.runtime_metadata,
+        )
+        fresh = get_session(session_id, read_only=True)
+        if (fresh is None or fresh["database_generation"] != session["database_generation"]
+                or fresh["world_state"] != session["world_state"] or fresh["world"] != session["world"]
+                or fresh["runtime_metadata"] != session["runtime_metadata"]
+                or fresh["turn_count"] != session["turn_count"]):
+            raise HTTPException(status_code=409, detail="语义判断期间存档已更新。")
+        record("turn_end", "saved_read_only")
+        return SessionTurnResponse(
+            turn=candidate.turn, world_state=session["world_state"], model=candidate.model,
+            cache=candidate.cache, session_id=session_id, turn_index=session["turn_count"],
+            recipe_usage={**usage_summary(runtime, session["runtime_metadata"]),
+                          "semantic_read_only": True},
+        )
     # Only the saved-turn caller commits. Never fall back to legacy runtime
     # metadata here: the captured typed authority must survive the candidate.
     if candidate.route_decision is not None and (candidate.route_decision.recipe_planning_only or candidate.route_decision.institution_planning_only):

@@ -140,28 +140,66 @@ def load_pending(session_id, session):
     return pending, data
 
 
-def check_preview_capacity(session, pending, journal, request_id):
-    if pending.total_calls - session["runtime_metadata"].total_calls >= MAX_PENDING:
+def check_preview_capacity(session, pending, journal, request_id, *, reserve=1):
+    if type(reserve) is not int or not 1 <= reserve <= MAX_PENDING:
+        raise ValueError("invalid preview usage reservation")
+    pending_calls = pending.total_calls - session["runtime_metadata"].total_calls
+    if pending_calls + reserve > MAX_PENDING:
         raise ValueError("preview usage capacity reached; commit a game turn first")
     if journal is not None and request_id is not None:
         if _digest(request_id) in journal["requests"]:
             raise ValueError("preview request already billed; use a new request identity")
 
 
-def store_preview_usage(session_id, session, pending, journal, request_id, route):
-    if route.usage is None and route.estimated_cost_usd is None:
-        return pending
-    candidate = prepare_runtime_budget(pending, session["turn_count"])
-    append_runtime_usage(candidate, turn_index=session["turn_count"] + 1, provider="jev",
-                         task_type="action_routing", model=route.model, usage=route.usage,
-                         estimated_cost_usd=route.estimated_cost_usd)
-    candidate.usage_ledger[-1].id = "u11-preview-" + token_hex(16)
+def store_preview_usage(session_id, session, pending, journal, request_id, route,
+                        *, runtime_metadata=None):
     prior = session["runtime_metadata"]
-    if not runtime_continues(prior, candidate, session["turn_count"] + 1):
+    next_turn_index = session["turn_count"] + 1
+    if runtime_metadata is not None:
+        candidate = runtime_metadata.model_copy(deep=True)
+        added = candidate.total_calls - pending.total_calls
+        if added < 0:
+            raise ValueError("preview runtime call count moved backwards")
+        if added == 0:
+            return pending
+        if added > MAX_PENDING - (pending.total_calls - prior.total_calls):
+            raise ValueError("preview usage capacity reached; commit a game turn first")
+        if not runtime_continues(pending, candidate, next_turn_index):
+            raise ValueError("invalid candidate preview runtime continuation")
+        entries = candidate.usage_ledger[-added:]
+        if len(entries) != added:
+            raise ValueError("preview runtime entries are incomplete")
+        for entry in entries:
+            entry.id = "u11-preview-" + token_hex(16)
+    else:
+        attempts = getattr(route, "semantic_attempts", ()) if route is not None else ()
+        if not attempts:
+            if route is None or (route.usage is None and route.estimated_cost_usd is None):
+                return pending
+            attempts = (("jev", route.model, route.usage, route.estimated_cost_usd),)
+        candidate = prepare_runtime_budget(pending, session["turn_count"])
+        for provider, model, usage, cost in attempts:
+            append_runtime_usage(candidate, turn_index=next_turn_index, provider=provider,
+                                 task_type="action_routing", model=model, usage=usage,
+                                 estimated_cost_usd=cost)
+            candidate.usage_ledger[-1].id = "u11-preview-" + token_hex(16)
+        added = candidate.total_calls - pending.total_calls
+        if added <= 0:
+            return pending
+        if added > MAX_PENDING - (pending.total_calls - prior.total_calls):
+            raise ValueError("preview usage capacity reached; commit a game turn first")
+        if not runtime_continues(pending, candidate, next_turn_index):
+            raise ValueError("invalid preview usage continuation")
+
+    validate_runtime_money(candidate)
+    if not runtime_continues(prior, candidate, next_turn_index):
         raise ValueError("invalid preview runtime continuation")
     requests = list(journal["requests"]) if journal is not None else []
     if request_id is not None:
-        requests.append(_digest(request_id))
+        digest = _digest(request_id)
+        if digest in requests:
+            raise ValueError("preview request already billed; use a new request identity")
+        requests.append(digest)
     _write(_path(session_id), {"version": 1, "snapshot": _snapshot(session),
                               "base": prior.model_dump(mode="json"),
                               "pending": candidate.model_dump(mode="json"),

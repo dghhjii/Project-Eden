@@ -71,6 +71,8 @@ class CandidateTurn:
     contest_audits: tuple[ContestAuditCapture, ...] = field(default=(), repr=False)
     composition_audits: tuple = field(default=(), repr=False)
     npl_composition_observations: tuple[NplCompositionObservation, ...] = ()
+    # A semantic clarification/observation is a response, not a committed game turn.
+    semantic_read_only: bool = False
 
 
 def _route_usage(route):
@@ -632,10 +634,9 @@ async def coordinate_turn(
         record("selected_route", "deepseek")
 
     if route is not None and (route.semantic_unresolved or route.semantic_narrative_only):
-        # Neither an unresolved request nor a literary-only response grants
-        # DeepSeek authority to change state or run a social/director pass.
+        # Clarification and observation are responses, not simulation turns.
+        # Keep incurred model usage, but do not enter F3, advance clocks, or run NPC dispatch.
         turn = None
-        proposed = StateDelta(time_advance_minutes=0)
         model, cache = "local-fallback", CacheMetrics()
         if route.semantic_narrative_only and not route.semantic_unresolved:
             director_request = _story_director_request(request, cohort_promotion_rule_id)
@@ -657,34 +658,42 @@ async def coordinate_turn(
                         append_runtime_usage(runtime, **usage)
             if runtime is not None:
                 current_state = project_runtime_metadata_to_legacy_state(current_state, runtime)
-        outcome = StateTransitionService.apply_with_outcome(
-            request.world, current_state, StateDelta(time_advance_minutes=0),
-            turn_index, player_action="", replay_scope=replay_scope,
-        )
-        if outcome.status != "accepted":
-            raise TurnRejected("primary_rejected")
-        state = outcome.state
-        if runtime is not None:
-            state = project_runtime_metadata_to_legacy_state(state, runtime)
-        if turn is None:
-            turn = StoryTurn(chapter="行动尚未识别",
-                             narration="尚未找到与原意一致且可执行的规则，本次请求没有执行。",
-                             speaker_name=request.world.protagonist_name,
-                             speaker_role=request.world.protagonist_role,
-                             dialogue="请换一种说法或选择已有行动。", choices=[])
-        else:
             context = AcceptedNarrativeContext(
                 world=request.world, current_state=current_state, proposed_delta=proposed,
-                accepted_state=state, accepted_proposal_event_ids=frozenset(), proposal_receipts=())
+                accepted_state=current_state, accepted_proposal_event_ids=frozenset(), proposal_receipts=())
             turn = reconcile_story_turn(turn, context).model_copy(update={"choices": []})
-        turn = turn.model_copy(update={"story_result": StateTransitionService.project_story_result(request.world, state)})
-        turn = normalize_scene_plan(request.world, state, turn)
+        else:
+            reason = str(route.reason)
+            messages = {
+                "jev_unavailable": "JEV 暂不可用，未执行行动。",
+                "budget_skipped_jev": "当前预算不足以判断这个行动，未执行行动。",
+                "jev_request_failed": "JEV 请求未成功，未执行行动。",
+                "jev_invalid_request": "当前候选规则超出可安全判断的范围，未执行行动。",
+                "jev_low_confidence": "尚不能确认行动与可用规则完全一致，未执行行动。",
+            }
+            turn = StoryTurn(
+                chapter="行动待明确",
+                narration=messages.get(reason, "尚未找到与原意一致且可执行的规则，本次请求没有执行。"),
+                speaker_name=request.world.protagonist_name,
+                speaker_role=request.world.protagonist_role,
+                dialogue="请明确行动、对象和必要参数，或选择已有行动；本次没有改变世界状态。",
+                choices=[],
+            )
+        if runtime is not None:
+            current_state = project_runtime_metadata_to_legacy_state(current_state, runtime)
+        turn = turn.model_copy(update={
+            "story_result": StateTransitionService.project_story_result(request.world, current_state),
+            "choices": [],
+        })
+        turn = normalize_scene_plan(request.world, current_state, turn)
         final_route = "fallback" if model in {"local-fallback", "budget-fallback"} else "deepseek"
-        record("primary_acceptance", "accepted", 0)
+        record("primary_acceptance", "rejected", 0)
         record("final_route", final_route)
         record("candidate", "ready")
-        return CandidateTurn(turn, state, list(outcome.warnings), model,
-                             cache, runtime, route_decision=route, final_route=final_route)
+        return CandidateTurn(
+            turn, current_state, [], model, cache, runtime,
+            route_decision=route, final_route=final_route, semantic_read_only=True,
+        )
 
     narrative_proposed_delta = None
     institution_planning = route is not None and route.institution_planning_only
