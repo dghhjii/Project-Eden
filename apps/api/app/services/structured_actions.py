@@ -604,7 +604,7 @@ def resolve_selection(world, state, selection, scope, *, contest_review=None,
     from app.services.decision_router import action_binding_for_option
     binding = action_binding_for_option(
         world, state, selected, scope=scope, source_entry=source_entry,
-        consumer_id=consumer_id, capability_id=action_id,
+        consumer_id=consumer_id, capability_id=action_id, player_plan=plan,
     )
     if binding is None:
         return None

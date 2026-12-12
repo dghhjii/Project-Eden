@@ -129,6 +129,9 @@ class ActionRoute:
         return self.usage is not None or bool(self.semantic_attempts)
 
 
+_PLAYER_PLAN_UNSET = object()
+
+
 @dataclass(frozen=True)
 class ActionBinding:
     capability_id: str
@@ -158,7 +161,8 @@ def rule_package_revision(world, state) -> str:
 
 
 def action_binding_for_option(
-    world, state, option, *, scope, source_entry, consumer_id="f2.rule_package_action_handler", capability_id=None,
+    world, state, option, *, scope, source_entry, consumer_id="f2.rule_package_action_handler",
+    capability_id=None, player_plan=_PLAYER_PLAN_UNSET,
 ):
     """Create a content-free execution binding from a server-issued eligible option."""
     package = resolve_world_profile(world.world_bible).rule_package
@@ -188,11 +192,12 @@ def action_binding_for_option(
             parameters["target_kind"] = "faction"
         else:
             return None
-    from app.services.npl_composition_executor import player_plan_for_rule
-    try:
-        player_plan = player_plan_for_rule(world, action_id)
-    except (ValueError, TypeError, KeyError):
-        return None
+    if player_plan is _PLAYER_PLAN_UNSET:
+        from app.services.npl_composition_executor import player_plan_for_rule
+        try:
+            player_plan = player_plan_for_rule(world, action_id)
+        except (ValueError, TypeError, KeyError):
+            return None
     return ActionBinding(
         capability_id=action_id,
         consumer_id=consumer_id,
@@ -289,7 +294,7 @@ def _binding_for_local_candidate(request, action_id, scope):
     return action_binding_for_option(
         request.world, request.world_state, option, scope=scope,
         source_entry="natural_language", consumer_id=consumer_id,
-        capability_id=action_id,
+        capability_id=action_id, player_plan=player_plan,
     )
 
 
