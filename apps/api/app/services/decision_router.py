@@ -309,9 +309,68 @@ def native_action_binding_for_command(world, state, source_text, command, *, sco
     elif parts[0]=="组织治理" and len(tokens)==5 and tokens[1]=="任命":
         target_id=tokens[4]
         parameters.update(operation="nominate",organization_id=tokens[2],office_id=tokens[3],target_kind="character")
-    elif parts[0]=="机制" and len(tokens)==3:
+    elif parts[0]=="组织治理":
+        from app.services.oae2_governance import parse_command
+        parsed=parse_command(command)
+        if parsed is None:
+            return None
+        op,args=parsed
+        parameters.update(operation=op)
+        if op=="ballot":
+            target_id=args[0]
+            parameters.update(target_kind="governance_motion",vote=args[1])
+        else:
+            target_id=args[0]
+            parameters.update(target_kind="faction",organization_id=args[0])
+            if op=="revoke":
+                parameters["incumbent_id"]=args[1]
+            elif op=="transfer":
+                parameters.update(incumbent_id=args[1],successor_id=args[2])
+    elif parts[0]=="组织权限":
+        from app.services.oae2_authority import parse_command
+        parsed=parse_command(command)
+        if parsed is None:
+            return None
+        op,args=parsed
+        parameters.update(operation=op)
+        if op=="revoke":
+            target_id=args[0]
+            parameters.update(target_kind="authority_grant")
+        else:
+            target_id=args[1]
+            parameters.update(target_kind="character",organization_id=args[0],authority_action=args[2])
+    elif parts[0]=="组织关系":
+        from app.services.oae2_membership import parse_command
+        try:
+            op,args=parse_command(command)
+        except (ValueError,TypeError):
+            return None
+        target_id=args[0]
+        parameters.update(operation=op,target_kind="social_offer" if op in {"accept","reject"} else "faction")
+        if len(args)>1:
+            parameters["counterparty_id"]=args[1]
+    elif parts[0]=="组织演化":
+        from app.services.oae2_lifecycle import parse_command
+        try:
+            op,source,arg,name,members=parse_command(command)
+        except (ValueError,TypeError):
+            return None
+        target_id=source
+        parameters.update(operation=op,target_kind="faction",organization_id=source)
+        if op in {"create","split"}:
+            parameters.update(group_kind=arg,new_name=name,member_ids=tuple(members))
+        elif op=="merge":
+            parameters["destination_organization_id"]=arg
+        elif op=="inherit":
+            parameters["successor_id"]=arg
+    elif parts[0]=="机制" and len(tokens) in {3,4}:
+        from app.services.npl3_mechanism import parse_command,parse_transfer,parse_copy
+        if not (parse_command(command) or parse_transfer(command) or parse_copy(command)):
+            return None
         target_id=tokens[1]
         parameters.update(operation=tokens[2],target_kind="custom_mechanism")
+        if len(tokens)==4:
+            parameters["recipient_id" if tokens[2]=="赠予" else "new_key"]=tokens[3]
     elif parts[0]=="组织" and len(tokens)==3:
         target_id=tokens[1]
         parameters.update(operation=tokens[2],target_kind="faction")

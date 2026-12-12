@@ -371,9 +371,9 @@ def resolve_bound_native_intent(world,state,action):
     from app.services.jse_native_binding import resolve, resolve_mechanism
     return (resolve_explicit_wait(world,state,action)
             or resolve_local_view(world,state,action)
-            or resolve_native_intent(world,state,action)
             or resolve_mechanism(world,state,action)
-            or resolve(world,state,action))
+            or resolve(world,state,action)
+            or resolve_native_intent(world,state,action))
 
 
 def resolve_exact_reviewed_duration(world,state,action,*,scope):
