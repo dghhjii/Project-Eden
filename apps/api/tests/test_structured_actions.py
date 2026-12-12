@@ -2131,6 +2131,7 @@ def test_coordinator_revalidates_action_binding_before_f3():
     changed = state.model_copy(deep=True)
     changed.entity_attributes["character:hero"]["supply"] = 3
     request = GameTurnRequest(world=world, world_state=changed, player_action=option.label)
+    request._action_scope = scope
 
     async def forbidden(*args, **kwargs):
         pytest.fail("stale action binding must be rejected before story or social execution")
