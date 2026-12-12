@@ -462,3 +462,86 @@ test("F8 ephemeral authority: reject invalid responses, preserve snapshot, isola
     await server.close();
   }
 });
+
+test("model settings: budget inputs remain interactive and persist without page errors", { timeout: 90000 }, async () => {
+  const server = await createServer({ logLevel: "error", server: { host: "127.0.0.1", port: 0, strictPort: true } });
+  let browser;
+  const previousBase = process.env.VITE_API_BASE_URL;
+  try {
+    await server.listen();
+    browser = await chromium.launch({ headless: true, args: ["--no-sandbox"] });
+    const page = await browser.newPage();
+    const errors = [];
+    page.on("pageerror", error => errors.push(error.message));
+    const price = { input_usd_per_million: null, cached_input_usd_per_million: null, output_usd_per_million: null };
+    let budget = { enabled: false, session_budget_usd: 0, max_primary_output_tokens: 1800,
+      story_reserve_ratio: 0.2, primary: { ...price }, jev: { ...price },
+      primary_pricing_complete: false, jev_pricing_complete: false };
+    const writes = [];
+    await page.route("**/api/**", async route => {
+      const req = route.request();
+      const path = new URL(req.url()).pathname;
+      if (path === "/api/sessions") return route.fulfill({ json: { sessions: [] } });
+      if (path === "/api/settings/provider") return route.fulfill({ json: {
+        base_url: "https://example.invalid/v1", model: "fixture", chat_completions_path: "/chat/completions",
+        api_key_configured: false, configured: false } });
+      if (path === "/api/settings/jev") return route.fulfill({ json: {
+        enabled: false, model: "typesafe/jev", api_key_configured: false, api_key_source: "missing",
+        configured: false, endpoint: "https://example.invalid" } });
+      if (path === "/api/settings/budget") {
+        if (req.method() === "PUT") {
+          const input = req.postDataJSON();
+          writes.push(input);
+          budget = { ...input, primary_pricing_complete: true, jev_pricing_complete: true };
+        }
+        return route.fulfill({ json: budget });
+      }
+      return route.fulfill({ status: 500, json: { detail: "unexpected fixture request" } });
+    });
+    const url = "http://127.0.0.1:" + server.httpServer.address().port;
+    const openBudget = async () => {
+      await page.goto(url);
+      await page.getByRole("button", { name: "模型设置", exact: true }).click();
+      const form = page.locator("form.settings-card").filter({ has: page.getByRole("heading", { name: "单存档预算", exact: true }) });
+      await form.getByRole("button", { name: "保存预算与价格设置" }).waitFor();
+      await form.getByText(budget.enabled ? "预算保护已启用。" : "预算保护已关闭；价格仍用于成本统计。", { exact: true }).waitFor();
+      return form;
+    };
+    let form = await openBudget();
+    const checkbox = form.getByRole("checkbox");
+    const numbers = form.locator('input[type="number"]');
+    await checkbox.check();
+    assert.equal(await checkbox.isChecked(), true);
+    assert.equal(await form.getByRole("button", { name: "保存预算与价格设置" }).isDisabled(), true);
+    const values = ["5.25", "4096", "0.35", "0.3", "0.03", "1.2", "0.1", "0.01", "0.4"];
+    assert.equal(await numbers.count(), values.length);
+    for (const [i, value] of values.entries()) {
+      await numbers.nth(i).fill(value);
+      assert.equal(Number(await numbers.nth(i).inputValue()), Number(value));
+      assert.deepEqual(errors, []);
+    }
+    await checkbox.uncheck();
+    await checkbox.check();
+    assert.equal(await checkbox.isChecked(), true);
+    assert.deepEqual(writes, []);
+    await form.getByRole("button", { name: "保存预算与价格设置" }).click();
+    await form.getByText("预算保护已启用。", { exact: true }).waitFor();
+    assert.deepEqual(writes, [{
+      enabled: true, session_budget_usd: 5.25, max_primary_output_tokens: 4096, story_reserve_ratio: 0.35,
+      primary: { input_usd_per_million: 0.3, cached_input_usd_per_million: 0.03, output_usd_per_million: 1.2 },
+      jev: { input_usd_per_million: 0.1, cached_input_usd_per_million: 0.01, output_usd_per_million: 0.4 }
+    }]);
+    form = await openBudget();
+    assert.equal(await form.getByRole("checkbox").isChecked(), true);
+    for (const [i, value] of values.entries()) {
+      assert.equal(Number(await form.locator('input[type="number"]').nth(i).inputValue()), Number(value));
+    }
+    assert.deepEqual(errors, []);
+    assert.equal(writes.length, 1);
+  } finally {
+    if (previousBase === undefined) delete process.env.VITE_API_BASE_URL;
+    else process.env.VITE_API_BASE_URL = previousBase;
+    await browser?.close();
+    await server.close();
+  }
+});
