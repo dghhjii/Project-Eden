@@ -419,12 +419,14 @@ async def coordinate_turn(
                 request.world,current_state,native_original_action,scope=request._action_scope)
             if label is not None:
                 from app.services.task_routing import classify_player_task
-                from app.services.structured_actions import catalogue_page, resolve_selection
+                from app.services.structured_actions import _action_options, resolve_selection
                 canonical=request.model_copy(update={"player_action":label})
                 eligibility=classify_player_task(canonical)
                 if eligibility.route=="local" and eligibility.candidate is not None:
-                    options,_,_=catalogue_page(
-                        request.world,current_state,request._action_scope,query=eligibility.candidate.action_id)
+                    options=_action_options(
+                        request.world,current_state,request._action_scope,
+                        rule_keys={eligibility.candidate.action_id},
+                        include_cohort_promotions=False,catalogue=True)
                     selected=next((o for o in options
                                    if o.selection.action_id==eligibility.candidate.action_id
                                    and o.target is None and o.label==label),None)
@@ -457,23 +459,40 @@ async def coordinate_turn(
         turn=turn.model_copy(update={"story_result":StateTransitionService.project_story_result(request.world,state)})
         turn=normalize_scene_plan(request.world,state,turn)
         return CandidateTurn(turn,state,command_warnings,"local-rule-engine",CacheMetrics(),runtime,final_route="local")
+    if structured_route is None and request.player_action.strip()=="权益 查看":
+        # A direct or menu-bound view is a read, not a zero-minute F3 turn.
+        from app.services.urs_governance import player_view
+        from app.services.urs_transactions import player_choices as rights_choices
+        lines=player_view(request.world,current_state)
+        turn=StoryTurn(chapter="权益",
+            narration="\n".join(lines) if lines else "当前没有直接持有的权益。",
+            speaker_name=request.world.protagonist_name,speaker_role=request.world.protagonist_role,
+            dialogue="权益信息已核实。",choices=command_choices(request.world,current_state)+rights_choices(request.world,current_state))
+        turn=turn.model_copy(update={"story_result": StateTransitionService.project_story_result(request.world,current_state)})
+        turn=normalize_scene_plan(request.world,current_state,turn)
+        route=ActionRoute(mode="local",reason="local_read_only",
+            action_label="权益 查看",model="local-rule-engine",disposition="display")
+        record("selected_route","local")
+        record("reason_code",route.reason_code)
+        record("disposition","display")
+        record("provider_attempted","not_attempted")
+        record("primary_acceptance","not_applicable",0)
+        record("execution_status","read_only")
+        record("final_route","local")
+        record("candidate","ready")
+        return CandidateTurn(turn,current_state,[],"local-rule-engine",CacheMetrics(),runtime,
+            route_decision=route,final_route="local",semantic_read_only=True)
     if structured_route is None and (request.player_action.strip()=="权益" or request.player_action.strip().startswith("权益 ")):
         baseline=StateTransitionService.apply_with_outcome(request.world,current_state,
             StateDelta(time_advance_minutes=0),turn_index,player_action=request.player_action,
             replay_scope=replay_scope)
         if baseline.status!="accepted":
             raise TurnRejected("primary_rejected")
-        if request.player_action.strip()=="权益 查看":
-            from app.services.urs_governance import player_view
-            state=baseline.state
-            lines=player_view(request.world,state)
-            narration="\n".join(lines) if lines else "当前没有直接持有的权益。"
-        else:
-            state,event=StateTransitionService.apply_urs_rights(request.world,current_state,baseline.state,
-                player_action=request.player_action)
-            if event is None:
-                raise TurnRejected("primary_rejected")
-            narration=event.summary
+        state,event=StateTransitionService.apply_urs_rights(request.world,current_state,baseline.state,
+            player_action=request.player_action)
+        if event is None:
+            raise TurnRejected("primary_rejected")
+        narration=event.summary
         if runtime is not None:
             state=project_runtime_metadata_to_legacy_state(state,runtime)
         from app.services.urs_transactions import player_choices as rights_choices

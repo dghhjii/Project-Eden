@@ -225,10 +225,11 @@ def resolve_reviewed_ordinary_intent(world,state,action,*,scope=None):
         return None
     # The same existing finite catalogue probes all conditions, costs and
     # protected capabilities; no guessed label/amount is ever executed.
-    from app.services.structured_actions import catalogue_page
+    from app.services.structured_actions import _action_options
     action_scope = tuple(scope or ("native-ordinary","detached"))
     try:
-        options,_,_=catalogue_page(world,state,action_scope,query=key)
+        options=_action_options(world,state,action_scope,rule_keys={key},
+            include_cohort_promotions=False,catalogue=True)
     except (ValueError,TypeError,KeyError,StopIteration):
         return None
     return rule.label if any(o.selection.action_id==key and o.target is None and o.label==rule.label for o in options) else None

@@ -2218,3 +2218,28 @@ def test_large_semantic_pool_retains_sparse_exact_match():
     actions["practice"] = ActionRule(label="训练力量", minutes=10)
     package = base.model_copy(update={"actions": actions})
     assert _rank_semantic_rule_keys(package, set(actions), "训练力量") == ("practice",)
+
+
+def test_exact_reviewed_native_alias_is_not_hidden_by_catalogue_substring_page(offline, monkeypatch):
+    from app.services.native_intent import resolve_reviewed_ordinary_intent
+
+    world = world_fixture()
+    actions = world.world_bible.mechanics["actions"]
+    actions["zz_target"] = actions.pop(RULE)
+    for index in range(17):
+        actions[f"aa_{index:02d}_zz_target"] = {"label": f"备用动作{index}", "minutes": 1}
+    sid, snapshot = saved_fixture(world)
+    session = get_session(sid)
+    fake, calls = configure_api(monkeypatch, {"time_advance_minutes": 0})
+    phrase = "请执行使用补给"
+    assert resolve_reviewed_ordinary_intent(session["world"], session["world_state"], phrase) == "使用补给"
+    response = ok(offline.post(f"/api/sessions/{sid}/turns", json={
+        "player_action": phrase, "request_id": "exact-native-alias-page",
+    }))
+    state = response["world_state"]
+    assert response["model"] == "local-rule-engine"
+    assert state["entity_attributes"]["character:hero"]["supply"] == 0
+    assert state["turn_index"] == snapshot["turn_index"] + 1
+    assert state["minute_of_day"] == snapshot["minute_of_day"] + 10
+    assert any(event["id"] == f"turn-{state['turn_index']}-rule-zz_target" for event in state["events"])
+    assert not fake.calls

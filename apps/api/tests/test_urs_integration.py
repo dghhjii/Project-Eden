@@ -207,7 +207,21 @@ def test_real_http_external_shareholder_vote_and_own_view(offline,monkeypatch,sa
         assert response.status_code==200,response.text
         state=WorldState.model_validate(response.json()["world_state"])
         return response.json()
-    call("权益 查看")
+    before_view=state.model_copy(deep=True)
+    response=call("权益 查看")
+    assert response["disposition"]=="display"
+    assert response["reason_code"]=="local_read_only"
+    assert response["execution_status"]=="read_only"
+    assert response["provider_attempted"] is False
+    assert state.turn_index==before_view.turn_index
+    assert state.day_index==before_view.day_index
+    assert state.minute_of_day==before_view.minute_of_day
+    assert state.events==before_view.events
+    assert state.entity_attributes==before_view.entity_attributes
+    assert state.model_usage_total_calls==before_view.model_usage_total_calls
+    if saved:
+        assert get_session(sid)["world_state"]==before_view
+        assert get_session(sid)["turn_count"]==before_view.turn_index
     assert ug.player_view(world,state)
     call("组织治理 罢免 guild worker")
     motion=gov.records(state)[-1]
