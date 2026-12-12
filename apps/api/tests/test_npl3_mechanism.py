@@ -511,3 +511,40 @@ def test_multiple_mechanisms_rebind_same_account_and_do_not_cascade():
     after=m.apply_due(world,before,step(world,before))
     assert balance(after)==50
     assert len([e for e in after.events if e.actor_ref is not None and e.actor_ref.kind==m.KIND])==2
+
+
+@pytest.mark.parametrize("saved",[False,True])
+def test_wp1_named_mechanism_actual_native_use_and_read_only_view(offline,monkeypatch,saved):
+    from app.services.npl3_configuration import panel
+    world,state=case("manual")
+    if saved:
+        sid=create_session(world,OPENING)["session_id"]
+        state=get_session(sid)["world_state"]
+        endpoint=f"/api/sessions/{sid}/turns"
+    else:
+        endpoint="/api/game/turn"
+    item,=panel(world,state)["items"]
+    assert "使用" in item["commands"]
+    def call(snapshot,action,request_id):
+        body={"player_action":action}
+        if saved:
+            body["request_id"]=request_id
+        else:
+            body.update(world=world.model_dump(mode="json"),
+                world_state=snapshot.model_dump(mode="json"))
+        response=offline.post(endpoint,json=body)
+        assert response.status_code==200,response.text
+        return response.json()
+    before=state.model_dump(mode="json")
+    viewed=call(state,"查看「"+item["name"]+"」机制","wp1-view")
+    assert viewed["execution_status"]=="read_only"
+    assert viewed["world_state"]["turn_index"]==before["turn_index"]
+    assert viewed["world_state"]["entity_attributes"]==before["entity_attributes"]
+    after=call(state,"使用「"+item["name"]+"」机制","wp1-use")
+    settled=WorldState.model_validate(after["world_state"])
+    assert settled.turn_index==state.turn_index+1
+    assert balance(settled)==balance(state)+5
+    assert any(event.turn_index==settled.turn_index and event.id.startswith("npl3-")
+               for event in settled.events)
+    if saved:
+        assert get_session(sid)["world_state"]==settled

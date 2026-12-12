@@ -114,13 +114,19 @@ def options(client, sid, world, state, saved_scope):
 
 @pytest.mark.parametrize("saved_scope", [True, False])
 @pytest.mark.parametrize("capacity,count", [(20, 3), (2, 2)])
-def test_actual_structured_production_conserves_all_channels(api, monkeypatch, saved_scope, capacity, count):
+@pytest.mark.parametrize("natural",[False,True])
+def test_actual_structured_production_conserves_all_channels(api, monkeypatch, saved_scope, capacity, count, natural):
     sid, world, before = create_test_session(monkeypatch, waste_capacity=capacity)
     _wire(monkeypatch)
     client = TestClient(main_module.app)
     selection = next(o for o in options(client, sid, world, before, saved_scope)
                      if o["selection"]["action_id"] == "assemble")
     assert selection["minutes_are_limit"] is True
+    submitted=selection["selection"]
+    if natural:
+        from test_structured_actions import natural_confirmation
+        submitted=natural_confirmation(client,world,before.model_dump(mode="json"),
+            selection,sid=sid if saved_scope else None)
     # Observe the real F2 handler, not a synthetic receipt: a constrained
     # settlement must be accepted as partial before F3 independently verifies it.
     original = ActionExecutor.execute
@@ -132,7 +138,7 @@ def test_actual_structured_production_conserves_all_channels(api, monkeypatch, s
         return result
     monkeypatch.setattr(ActionExecutor, "execute", capture)
     result = post(client, sid, world, before, saved_scope,
-                  {"structured_action": selection["selection"]}, "u12-multi")
+                  {"structured_action": submitted}, "u12-multi")
     assert result.status_code == 200, result.text
     after = WorldState.model_validate(result.json()["world_state"])
     execution, = observed
@@ -155,7 +161,7 @@ def test_actual_structured_production_conserves_all_channels(api, monkeypatch, s
     assert get_session(sid)["world_state"] == (after if saved_scope else before)
     if saved_scope:
         duplicate = post(client, sid, world, after, True,
-                         {"structured_action": selection["selection"]}, "u12-multi")
+                         {"structured_action": submitted}, "u12-multi")
         assert duplicate.status_code == 409
         assert get_session(sid)["world_state"] == after
 
@@ -411,7 +417,8 @@ def factory_expected(before, count):
 
 
 @pytest.mark.parametrize("saved_scope", [True, False])
-def test_f5_reviewed_static_multi_production_progress_and_evolution(api, monkeypatch, saved_scope):
+@pytest.mark.parametrize("natural",[False,True])
+def test_f5_reviewed_static_multi_production_progress_and_evolution(api, monkeypatch, saved_scope, natural):
     from test_ure2_u10_composition_complete import _wire as wire_reviewed
     sid = reviewed_factory(api, monkeypatch)["session_id"]
     session = get_session(sid)
@@ -419,7 +426,12 @@ def test_f5_reviewed_static_multi_production_progress_and_evolution(api, monkeyp
     wire_reviewed(monkeypatch)
     client = TestClient(main_module.app)
     offered = options(client, sid, world, before, saved_scope)
-    selection = next(o["selection"] for o in offered if o["label"] == "Run factory")
+    option = next(o for o in offered if o["label"] == "Run factory")
+    selection=option["selection"]
+    if natural:
+        from test_structured_actions import natural_confirmation
+        selection=natural_confirmation(client,world,before.model_dump(mode="json"),
+            option,sid=sid if saved_scope else None)
     response = post(client, sid, world, before, saved_scope,
                     {"structured_action": selection}, "factory-static")
     assert response.status_code == 200, response.text

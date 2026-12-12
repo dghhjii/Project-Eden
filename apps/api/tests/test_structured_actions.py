@@ -51,6 +51,43 @@ def choose(options, key=RULE):
     return next(o["selection"] for o in pool if o["selection"]["action_id"] == key)
 
 
+
+def natural_confirmation(client, world, snapshot, option, *, sid=None, request_id="wp1-discovery"):
+    """Real read-only HTTP discovery, then a separate explicit click."""
+    label=option["label"].removesuffix("（剧情组合）")
+    text=f"执行「{label}」"
+    if option.get("target"):
+        text+=f"，对象「{option['target']['name']}」"
+    body={"player_action":text}
+    if sid is not None:
+        before=get_session(sid)
+        reply=ok(client.post(f"/api/sessions/{sid}/turns",
+            json={**body,"request_id":request_id}))
+        assert get_session(sid)["world_state"]==before["world_state"]
+        assert get_session(sid)["history"]==before["history"]
+    else:
+        reply=ok(client.post("/api/game/turn",json={**body,
+            "world":world.model_dump(mode="json"),"world_state":snapshot}))
+    assert reply["execution_status"]=="read_only" and reply["disposition"]=="confirm"
+    assert not reply["provider_attempted"]
+    for field in ("turn_index","minute_of_day","entity_attributes","events"):
+        assert reply["world_state"][field]==snapshot[field]
+    issued=reply["confirmation_option"]
+    assert issued["label"]==option["label"] and issued["minutes"]==option["minutes"]
+    assert issued.get("target")==option.get("target")
+    assert issued["selection"]["action_id"]==option["selection"]["action_id"]
+    assert issued["selection"]["revision"]==option["selection"]["revision"]
+    assert issued["selection"]["option_id"]!=option["selection"]["option_id"]
+    return issued["selection"]
+
+
+def _selection_for_entry(client,world,snapshot,pool,key,natural,*,sid=None):
+    if not natural:
+        return choose(pool,key)
+    option=next(o for o in pool["options"] if o["selection"]["action_id"]==key)
+    return natural_confirmation(client,world,snapshot,option,sid=sid)
+
+
 def saved_turn(client, sid, selection, request_id="option", **extra):
     return client.post(f"/api/sessions/{sid}/turns", json={
         "structured_action": selection, "request_id": request_id, **extra})
@@ -401,7 +438,8 @@ def assert_session_unchanged(sid, before):
 
 
 @pytest.mark.parametrize("actor_wins", [True, False])
-def test_fixed_contest_real_dual_api_and_replay(offline, monkeypatch, actor_wins):
+@pytest.mark.parametrize("natural",[False,True])
+def test_fixed_contest_real_dual_api_and_replay(offline, monkeypatch, actor_wins, natural):
     from test_objective_contest import actual_world, side
     from app.services import rule_engine
     world = actual_world(**({} if actor_wins else {
@@ -427,8 +465,10 @@ def test_fixed_contest_real_dual_api_and_replay(offline, monkeypatch, actor_wins
         assert set(option["selection"]) == {"action_id", "revision", "option_id"}
     assert_session_unchanged(sid, before)
     assert world.model_dump_json() == original_world and not fake.calls and not calls
-    a = ok(saved_turn(offline, sid, choose(saved, "practice")))
-    b = ok(ephemeral_turn(offline, world, snapshot, choose(temporary, "practice")))
+    selected_saved=_selection_for_entry(offline,world,snapshot,saved,"practice",natural,sid=sid)
+    selected_ephemeral=_selection_for_entry(offline,world,snapshot,temporary,"practice",natural)
+    a = ok(saved_turn(offline, sid, selected_saved))
+    b = ok(ephemeral_turn(offline, world, snapshot, selected_ephemeral))
     for result in (a, b):
         state = result["world_state"]
         assert result["model"] == "local-rule-engine"
@@ -446,7 +486,7 @@ def test_fixed_contest_real_dual_api_and_replay(offline, monkeypatch, actor_wins
     assert a["world_state"] == b["world_state"] and a["turn"] == b["turn"]
     committed = get_session(sid)
     assert committed["world_state"].model_dump(mode="json") == a["world_state"]
-    replay = saved_turn(offline, sid, choose(saved, "practice"))
+    replay = saved_turn(offline, sid, selected_saved)
     assert replay.status_code == 409
     assert replay.json()["detail"]["code"] == "request_already_committed"
     assert saved_turn(offline, sid, choose(saved, "practice"), "stale").status_code == 409
@@ -546,7 +586,8 @@ def checked_world(difficulty=72):
 
 
 @pytest.mark.parametrize("difficulty,gain", [(72, 10), (73, 1)])
-def test_objective_check_structured_dual_api_and_replay(offline, monkeypatch, difficulty, gain):
+@pytest.mark.parametrize("natural",[False,True])
+def test_objective_check_structured_dual_api_and_replay(offline, monkeypatch, difficulty, gain, natural):
     from app.services import rule_engine
     world = checked_world(difficulty)
     sid, snapshot = contest_saved_fixture(world)
@@ -564,8 +605,10 @@ def test_objective_check_structured_dual_api_and_replay(offline, monkeypatch, di
     assert_session_unchanged(sid, before)
     assert world.model_dump_json() == original_world
     assert not fake.calls and not calls
-    a = ok(saved_turn(offline, sid, choose(saved, "practice")))
-    b = ok(ephemeral_turn(offline, world, snapshot, choose(temporary, "practice")))
+    selected_saved=_selection_for_entry(offline,world,snapshot,saved,"practice",natural,sid=sid)
+    selected_ephemeral=_selection_for_entry(offline,world,snapshot,temporary,"practice",natural)
+    a = ok(saved_turn(offline, sid, selected_saved))
+    b = ok(ephemeral_turn(offline, world, snapshot, selected_ephemeral))
     for result in (a, b):
         state = result["world_state"]
         assert result["model"] == "local-rule-engine"
@@ -586,7 +629,7 @@ def test_objective_check_structured_dual_api_and_replay(offline, monkeypatch, di
     assert a["world_state"] == b["world_state"] and a["turn"] == b["turn"]
     committed = get_session(sid)
     assert committed["world_state"].model_dump(mode="json") == a["world_state"]
-    replay = saved_turn(offline, sid, choose(saved, "practice"))
+    replay = saved_turn(offline, sid, selected_saved)
     assert replay.status_code == 409
     assert replay.json()["detail"]["code"] == "request_already_committed"
     assert saved_turn(offline, sid, choose(saved, "practice"), "stale").status_code == 409
@@ -681,7 +724,8 @@ def structured_work_world(kind="progress", gated=False):
 
 @pytest.mark.parametrize("kind", ["progress", "production"])
 @pytest.mark.parametrize("gated", [False, True])
-def test_structured_work_dual_api_and_exact_replay(offline, monkeypatch, kind, gated):
+@pytest.mark.parametrize("natural",[False,True])
+def test_structured_work_dual_api_and_exact_replay(offline, monkeypatch, kind, gated, natural):
     from app.services import rule_engine
     world = structured_work_world(kind, gated)
     sid, snapshot = contest_saved_fixture(world)
@@ -703,8 +747,10 @@ def test_structured_work_dual_api_and_exact_replay(offline, monkeypatch, kind, g
         assert "target" not in option
     assert_session_unchanged(sid, before)
     assert world.model_dump_json() == authored and not fake.calls and not calls
-    a = ok(saved_turn(offline, sid, choose(saved, "practice")))
-    b = ok(ephemeral_turn(offline, world, snapshot, choose(temporary, "practice")))
+    selected_saved=_selection_for_entry(offline,world,snapshot,saved,"practice",natural,sid=sid)
+    selected_ephemeral=_selection_for_entry(offline,world,snapshot,temporary,"practice",natural)
+    a = ok(saved_turn(offline, sid, selected_saved))
+    b = ok(ephemeral_turn(offline, world, snapshot, selected_ephemeral))
     expected = {"energy": 0, "progress": 4} if kind == "progress" else {"energy": 1, "progress": 2}
     if gated:
         expected["skill"] = 6
@@ -727,7 +773,7 @@ def test_structured_work_dual_api_and_exact_replay(offline, monkeypatch, kind, g
     assert a["world_state"] == b["world_state"] and a["turn"] == b["turn"]
     committed = get_session(sid)
     assert committed["world_state"].model_dump(mode="json") == a["world_state"]
-    replay = saved_turn(offline, sid, choose(saved, "practice"))
+    replay = saved_turn(offline, sid, selected_saved)
     assert replay.status_code == 409
     assert replay.json()["detail"]["code"] == "request_already_committed"
     assert saved_turn(offline, sid, choose(saved, "practice"), "stale").status_code == 409
@@ -809,7 +855,8 @@ def open_structured_slot(offline, monkeypatch, *, gated=False):
 
 
 @pytest.mark.parametrize("kind", ["claim", "gated_claim", "decline"])
-def test_structured_opportunity_actual_dual_api_lifecycle(offline, monkeypatch, kind):
+@pytest.mark.parametrize("natural",[False,True])
+def test_structured_opportunity_actual_dual_api_lifecycle(offline, monkeypatch, kind, natural):
     from app.services import rule_engine
     from app.services.opportunity_rules import claim_available, decline_available
     from test_director_decline import open_slot, component, DECLINE, REFUSE
@@ -836,8 +883,10 @@ def test_structured_opportunity_actual_dual_api_lifecycle(offline, monkeypatch, 
     assert_session_unchanged(sid, before)
     assert world.model_dump_json() == authored
     assert fake.calls == start_fake and calls == start_calls
-    a = ok(saved_turn(offline, sid, choose(saved, key)))
-    b = ok(ephemeral_turn(offline, world, snapshot, choose(ephemeral, key)))
+    selected_saved=_selection_for_entry(offline,world,snapshot,saved,key,natural,sid=sid)
+    selected_ephemeral=_selection_for_entry(offline,world,snapshot,ephemeral,key,natural)
+    a = ok(saved_turn(offline, sid, selected_saved))
+    b = ok(ephemeral_turn(offline, world, snapshot, selected_ephemeral))
     assert a["world_state"] == b["world_state"] and a["turn"] == b["turn"]
     after = a["world_state"]
     rev = snapshot["turn_index"] + 1
@@ -863,7 +912,7 @@ def test_structured_opportunity_actual_dual_api_lifecycle(offline, monkeypatch, 
     committed = get_session(sid)
     assert committed["history"][-1] == label
     assert committed["world_state"].model_dump(mode="json") == after
-    assert saved_turn(offline, sid, choose(saved, key)).json()["detail"]["code"] == "request_already_committed"
+    assert saved_turn(offline, sid, selected_saved).json()["detail"]["code"] == "request_already_committed"
     assert saved_turn(offline, sid, choose(saved, key), "stale").status_code == 409
     assert ephemeral_turn(offline, world, after, choose(ephemeral, key)).status_code == 409
     assert_session_unchanged(sid, committed)

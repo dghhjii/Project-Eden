@@ -53,7 +53,7 @@ def resolve(world,state,selection,scope,*,contest_review=None):
                 or selection.revision!=entry.selection.revision):
             return True,None
     route=resolve_selection(world,state,entry.selection,scope,
-                            contest_review=contest_review)
+                            contest_review=contest_review,source_entry="natural_language")
     if route is None:
         return True,None
     with _LOCK:
