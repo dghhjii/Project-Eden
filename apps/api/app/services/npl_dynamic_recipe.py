@@ -670,7 +670,7 @@ async def request_dynamic_recipe(
         budget, "jev",
         json.dumps({"state": state_payload, "questions": questions},
                    ensure_ascii=False, separators=(",", ":")),
-        2400,
+        2400, purpose="recipe_planning",
     )
     if not budget_decision.allowed:
         return _outcome("budget_denied", budget_decision.reason or "JEV budget denied", telemetry)
