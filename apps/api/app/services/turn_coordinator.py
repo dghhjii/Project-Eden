@@ -258,7 +258,9 @@ def _revalidate_action_binding(request, current_state, route, contest_review):
     if package is None or binding.rule_revision != rule_package_revision(request.world, current_state):
         raise TurnRejected("primary_rejected") from None
     from app.services.structured_actions import resolve_selection
-    review = contest_review if binding.source_entry == "structured_ui" else None
+    # An explicit confirmation of a reviewed directed contest carries the
+    # same original F8 selection and review as its ordinary UI button.
+    review = contest_review if route.contest_target_key or binding.source_entry=="structured_ui" else None
     try:
         verified = resolve_selection(
             request.world, current_state, binding.selection, binding.scope,
@@ -858,7 +860,7 @@ async def coordinate_turn(
 
     if route is not None and (
             route.semantic_unresolved or route.semantic_narrative_only
-            or route.disposition in {"unresolved", "unavailable", "confirm", "reject"}
+            or route.disposition in {"unresolved", "unavailable", "confirm", "reject", "need_input"}
     ):
         # Clarification and observation are responses, not simulation turns.
         # Keep incurred model usage, but do not enter F3, advance clocks, or run NPC dispatch.
@@ -907,6 +909,8 @@ async def coordinate_turn(
                 "binding_insufficient_resource": "当前角色的资源不足以支付已审核行动成本，未执行行动。",
                 "binding_missing_argument": "当前行动缺少必要对象，未执行行动。",
                 "binding_confirmation_required": "已识别行动，但其效果超出普通自动执行的保守范围，需要明确确认。",
+                "binding_snapshot_changed": "识别期间行动配置或当前状态已变化，旧选择无效，请重新提交。",
+                "jev_invalid_response": "模型返回的选择或置信度结构无效，本次未执行，也不会猜测替代行动。",
                 "jev_low_confidence": "尚不能确认行动与可用规则完全一致，未执行行动。",
                 "semantic_non_execution_intent": "原文表达的是愿望或信息请求，不代表已经授权执行行动；本次没有改变世界状态。",
             }

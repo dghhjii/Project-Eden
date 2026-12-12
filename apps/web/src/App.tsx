@@ -1941,8 +1941,8 @@ function GameView(props: GameViewProps) {
               </>}
               {props.recipePanel.metadata.confirmationOption && <button type="button" className="choice-button" disabled={props.busy}
                   onClick={()=>void props.onStructuredAction(props.recipePanel!.metadata.confirmationOption!)}>
-                <span>确认：{props.recipePanel.metadata.confirmationOption.label}</span>
-                <small>{optionDuration(props.recipePanel.metadata.confirmationOption)} · 执行前重新核验</small>
+                <span>确认：{props.recipePanel.metadata.confirmationOption.label}{optionTarget(props.recipePanel.metadata.confirmationOption)}</span>
+                <small>{optionDuration(props.recipePanel.metadata.confirmationOption)} · 5 分钟内有效 · 执行前重新核验</small>
               </button>}
               {props.recipePanel.institutionConfirmation && <button type="button" className="choice-button" disabled={props.busy} onClick={()=>void props.onAction(props.recipePanel!.institutionConfirmation!)}><span>确认制度行动</span><small>重新核验当前权限及条款</small></button>}
               <button type="button" className="button-quiet" disabled={props.busy} onClick={props.onDiscardRecipe}>关闭提议（不执行）</button>

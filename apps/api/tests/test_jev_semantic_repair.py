@@ -403,3 +403,21 @@ def test_wp1_ordinary_risk_classification_is_based_on_reviewed_bounds():
     world.world_bible.mechanics["actions"]["practice"]["costs"][0]["value"]=-25
     package=resolve_world_profile(world.world_bible).rule_package
     assert not automatic_ordinary(package,"practice")
+
+
+@pytest.mark.parametrize("phrase",["他说执行练习","她建议我执行练习","我昨天练习","我明天执行练习"])
+def test_wp1_report_and_future_never_grant_mechanical_authority(phrase):
+    from app.services.decision_router import explicit_nonexecution_intent
+    assert explicit_nonexecution_intent(phrase)
+
+
+def test_wp1_invalid_model_response_is_not_paid_repair(monkeypatch):
+    monkeypatch.setenv("EDEN_BUDGET_ENABLED","false")
+    world,state=fixture()
+    request=GameTurnRequest(world=world,world_state=state,player_action="我想练习")
+    jev=MockJevClient([choice("not_a_candidate",.99)])
+    primary=MockDeepSeekClient([])
+    route=asyncio.run(route_with_semantic_repair(request,jev_client=jev,completion_client=primary))
+    assert route.reason=="jev_invalid_response" and route.semantic_unresolved
+    assert len(jev.calls)==1 and not primary.calls
+    assert route.semantic_decisions[0][-1]=="unknown_choice"

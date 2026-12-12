@@ -102,6 +102,8 @@ class ActionRoute:
     semantic_candidate_confidence: float | None = None
     semantic_confirmation_required: bool = False
     semantic_first_candidate_id: str | None = None
+    # Detached diagnostic evidence; no raw model response or player text.
+    semantic_decisions: tuple[tuple[str | None,float,float | None,str],...] = ()
     semantic_confirmation_option: StructuredActionOption | None = None
     required_arguments: tuple[str,...] = ()
 
@@ -157,6 +159,7 @@ class ActionBinding:
     npl_player_program: str | None = None
     npl_player_target: str | None = None
     scope: tuple[Any, ...] = ()
+    risk: Literal["ordinary","explicit_confirmation"] = "explicit_confirmation"
 
 
 def rule_package_revision(world, state) -> str:
@@ -190,6 +193,12 @@ def action_binding_for_option(
         "rule_id":action_id,
         "fixed_rule_digest":sha256(json.dumps(rule.model_dump(mode="json"),
             sort_keys=True,ensure_ascii=False,separators=(",",":")).encode("utf-8")).hexdigest()}
+    def typed_effect(effect):
+        spec=package.attributes[effect.attribute]
+        return (effect.role,effect.attribute,effect.op,effect.value,spec.kind,spec.unit)
+    parameters["fixed_costs"]=tuple(typed_effect(e) for e in rule.costs)
+    parameters["fixed_success_effects"]=tuple(typed_effect(e) for e in rule.success_effects)
+    parameters["fixed_failure_effects"]=tuple(typed_effect(e) for e in rule.failure_effects)
     if option.minutes_are_limit is not None:
         parameters["minutes_are_limit"] = bool(option.minutes_are_limit)
     if target is not None:
@@ -224,6 +233,8 @@ def action_binding_for_option(
         npl_player_program=player_plan.program.program_id if player_plan else None,
         npl_player_target=player_plan.player_target if player_plan else None,
         scope=tuple(scope),
+        risk="ordinary" if target is None and player_plan is None
+            and automatic_ordinary(package,action_id) else "explicit_confirmation",
     )
 
 
@@ -670,6 +681,11 @@ async def route_player_action(
         if recipe_world:
             record("recipe_port", "budget_denied")
         return ActionRoute(mode="deepseek", reason="budget_skipped_jev", **metadata)
+    from app.services.structured_actions import _action_snapshot, _digest
+    def candidate_snapshot():
+        return _digest([rule_package_revision(request.world,request.world_state),
+                        _action_snapshot(request.world_state)])
+    initial_snapshot=candidate_snapshot() if actions or institution_requested or recipe_world else None
     record("route_port", "attempted", 1)
     try:
         result = await client.evaluate(state, questions)
@@ -687,6 +703,12 @@ async def route_player_action(
         )
 
     record("route_port", "received")
+    if initial_snapshot is not None and (request.player_action!=semantic_text
+            or candidate_snapshot()!=initial_snapshot):
+        return ActionRoute(mode="deepseek",reason="binding_snapshot_changed",
+            model=result.model,usage=result.usage,estimated_cost_usd=budget_decision.estimated_cost_usd,
+            semantic_unresolved=True,disposition="preview" if institution_requested or recipe_world else "reject",
+            **metadata)
     if institution_requested:
         chosen, confidence = _strict_semantic_answer(result.answers.get("institution"), questions["institution"]["criteria"])
         proposal = next((row.command for row in institution_options if row.option == chosen), None)
@@ -709,6 +731,20 @@ async def route_player_action(
             recipe_proposal["revision"] = request.world_state.turn_index
     if "route" in questions:
         answer = result.answers.get("route", {})
+        if extended_semantics:
+            chosen,certainty,diagnostic=semantic_answer_diagnostic(answer,criteria)
+            probabilities=answer.get("probabilities",{}) if isinstance(answer,dict) else {}
+            gap=None
+            if chosen is not None and isinstance(probabilities,dict) and chosen in probabilities:
+                others=[v for k,v in probabilities.items() if k!=chosen]
+                if others:
+                    gap=float(probabilities[chosen]-max(others))
+            metadata["semantic_decisions"]=((action_map[chosen][0] if chosen in action_map else chosen,
+                                            certainty,gap,diagnostic),)
+            if chosen is None:
+                return ActionRoute(mode="deepseek",reason="jev_invalid_response",
+                    model=result.model,usage=result.usage,estimated_cost_usd=budget_decision.estimated_cost_usd,
+                    semantic_unresolved=True,disposition="unresolved",**metadata)
         if semantic_options or semantic_discovery:
             selected, confidence = _strict_semantic_answer(answer, criteria)
             if selected in action_map:
@@ -943,6 +979,14 @@ def explicit_nonexecution_intent(text):
         "然后", "之后", "再", "同时", "并且", "以及", "和", "跟", "先",
     )
     if any(marker in normalized for marker in non_execution):
+        return True
+    # Reported, remembered and hypothetical instructions are not the
+    # player's own current authorization, even if they contain 执行/申请.
+    if any(marker in normalized for marker in (
+            "他说","她说","他们说","她们说","听说","据说","别人说","建议我","要求我",
+            "命令我","昨天","前天","曾经","上次","过去做过","明天","后天",
+            "下周","下个月","明年","有一天","有朝一日","he said","she said",
+            "they said","was told","yesterday","tomorrow")):
         return True
     # Explicit recording/application is different from expressing a wish.
     explicit = ("登记", "提交", "发起", "申请", "设立", "执行", "创建", "建立", "安排",

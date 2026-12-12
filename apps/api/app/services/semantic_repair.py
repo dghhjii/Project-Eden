@@ -253,6 +253,7 @@ async def route_with_semantic_repair(request, *, runtime_metadata=None,
         jev_client=jev, extended_semantics=True, semantic_rewrite=wording)
     if second.usage is not None or second.estimated_cost_usd is not None:
         account("jev", second.model, second.usage, second.estimated_cost_usd)
+    decisions=first.semantic_decisions+second.semantic_decisions
     # A rewrite may clarify wording, but it may not switch the player to a
     # different mechanical action than the first JEV candidate.
     if first.semantic_candidate_id is not None:
@@ -264,15 +265,15 @@ async def route_with_semantic_repair(request, *, runtime_metadata=None,
             return _replace_route(second, semantic_unresolved=True,
                            semantic_confirmation_required=True,
                            semantic_first_candidate_id=first.semantic_candidate_id,
-                           semantic_attempts=tuple(attempts))
+                           semantic_decisions=decisions,semantic_attempts=tuple(attempts))
         else:
             return _replace_route(first, semantic_unresolved=True,
                            semantic_confirmation_required=False,
-                           semantic_attempts=tuple(attempts),
+                           semantic_attempts=tuple(attempts),semantic_decisions=decisions,
                            semantic_first_candidate_id=first.semantic_candidate_id)
     # The coordinator separately validates literary-only output, discarding
     # every model-authored state proposal.
     return _replace_route(second, semantic_unresolved=(second.mode != "local"
                    and not second.semantic_narrative_only and not second.semantic_story_interaction),
                    semantic_first_candidate_id=first.semantic_candidate_id,
-                   semantic_attempts=tuple(attempts))
+                   semantic_decisions=decisions,semantic_attempts=tuple(attempts))
