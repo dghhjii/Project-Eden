@@ -735,7 +735,7 @@ async def route_player_action(
         else budget_metadata_from_legacy_state(request.world_state),
         "jev",
         json.dumps({"state": state, "questions": questions}, ensure_ascii=False, separators=(",", ":")),
-        24 + (2400 if recipe_capabilities else 0),
+        24 + (2400 if recipe_capabilities else 0), purpose="action_routing",
     )
     if not budget_decision.allowed:
         record("route_port", "budget_denied")
