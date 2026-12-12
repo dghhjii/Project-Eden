@@ -1,5 +1,11 @@
 # Project Eden — ACTIVE_WORK
 
+## 2026-12-12 — W3 OFFLINE_ACCEPTED / PHASE_EXITED (bounded); W4 READY
+
+- W3 API final [48990480791](https://github.com/dghhjii/Project-Eden/actions/runs/48990480791/job/150683610292) checked out `de154f8362bb9e7a2966b6c43a44ab7aacf65931`: 291 passed, 0 failed, 1 warning in 130.69 s. The unchanged product tree retains [Web 150682601666](https://github.com/dghhjii/Project-Eden/actions/runs/48990155471/job/150682601666): typecheck, 38 unit checks, two real Chromium/SQLite suites (five-genre construction and explicit legacy upgrade/rest/reload). The only changes from that source candidate `e28a8d7d0c9ea43c1d808e184c80146b7509e832` are API test fixture separation, new API-only workflow and handoff notes. The earlier API failure was the uncovered >8-options claim in the midnight fixture; the final check exercises midnight persistence and the explicit ten-option JEV response independently. No overlapping counts added.
+- Bounded scope: five reviewed openings with real local action; enterprise and historical WCS saves show OAE/AME/URS combined settlement with independent consent and actual recovery; additional dynamic institutional, economic and UWE tests; optional add-only recovery for canonical unaudited legacy saves. Not arbitrary legacy conversion or every possible feature in every theme. No actual player save modified, real gameplay providers invoked, full-project suite or merge.
+- Next: W4, starting with outcome/feedback distinctions and an honest F10 runner. Preserve W1–W3 contracts. After all work packages are done, one consolidated offline gate, then bounded actual gameplay with DeepSeek 4.1 Flash and JEV only; archive complete synthetic player-visible plot, actions and outcomes. Evaluate mechanics and narrative independently. No Work/Codex.
+
 ## 2026-12-12 — W3 bounded legacy upgrade and linked-play candidate; offline gate pending
 
 - Single write path on `f10/architecture-remediation-20261212`; Astra Ultra performs independent read-only architecture/code review only. W1/W2 remain exited. No Codex, Work, real player saves or paid gameplay runs. The separate one-shot [credential probe](https://github.com/dghhjii/Project-Eden/actions/runs/48988483672) made precisely one allowlisted request per model; both HTTP 200, not gameplay evidence.
