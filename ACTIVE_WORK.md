@@ -1,5 +1,14 @@
 # Project Eden — ACTIVE_WORK
 
+## 2026-12-12 — F10 architecture remediation / WP2 initial transport journal IN_PROGRESS
+
+- User explicitly requested starting WP2 on the existing remediation branch. WP1 is not formally exited: offline targeted acceptance 548 passed as previously recorded, live recheck and consumer-level coverage remain outstanding. Do not repeat WP1 or infer that WP2 supersedes its gate.
+- Implementation candidate `fbed44713b480d1f7672717895a47e1083cc5538`. Added `services/model_attempts.py`, called by existing primary and JEV HTTP transport adapters before network I/O, preserving a distinct monotonic attempt sequence, anonymous scope/request digest, invocation/ordinal, configured model, pricing snapshot, estimated reservation, validated token counts and charged/unknown status. Network interruption retains reservation; malformed response with usage retains receipt; no response text, raw request IDs or credentials are stored. The local sidecar is separate from the game DB replacement path.
+- Existing saved-turn and ephemeral endpoints bind scope/revision; saved commits and read-only returns mark outcomes separately. WCS main-stage and auxiliary URC JEV transports bind stage/task/charge identities. Existing game settlement and WCS task accounting are unchanged. Scope of initial slice only: the new journal is technical evidence, not yet the authoritative budget gate; no guarantee of deduplicated projection or recovery reconciliation yet. No new external provider or parallel rule engine.
+- Added six focused offline tests for pre-send reservation, cached pricing, timeout/retry identity, malformed receipt, invalid usage, file-replacement persistence and read-only outcome isolation. Tests are committed but not run. No real models, real saves, full acceptance, PR or main merge.
+- Next: link actual attempt IDs to runtime/WCS projections, reconcile existing budget and unresolved reservations without double-charging across restore, finish failure/409/retry and history boundaries, run targeted synthetic tests; WP2 remains IN_PROGRESS. WP3/WP4 not started.
+
+
 
 
 ## 2026-12-12 — F10 architecture remediation / WP1 initial repair slice IN_PROGRESS
