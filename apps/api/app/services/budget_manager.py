@@ -233,7 +233,9 @@ def check_runtime_budget(
 ) -> BudgetDecision:
     config = load_budget_config()
     estimated = estimate_call_cost(provider, prompt_text, output_tokens)
+    from app.services.model_attempts import authorize_budget
     if not config.enabled or not budget.enabled:
+        authorize_budget(provider, float(budget.spent_usd), None, estimated)
         return BudgetDecision(True, estimated, None)
 
     pricing = _pricing_for(provider, config)
@@ -248,13 +250,17 @@ def check_runtime_budget(
         return BudgetDecision(False, None, None, "无法估算本次模型调用费用，预算保护已阻止请求。")
 
     limit = Decimal(str(budget.limit_usd or config.session_budget_usd))
-    spent = Decimal(str(budget.spent_usd))
-    remaining = max(Decimal("0"), limit - spent)
     reserve = (
         limit * config.story_reserve_ratio
         if reserve_story_budget and provider == "jev"
         else Decimal("0")
     )
+    effective, unpriced = authorize_budget(provider, float(budget.spent_usd),
+        float(limit), estimated, float(reserve))
+    remaining = max(Decimal("0"), limit - Decimal(str(effective)))
+    if unpriced:
+        return BudgetDecision(False, estimated, float(remaining),
+                              "存在无法计价的历史模型调用；预算保护已停止外部请求。")
     required = Decimal(str(estimated)) + reserve
     allowed = remaining >= required
     return BudgetDecision(
