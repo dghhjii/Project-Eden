@@ -291,7 +291,8 @@ def test_paid_response_then_game_failure_keeps_fee_and_replay_fence(
     endpoint = f"/api/sessions/{sid}/turns"
     payload = {"player_action": "核验", "request_id": "failed-paid"}
     response = client.post(endpoint, json=payload)
-    assert response.status_code == 409, response.text
+    # A physical SQLite failure is a server error; F3/CAS rejection is a conflict.
+    assert response.status_code == (500 if fault == "sqlite_write_failure" else 409), response.text
     assert len(sent) == 1
     current = sessions.get_session(sid)
     assert current["turn_count"] == initial["turn_count"] == 0
