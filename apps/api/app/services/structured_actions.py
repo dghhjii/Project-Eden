@@ -677,7 +677,8 @@ def _semantic_intent_keys(request, *, extended=False):
         phrase = text[len(prefix):].strip()
         if not re.fullmatch(r"[\u4e00-\u9fff]{1,24}|[a-z]+(?: [a-z]+){0,7}", phrase):
             return ()
-    padded = " " + phrase + " "
+    lexical_phrase=phrase[1:] if extended and phrase.startswith("先") else phrase
+    padded = " " + lexical_phrase + " "
     if any(marker in padded for marker in _SEMANTIC_UNSAFE):
         return ()
     if any(c.name.strip() and c.name.strip().casefold() in phrase

@@ -45,8 +45,13 @@ def main():
             install_mock(patch, world.model_dump(mode="json"))
             jev = MockJevClient([{"answers": {"route": {
                 "type": "choice", "choice": "local_1", "confidence": .95}},
-                "usage": {"input_tokens": 12, "output_tokens": 2}}])
-            patch.setattr(api, "route_player_action", partial(route_player_action, jev_client=jev))
+                "usage": {"input_tokens": 12, "output_tokens": 2}},
+                {"answers":{"route":{"type":"choice","choice":"story","confidence":.95}},
+                 "usage":{"input_tokens":12,"output_tokens":2}}])
+            async def route(request,*,runtime_metadata=None):
+                return await route_player_action(request,runtime_metadata=runtime_metadata,
+                    jev_client=jev,extended_semantics=request.player_action=="与在场人物交流")
+            patch.setattr(api,"route_player_action",route)
 
             class Primary:
                 configured = True
@@ -54,9 +59,9 @@ def main():
 
                 async def complete(self, messages, **kwargs):
                     action = json.loads(messages[-1]["content"])["player_action"]
-                    if action == "观察周围的变化":
+                    if action == "与在场人物交流":
                         event = story()
-                        event["summary"] = "玩家与米拉核对港口库存"
+                        event["summary"] = "玩家与米拉讨论港口库存"
                         delta = {"time_advance_minutes": 0, "events": [event],
                                  "relationship_changes": [relation("help")],
                                  "task_updates": [{"id": "inventory-check", "title": "核对港口库存",
@@ -65,7 +70,7 @@ def main():
                                                    "progress": 40, "source_event_id": "help"}]}
                         turn = StoryTurn(chapter="港口协作", narration=event["summary"],
                                          speaker_name="米拉", speaker_role="档案管理员",
-                                         dialogue="我们已经核对了第一批记录。",
+                                         dialogue="我们正在讨论库存记录。",
                                          choices=[Choice(id="archive", label="前往档案馆", intent="explore")])
                     elif action == "前往档案馆":
                         delta = {"time_advance_minutes": 15, "current_location_id": "archive"}

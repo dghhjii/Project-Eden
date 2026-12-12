@@ -140,18 +140,26 @@ test("F8 live browser: import, review, play, feedback, save and restore", { time
     await page.getByRole("textbox", { name: "输入自己的行动" }).fill("我想歇一会儿");
     const second = await clickTurn(page.getByRole("button", { name: "提交行动" }), 2);
     assert.equal(second.world_state.entity_attributes["character:hero"].supply, 3);
-    const third = await clickTurn(page.getByRole("button", { name: /观察周围的变化/ }), 3);
-    assert.equal(third.world_state.relationships.find(r => r.character_id === "mira").score, 5);
-    const task = third.world_state.tasks.find(t => t.id === "inventory-check");
-    assert.equal(task.progress, 40);
-    assert.equal(task.status, "in_progress");
-    const verifyFeedback = async () => {
-      await page.locator(".speaker-line").getByText("米拉", { exact: true }).waitFor();
-      await page.locator(".world-side-note .world-state-relationship").getByText("合作 · +5", { exact: true }).waitFor();
-      const row = page.locator(".world-task-row").filter({ hasText: "核对港口库存" });
-      await row.getByText("进行中", { exact: true }).waitFor();
-      await row.getByText(/依据：玩家与米拉核对港口库存/).waitFor();
-      assert.equal(await row.locator(".world-progress-track i").evaluate(node => node.style.width), "40%");
+    const [observed] = await Promise.all([
+      page.waitForResponse(r=>r.url().endsWith(sessionPath+"/turns")&&r.request().method()==="POST"),
+      page.getByRole("button",{name:/观察周围的变化/}).click()
+    ]);
+    assert.equal(observed.status(),200,await observed.text());
+    const observation=await observed.json();
+    assert.equal(observation.execution_status,"read_only");
+    assert.deepEqual(observation.world_state,second.world_state);
+    await page.getByText(/预览未推进剧情回合/).waitFor();
+    assert.deepEqual((await read(sessionPath)).world_state,second.world_state);
+    const third=await clickTurn(page.getByRole("button",{name:/与在场人物交流/}),3);
+    assert.ok(third.world_state.events.some(e=>e.id==="turn-3-help"&&e.summary==="玩家与米拉讨论港口库存"));
+    // The deliberately injected unapproved relationship/task deltas must not
+    // settle through an ordinary conversation. UI and restored save must agree.
+    assert.deepEqual(third.world_state.relationships,second.world_state.relationships);
+    assert.deepEqual(third.world_state.tasks,second.world_state.tasks);
+    const verifyFeedback=async()=>{
+      await page.locator(".narration-text").filter({hasText:third.turn.narration}).waitFor();
+      assert.deepEqual((await read(sessionPath)).world_state.relationships,second.world_state.relationships);
+      assert.deepEqual((await read(sessionPath)).world_state.tasks,second.world_state.tasks);
     };
     await verifyFeedback();
 
