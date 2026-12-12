@@ -148,7 +148,7 @@ def test_actual_saved_offline_turn_reload(offline):
         else:
             base = state
         assert append_turn(sid, "fixture", opening, ["fixture"]*index, base, index-1) == index
-    response = offline.post(f"/api/sessions/{sid}/turns", json={"player_action": "看看"})
+    response = offline.post(f"/api/sessions/{sid}/turns", json={"player_action": f"界面行动 {state.turn_index} 等待 15"})
     assert response.status_code == 200, response.text
     assert_started(response.json())
     loaded = offline.get(f"/api/sessions/{sid}")

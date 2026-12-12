@@ -272,7 +272,12 @@ def test_actual_free_text_blocked_neither_draws_nor_settles(offline, monkeypatch
     assert state["entity_attributes"] == snapshot["entity_attributes"]
     assert state["minute_of_day"] == snapshot["minute_of_day"]
     assert not any("【URE Check-graded-v1；" in e["summary"] for e in state["events"])
-    assert response.json()["model"] == "local-rule-engine"
+    data=response.json()
+    assert data["execution_status"]=="read_only" and data["disposition"]=="reject"
+    assert data["reason_code"]=="binding_preflight_failed"
+    assert not data["provider_attempted"]
+    assert state["turn_index"]==snapshot["turn_index"]
+    assert state["events"]==snapshot["events"]
     assert not fake.calls
 
 

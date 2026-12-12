@@ -134,9 +134,11 @@ def test_actual_ure2_contest_progress_evolution_drive_npl_branch(
     client = TestClient(main_module.app)
 
     if saved_scope:
+        options = ok(client.get(f"/api/sessions/{sid}/action-options"))
+        selected = next(row["selection"] for row in options["options"] if row["selection"]["action_id"]=="plan")
         response = client.post(
             f"/api/sessions/{sid}/turns",
-            json={"player_action": "Run workshop", "request_id": "n14-07-ure-six"},
+            json={"structured_action": selected, "request_id": "n14-07-ure-six"},
         )
     else:
         options = client.post("/api/game/action-options", json={
@@ -193,7 +195,7 @@ def test_actual_ure2_contest_progress_evolution_drive_npl_branch(
         }
         duplicate = client.post(
             f"/api/sessions/{sid}/turns",
-            json={"player_action": "Run workshop", "request_id": "n14-07-ure-six"},
+            json={"structured_action": selected, "request_id": "n14-07-ure-six"},
         )
         assert duplicate.status_code == 409
         assert get_session(sid)["world_state"] == persisted["world_state"]

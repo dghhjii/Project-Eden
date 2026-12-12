@@ -1,5 +1,12 @@
 # Project Eden — ACTIVE_WORK
 
+## 2026-12-13 — W4 consolidated offline candidate after follow-up remediation
+
+- Started from `91170930dd3980ad688a6225ff5b7dcbd4f6849b`. In the remaining old failure group, repaired real NPL3 one-turn automation: option generation, second authorization check, exact F3 receipt settlement and continuation offer share the same API action scope rather than the separate replay namespace. Existing saved and ephemeral tests verify legal fallback when the first choice is unaffordable, no false authority, correct time/skill/account deltas, durable caps and repeated rejection without extra writes.
+- Explicit natural-language confirmation of a reviewed composite now carries the already-persisted world review into revalidation only after the controller submits a valid server-resolved selection. Bare text remains read-only. Direct F8 selection and confirmed text both pass the same legitimate six-family proof, without changing execution limits or auditing.
+- Old fixtures now use real accepted waits for clock-based effects; reviewed selections for contests, URE/NPL effects and transactional rollback; and narrowly admitted fake story routes for tests that inspect the actual downstream story provider input/privacy. Kept original assertions or strengthened the applicable explicit read-only, bound target, receipt, replay and no-provider guarantees.
+- Local pinned residual replay: 68 passed, 1 explicitly billable JEV test skipped. This triggers a new consolidated **offline** API, Web, Windows and five-part durability gate. No release, no real model use and no public transcript attachment while offline is pending.
+
 ## 2026-12-12 — W4 actual product fix: selected reviewed composite could not execute
 
 - Reproduced on the offline delivery candidate: the real action catalogue issued a visible reviewed composite selection, but saved execution returned HTTP 409 even for that exact current selection. The second validation was missing its persisted world-review evidence because the outer option had no direct contest target; an inner reviewed contest did. Revalidation now uses the persisted review as fallback without weakening source, scope, binding or option checks.

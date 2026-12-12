@@ -1,4 +1,4 @@
-name: Eden integrated offline delivery gate
+name: Eden integrated offline delivery gate (final remediation retest)
 
 on:
   push:
@@ -11,6 +11,8 @@ env:
   LLM_BASE_URL: ''
   JEV_API_KEY: ''
   JEV_ENABLED: 'false'
+  EDEN_RUN_LIVE_JEV_STRESS: '0'
+  EDEN_TEST_API_KEY: ''
 
 permissions:
   contents: read

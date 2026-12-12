@@ -106,6 +106,9 @@ def test_actual_withdrawal_survives_aged_events_restore_and_ordinary_play(client
 
     provider = ObservationPort()
     monkeypatch.setattr(story_director, "OpenAICompatibleClient", lambda: provider)
+    from f10_fixture_routes import admit_fixture_story
+    inputs={f"记录港口第{batch+1}批观察事项" for batch in range(26)}
+    admit_fixture_story(monkeypatch,inputs.__contains__)
     # The inherited offline fixture disables social and fails any network
     # attempt. Explicitly disable the separately imported routing port too.
     monkeypatch.setattr(decision_router, "JevClient", jev_simulation.JevClient)

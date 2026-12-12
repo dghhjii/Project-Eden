@@ -129,7 +129,11 @@ def test_real_api_fault_boundaries(monkeypatch, case):
     before = get_session(sid)
     primary = MockDeepSeekClient([completion(), completion()])
     jev = MockJevClient(configured=False)
-    monkeypatch.setattr(main_module, "route_player_action", partial(route_player_action, jev_client=jev))
+    from app.services.decision_router import ActionRoute
+    async def admitted_story(request,*,runtime_metadata=None):
+        assert request.player_action=="陌生行动"
+        return ActionRoute("deepseek","no_unambiguous_local_rule",disposition="display")
+    monkeypatch.setattr(main_module,"route_player_action",admitted_story)
     monkeypatch.setattr(main_module, "direct_story_turn", partial(direct_story_turn, completion_client=primary))
     social = partial(run_jev_social_simulation, jev_client=jev)
     if case == "revision_failure":

@@ -83,7 +83,7 @@ def test_persisted_historical_replay_after_ordinary_continuation_and_restore(off
         return await complete(messages, **kwargs)
     monkeypatch.setattr(fake, "complete", inspect_prompt)
     plain = offline.post(f"/api/sessions/{sid}/turns", json={
-        "player_action": "观察周围", "request_id": "ordinary-after"})
+        "player_action": "我想与在场同伴谈谈近况", "request_id": "ordinary-after"})
     assert plain.status_code == 200, plain.text
     assert observed
     private_fields_absent(plain.text)
@@ -170,8 +170,8 @@ def test_atomic_rollback_at_actual_sql_turn_insert(offline, monkeypatch):
         conn.execute("CREATE TRIGGER reject_audit BEFORE INSERT ON session_turns "
                      "WHEN NEW.graded_audit_json IS NOT NULL BEGIN "
                      "SELECT RAISE(ABORT, 'synthetic audit insert failure'); END")
-    with pytest.raises(sqlite3.IntegrityError):
-        saved_turn(offline, sid, option, "retry")
+    rejected=saved_turn(offline,sid,option,"retry")
+    assert rejected.status_code==500 and "存档数据库" in rejected.json()["detail"]
     assert_session_unchanged(sid, before)
     assert rows(sid) == []
     with get_connection() as conn:
@@ -237,7 +237,7 @@ def test_capacity_rejects_first_audit_before_commit_without_pruning(offline, mon
     before = get_session(sid)
     monkeypatch.setattr(database, "MAX_DATABASE_BACKUP_BYTES", size - 1)
     plain = offline.post(f"/api/sessions/{sid}/turns", json={
-        "player_action": "观察周围", "request_id": "capacity-ordinary"})
+        "player_action": f"界面行动 {get_session(sid)['turn_count']} 等待 15", "request_id": "capacity-ordinary"})
     assert plain.status_code == 409
     assert plain.json()["detail"]["code"] == "audit_backup_capacity"
     assert_session_unchanged(sid, before)
@@ -515,7 +515,7 @@ def test_ordinary_legacy_marker_text_does_not_require_contest_review(offline, mo
     assert get_session(sid)["world_review"] is None
     assert read_contest_audit(sid, 1) is None
     response = offline.post(f"/api/sessions/{sid}/turns", json={
-        "player_action": "观察周围", "request_id": "ordinary-after-restore"})
+        "player_action": f"界面行动 {get_session(sid)['turn_count']} 等待 15", "request_id": "ordinary-after-restore"})
     assert response.status_code == 200, response.text
     assert get_session(sid)["turn_count"] == before["turn_count"] + 1
     assert read_contest_audit(sid, 2) is None

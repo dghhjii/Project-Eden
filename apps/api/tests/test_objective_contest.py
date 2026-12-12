@@ -205,6 +205,13 @@ def test_f3_zero_rounds_no_time_or_cost():
     assert not any(e.id == "turn-1-rule-practice" for e in result.state.events)
 
 
+def contest_option(client,sid):
+    response=client.get(f"/api/sessions/{sid}/action-options")
+    assert response.status_code==200,response.text
+    return next((row for row in response.json()["options"]
+                 if row["selection"]["action_id"]=="practice"),None)
+
+
 @pytest.mark.parametrize("genre,overrides,expected,reason", [
     pytest.param(genre, {}, (5, 1, 3, 1, 3, "actor_objective"), "约束=正常/正常", id=genre)
     for genre in ["校园", "奇幻", "科幻", "现代", "历史架空"]
@@ -231,7 +238,14 @@ def test_actual_saved_and_ephemeral_contest(monkeypatch, genre, overrides, expec
     monkeypatch.setattr(main_module, "direct_story_turn", partial(direct_story_turn, completion_client=primary))
     monkeypatch.setattr(main_module, "run_jev_social_simulation", partial(run_jev_social_simulation, jev_client=jev))
     client = TestClient(main_module.app)
-    saved = client.post(f"/api/sessions/{sid}/turns", json={"player_action": "练习", "request_id": "contest"})
+    path=f"/api/sessions/{sid}/turns"
+    preview=client.post(path,json={"player_action":"练习","request_id":"contest-no-implicit-target"})
+    assert preview.status_code==200 and preview.json()["execution_status"]=="read_only"
+    assert get_session(sid)["world_state"]==initial["world_state"]
+    option=contest_option(client,sid)
+    assert option is not None and option["target"]["character_id"]=="mira"
+    command={"structured_action":option["selection"],"request_id":"contest"}
+    saved = client.post(path,json=command)
     assert saved.status_code == 200, saved.text
     assert saved.json()["model"] == "local-rule-engine" and not primary.calls and not jev.calls
     ephemeral = client.post("/api/game/turn", json={
@@ -254,7 +268,7 @@ def test_actual_saved_and_ephemeral_contest(monkeypatch, genre, overrides, expec
         assert reason in response.json()["turn"]["narration"]
         assert "UNTRUSTED_WINNER" not in response.text
     assert get_session(sid)["world_state"].model_dump(mode="json") == saved.json()["world_state"]
-    duplicate = client.post(f"/api/sessions/{sid}/turns", json={"player_action": "练习", "request_id": "contest"})
+    duplicate=client.post(path,json=command)
     assert duplicate.status_code == 409
     assert get_session(sid)["world_state"].model_dump(mode="json") == saved.json()["world_state"]
 
@@ -313,7 +327,10 @@ def test_actual_contest_resumes_from_persisted_dynamic_counters(monkeypatch):
     client = TestClient(main_module.app)
     initial = get_session(sid)["world_state"]
     path = f"/api/sessions/{sid}/turns"
-    first = client.post(path, json={"player_action": "练习", "request_id": "match-1"})
+    initial_option=contest_option(client,sid)
+    assert initial_option is not None and initial_option["target"]["character_id"]=="mira"
+    first_request={"structured_action":initial_option["selection"],"request_id":"match-1"}
+    first=client.post(path,json=first_request)
     assert first.status_code == 200, first.text
     first_state = get_session(sid)["world_state"]
     assert first_state.entity_attributes["character:lyra"] == {
@@ -321,9 +338,11 @@ def test_actual_contest_resumes_from_persisted_dynamic_counters(monkeypatch):
     assert first_state.entity_attributes["character:mira"] == {
         "match_score": 2, "match_credit": 3, "match_ready": 7500}
     assert "ongoing" in first.text
-    assert client.post(path, json={"player_action": "练习", "request_id": "match-1"}).status_code == 409
+    assert client.post(path,json=first_request).status_code == 409
     assert get_session(sid)["world_state"] == first_state
-    second = client.post(path, json={"player_action": "练习", "request_id": "match-2"})
+    following=contest_option(client,sid)
+    assert following is not None and following["target"]["character_id"]=="mira"
+    second=client.post(path,json={"structured_action":following["selection"],"request_id":"match-2"})
     assert second.status_code == 200, second.text
     second_state = get_session(sid)["world_state"]
     assert second_state.entity_attributes["character:lyra"] == {
@@ -332,9 +351,11 @@ def test_actual_contest_resumes_from_persisted_dynamic_counters(monkeypatch):
         "match_score": 3, "match_credit": 2, "match_ready": 5000}
     assert second_state.minute_of_day == initial.minute_of_day + 2
     assert "actor_objective" in second.text
-    third = client.post(path, json={"player_action": "练习", "request_id": "match-3"})
-    assert third.status_code == 200, third.text
+    assert contest_option(client,sid) is None
+    third=client.post(path,json={"structured_action":following["selection"],"request_id":"match-3"})
+    assert third.status_code==409,third.text
     terminal = get_session(sid)["world_state"]
+    assert terminal == second_state
     assert terminal.entity_attributes == second_state.entity_attributes
     assert terminal.minute_of_day == second_state.minute_of_day
     assert not any(e.id == "turn-3-rule-practice" for e in terminal.events)

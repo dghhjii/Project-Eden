@@ -240,7 +240,7 @@ def _revalidate_native_action_binding(request, current_state, binding, original_
         raise TurnRejected("primary_rejected") from None
 
 
-def _revalidate_action_binding(request, current_state, route, contest_review):
+def _revalidate_action_binding(request, current_state, route, contest_review, *, submitted_selection=False):
     binding = route.binding
     if binding is None:
         return
@@ -260,7 +260,8 @@ def _revalidate_action_binding(request, current_state, route, contest_review):
     from app.services.structured_actions import resolve_selection
     # An explicit confirmation of a reviewed directed contest carries the
     # same original F8 selection and review as its ordinary UI button.
-    review = contest_review if route.contest_target_key or binding.source_entry=="structured_ui" else None
+    review = (contest_review if route.contest_target_key or binding.source_entry=="structured_ui"
+              or (submitted_selection and binding.source_entry=="natural_language") else None)
     try:
         verified = resolve_selection(
             request.world, current_state, binding.selection, binding.scope,
@@ -416,6 +417,7 @@ async def coordinate_turn(
             record("native_intent","bound")
     # Explicit auto-action commands are player opt-in for one real turn, not
     # a background clock or an extra action layered on ordinary player intent.
+    submitted_structured_route = structured_route
     automation_key=None
     if structured_route is None and request.player_action.strip().startswith("机制 "):
         from app.services.npl3_mechanism import parse_command,configs
@@ -426,8 +428,9 @@ async def coordinate_turn(
                 item=configs(request.world,current_state).get(command[0])
                 if item is not None and item[1].authority=="automation":
                     automation_key=command[0]
-                    structured_route=select(request.world,current_state,automation_key,
-                        replay_scope or ("ephemeral","ephemeral"))
+                    # Use the same option namespace as binding revalidation.
+                    # Replay/settlement identity is a separate namespace.
+                    structured_route=select(request.world,current_state,automation_key,action_scope)
                     request=request.model_copy(update={"player_action":structured_route.action_label})
         except (ValueError,TypeError,KeyError,StopIteration):
             raise TurnRejected("primary_rejected") from None
@@ -1004,7 +1007,8 @@ async def coordinate_turn(
     if route is not None and route.mode == "local" and route.binding is not None:
         # A structured composite can depend on nested reviewed contests
         # even when the outer route has no direct contest target.
-        _revalidate_action_binding(request, current_state, route, contest_review or world_review)
+        _revalidate_action_binding(request,current_state,route,contest_review or world_review,
+                                   submitted_selection=route is submitted_structured_route)
     narrative_proposed_delta = None
     institution_planning = route is not None and route.institution_planning_only
     planning_only = route is not None and (route.recipe_planning_only or institution_planning)
@@ -1138,7 +1142,7 @@ async def coordinate_turn(
         from app.services.npl3_automation import settle
         try:
             next_state=settle(request.world,current_state,next_state,automation_key,
-                outcome.receipts,replay_scope or ("ephemeral","ephemeral"))
+                outcome.receipts,action_scope)
         except (ValueError,TypeError,KeyError,StopIteration):
             raise TurnRejected("primary_rejected") from None
     composed_director_step = None
@@ -1795,7 +1799,7 @@ async def coordinate_turn(
         # candidate exists; do not queue hidden work or overwrite player input.
         from app.services.npl3_automation import select
         try:
-            select(request.world,next_state,automation_key,replay_scope or ("ephemeral","ephemeral"))
+            select(request.world,next_state,automation_key,action_scope)
             choices.insert(0,Choice(id="npl3-auto-continue",label="机制 "+automation_key+" 使用",intent="continue"))
         except (ValueError,TypeError,KeyError,StopIteration):
             pass

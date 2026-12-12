@@ -87,6 +87,8 @@ def test_reviewed_binding_and_private_audit_fragments_stay_out_of_actual_primary
     primary = CapturingPrimary("fake-privacy-boundary-primary", {"time_advance_minutes": 1})
     monkeypatch.setattr(story_director, "OpenAICompatibleClient", lambda: primary)
     action = "我想记录刚才工坊的观察"
+    from f10_fixture_routes import admit_fixture_story
+    admit_fixture_story(monkeypatch,lambda text:text==action)
     result = ok(client.post(f"/api/sessions/{sid}/turns", json={
         "player_action": action, "request_id": "boundary-narrative"}))
     assert result["model"] == primary.model and len(primary.calls) == 1

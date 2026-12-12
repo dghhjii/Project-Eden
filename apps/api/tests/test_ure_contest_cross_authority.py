@@ -121,6 +121,8 @@ def test_ordinary_f7_resources_preserve_reviewed_contest_counters(offline, monke
     fake = FakePrimary({"time_advance_minutes": 0})
     response(fake, monkeypatch, {"time_advance_minutes": 0})
     monkeypatch.setattr(story_director, "OpenAICompatibleClient", lambda: fake)
+    from f10_fixture_routes import admit_fixture_story
+    admit_fixture_story(monkeypatch,lambda text: text=="观察港口")
     url = f"/api/sessions/{sid}/turns"
 
     # An ordinary narrative turn triggers the actual F7 system consumer.
@@ -195,6 +197,8 @@ def test_f7_grant_and_consumption_preserve_existing_contest_stage(offline, monke
     fake = FakePrimary({"time_advance_minutes": 0})
     response(fake, monkeypatch, {"time_advance_minutes": 0})
     monkeypatch.setattr(story_director, "OpenAICompatibleClient", lambda: fake)
+    from f10_fixture_routes import admit_fixture_story
+    admit_fixture_story(monkeypatch,lambda text: text=="观察港口")
     result = ok(offline.post(url, json={"player_action": "观察港口", "request_id": "post-contest-grant"}))
     granted = assert_committed(sid, result, keys, original, 2, prior_audits=prefix)
     grant = grant_record(granted["world"], granted["world_state"], "supply")

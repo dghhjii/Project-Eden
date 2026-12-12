@@ -176,8 +176,8 @@ def test_actual_profile_contrast_and_legacy_wait(offline, profile):
         world.world_bible.characters[1].psychology = None
     sid = seed(world, state)
     ep = ok(offline.post("/api/game/turn", json={"world": world.model_dump(mode="json"),
-            "world_state": state.model_dump(mode="json"), "player_action": "看看"}))
-    saved = ok(offline.post(f"/api/sessions/{sid}/turns", json={"player_action": "看看"}))
+            "world_state": state.model_dump(mode="json"), "player_action": f"界面行动 {state.turn_index} 等待 15"}))
+    saved = ok(offline.post(f"/api/sessions/{sid}/turns", json={"player_action": f"界面行动 {state.turn_index} 等待 15"}))
     for result in (ep, saved):
         facts = result["world_state"]
         running = [p["id"] for p in facts["npc_plans"] if p["steps"][0]["status"] == "in_progress"]
@@ -212,8 +212,8 @@ def test_actual_many_actor_cap_private_and_absent_wait(offline):
         state.npc_plans.append(plan)
     sid = seed(world, state)
     ep = ok(offline.post("/api/game/turn", json={"world": world.model_dump(mode="json"),
-            "world_state": state.model_dump(mode="json"), "player_action": "看看"}))
-    saved = ok(offline.post(f"/api/sessions/{sid}/turns", json={"player_action": "看看"}))
+            "world_state": state.model_dump(mode="json"), "player_action": f"界面行动 {state.turn_index} 等待 15"}))
+    saved = ok(offline.post(f"/api/sessions/{sid}/turns", json={"player_action": f"界面行动 {state.turn_index} 等待 15"}))
     assert ep["world_state"] == saved["world_state"]
     facts = saved["world_state"]
     running = {p["character_id"] for p in facts["npc_plans"] if p["steps"][0]["status"] == "in_progress"}

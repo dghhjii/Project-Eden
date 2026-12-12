@@ -26,7 +26,7 @@ def _ephemeral_turn(client, world, state):
     response = client.post("/api/game/turn", json={
         "world": world.model_dump(mode="json"),
         "world_state": state.model_dump(mode="json"),
-        "player_action": "观察",
+        "player_action": "我想与在场同伴谈谈近况",
         "director_style": "balanced",
     })
     assert response.status_code == 200, response.text
@@ -129,7 +129,7 @@ def test_n13_verified_recipe_reuses_only_same_scope_and_invalidates_live_depende
     session_id = seed(changed_world, initial)
     saved_response = offline.post(
         f"/api/sessions/{session_id}/turns",
-        json={"player_action": "观察", "request_id": "n15-06-saved"},
+        json={"player_action": "我想与在场同伴谈谈近况", "request_id": "n15-06-saved"},
     )
     assert saved_response.status_code == 200, saved_response.text
     saved = WorldState.model_validate(saved_response.json()["world_state"])

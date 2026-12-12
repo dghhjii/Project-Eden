@@ -39,8 +39,11 @@ def test_ure2_and_npl_joint_effects_rollback_retry_once_and_reject_replay(
     assert before is not None
     assert before["turn_count"] == 0
     assert n04._row(world, initial, GATE_KEY) is None
+    options=api.get(f"/api/sessions/{session_id}/action-options")
+    assert options.status_code==200,options.text
+    selection=next(row["selection"] for row in options.json()["options"] if row["selection"]["action_id"]=="plan")
     request = {
-        "player_action": "Run workshop",
+        "structured_action": selection,
         "request_id": "n15-15-ure2-npl-joint-retry",
     }
     url = f"/api/sessions/{session_id}/turns"

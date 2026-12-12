@@ -72,6 +72,8 @@ def test_post_contest_opportunity_opens_and_claims_without_rewriting_private_his
     fake = FakePrimary({"time_advance_minutes": 0})
     response(fake, monkeypatch, {"time_advance_minutes": 0})
     monkeypatch.setattr(story_director, "OpenAICompatibleClient", lambda: fake)
+    from f10_fixture_routes import admit_fixture_story
+    admit_fixture_story(monkeypatch,lambda text: text=="观察港口")
     opened = ok(client.post(f"/api/sessions/{sid}/turns", json={
         "player_action": "观察港口", "request_id": "post-contest-open",
     }))

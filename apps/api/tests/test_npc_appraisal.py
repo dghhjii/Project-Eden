@@ -133,7 +133,7 @@ def test_actual_saved_arrival_feedback_and_reload(offline):
     for index in range(1, 6):
         snapshot = (state if index == 5 else get_session(sid)["world_state"].model_copy(update={"turn_index": index}))
         assert append_turn(sid, "fixture", opening, ["fixture"]*index, snapshot, index-1) == index
-    response = offline.post(f"/api/sessions/{sid}/turns", json={"player_action": "看看"})
+    response = offline.post(f"/api/sessions/{sid}/turns", json={"player_action": f"界面行动 {state.turn_index} 等待 15"})
     assert response.status_code == 200, response.text
     assert_result(response.json())
     loaded = offline.get(f"/api/sessions/{sid}")

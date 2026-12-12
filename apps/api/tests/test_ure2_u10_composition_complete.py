@@ -187,7 +187,8 @@ def _wire(monkeypatch):
                         lambda *a, **k: run_jev_social_simulation(*a, jev_client=jev, **k))
 
 
-def test_all_six_families_settle_in_a_reviewed_v2_saved_turn(api, monkeypatch):
+@pytest.mark.parametrize("entry",["button","explicit_confirmation"])
+def test_all_six_families_settle_in_a_reviewed_v2_saved_turn(api, monkeypatch, entry):
     draft, world, raw, _action, _proposal = pending_world(api, monkeypatch)
     # Layer the five additional families + the recipe on the genuine contest world.
     mechanics = world.world_bible.mechanics
@@ -225,8 +226,12 @@ def test_all_six_families_settle_in_a_reviewed_v2_saved_turn(api, monkeypatch):
     assert get_session(sid)["world_state"]==before
     catalogue=ok(client.get(f"/api/sessions/{sid}/action-options"))
     reviewed=next(o for o in catalogue["options"] if o["selection"]["action_id"]=="plan")
+    selection=reviewed["selection"]
+    if entry=="explicit_confirmation":
+        from test_structured_actions import natural_confirmation
+        selection=natural_confirmation(client,world,before.model_dump(mode="json"),reviewed,sid=sid)
     response = client.post(f"/api/sessions/{sid}/turns",
-                           json={"structured_action":reviewed["selection"],"request_id":"u10-six-1"})
+                           json={"structured_action":selection,"request_id":"u10-six-1"})
     assert response.status_code == 200, response.text
 
     after = WorldState.model_validate(response.json()["world_state"])

@@ -51,7 +51,7 @@ def test_a_ure2_recipe_runs_on_a_state_produced_by_npl_dispatch(offline, monkeyp
     configure_api(monkeypatch, {"time_advance_minutes": 0})
     sid = seed(world, initial)
     result = both(offline, world, initial.model_dump(mode="json"), sid,
-                  "观察", "npl-ure2-compat")
+                  "我想与在场同伴谈谈近况", "npl-ure2-compat")
     after_npl = WorldState.model_validate(result["world_state"])
 
     # The NPL dispatch really applied its reviewed debit.
@@ -85,7 +85,7 @@ def test_a_ure2_recipe_cannot_redeclare_the_npl_resource_as_its_own_write(offlin
     configure_api(monkeypatch, {"time_advance_minutes": 0})
     sid = seed(world, initial)
     result = both(offline, world, initial.model_dump(mode="json"), sid,
-                  "观察", "npl-ure2-conflict")
+                  "我想与在场同伴谈谈近况", "npl-ure2-conflict")
     state = WorldState.model_validate(result["world_state"])
     state.entity_attributes["character:hero"]["skill"] = 10
 

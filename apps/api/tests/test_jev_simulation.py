@@ -314,11 +314,13 @@ def test_social_decision_batch_caps_questions_and_context_size() -> None:
 
  
 def test_jev_router_uses_local_rule_for_explicit_unambiguous_action(monkeypatch) -> None:
-    from app.schemas import GameTurnRequest
+    from app.schemas import GameTurnRequest, WorldLocation
+    from app.services.state_transition import CURRENT_WORLD_STATE_SCHEMA_VERSION
     from app.services.decision_router import route_player_action
 
     world = make_world()
     world.protagonist_name = "主角"
+    world.world_bible.locations = [WorldLocation(id="room",name="练习室",description="合成地点")]
     world.world_bible.mechanics = {
         "version": 1,
         "attributes": {"energy": {"label": "精力", "kind": "integer", "default": 50, "minimum": 0, "maximum": 100}},
@@ -327,7 +329,7 @@ def test_jev_router_uses_local_rule_for_explicit_unambiguous_action(monkeypatch)
     request = GameTurnRequest(
         world=world,
         world_state=WorldState(
-            schema_version=8,
+            schema_version=CURRENT_WORLD_STATE_SCHEMA_VERSION,
             current_location_id="room",
             entity_attributes={"character:hero": {"energy": 40}},
         ),

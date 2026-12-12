@@ -115,8 +115,11 @@ def test_actual_post_contest_provider_prompts_and_logs_exclude_private_evidence(
     monkeypatch.setattr(story_director, "OpenAICompatibleClient", lambda: seed_provider)
     caplog.set_level(logging.INFO)
     caplog.clear()
-    seed = ok(client.post(url, json={"player_action": "请谈谈工坊的情况",
-                                   "request_id": "privacy-seed"}))
+    from f10_fixture_routes import admit_fixture_story
+    with monkeypatch.context() as seed_scope:
+        admit_fixture_story(seed_scope,lambda text: text=="请谈谈工坊的情况")
+        seed = ok(client.post(url, json={"player_action": "请谈谈工坊的情况",
+                                       "request_id": "privacy-seed"}))
     assert seed["model"] == SECRET and len(seed_provider.calls) == 1
     prior = seed["world_state"]
     assert prior["turn_index"] == 1

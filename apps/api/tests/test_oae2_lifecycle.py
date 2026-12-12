@@ -184,10 +184,10 @@ def test_real_no_model_npc_foundation_keeps_player_outside(offline,monkeypatch,s
         state.turn_index=1
         assert append_turn(sid,"fixture",OPENING,["fixture"],state,0)==1
         endpoint=f"/api/sessions/{sid}/turns"
-        body={"player_action":"观察","director_preference":"no_intervention"}
+        body={"player_action":f"界面行动 {state.turn_index} 等待 15","director_preference":"no_intervention"}
     else:
         endpoint="/api/game/turn"
-        body={"player_action":"观察","director_preference":"no_intervention",
+        body={"player_action":f"界面行动 {state.turn_index} 等待 15","director_preference":"no_intervention",
             "world":world.model_dump(mode="json"),"world_state":state.model_dump(mode="json")}
     response=offline.post(endpoint,json=body)
     assert response.status_code==200,response.text

@@ -169,8 +169,8 @@ def test_actual_saved_and_ephemeral_plan_creation(offline):
                  if index < 4 else state)
         assert append_turn(sid, "fixture", opening, ["fixture"] * index, prior, index - 1) == index
     ephemeral = offline.post("/api/game/turn", json={"world": world.model_dump(mode="json"),
-                             "world_state": state.model_dump(mode="json"), "player_action": "看看"})
-    saved = offline.post(f"/api/sessions/{sid}/turns", json={"player_action": "看看"})
+                             "world_state": state.model_dump(mode="json"), "player_action": f"界面行动 {state.turn_index} 等待 15"})
+    saved = offline.post(f"/api/sessions/{sid}/turns", json={"player_action": f"界面行动 {state.turn_index} 等待 15"})
     for response in (ephemeral, saved):
         assert response.status_code == 200, response.text
         result = response.json()["world_state"]

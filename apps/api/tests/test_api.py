@@ -115,21 +115,21 @@ def test_local_session_lifecycle_persists_across_requests(tmp_path, monkeypatch)
 
     turn_response = client.post(
         f"/api/sessions/{session_id}/turns",
-        json={"player_action": "仔細觀察記憶交易所"},
+        json={"player_action": "界面行动 0 等待 15"},
     )
     assert turn_response.status_code == 200
-    assert turn_response.json()["model"] == "local-fallback"
+    assert turn_response.json()["model"] == "local-rule-engine"
     assert turn_response.json()["turn_index"] == 1
 
     resumed = client.get(f"/api/sessions/{session_id}")
     assert resumed.status_code == 200
     assert resumed.json()["turn_count"] == 1
-    assert resumed.json()["history"] == ["仔細觀察記憶交易所"]
+    assert resumed.json()["history"] == ["界面行动 0 等待 15"]
     assert resumed.json()["current_turn"]["speaker_name"] == "莉雅"
     assert resumed.json()["world_state"]["turn_index"] == 1
     assert len(resumed.json()["world_state"]["events"]) == 2
-    assert len(resumed.json()["world_state"]["npc_memories"]) == 2
-    assert resumed.json()["world_state"]["npc_memories"][-1]["character_id"] == "lyra"
+    assert resumed.json()["world_state"]["npc_memories"] == first_load.json()["world_state"]["npc_memories"]
+    assert resumed.json()["world_state"]["npc_memories"][0]["character_id"] == "lyra"
 
     listing = client.get("/api/sessions")
     assert listing.status_code == 200
@@ -503,6 +503,10 @@ def test_ephemeral_game_turn_does_not_claim_rejected_location_change(
     async def fake_social_simulation(_world, _current_state, next_state, _turn_index, *, runtime_metadata=None, dispatcher=None):
         return next_state, []
 
+    from app.services.decision_router import ActionRoute
+    async def admitted_story(_request, *, runtime_metadata=None):
+        return ActionRoute(mode="deepseek",reason="no_unambiguous_local_rule",disposition="display")
+    monkeypatch.setattr(main_module,"route_player_action",admitted_story)
     monkeypatch.setattr(main_module, "direct_story_turn", fake_direct_story_turn)
     monkeypatch.setattr(
         main_module, "run_jev_social_simulation", fake_social_simulation
@@ -513,7 +517,7 @@ def test_ephemeral_game_turn_does_not_claim_rejected_location_change(
             "world": _narrative_guard_world(),
             "world_state": {"current_location_id": "harbor"},
             "history": [],
-            "player_action": "前往档案馆",
+            "player_action": "我想与同伴聊聊档案馆",
         },
     )
 
@@ -534,7 +538,7 @@ def test_persisted_session_turn_does_not_claim_rejected_location_change(
     monkeypatch.setenv("EDEN_DATABASE_PATH", str(tmp_path / "narrative-guard.db"))
 
     async def fake_route_player_action(_request, *, runtime_metadata=None):
-        return ActionRoute(mode="deepseek", reason="jev_unavailable")
+        return ActionRoute(mode="deepseek", reason="jev_unavailable", disposition="display")
 
     async def fake_direct_story_turn(_request, *, runtime_metadata=None):
         return (
@@ -571,7 +575,7 @@ def test_persisted_session_turn_does_not_claim_rejected_location_change(
 
     response = client.post(
         f"/api/sessions/{session_id}/turns",
-        json={"player_action": "前往档案馆"},
+        json={"player_action": "我想与同伴聊聊档案馆"},
     )
 
     assert response.status_code == 200
@@ -842,7 +846,7 @@ def test_game_and_session_turns_qualify_rejected_story_event_claims(
         )
 
     async def fake_route_player_action(_request, *, runtime_metadata=None):
-        return ActionRoute(mode="deepseek", reason="jev_unavailable")
+        return ActionRoute(mode="deepseek", reason="jev_unavailable", disposition="display")
 
     async def fake_social_simulation(_world, _current_state, next_state, _turn_index, *, runtime_metadata=None, dispatcher=None):
         return next_state, []
@@ -1080,7 +1084,7 @@ def test_game_and_session_turns_qualify_rejected_npc_interaction_claims(
         )
 
     async def fake_route_player_action(_request, *, runtime_metadata=None):
-        return ActionRoute(mode="deepseek", reason="jev_unavailable")
+        return ActionRoute(mode="deepseek", reason="jev_unavailable", disposition="display")
 
     async def fake_social_simulation(_world, _current_state, next_state, _turn_index, *, runtime_metadata=None, dispatcher=None):
         return next_state, []

@@ -258,6 +258,11 @@ def test_saved_scene_memory_is_bounded_same_revision_and_not_http_authority(offl
         turn=OPENING.model_copy(update={"narration":"米拉提出下一轮复核，尚未确认结果。","dialogue":"请明天再谈。"})
         return turn,StateDelta(time_advance_minutes=15),"local-fallback",CacheMetrics()
     monkeypatch.setattr(api,"direct_story_turn",story)
+    from app.services.decision_router import ActionRoute
+    async def admitted_story(request,*,runtime_metadata=None):
+        assert request.player_action=="与同事讨论下一步计划"
+        return ActionRoute("deepseek","no_unambiguous_local_rule",disposition="display")
+    monkeypatch.setattr(api,"route_player_action",admitted_story)
     for n in range(2):
         response=offline.post(p+"/turns",json={"player_action":"与同事讨论下一步计划","request_id":f"memory-{n}"})
         assert response.status_code==200,response.text

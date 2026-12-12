@@ -161,7 +161,7 @@ def test_accepted_http_turn_preserves_rights(offline, saved):
         endpoint = f"/api/sessions/{sid}/turns"
     else:
         endpoint = "/api/game/turn"
-    body = {"player_action": "等待", "director_preference": "no_intervention"}
+    body = {"player_action": f"界面行动 {state.turn_index} 等待 15", "director_preference": "no_intervention"}
     if not saved:
         body.update(world=world.model_dump(mode="json"), world_state=state.model_dump(mode="json"))
     response = offline.post(endpoint, json=body)

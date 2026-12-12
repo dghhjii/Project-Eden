@@ -69,7 +69,7 @@ def test_n14_reviewed_world_runs_local_saved_turn_and_persists_f7_evidence(
     # fixture makes any JEV/DeepSeek/HTTP provider call fail the test.
     response = offline.post(
         f"/api/sessions/{session_id}/turns",
-        json={"player_action": "看看"},
+        json={"player_action": f"界面行动 {state.turn_index} 等待 15"},
     )
     assert response.status_code == 200, response.text
     result = response.json()
