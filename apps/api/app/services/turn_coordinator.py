@@ -719,7 +719,10 @@ async def coordinate_turn(
         record("initial_route", "direct_story")
         record("selected_route", "deepseek")
 
-    if route is not None and (route.semantic_unresolved or route.semantic_narrative_only):
+    if route is not None and (
+            route.semantic_narrative_only
+            or route.disposition in {"unresolved", "unavailable", "confirm", "reject"}
+    ):
         # Clarification and observation are responses, not simulation turns.
         # Keep incurred model usage, but do not enter F3, advance clocks, or run NPC dispatch.
         turn = None
@@ -752,6 +755,8 @@ async def coordinate_turn(
         else:
             reason = str(route.reason)
             messages = {
+                "no_unambiguous_local_rule": "当前没有找到与原意完全一致的可执行规则，本次未执行行动。",
+                "jev_escalated": "当前请求需要进一步解释，但尚未得到可安全执行的规则，本次未执行行动。",
                 "jev_unavailable": "JEV 暂不可用，未执行行动。",
                 "budget_skipped_jev": "当前预算不足以判断这个行动，未执行行动。",
                 "jev_request_failed": "JEV 请求未成功，未执行行动。",

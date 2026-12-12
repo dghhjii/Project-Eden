@@ -118,7 +118,10 @@ class ActionRoute:
                 value = "preview"
             elif self.reason in {"jev_unavailable", "budget_skipped_jev", "jev_request_failed"}:
                 value = "unavailable"
-            elif self.semantic_unresolved:
+            elif (self.semantic_unresolved or self.reason in {
+                    "no_unambiguous_local_rule", "jev_escalated",
+                    "jev_low_confidence", "jev_invalid_request",
+                }):
                 value = "unresolved"
             else:
                 value = "display"
