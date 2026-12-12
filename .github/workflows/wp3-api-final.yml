@@ -1,0 +1,30 @@
+name: W3 API and extended linkage - offline
+on:
+  push:
+    branches: ['f10/architecture-remediation-20261212']
+    paths: ['.github/workflows/wp3-api-final.yml']
+permissions:
+  contents: read
+env:
+  LLM_API_KEY: ''
+  LLM_BASE_URL: ''
+  JEV_API_KEY: ''
+  JEV_ENABLED: 'false'
+jobs:
+  api:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: apps/api/requirements.txt
+      - run: python -m pip install -r apps/api/requirements.txt
+      - run: |
+          git rev-parse HEAD
+          python -m pytest -q tests/test_legacy_recovery_review.py tests/test_wcs_tasks.py tests/test_database_migrations.py tests/test_ure2_u10_composition_audit_storage.py tests/test_ui_save_slots.py tests/test_wcs_r12.py tests/test_wsi_economic_tail.py tests/test_urs_integration.py tests/test_urc03.py tests/test_uwe_evolution.py tests/test_ame_market.py tests/test_urs_capital.py tests/test_wsi_dynamic_world.py tests/test_jev_simulation.py::test_jev_evaluates_directional_npc_relationship_from_shared_interaction
+        working-directory: apps/api
+        env:
+          EDEN_DATABASE_PATH: ${{ runner.temp }}/eden-wp3-legacy.sqlite

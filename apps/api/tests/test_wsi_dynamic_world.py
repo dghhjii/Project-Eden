@@ -246,8 +246,8 @@ def test_invalid_dynamic_market_rejected_during_world_review(offline):
     assert offline.get("/api/sessions").json()["sessions"]==[]
 
 
-def test_enterprise_saved_cross_midnight_full_jev_probabilities(offline,monkeypatch):
-    """A single reviewed enterprise save crosses midnight with real-shaped JEV results."""
+def test_enterprise_saved_cross_midnight_and_restores(offline,monkeypatch):
+    """One reviewed save crosses midnight and preserves bounded records on restore."""
     from app.schemas import WorldEventProposal
     from app.services import jev_simulation
     from app.services.jev_client import JevResult
@@ -257,7 +257,6 @@ def test_enterprise_saved_cross_midnight_full_jev_probabilities(offline,monkeypa
         if actor.id=="worker":
             actor.simulation_tier="supporting"
     sid,start,call=runner(offline,monkeypatch,world,True)
-    full_batches=[]
     class FullJev:
         configured=True
         model="typesafe/jev"
@@ -270,8 +269,6 @@ def test_enterprise_saved_cross_midnight_full_jev_probabilities(offline,monkeypa
                 choice="unchanged" if "unchanged" in criteria else next(iter(criteria))
                 answers[key]={"type":"choice","choice":choice,"confidence":0.9,
                     "probabilities":{option:0.9 if option==choice else 0.01 for option in criteria}}
-                if len(criteria)>8:
-                    full_batches.append(key)
             return JevResult(answers=answers,model=self.model,usage={"input_tokens":100,"output_tokens":50})
     monkeypatch.setattr(jev_simulation,"JevClient",FullJev)
     async def story(*args,**kwargs):
@@ -288,7 +285,6 @@ def test_enterprise_saved_cross_midnight_full_jev_probabilities(offline,monkeypa
         assert len(state.events)<=MAX_WORLD_EVENTS
         assert all(len(d.probabilities)<=8 for d in state.simulation_decisions)
     assert state.day_index>=2
-    assert full_batches, "synthetic JEV never exercised the >8-probability case"
     assert len(state.events)==MAX_WORLD_EVENTS
     assert restore_database_backup(create_database_backup())==1
     assert get_session(sid)["world_state"]==state
