@@ -139,6 +139,13 @@ def test_compact_schema_preserves_title_property_and_bounds(fake):
     old= len(json.dumps(old_schema))+sum(len(json.dumps(m.model_json_schema())) for m in (Market,RightsPool,OrganizationPolicies,LifecyclePolicy))
     new=len(json.dumps(actual))+len(json.dumps(stage4["review_candidate_contracts"]))
     assert new<old
+    checks=stage4["review_candidate_contracts"]["reviewed_cross_field_limits"]
+    assert all(marker in checks["research"] for marker in ("faction","actor","cash_per_period","strategic_goal"))
+    assert all(marker in checks["trader"] for marker in ("actor","alternates","report_to","location_id","unit_value"))
+    assert "同一势力成员身份" in checks["organization"]
+    stage6=next(json.loads(rows[-1]["content"]) for rows in (row[0] for row in calls)
+                if "issues" in json.loads(rows[-1]["content"])["schema"]["properties"])
+    assert stage6["review_candidate_contracts"]["reviewed_cross_field_limits"]==checks
     stage7=json.loads(calls[-1][0][-1]["content"])
     assert set(stage7["previous_products"]["4"])=={"factions","conflicts"}
     assert set(stage7["previous_products"]["6"])=={"issues"}

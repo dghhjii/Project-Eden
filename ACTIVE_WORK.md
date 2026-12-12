@@ -1,5 +1,10 @@
 # Project Eden — ACTIVE_WORK
 
+## 2026-12-13 — Further WCS authoring and synthetic review parity (offline)
+
+- Historical live case completed all seven generation stages but had seven local candidate issues and zero detached opening actions; actual review returned organization-authority 409. No accepted game, and no basis to name the exact invalid role. Account parity is a separate harness fix: explicitly import only pending-review account rows by exact entity/attribute key, as WorldPreview does; never invent authority or skip review. Test uses real construction/edit/confirm and checks exact resulting player/organization balances and blocked account rows.
+- Cultivation encountered the same compact ordinary-action validation at stage 4 (one correction accepted) and later specific research and trader cross-field validation at stage 6. Prompt now states existing organizational identity/membership, sponsorship and market-representative dependencies explicitly, without changing constraints or grants. Actual prompt-size and non-disclosure tests, plus input and transaction fixture proofs, remain required. This is a follow-up source candidate, not a paid retest or declaration of game readiness.
+
 ## 2026-12-13 — Live acceptance in progress; first WCS authoring repair (offline only)
 
 - Exact playable candidate `a53e807945c63014c0f404bdeae4b237efffe0a7` passed [consolidated offline 49005869859](https://github.com/dghhjii/Project-Eden/actions/runs/49005869859): 5,868 API passed / 9 skips; Web, clean Windows launch/restore and 1,000 accepted offline actions all passed. The single authorized pinned [real-provider batch 49009234330](https://github.com/dghhjii/Project-Eden/actions/runs/49009234330) uses the two allowed providers only and encrypts raw story and logs. It is not a pass yet.

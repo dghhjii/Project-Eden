@@ -566,7 +566,13 @@ def test_wcr_opening_capital_review_handoff_is_detached_until_confirmed(fake):
     assert "money" not in draft["world"]["world_bible"]["mechanics"].get("attributes",{})
     world=draft["world"]
     world["world_bible"]["mechanics"]=candidates["mechanics"]
-    world["initial_accounts"]=candidates["initial_accounts"]
+    from scripts.f10_real_player import select_wcs_initial_accounts
+    from copy import deepcopy
+    blocked=deepcopy(world)
+    assert select_wcs_initial_accounts(blocked,{**candidates,"initial_accounts_status":"needs_revision"})==0
+    assert "initial_accounts" not in blocked
+    assert select_wcs_initial_accounts(world,candidates)==2
+    assert [row["value"] for row in world["initial_accounts"]]==[5000,20000]
     p="/api/worlds/review/"+draft["draft_id"]
     revision=draft["revision"]["revision_id"]
     edited=client.post(p+"/edit",json={"world":world,"expected_revision_id":revision})
@@ -639,3 +645,15 @@ def test_w3_stage_dependency_chain_covers_legacy_and_modified_prefix(fake):
         wcs._write(db,legacy)
         assert wcs._load(db,task["task_id"]).stage_fingerprints is not None
     assert len(calls)==7
+
+
+def test_f10_accounts_replace_only_matching_explicit_reviewed_row():
+    from scripts.f10_real_player import select_wcs_initial_accounts
+    target={"entity_kind":"character","entity_id":"hero","attribute_id":"money","value":10}
+    sibling={"entity_kind":"faction","entity_id":"sect","attribute_id":"money","value":15}
+    replacement={**target,"value":25}
+    world={"initial_accounts":[target,sibling]}
+    assert select_wcs_initial_accounts(world,{"initial_accounts_status":"pending_review",
+                                               "initial_accounts":[replacement]})==1
+    assert world["initial_accounts"]==[sibling,replacement]
+    assert target["value"]==10

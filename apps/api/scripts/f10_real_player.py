@@ -195,6 +195,23 @@ def configure(db,key):
       "EDEN_PRIMARY_OUTPUT_USD_PER_MILLION":"1.20","EDEN_JEV_INPUT_USD_PER_MILLION":"0.042",
       "EDEN_JEV_CACHED_INPUT_USD_PER_MILLION":"0","EDEN_JEV_OUTPUT_USD_PER_MILLION":"0"})
     os.environ.pop("JEV_API_KEY",None)
+def select_wcs_initial_accounts(world, proposals):
+    """Mirror selecting pending account rows in WorldPreview; never approve an invalid row."""
+    if proposals.get("initial_accounts_status")!="pending_review":
+        return 0
+    candidates=proposals.get("initial_accounts",[])
+    if not candidates:
+        return 0
+    keys=("entity_kind","entity_id","attribute_id")
+    stored=[dict(row) for row in world.get("initial_accounts",[])]
+    for row in candidates:
+        key=tuple(row[name] for name in keys)
+        stored=[item for item in stored if tuple(item[name] for name in keys)!=key]
+        stored.append(dict(row))
+    world["initial_accounts"]=stored
+    return len(candidates)
+
+
 def construction(client,case,result):
     global phase
     phase="wcs";tid=uuid.uuid4().hex
@@ -217,6 +234,7 @@ def construction(client,case,result):
     # never silently count failed or discarded mechanics as a playable world.
     w["world_bible"]["mechanics"].update(org.get("mechanics",{}))
     w["world_bible"]["entities"].extend(org.get("entities",[]))
+    result["explicit_initial_account_count"]=select_wcs_initial_accounts(w,org)
     # As a test player explicitly select all valid organization membership
     # candidates, matching the UI workflow. No inferred approval of other edges.
     memberships={(e["source_id"],e["target_id"]) for e in org.get("relationships",[])
