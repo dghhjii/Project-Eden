@@ -270,9 +270,10 @@ async def test_provider_connection_endpoint() -> ProviderTestResponse:
         )
 
     try:
-        result = await client.complete(
-            [{"role": "user", "content": "请只回复：OK"}]
-        )
+        with attempt_scope("diagnostic", "primary-connection", purpose="connection_test"):
+            result = await client.complete(
+                [{"role": "user", "content": "请只回复：OK"}]
+            )
     except Exception as error:
         error_type = type(error).__name__
         raise HTTPException(
@@ -411,7 +412,8 @@ async def test_jev_connection_endpoint() -> JevTestResponse:
             ),
         )
     try:
-        result = await client.test_connection()
+        with attempt_scope("diagnostic", "jev-connection", purpose="connection_test"):
+            result = await client.test_connection()
     except Exception as error:
         logger.warning("JEV connection test failed (%s)", type(error).__name__)
         raise HTTPException(
@@ -431,7 +433,8 @@ async def test_jev_connection_endpoint() -> JevTestResponse:
 
 @app.post("/api/worlds/compile", response_model=WorldCompileResponse)
 async def compile_world_endpoint(request: WorldCompileRequest) -> WorldCompileResponse:
-    world, model, cache = await compile_world(request)
+    with attempt_scope("compile", "legacy-world", purpose="legacy_compile"):
+        world, model, cache = await compile_world(request)
     return WorldCompileResponse(world=world, model=model, cache=cache)
 
 
@@ -493,7 +496,8 @@ def discard_construction(task_id: str):
 @app.post("/api/worlds/review/compile")
 async def compile_review_endpoint(request: ReviewCompileRequest):
     try:
-        return await review_workspace.compile(request)
+        with attempt_scope("compile", "review-world", purpose="legacy_compile"):
+            return await review_workspace.compile(request)
     except ReviewConflict as error:
         raise HTTPException(status_code=409, detail=str(error)) from None
 
