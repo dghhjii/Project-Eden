@@ -1002,7 +1002,9 @@ async def coordinate_turn(
         )
 
     if route is not None and route.mode == "local" and route.binding is not None:
-        _revalidate_action_binding(request, current_state, route, contest_review)
+        # A structured composite can depend on nested reviewed contests
+        # even when the outer route has no direct contest target.
+        _revalidate_action_binding(request, current_state, route, contest_review or world_review)
     narrative_proposed_delta = None
     institution_planning = route is not None and route.institution_planning_only
     planning_only = route is not None and (route.recipe_planning_only or institution_planning)

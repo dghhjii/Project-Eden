@@ -63,8 +63,19 @@ def _review(api, monkeypatch, recipe_mutator=None):
 
 
 def _run(client, sid, action="Run workshop", request_id="r"):
-    return client.post(f"/api/sessions/{sid}/turns",
-                       json={"player_action": action, "request_id": request_id})
+    endpoint=f"/api/sessions/{sid}"
+    if action!="Run workshop":
+        return client.post(endpoint+"/turns",json={"player_action":action,"request_id":request_id})
+    # Reviewed compositions with nested audited consumers are selected
+    # explicitly; an exact-looking text label is not a signed option.
+    issued=getattr(client,"_issued_workshop_options",{})
+    client._issued_workshop_options=issued
+    key=(sid,request_id)
+    if key not in issued:
+        catalogue=ok(client.get(endpoint+"/action-options"))
+        option=next(o for o in catalogue["options"] if o["selection"]["action_id"]=="plan")
+        issued[key]=option["selection"]
+    return client.post(endpoint+"/turns",json={"structured_action":issued[key],"request_id":request_id})
 
 
 def test_repeat_runs_each_iteration(api, monkeypatch):

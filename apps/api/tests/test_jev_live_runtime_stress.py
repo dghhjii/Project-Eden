@@ -1,5 +1,5 @@
 """Live JEV only; synthetic WCS fixture, native F4/F3 consumer, no real saves."""
-import asyncio,json
+import asyncio,json,os
 from types import SimpleNamespace
 import pytest
 from app.services import decision_router as router
@@ -9,6 +9,8 @@ from app.services.turn_coordinator import coordinate_turn
 from test_wcs_tasks import fake
 from test_urc03 import reviewed
 
+@pytest.mark.skipif(os.environ.get("EDEN_RUN_LIVE_JEV_STRESS")!="1",
+                    reason="billable JEV integration must be explicitly enabled after offline acceptance")
 def test_live_jev_real_runtime(reviewed,monkeypatch):
     monkeypatch.setenv("JEV_ENABLED","true")
     client=JevClient()

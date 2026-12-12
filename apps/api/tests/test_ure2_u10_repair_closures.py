@@ -353,11 +353,20 @@ def _saved_candidate(api, monkeypatch):
     primary = MockDeepSeekClient([envelope(json.dumps(payload, ensure_ascii=False))])
     jev = MockJevClient(configured=False)
 
+    from app.main import _saved_option_scope
+    from app.services.structured_actions import catalogue_page, resolve_selection
+    scope=_saved_option_scope(sid,session)
+    options,_,_=catalogue_page(session["world"],session["world_state"],scope,contest_review=session["world_review"])
+    issued=next(o for o in options if o.selection.action_id=="plan")
+    structured=resolve_selection(session["world"],session["world_state"],issued.selection,scope,
+                                 contest_review=session["world_review"])
+    assert structured is not None
     async def run():
         request = GameTurnRequest(world=session["world"],
                                   world_state=session["world_state"],
                                   history=session["history"],
-                                  player_action="Run workshop")
+                                  player_action=structured.action_label)
+        request._action_scope=scope
         return await coordinate_turn(
             request,
             direct_story=lambda r, **kw: direct_story_turn(
@@ -366,7 +375,8 @@ def _saved_candidate(api, monkeypatch):
                 *a, jev_client=jev, **k),
             route_player=route_player_action,
             runtime_metadata=session["runtime_metadata"],
-            replay_scope=("saved", sid), world_review=session["world_review"])
+            replay_scope=("saved", sid), world_review=session["world_review"],
+            structured_route=structured)
 
     candidate = asyncio.run(run())
     assert candidate.composition_audits

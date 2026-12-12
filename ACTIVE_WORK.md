@@ -1,5 +1,11 @@
 # Project Eden — ACTIVE_WORK
 
+## 2026-12-12 — W4 actual product fix: selected reviewed composite could not execute
+
+- Reproduced on the offline delivery candidate: the real action catalogue issued a visible reviewed composite selection, but saved execution returned HTTP 409 even for that exact current selection. The second validation was missing its persisted world-review evidence because the outer option had no direct contest target; an inner reviewed contest did. Revalidation now uses the persisted review as fallback without weakening source, scope, binding or option checks.
+- Actual reviewed six-family click now commits with legitimate state and receipts; raw text alone is still not authorization. Repeat workflow, retained proof tampering and exact missing-child evidence checks pass locally. Direct natural-language confirmation of nested contests is a distinct not-yet-proven route. The dedicated real JEV stress script is now explicitly opt-in, preserving its assertions and excluding live side effects from the offline full workflow.
+- Full API is still blocked and no paid acceptance has run. The latest residual replay on the previous source reported 66 failures / 3 pass from 69 untouched baseline candidates before this actual product fix. This was a targeted diagnostic, not a new full-project count.
+
 ## 2026-12-12 — W4 API offline recovery batch C (bounded, no runtime change)
 
 - Additional scenario fixtures now distinguish accepted game time, explicitly admitted fake variant input and read-only observation. Positive NPL scheduling/resource checks retain exact effects; new observation assertion proves a forged refusal cannot even reach the port while the active opportunity save stays unchanged. Negative W1 controls require match/reject/clarify/unavailable reasons, pending JEV usage rather than fictional writes, no primary/NPC execution on unresolved saved requests, and durable request fencing. Stateless offline demo transport still separately checks zero unauthorized rule receipts.

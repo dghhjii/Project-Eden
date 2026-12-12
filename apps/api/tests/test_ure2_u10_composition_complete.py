@@ -219,9 +219,14 @@ def test_all_six_families_settle_in_a_reviewed_v2_saved_turn(api, monkeypatch):
 
     _wire(monkeypatch)
     client = TestClient(main_module.app)
+    text_request=client.post(f"/api/sessions/{sid}/turns",json={"player_action":"Run workshop",
+                                                              "request_id":"u10-no-implicit-selection"})
+    assert text_request.status_code==200 and text_request.json()["execution_status"]=="read_only"
+    assert get_session(sid)["world_state"]==before
+    catalogue=ok(client.get(f"/api/sessions/{sid}/action-options"))
+    reviewed=next(o for o in catalogue["options"] if o["selection"]["action_id"]=="plan")
     response = client.post(f"/api/sessions/{sid}/turns",
-                           json={"player_action": "Run workshop",
-                                 "request_id": "u10-six-1"})
+                           json={"structured_action":reviewed["selection"],"request_id":"u10-six-1"})
     assert response.status_code == 200, response.text
 
     after = WorldState.model_validate(response.json()["world_state"])
