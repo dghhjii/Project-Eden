@@ -64,23 +64,31 @@ class JevClient:
             raise RuntimeError("JEV Provider API key is not configured")
         batch = prepare_jev_batch(state, questions)
 
-        async with httpx.AsyncClient(timeout=httpx.Timeout(45.0)) as client:
-            response = await client.post(
-                JEV_ENDPOINT,
-                headers={
-                    "Authorization": "Bearer " + self.api_key,
-                    "Content-Type": "application/json",
-                },
-                json={
-                    "model": self.model,
-                    "state": batch.state,
-                    "questions": batch.questions,
-                },
-            )
-            response.raise_for_status()
-            payload = response.json()
+        from app.services.model_attempts import model_attempt
+        import json
+        # JEV has no wire max_tokens; this is an estimate, not a hard ceiling.
+        prompt = json.dumps({"state": batch.state, "questions": batch.questions},
+                            ensure_ascii=False, separators=(",", ":"))
+        with model_attempt("jev", self.model, prompt, 4096) as attempt:
+            async with httpx.AsyncClient(timeout=httpx.Timeout(45.0)) as client:
+                response = await client.post(
+                    JEV_ENDPOINT,
+                    headers={
+                        "Authorization": "Bearer " + self.api_key,
+                        "Content-Type": "application/json",
+                    },
+                    json={
+                        "model": self.model,
+                        "state": batch.state,
+                        "questions": batch.questions,
+                    },
+                )
+                response.raise_for_status()
+                payload = response.json()
 
-        return parse_jev_batch_response(batch, payload, self.model)
+            attempt.observe(payload)
+
+            return parse_jev_batch_response(batch, payload, self.model)
 
     async def test_connection(self) -> JevResult:
         return await self.evaluate(
