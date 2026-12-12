@@ -283,9 +283,14 @@ def test_actual_social_bridge_both_apis_with_fake_jev(monkeypatch, case):
 
 
 def test_semantic_read_only_keeps_ephemeral_and_saved_turns_uncommitted(monkeypatch):
-    from app.services import turn_coordinator as coordinator_module
+    from types import SimpleNamespace
+    from app.services import task_routing, turn_coordinator as coordinator_module
     from app.services.ure_recipe_preview_usage import load_pending
 
+    monkeypatch.setattr(
+        task_routing, "classify_player_task",
+        lambda _request: SimpleNamespace(route="deepseek"),
+    )
     world, _ = fixture()
     created = create_session(world, make_opening())
     sid = created["session_id"]
