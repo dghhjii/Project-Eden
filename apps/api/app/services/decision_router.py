@@ -11,6 +11,7 @@ from app.schemas import (
     ScenePlan,
     StateDelta,
     StoryTurn,
+    StructuredActionSelection,
 )
 from app.services.jev_client import JevClient
 from app.services.jev_port import JevDecisionPort, read_choice_answer, prepare_jev_batch
@@ -89,6 +90,64 @@ class ActionRoute:
     semantic_story_interaction: bool = False
     # Invocation-local billing evidence; never an executable or persisted rule.
     semantic_attempts: tuple[tuple[str, str, dict[str, Any] | None, float | None], ...] = ()
+    # Snapshot-bound capability and consumer binding; never supplied by model prose.
+    binding: ActionBinding | None = None
+
+
+@dataclass(frozen=True)
+class ActionBinding:
+    capability_id: str
+    consumer_id: str
+    target_entity_id: str | None
+    normalized_parameters: tuple[tuple[str, Any], ...]
+    source_entry: Literal["natural_language", "structured_ui", "native_intent"]
+    rule_revision: int
+    candidate_fingerprint: str
+    permission_preflight: Literal["allowed", "denied", "unverified"]
+    missing_fields: tuple[str, ...] = ()
+    selection: StructuredActionSelection | None = None
+    scope: tuple[Any, ...] = ()
+
+
+def action_binding_for_option(
+    world, option, *, scope, source_entry, consumer_id="f3.rule_engine", capability_id=None,
+):
+    """Create a content-free execution binding from a server-issued eligible option."""
+    package = resolve_world_profile(world.world_bible).rule_package
+    if package is None or source_entry not in {"natural_language", "structured_ui", "native_intent"}:
+        return None
+    action_id = capability_id or option.selection.action_id
+    if action_id not in package.actions:
+        return None
+    target = option.target
+    target_entity_id = None
+    parameters = {"minutes": option.minutes}
+    if option.minutes_are_limit is not None:
+        parameters["minutes_are_limit"] = bool(option.minutes_are_limit)
+    if target is not None:
+        character_id = getattr(target, "character_id", None)
+        faction_id = getattr(target, "faction_id", None)
+        if character_id is not None and faction_id is None:
+            target_entity_id = character_id
+            parameters["target_kind"] = "character"
+        elif faction_id is not None and character_id is None:
+            target_entity_id = faction_id
+            parameters["target_kind"] = "faction"
+        else:
+            return None
+    return ActionBinding(
+        capability_id=action_id,
+        consumer_id=consumer_id,
+        target_entity_id=target_entity_id,
+        normalized_parameters=tuple(sorted(parameters.items())),
+        source_entry=source_entry,
+        rule_revision=package.version,
+        candidate_fingerprint=option.selection.option_id,
+        permission_preflight="allowed",
+        missing_fields=(),
+        selection=option.selection,
+        scope=tuple(scope),
+    )
 
 
 def _explicit_recipe_request(text: str) -> bool:
@@ -223,6 +282,9 @@ async def route_player_action(
         option = f"local_{index}"
         action_map[option] = action
         criteria[option] = f"玩家明确要求执行规则动作“{action[1]}”；它是无需目标人物的单步行动，可直接由本地规则引擎结算。"
+    semantic_option_map = {
+        f"local_{index}": option for index, option in enumerate(semantic_options)
+    }
     protagonist_events = [
         {
             "summary": event.summary[:120],
@@ -423,6 +485,18 @@ async def route_player_action(
             **metadata,
         )
     action_id, label, _minutes = action_map[selected]
+    binding = None
+    if selected in semantic_option_map:
+        binding = action_binding_for_option(
+            request.world, semantic_option_map[selected], scope=("semantic_intent",),
+            source_entry="natural_language", consumer_id="f3.rule_engine",
+        )
+        if binding is None:
+            return ActionRoute(
+                mode="deepseek", reason="jev_invalid_request", semantic_unresolved=True,
+                model=result.model, usage=result.usage,
+                estimated_cost_usd=budget_decision.estimated_cost_usd, **metadata,
+            )
     return ActionRoute(
         mode="local",
         reason="jev_confirmed_simple_action",
@@ -432,6 +506,7 @@ async def route_player_action(
         model=result.model,
         usage=result.usage,
         estimated_cost_usd=budget_decision.estimated_cost_usd,
+        binding=binding,
         **metadata,
     )
 

@@ -14,7 +14,8 @@ from app.services.opportunity_rules import (
 )
 from app.services.rule_engine import (
     MechanicsState, EntityState as MechanicsEntityState, RuleActionRequest, execute_action, resolve_objective_check,
-    is_v2_check, probe_v2_check, protected_layered_keys, validate_layered_values, GradedActionRule, DirectedContestActionRule, ReviewedProductionActionRule,
+    is_v2_check, probe_v2_check, protected_layered_keys, validate_layered_values, GradedActionRule,
+    DirectedContestActionRule, ReviewedProductionActionRule, ReviewedAllocationActionRule, ReviewedEvolutionActionRule,
 )
 from app.services.state_engine import resolve_npc_presence
 from app.services.state_transition import CURRENT_WORLD_STATE_SCHEMA_VERSION
@@ -23,6 +24,19 @@ from app.services.world_profile import resolve_world_profile
 from app.services.ure_cohort_initialization import validate_cohort_snapshot, is_cohort_promotion_rule, promotion_candidate
 
 MAX_OPTIONS = 18
+_ACTION_SNAPSHOT_RUNTIME_FIELDS = frozenset({
+    "model_usage", "model_usage_total_calls", "total_estimated_cost_usd",
+    "unpriced_model_calls", "budget_enabled", "budget_limit_usd",
+    "budget_tracking_started_turn", "budget_spent_usd", "budget_unpriced_calls",
+})
+
+
+def _action_snapshot(state):
+    """Bind options to game facts, not provider-usage or budget bookkeeping."""
+    payload = state.model_dump(mode="json")
+    for field in _ACTION_SNAPSHOT_RUNTIME_FIELDS:
+        payload.pop(field, None)
+    return payload
 
 
 def _digest(value):
@@ -309,7 +323,7 @@ def _action_options(world, state, scope, *, contest_review=None, include_cohort_
     if not eligible and withdrawal is None:
         return ()
     bound = _digest({"version": 1, "scope": scope, "world": world.model_dump(mode="json"),
-                     "snapshot": state.model_dump(mode="json"), **({"catalogue":1} if catalogue else {})})
+                     "snapshot": _action_snapshot(state), **({"catalogue":1} if catalogue else {})})
     options = tuple(StructuredActionOption(
         selection=StructuredActionSelection(action_id=key, revision=state.turn_index,
             option_id=_digest({"bound": bound, "action_id": key,
@@ -373,7 +387,8 @@ def catalogue_page(world,state,scope,*,page=0,query="",contest_review=None):
     return ordinary,promotions,page+1 if (page+1)*size<len(keys) else None
 
 
-def resolve_selection(world, state, selection, scope, *, contest_review=None):
+def resolve_selection(world, state, selection, scope, *, contest_review=None,
+                      source_entry="structured_ui"):
     if selection.revision != state.turn_index:
         return None
     package = resolve_world_profile(world.world_bible).rule_package
@@ -384,7 +399,7 @@ def resolve_selection(world, state, selection, scope, *, contest_review=None):
     # time as a catalogue action. These candidate hashes grant no authority:
     # the selected namespace must still produce the exact eligible option.
     bound = _digest({"version": 1, "scope": scope, "world": world.model_dump(mode="json"),
-                     "snapshot": state.model_dump(mode="json"), "catalogue": 1})
+                     "snapshot": _action_snapshot(state), "catalogue": 1})
     targets = [None, *(f"character:{c.id}" for c in world.world_bible.characters),
                *(f"faction:{f.id}" for f in world.world_bible.factions)]
     catalogue = any(selection.option_id == _digest({
@@ -415,6 +430,28 @@ def resolve_selection(world, state, selection, scope, *, contest_review=None):
     directed = isinstance(package.actions.get(action_id), DirectedContestActionRule)
     from app.services.npl_composition_executor import player_plan_for_rule
     plan = player_plan_for_rule(world, action_id)
+    rule = package.actions.get(action_id)
+    if plan is not None:
+        consumer_id = "npl.composition_executor"
+    elif directed:
+        consumer_id = "ure.contest"
+    elif isinstance(rule, ReviewedProductionActionRule) and rule.reviewed_production.version == 2:
+        consumer_id = "ure.production_adapter"
+    elif isinstance(rule, ReviewedAllocationActionRule):
+        consumer_id = "ure.allocation_adapter"
+    elif isinstance(rule, ReviewedEvolutionActionRule):
+        consumer_id = "ure.evolution_adapter"
+    elif isinstance(rule, GradedActionRule):
+        consumer_id = "ure.check_settlement"
+    else:
+        consumer_id = "f3.rule_engine"
+    from app.services.decision_router import action_binding_for_option
+    binding = action_binding_for_option(
+        world, selected, scope=scope, source_entry=source_entry,
+        consumer_id=consumer_id, capability_id=action_id,
+    )
+    if binding is None:
+        return None
     return ActionRoute(mode="local", reason="deterministic_rule",
         action_id=action_id, action_label=selected.label, contest_disengage=disengage,
         confidence=1.0, model="local-rule-engine", task_category="structured_intent",
@@ -422,7 +459,8 @@ def resolve_selection(world, state, selection, scope, *, contest_review=None):
         npl_player_program=plan.program.program_id if plan else None,
         npl_player_target=plan.player_target if plan else None,
         contest_target_key=(("faction:" + selected.target.faction_id if isinstance(selected.target, StructuredFactionActionTarget)
-                            else "character:" + selected.target.character_id) if directed and selected.target else None))
+                            else "character:" + selected.target.character_id) if directed and selected.target else None),
+        binding=binding)
 
 
 # 01C first finite slice: only affirmative, short, single-intent paraphrases

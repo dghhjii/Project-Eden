@@ -216,6 +216,33 @@ def _interaction_only_delta(request: GameTurnRequest, proposed: StateDelta) -> S
     return StateDelta(time_advance_minutes=min(15, proposed.time_advance_minutes), events=events)
 
 
+def _revalidate_action_binding(request, current_state, route, contest_review):
+    binding = route.binding
+    if binding is None:
+        return
+    if (binding.permission_preflight != "allowed" or binding.missing_fields
+            or binding.selection is None
+            or binding.candidate_fingerprint != binding.selection.option_id
+            or binding.capability_id != route.action_id
+            or not binding.scope):
+        raise TurnRejected("primary_rejected") from None
+    package = resolve_world_profile(request.world.world_bible).rule_package
+    if package is None or binding.rule_revision != package.version:
+        raise TurnRejected("primary_rejected") from None
+    from app.services.structured_actions import resolve_selection
+    review = contest_review if binding.source_entry == "structured_ui" else None
+    try:
+        verified = resolve_selection(
+            request.world, current_state, binding.selection, binding.scope,
+            contest_review=review, source_entry=binding.source_entry,
+        )
+    except (ValueError, TypeError, KeyError):
+        raise TurnRejected("primary_rejected") from None
+    if (verified is None or verified.binding != binding
+            or verified.action_id != route.action_id):
+        raise TurnRejected("primary_rejected") from None
+
+
 async def coordinate_turn(
     request: GameTurnRequest,
     *,
@@ -695,6 +722,8 @@ async def coordinate_turn(
             route_decision=route, final_route=final_route, semantic_read_only=True,
         )
 
+    if route is not None and route.mode == "local" and route.binding is not None:
+        _revalidate_action_binding(request, current_state, route, contest_review)
     narrative_proposed_delta = None
     institution_planning = route is not None and route.institution_planning_only
     planning_only = route is not None and (route.recipe_planning_only or institution_planning)
