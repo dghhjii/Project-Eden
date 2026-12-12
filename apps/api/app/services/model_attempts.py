@@ -18,6 +18,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import datetime, timezone
+from decimal import Decimal
 from pathlib import Path
 from typing import Literal
 
@@ -45,6 +46,12 @@ class AttemptScope:
     turn_index: int | None = None
     generation: int | None = None
     ordinal: int = 0
+    baseline_usd: float | None = None
+    limit_usd: float | None = None
+    reserve_usd: float = 0.0
+    authorized_provider: Provider | None = None
+    authorized_estimate: float | None = None
+    legacy_spent_usd: float = 0.0
 
 
 _SCOPE: ContextVar[AttemptScope | None] = ContextVar("model_attempt_scope", default=None)
@@ -110,10 +117,85 @@ def _connection(path: Path):
             )
         """)
         db.execute("CREATE INDEX IF NOT EXISTS model_attempt_scope ON model_attempts(scope_digest, sequence)")
+        db.execute("CREATE INDEX IF NOT EXISTS model_attempt_request ON model_attempts(request_digest, invocation)")
+        db.execute("""
+            CREATE TABLE IF NOT EXISTS model_budget_baselines (
+                scope_digest TEXT PRIMARY KEY,
+                legacy_usd REAL NOT NULL CHECK(legacy_usd >= 0)
+            )
+        """)
         with db:
             yield db
     finally:
         db.close()
+
+
+class AttemptAdmissionError(ValueError):
+    """Local admission failure; no transport was sent."""
+
+
+def bind_account(spent_usd: float, *, limit_usd: float | None = None) -> None:
+    """Capture the pre-invocation legacy spend before any real provider call."""
+    scope = _SCOPE.get()
+    if scope is not None:
+        if scope.baseline_usd is None:
+            scope.baseline_usd = max(0.0, float(spent_usd))
+        scope.legacy_spent_usd = max(scope.legacy_spent_usd, float(spent_usd))
+        scope.limit_usd = limit_usd
+
+
+def _balance(db, scope_digest, legacy_spent):
+    baseline = db.execute(
+        "SELECT legacy_usd FROM model_budget_baselines WHERE scope_digest=?", (scope_digest,)
+    ).fetchone()
+    total, unknown, count = db.execute("""
+        SELECT COALESCE(SUM(COALESCE(charged_usd,reserved_usd)),0),
+               COALESCE(SUM(CASE WHEN COALESCE(charged_usd,reserved_usd) IS NULL THEN 1 ELSE 0 END),0),
+               COUNT(*)
+        FROM model_attempts WHERE scope_digest=?
+    """, (scope_digest,)).fetchone()
+    # No summing of the fictional projection and the same physical calls.
+    # Old saves may report less than this independent monotonic account.
+    durable = Decimal(str(baseline[0] if baseline else 0)) + Decimal(str(total))
+    return float(max(Decimal(str(legacy_spent)), durable).quantize(Decimal("0.00000001"))), int(unknown), int(count)
+
+
+def account_balance(kind: str, scope_id: str, legacy_spent: float) -> tuple[float, int, int]:
+    path = journal_path()
+    if not path.exists():
+        return legacy_spent, 0, 0
+    with _connection(path) as db:
+        return _balance(db, _digest(kind, scope_id), legacy_spent)
+
+
+def authorize_budget(provider: Provider, spent: float, limit: float | None,
+                     estimate: float | None, reserve: float = 0.0) -> tuple[float, int]:
+    """Existing caller preflight plus durable lower bound; consumes no money."""
+    scope = _SCOPE.get()
+    if scope is None or scope.kind not in {"saved", "wcs"}:
+        return spent, 0
+    bind_account(spent, limit_usd=limit)
+    scope.authorized_provider = provider
+    scope.authorized_estimate = estimate
+    scope.reserve_usd = reserve
+    path = journal_path()
+    if not path.exists():
+        return spent, 0
+    with _connection(path) as db:
+        effective, unknown, _ = _balance(db, scope.scope_digest, spent)
+        return effective, unknown
+
+
+def check_request_replay() -> None:
+    scope = _SCOPE.get()
+    if scope is None or scope.kind not in {"saved", "wcs"} or not journal_path().exists():
+        return
+    with _connection(journal_path()) as db:
+        if db.execute(
+            "SELECT 1 FROM model_attempts WHERE request_digest=? AND invocation<>? LIMIT 1",
+            (scope.request_digest, scope.invocation),
+        ).fetchone():
+            raise AttemptAdmissionError("Previously attempted provider request; reload and use a new request ID")
 
 
 def mark_game_outcome(outcome: Literal["committed", "read_only"]) -> None:
@@ -160,7 +242,10 @@ class ModelAttempt:
                                       _digest("unscoped", self.id), self.id)
         else:
             self.scope = scope
-        self.scope.ordinal += 1
+        if self.scope.authorized_provider == provider and self.scope.authorized_estimate is not None:
+            # Match the existing reviewed budget estimate (WCS uses its exact
+            # byte ceiling). It is an estimate, not an external price guarantee.
+            self.reserved = Decimal(str(self.scope.authorized_estimate))
         prices = json.dumps({
             "input": str(self.pricing.input_usd_per_million) if self.pricing.input_usd_per_million is not None else None,
             "cached": str(self.pricing.cached_input_usd_per_million) if self.pricing.cached_input_usd_per_million is not None else None,
@@ -168,6 +253,21 @@ class ModelAttempt:
             "currency": "USD", "basis": "per_million_tokens", "version": 1,
         }, sort_keys=True, separators=(",", ":"))
         with _connection(self.path) as db:
+            db.execute("BEGIN IMMEDIATE")
+            if self.scope.kind in {"saved", "wcs"}:
+                if db.execute("SELECT 1 FROM model_attempts WHERE request_digest=? AND invocation<>? LIMIT 1",
+                              (self.scope.request_digest, self.scope.invocation)).fetchone():
+                    raise AttemptAdmissionError("Previously attempted provider request")
+                if self.scope.baseline_usd is not None:
+                    db.execute("INSERT OR IGNORE INTO model_budget_baselines VALUES (?,?)",
+                               (self.scope.scope_digest, self.scope.baseline_usd))
+                if self.scope.limit_usd is not None:
+                    effective, unknown, _ = _balance(db, self.scope.scope_digest, self.scope.legacy_spent_usd)
+                    if (self.reserved is None or unknown or
+                            Decimal(str(effective)) + self.reserved + Decimal(str(self.scope.reserve_usd))
+                            > Decimal(str(self.scope.limit_usd))):
+                        raise AttemptAdmissionError("Durable model budget exhausted or unpriced")
+            self.scope.ordinal += 1
             db.execute("""
                 INSERT INTO model_attempts
                   (attempt_id,kind,scope_digest,request_digest,invocation,ordinal,turn_index,generation,
@@ -186,6 +286,10 @@ class ModelAttempt:
             return
         inputs = _valid_count(raw, ("prompt_tokens", "input_tokens", "input_token_count"))
         outputs = _valid_count(raw, ("completion_tokens", "output_tokens", "output_token_count"))
+        if (outputs is None and self.provider == "jev"
+                and self.pricing.output_usd_per_million == 0
+                and not any(key in raw for key in ("completion_tokens", "output_tokens", "output_token_count"))):
+            outputs = 0
         if inputs is None or outputs is None:
             return
         details = raw.get("prompt_tokens_details") or raw.get("input_tokens_details")
@@ -193,6 +297,10 @@ class ModelAttempt:
         if cached is None:
             cached = _valid_count(raw, ("cached_input_tokens", "prompt_cache_hit_tokens", "cache_read_input_tokens"))
         self.usage = (inputs, outputs, min(inputs, cached or 0))
+
+    @property
+    def projection_id(self) -> str:
+        return "model-attempt-" + self.id
 
     def finish(self, returned: bool) -> None:
         from app.services.budget_manager import _cost_for_tokens
