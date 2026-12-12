@@ -196,11 +196,11 @@ async def route_with_semantic_repair(request, *, runtime_metadata=None,
     if (not primary.configured or first.usage is None or
             first.reason not in {"jev_escalated", "jev_low_confidence"}):
         return replace(first, semantic_unresolved=True)
-    labels = _labels(request)
-    if not labels and decision_router.explicit_nonexecution_intent(request.player_action):
-        # No state-changing candidate can be admitted, and the original text
-        # expressly withholds execution. A paid rewrite cannot grant authority.
+    if decision_router.explicit_nonexecution_intent(request.player_action):
+        # A wish or information request is not execution authority, even when
+        # the action catalogue happens to contain a superficially related rule.
         return replace(first, semantic_unresolved=True)
+    labels = _labels(request)
     ledger = (runtime_metadata.model_copy(deep=True) if runtime_metadata is not None
               else runtime_metadata_from_legacy_state(request.world_state))
     attempts = []
