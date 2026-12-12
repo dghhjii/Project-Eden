@@ -357,7 +357,7 @@ async def coordinate_turn(
     from app.services.jse_discovery import requested as discovery_requested, discover, preview
     if structured_route is None and discovery_requested(request.player_action):
         options=discover(request.world,current_state,request.player_action,
-            scope=request._action_scope,contest_review=contest_review)
+            scope=request._action_scope,contest_review=contest_review or world_review)
         option=options[0] if len(options)==1 else None
         turn=preview(request.world,options)
         if len(options)>1:
@@ -899,6 +899,13 @@ async def coordinate_turn(
                 "jev_request_failed": "JEV 请求未成功，未执行行动。",
                 "jev_invalid_request": "当前候选规则超出可安全判断的范围，未执行行动。",
                 "binding_preflight_failed": "已识别的行动未通过当前条件或绑定预检；没有执行，也不会改为其他行动。",
+                "binding_configuration_unavailable": "当前世界缺少有效的规则配置，未执行行动。",
+                "binding_rule_not_found": "当前规则配置中没有该已识别规则，未执行行动。",
+                "binding_consumer_unavailable": "该规则没有可绑定的运行消费者，未执行行动。",
+                "binding_permission_or_ability_required": "当前角色的能力、权限或空间要求未满足，未执行行动。",
+                "binding_condition_failed": "当前行动前置条件未满足，未执行行动。",
+                "binding_insufficient_resource": "当前角色的资源不足以支付已审核行动成本，未执行行动。",
+                "binding_missing_argument": "当前行动缺少必要对象，未执行行动。",
                 "jev_low_confidence": "尚不能确认行动与可用规则完全一致，未执行行动。",
                 "semantic_non_execution_intent": "原文表达的是愿望或信息请求，不代表已经授权执行行动；本次没有改变世界状态。",
             }

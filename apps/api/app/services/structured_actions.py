@@ -301,10 +301,16 @@ def _action_options(world, state, scope, *, contest_review=None, include_cohort_
     withdrawal = None
     from app.services.npl_constraints_scheduling import rule_available as n05_rule_available
     from app.services.npl_environment_task import rule_available
+    from app.services.npl3_effects import ability_rule_available
     for key, rule in sorted(package.actions.items()):
         if rule_keys is not None and key not in rule_keys:
             continue
         if registered_consumer_for_rule(rule, player_entry_present=key in player_entries) is None:
+            continue
+        try:
+            if not ability_rule_available(world,state,actors[0].id,key):
+                continue
+        except (ValueError,TypeError,KeyError,StopIteration):
             continue
         if (not rule_available(world, state, key, state.current_location_id)
                 or not n05_rule_available(world, state, key, state.current_location_id)):
@@ -812,3 +818,55 @@ def _semantic_rule_keys(request, package):
             continue
         keys.add(key)
     return keys
+
+
+def diagnose_rule_binding(request, action_id):
+    """Explain only verified public preflight failures; never infer hidden facts."""
+    world,state=request.world,request.world_state
+    package=resolve_world_profile(world.world_bible).rule_package
+    if package is None:
+        return "binding_configuration_unavailable"
+    rule=package.actions.get(action_id)
+    if rule is None:
+        return "binding_rule_not_found"
+    if registered_consumer_for_rule(rule) is None:
+        return "binding_consumer_unavailable"
+    actor=next((c for c in world.world_bible.characters if c.name==world.protagonist_name),None)
+    if actor is None:
+        return "binding_preflight_failed"
+    try:
+        from app.services.npl3_effects import ability_rule_available
+        if not ability_rule_available(world,state,actor.id,action_id):
+            return "binding_permission_or_ability_required"
+        from app.services.npl_environment_task import rule_available
+        from app.services.npl_constraints_scheduling import rule_available as scheduled_available
+        if not rule_available(world,state,action_id,state.current_location_id) or not scheduled_available(
+                world,state,action_id,state.current_location_id):
+            return "binding_condition_failed"
+        # Only the ordinary actor-only contract is diagnosed here. Specialized
+        # consumers keep their own guards, and unknown failures stay generic.
+        if type(rule) is not ActionRule or rule.requires_target or rule.same_location:
+            return "binding_preflight_failed"
+        values=state.entity_attributes.get("character:"+actor.id,{})
+        if set(values)!=set(package.attributes):
+            return "binding_preflight_failed"
+        for condition in rule.conditions:
+            if condition.role!="actor":
+                continue
+            actual=values[condition.attribute]
+            passed={"eq":lambda:actual==condition.value,"ne":lambda:actual!=condition.value,
+                    "gte":lambda:actual>=condition.value,"lte":lambda:actual<=condition.value}[condition.op]()
+            if not passed:
+                return "binding_condition_failed"
+        # Check only explicit negative integer actor costs against the reviewed
+        # lower bound; do not predict probabilistic effects or disclose values.
+        trial=dict(values)
+        for cost in rule.costs:
+            if cost.role=="actor" and cost.op=="add" and type(cost.value) is int:
+                minimum=package.attributes[cost.attribute].minimum
+                trial[cost.attribute]+=cost.value
+                if cost.value<0 and minimum is not None and trial[cost.attribute]<minimum:
+                    return "binding_insufficient_resource"
+    except (ValueError,TypeError,KeyError,AttributeError,StopIteration):
+        return "binding_preflight_failed"
+    return "binding_preflight_failed"

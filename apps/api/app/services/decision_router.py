@@ -103,6 +103,7 @@ class ActionRoute:
     semantic_confirmation_required: bool = False
     semantic_first_candidate_id: str | None = None
     semantic_confirmation_option: StructuredActionOption | None = None
+    required_arguments: tuple[str,...] = ()
 
     def __post_init__(self):
         if self.reason_code is None:
@@ -184,7 +185,10 @@ def action_binding_for_option(
     actor_entity_id = actors[0].id
     target = option.target
     target_entity_id = None
-    parameters = {"minutes": option.minutes}
+    rule=package.actions[action_id]
+    parameters = {"minutes": option.minutes,
+        "rule_id":action_id,
+        "fixed_rule_digest":sha256(rule.model_dump_json().encode("utf-8")).hexdigest()}
     if option.minutes_are_limit is not None:
         parameters["minutes_are_limit"] = bool(option.minutes_are_limit)
     if target is not None:
@@ -448,12 +452,18 @@ async def route_player_action(
                         eligibility_reason="structured_rule_intent", semantic_extended=extended_semantics)
         actions = list(semantic_discovery) if semantic_discovery else [
             (o.selection.action_id, o.label, o.minutes) for o in semantic_options]
+    elif eligibility.category=="target_required":
+        return ActionRoute(mode="deepseek",reason="binding_missing_argument",
+            model="local-rule-engine",semantic_unresolved=True,disposition="need_input",
+            required_arguments=("target",),**metadata)
     elif eligibility.route == "local":
         binding_scope = getattr(request, "_action_scope", None) or ("semantic_intent",)
         binding = _binding_for_local_candidate(request, candidate.action_id, binding_scope)
         if binding is None:
-            return ActionRoute(mode="deepseek", reason="jev_invalid_request",
-                               semantic_unresolved=True, **metadata)
+            from app.services.structured_actions import diagnose_rule_binding
+            return ActionRoute(mode="deepseek", reason=diagnose_rule_binding(request,candidate.action_id),
+                               semantic_unresolved=True, disposition="reject",
+                               model="local-rule-engine", **metadata)
         return ActionRoute(mode="local", reason="deterministic_rule", action_id=candidate.action_id,
                            action_label=candidate.label, confidence=1.0,
                            model="local-rule-engine", binding=binding,
@@ -723,8 +733,9 @@ async def route_player_action(
     if semantic_discovery and selected in action_map:
         discovered_binding = _binding_for_local_candidate(request, action_map[selected][0], binding_scope)
         if discovered_binding is None:
+            from app.services.structured_actions import diagnose_rule_binding
             return ActionRoute(
-                mode="deepseek", reason="binding_preflight_failed",
+                mode="deepseek", reason=diagnose_rule_binding(request,action_map[selected][0]),
                 semantic_unresolved=True,
                 disposition="reject" if confidence >= MIN_LOCAL_ROUTE_CONFIDENCE else "unresolved",
                 confidence=confidence, model=result.model, usage=result.usage,

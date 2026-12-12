@@ -31,6 +31,9 @@ RouteDecisionReason = Literal[
     "budget_skipped_jev", "jev_request_failed", "jev_escalated", "jev_invalid_request",
     "jev_low_confidence", "jev_confirmed_simple_action", "semantic_non_execution_intent",
     "local_read_only", "binding_preflight_failed", "native_parameters_unbound",
+    "binding_configuration_unavailable", "binding_rule_not_found", "binding_consumer_unavailable",
+    "binding_permission_or_ability_required", "binding_condition_failed",
+    "binding_insufficient_resource", "binding_missing_argument",
 ]
 # Normalize only terminal punctuation before applying the entire-input grammar.
 # This keeps punctuation variants from falling through to StoryDirector as narrative.
