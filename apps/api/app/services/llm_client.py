@@ -74,7 +74,10 @@ class OpenAICompatibleClient:
 
             attempt.observe(payload)
 
-            return parse_completion_response(payload, self.model)
+            result = parse_completion_response(payload, self.model)
+            if attempt.scope.kind in {"saved", "ephemeral", "preview"}:
+                result.usage = attempt.tagged_usage(result.usage)
+            return result
 
 
 def parse_json_content(content: str) -> dict[str, Any]:
