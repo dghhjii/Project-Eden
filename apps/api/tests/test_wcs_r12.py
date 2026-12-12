@@ -190,7 +190,13 @@ def test_compact_design_real_wcs_review_and_local_execution(fake,monkeypatch,gen
         denied=submit("权益 同意 rights_sect w3_sale character:mentor","w3-forged",409)
         assert denied["detail"]=="当前状态无法通过回合校验，本回合未提交。"
         assert get_session(sid)["world_state"]==state
+        from scripts.f10_turn_evidence import institution_effect
         sign=submit("权益 同意 rights_sect w3_sale character:hero","w3-human-sign")
+        signed=client.get(endpoint).json()
+        assert institution_effect(state.model_dump(mode="json"),signed,
+                                  "权益 同意 rights_sect w3_sale character:hero")=="signature_receipt_only"
+        assert institution_effect(state.model_dump(mode="json"),signed,
+                                  "权益 同意 rights_sect not-this-term character:hero")=="expected_receipt_missing"
         pending=get_session(sid)["world_state"]
         assert sign["world_state"]["turn_index"]==state.turn_index+1
         assert (pending.day_index,pending.minute_of_day)==(state.day_index,state.minute_of_day)
@@ -237,6 +243,10 @@ def test_compact_design_real_wcs_review_and_local_execution(fake,monkeypatch,gen
         restored=client.get(endpoint)
         assert restored.status_code==200,restored.text
         assert restored.json()["world_state"]==final.model_dump(mode="json")
+        assert institution_effect(after.model_dump(mode="json"),restored.json(),
+                                  "组织 faction_sect 会议")=="meeting_held"
+        assert institution_effect(after.model_dump(mode="json"),restored.json(),
+                                  "组织 another 会议")=="expected_receipt_missing"
         assert urs.direct_fraction(world,final,hero,faction,"ownership")==Fraction(7,10)
         assert final.entity_attributes[hero.storage_key]["money"]==4992
         # Exercise real restore, not merely a reread in the same SQLite

@@ -1,5 +1,10 @@
 # Project Eden — ACTIVE_WORK
 
+## 2026-12-12 — W4 IN_PROGRESS: bounded institution receipts
+
+- Archive and parity checks ran on `2ae3971331596553cbd2a82e2dca30b5946173c9`: [48992195402](https://github.com/dghhjii/Project-Eden/actions/runs/48992195402) passed after Astra review. Five genre fixtures exercise one ordinary rule consumer through the structured option and exact natural-language confirmation, backup/restoration and serialized replay protection; this is not broad language coverage.
+- F10 reports now separate a specifically witnessed organization management result, independent rights signature vs settlement receipt, and a motion filing vs resolution. Unsupported keywords do not fill required institution slots or counts. An actual player-final trade proves a canonical transaction receipt and independently verifies exact holdings and both cash deltas. Linked WCS tests verify the specific player, term or faction, and the motion matrix covers actual saved API filing and rejects the wrong target. No paid calls.
+
 ## 2026-12-12 — W4 IN_PROGRESS: attributable story archive
 
 - First scoped offline check [48991559093](https://github.com/dghhjii/Project-Eden/actions/runs/48991559093) passed: 35 API tests, web typecheck, 40 unit tests and 7 browser checks. It is not W4 exit or live gameplay.

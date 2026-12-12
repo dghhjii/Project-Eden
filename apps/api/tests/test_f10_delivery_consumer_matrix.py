@@ -62,3 +62,44 @@ def test_same_rule_by_button_or_natural_confirmation_and_durable_resume(
         assert classify_saved(first, after, response.status_code, response.json()).kind == "committed"
         assert has_player_rule_receipt(after, "inspect")
         assert after["world_state"]["entity_attributes"]["character:hero"][attribute] == 0
+
+
+@pytest.mark.parametrize("genre,root", [("现代企业", False), ("古代朝堂", True)])
+def test_governance_motion_recognizes_exact_target_but_is_not_a_resolution(offline, monkeypatch, genre, root):
+    from scripts.f10_turn_evidence import institution_effect
+    from test_urs_integration import governance_world
+    from test_wsi_dynamic_world import runner
+
+    world, _ = governance_world(genre, root)
+    sid, before, submit = runner(offline, monkeypatch, world, True)
+    command = "组织治理 罢免 guild worker"
+    submit(command, request_id="proposal")
+    after = offline.get(f"/api/sessions/{sid}").json()
+    assert institution_effect(before.model_dump(mode="json"), after, command) == "motion_opened_only"
+    assert institution_effect(before.model_dump(mode="json"), after, "组织治理 罢免 guild mira") == "expected_receipt_missing"
+    assert institution_effect(before.model_dump(mode="json"), after, "组织治理 核准不存在") == "unverified_command_family"
+
+
+def test_player_last_signature_proves_settlement_and_conserved_cash(offline, monkeypatch):
+    from fractions import Fraction
+    from scripts.f10_turn_evidence import institution_effect
+    from test_urs_integration import H, M, G, individual_world, pool, term
+    from test_wsi_dynamic_world import runner
+    from app.services import urs_rights as rights, urs_transactions
+
+    world = individual_world()
+    world.world_bible.entities = [pool("equity", G, [(M, 100)], ["ownership"],
+        transfer_rule="consent", cash_attribute="money",
+        terms={"sale":term("transfer", M, H, 60, 8, {"mira":90})})]
+    sid, original, submit = runner(offline, monkeypatch, world, True)
+    pending = submit("界面行动 0 等待 15", request_id="clock-for-independent-npc")
+    journal = urs_transactions._read(world, pending)[2]["equity"]
+    assert [(x.actor, x.settled) for x in journal] == [("mira", False)]
+    command = "权益 同意 equity sale character:hero"
+    result = submit(command, request_id="player-final-signature")
+    receipt = offline.get(f"/api/sessions/{sid}").json()
+    assert institution_effect(pending.model_dump(mode="json"), receipt, command) == "settlement_receipt"
+    assert rights.direct_fraction(world, result, H, G, "ownership") == Fraction(3, 5)
+    assert rights.direct_fraction(world, result, M, G, "ownership") == Fraction(2, 5)
+    assert result.entity_attributes[H.storage_key]["money"] == original.entity_attributes[H.storage_key]["money"] - 8
+    assert result.entity_attributes[M.storage_key]["money"] == original.entity_attributes[M.storage_key]["money"] + 8

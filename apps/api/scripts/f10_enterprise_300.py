@@ -142,7 +142,7 @@ def opening(client,result,*,world_factory=reviewed_world,wcs_prompt="现代科�
 def play(client,sid,result,db,*,target=TARGET,max_attempts=MAX_ATTEMPTS,prompts=PROMPTS,snapshot=None,anchor_at=295,scripted_action=None,request_prefix="enterprise-long-"):
     from app.schemas import WorldDefinition, WorldState
     from app.repositories.sessions import get_session
-    from scripts.f10_turn_evidence import classify_saved, has_move_receipt, has_player_rule_receipt, matching_confirmation, natural_input
+    from scripts.f10_turn_evidence import VERIFIED_INSTITUTION_EFFECTS, classify_saved, has_move_receipt, has_player_rule_receipt, institution_effect, matching_confirmation, natural_input, supported_institution_family
     from app.database import create_database_backup,restore_database_backup,get_connection
     from app.services.state_transition import MAX_WORLD_EVENTS
     from app.services import oae2_lifecycle as life, urs_rights as rights
@@ -213,6 +213,7 @@ def play(client,sid,result,db,*,target=TARGET,max_attempts=MAX_ATTEMPTS,prompts=
                 body["structured_action"]=chosen["selection"];mode="rule"
         elif n%10 in (2,7):
             candidates=[a for a in acts if a.get("command") and not a["command"].startswith(("自定义","机制","轮回"))]
+            candidates=[a for a in candidates if supported_institution_family(a["command"])]
             if candidates:
                 chosen=min(candidates,key=lambda a:(groups[a.get("group","unknown")],selected[a["command"]],a["command"]))
                 group=chosen.get("group","unknown");body["player_action"]=chosen["command"];mode="institution"
@@ -333,8 +334,9 @@ def play(client,sid,result,db,*,target=TARGET,max_attempts=MAX_ATTEMPTS,prompts=
         audit.archive_story(result["case"],"committed",saved,saved["current_turn"],old=old,
                             player_input=input_text,request_id=body["request_id"])
         committed+=1
-        coverage[mode]+=1
-        if group:groups[group]+=1
+        if mode!="institution":
+            coverage[mode]+=1
+        if group and mode!="institution":groups[group]+=1
         current=WorldState.model_validate(before)
         assert len(current.events)<=MAX_WORLD_EVENTS
         assert len({e.id for e in current.events})==len(current.events)
@@ -344,7 +346,13 @@ def play(client,sid,result,db,*,target=TARGET,max_attempts=MAX_ATTEMPTS,prompts=
         if mode=="move" and not has_move_receipt(saved,body.get("player_action","")):
             findings.append({"kind":"move_receipt_missing","before":old["turn_index"]})
         if mode=="institution":
-            row["institution_evidence"]="committed_request_not_settlement"
+            row["institution_evidence"]=institution_effect(old,saved,body.get("player_action",""))
+            if row["institution_evidence"] not in VERIFIED_INSTITUTION_EFFECTS:
+                findings.append({"kind":"institution_receipt_missing","before":old["turn_index"]})
+            else:
+                coverage[mode]+=1
+                if group:
+                    groups[group]+=1
         fresh=[e for e in before["events"] if e["id"] not in {x["id"] for x in old["events"]}]
         for e in fresh:event_types[e.get("event_type","unknown")]+=1
         market=pool(world,current)

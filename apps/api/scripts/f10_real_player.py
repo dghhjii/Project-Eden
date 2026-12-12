@@ -341,7 +341,7 @@ def read_ordinary_options(client, path, expected_revision):
 
 def play(client,sid,result,target):
     global phase
-    from scripts.f10_turn_evidence import classify_saved, has_move_receipt, has_player_rule_receipt, matching_confirmation, natural_input
+    from scripts.f10_turn_evidence import VERIFIED_INSTITUTION_EFFECTS, classify_saved, has_move_receipt, has_player_rule_receipt, institution_effect, matching_confirmation, natural_input, supported_institution_family
     path="/api/sessions/"+sid
     before_saved=get(client,path)
     before=before_saved["world_state"]
@@ -388,6 +388,7 @@ def play(client,sid,result,target):
                 continue
         elif n%6==5:
             actions=[x for x in ui["actions"] if x.get("command") and not x["command"].startswith(("自定义","机制","轮回"))]
+            actions=[a for a in actions if supported_institution_family(a["command"])]
             if actions:
                 body["player_action"]=actions[((n-1)//6)%len(actions) if broad else 0]["command"]
                 kind="query" if body["player_action"] in {"权益 查看"} or " 查看" in body["player_action"] else "institution"
@@ -460,7 +461,7 @@ def play(client,sid,result,target):
         if kind=="move":
             row["move_receipt"]=has_move_receipt(saved,command)
         if kind=="institution":
-            row["institution_evidence"]="committed_request_not_settlement"
+            row["institution_evidence"]=institution_effect(old,saved,command)
         if kind=="wait":assert row["clock_delta"]==15
         if n%10==0:
             dup=client.post(path+"/turns",json=body)
@@ -474,8 +475,8 @@ def play(client,sid,result,target):
     result["read_only"]=sum(x.get("outcome")=="read_only" for x in result["turns"])
     result["uncovered"]=sum(x.get("outcome")=="uncovered" for x in result["turns"])
     if broad:
-        result["coverage"]={k:sum(x["kind"]==k and x.get("outcome")=="committed" for x in result["turns"]) for k in sorted({x["kind"] for x in result["turns"]})}
-        result["institution_families"]=sorted({x["command_family"] for x in result["turns"] if x.get("command_family") and x.get("outcome")=="committed"})
+        result["coverage"]={k:sum(x["kind"]==k and x.get("outcome")=="committed" and (k!="institution" or x.get("institution_evidence") in VERIFIED_INSTITUTION_EFFECTS) for x in result["turns"]) for k in sorted({x["kind"] for x in result["turns"]})}
+        result["institution_families"]=sorted({x["command_family"] for x in result["turns"] if x.get("command_family") and x.get("institution_evidence") in VERIFIED_INSTITUTION_EFFECTS})
         result["warning_turns"]=sum(bool(x.get("warnings")) for x in result["turns"])
     result["fallbacks"]=sum(x.get("fallback",False) for x in result["turns"])
     result["story_real"]=sum(x["kind"]=="story" and x.get("outcome")=="committed" and not x.get("fallback") for x in result["turns"])
@@ -486,7 +487,8 @@ def play(client,sid,result,target):
         and all((x.get("outcome")=="read_only" and x.get("disposition")=="display")
                 if x["kind"]=="query" else x.get("outcome")=="committed" for x in result["turns"])
         and all(x.get("expected_rule_receipt",False) for x in result["turns"] if x["kind"] in ("rule","semantic"))
-        and all(x.get("move_receipt",False) for x in result["turns"] if x["kind"]=="move"))
+        and all(x.get("move_receipt",False) for x in result["turns"] if x["kind"]=="move")
+        and all(x.get("institution_evidence") in VERIFIED_INSTITUTION_EFFECTS for x in result["turns"] if x["kind"]=="institution"))
     result["status"]="completed" if all_slots_ok and result["story_real"]>0 and not result["fallbacks"] else "findings"
     if result["case"] in INTEGRATION_GENRES:
         # Verify durable cross-system consumption, not just HTTP success.
