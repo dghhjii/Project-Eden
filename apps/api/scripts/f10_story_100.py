@@ -52,6 +52,7 @@ class BudgetGuard(audit.Guard):
         reserve = rate_cost({"requested_model": audit.MODELS[url], "max_tokens": json.get("max_tokens"),
                              "request_bytes": payload_size(json)})
         if sum(rate_cost(c) for c in audit.CALLS) + reserve > LIMIT:
+            audit.RESULT["estimate_limit_reached"] = True
             raise RuntimeError("estimated cost limit")
         return await super().post(url, headers=headers, json=json, **kwargs)
 

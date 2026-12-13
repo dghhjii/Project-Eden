@@ -679,3 +679,21 @@ def test_people_and_audit_receive_same_pending_office_ids(fake):
                       for r in payload["office_references"]) == [
                           ("hero", "sect", "manager"), ("mentor", "sect", "manager")]
         assert "character" not in payload["identity_catalogue"] or stage == 6
+
+
+def test_ordinary_requirement_rechecks_validated_action_after_edit():
+    from app.services.wcr_construction import requirement_coverage
+    from app.services.wcs_tasks import GameplayRequirement
+    from test_structured_actions import world_fixture, RULE
+    world = world_fixture()
+    row = GameplayRequirement(description="使用补给", required=True, capability=None, action_id=RULE)
+    def check():
+        return requirement_coverage({"requirements":[row.model_dump()]}, world)[1][0]
+    assert check()["status"] == "candidate_present"
+    assert not check()["execution_verified"]
+    world.world_bible.mechanics["actions"][RULE]["costs"] = []
+    assert check()["status"] == "missing"
+    del world.world_bible.mechanics["actions"][RULE]
+    assert check()["status"] == "missing"
+    with pytest.raises(ValueError):
+        GameplayRequirement(description="创建组织", required=True, capability="organization", action_id=RULE)

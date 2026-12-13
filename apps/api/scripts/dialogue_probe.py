@@ -49,13 +49,13 @@ def main():
     if not key:
         return 2
     logging.disable(logging.CRITICAL)
-    runner.LIMIT = .09
+    runner.LIMIT = .15
     result = {}
     audit.log = lambda *_: None
     with tempfile.TemporaryDirectory() as tmp:
         audit.REPORT = Path(tmp)/"technical.json"
         audit.configure(Path(tmp)/"probe.sqlite3", key)
-        os.environ.update(EDEN_F10_CALL_LIMIT="16", EDEN_SESSION_BUDGET_USD="0.09")
+        os.environ.update(EDEN_F10_CALL_LIMIT="16", EDEN_SESSION_BUDGET_USD=str(runner.LIMIT))
         from app.main import app
         from app.services import llm_client, jev_client
         adapter = SimpleNamespace(AsyncClient=runner.BudgetGuard, Timeout=audit.httpx.Timeout)
@@ -72,10 +72,11 @@ def main():
                   result.get("review_reject_code"), result.get("organization_review_issue"), result.get("required_gaps"), result.get("fresh_wcs_failure"))
             print("CALLS", len(audit.CALLS), "estimate_usd", round(sum(
                 runner.rate_cost(c) for c in audit.CALLS), 6))
+            print("RESERVE_BLOCKED", bool(audit.RESULT.get("estimate_limit_reached")))
             task = result.get("construction", {})
             print("STAGES", task.get("status"), [(s["number"], s["status"])
                                                  for s in task.get("stages", [])])
-            print("FAILURES", [(c.get("stage"), c.get("failure_code"))
+            print("FAILURES", [(c.get("stage"), c.get("failure_code"), c.get("error_paths", []))
                                for c in task.get("budget", {}).get("charges", [])
                                if c.get("failure_code")])
             print("STATUS", [(c["phase"], c.get("wcs_stage"), c.get("status"),

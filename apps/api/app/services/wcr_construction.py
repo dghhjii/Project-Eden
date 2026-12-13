@@ -134,11 +134,30 @@ def requirement_coverage(intent, world):
                  *(row["capability"] for row in requirements if row.get("capability"))]
     coverage = capability_coverage(requested, world)
     by_capability = {row["capability"]: row["status"] for row in coverage}
+    # An explicit ordinary-action reference is a draft binding only. Re-read
+    # the validated package on each edit so removal invalidates old coverage.
+    actions = {}
+    if any(row.get("action_id") for row in requirements):
+        from app.services.world_profile import validated_rule_package
+        try:
+            package = validated_rule_package(world.world_bible)
+            actions = package.actions if package else {}
+        except (ValueError, TypeError, KeyError):
+            pass
     checks = []
     for row in requirements:
         capability = row["capability"]
         status = ("unmapped" if capability is None
                   else by_capability.get(capability, "missing"))
+        if capability is None and row.get("action_id"):
+            from app.services.rule_engine import ActionRule
+            rule = actions.get(row["action_id"])
+            present = (type(rule) is ActionRule and not rule.requires_target
+                       and rule.success_percent > 0 and any(
+                           effect.role == "actor" and effect.op == "add"
+                           and type(effect.value) is int and effect.value != 0
+                           for effect in rule.costs + rule.success_effects))
+            status = "candidate_present" if present else "missing"
         checks.append({**row, "status": status, "authority": "pending_review",
                        "execution_verified": False})
     return coverage, checks

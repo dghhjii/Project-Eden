@@ -507,7 +507,7 @@ def messages(task,stage):
             }
         contracts["reviewed_cross_field_limits"]={
             "organization":"每项组织引用唯一已声明的 faction；上级必须是已配置组织且无环。reports_to 只能指向本组织中 rank 严格更高的职位 ID，并非人物或上级组织 ID。初始任职须引用真实角色、同一势力成员身份及有效职位，不能拿称谓、另一势力或不存在的ID补位。",
-            "opportunities":"仅在需要组织自主工作时配置。inputs和outputs使用本faction.resources中的精确字符串，互不重叠，数量1至20。values键为两者并集，单价1至100。demand键与outputs相同，对应产量≤需求≤100。缺少ability_attribute时minimum_ability=0。",
+            "opportunities":"普通行动只写 design.actions，不能以组织机会代替。仅在需要组织自主工作时配置。inputs和outputs使用本faction.resources中的精确字符串，互不重叠，数量1至20。values键为两者并集，单价1至100。demand键与outputs相同，对应产量≤需求≤100。缺少ability_attribute时minimum_ability=0。",
             "research":"普通项目可以不设赞助。faction、actor、正整数 cash_per_period 必须三者齐全或都省略；非零 cash_reserve、strategic_goal、social_cohort 须有真实赞助。source_market 须有知识 key。不知道预算或代表时不猜测，省略依赖赞助的字段或列为待审核缺项。",
             "trader":"每项必须绑定真实非玩家代表；actor 与 alternates 不得重复，report_to 内不得重复。alternates 或 report_to 非空，或指定 location_id 时，必须提供已审核 unit_value；没有合法依据则不要填这些扩展字段。",
         }
@@ -527,7 +527,7 @@ def messages(task,stage):
     compact={
         2:"基础设定采用1–4条关键规则和0–3条必要历史，每项文字简明；不要展开百科或重复玩家原文。",
         3:"优先4–8个可直接游玩的地点；每处说明简短。确保父级与连通ID真实存在。",
-        4:"优先使用 design；schema 中 WorldDesign 是实际编译契约。优先完整实现普通行动和属性。根据玩家要求逐项配置高级机制，不要因 schema 有字段就全部填写。背景组织可只填 factions。需要职位时 members 是角色ID到职位ID的映射。仅要求组织创建时才需要 formation。顶层 mechanics/entities/initial_accounts 必须为空。仅确需 design 不支持的高级机制时，使用原生格式（design=null），严格遵循 native_minimal_examples 和 entity_component_binding；无把握的高级配置如实留空，不自创契约。按 requested_capabilities 选择相符机制。至少2项有实际作用的属性和2项开局可执行普通行动（整数效果总绝对值≤20、1–60分钟、无需目标），消耗属性须有恢复行动；共享货币默认值通常为0，玩家/组织资金分列 initial_accounts。市场交易须具名非玩家代表和真实组织库存、资金账户；权益与融资需真实条款。组织创建和自治依赖真实根组织、权限与资源；不猜测授权、初始持股或NPC同意。所有候选均待审核。不要把已有 character/faction/location 重复放进 entities。",
+        4:"优先使用 design；schema 中 WorldDesign 是实际编译契约。优先完整实现普通行动和属性。第一阶段 requirements 中每个非空 action_id 必须原样作为 design.actions 的键，不能只写进标题。根据玩家要求逐项配置高级机制，不要因 schema 有字段就全部填写。背景组织可只填 factions。需要职位时 members 是角色ID到职位ID的映射。仅要求组织创建时才需要 formation。顶层 mechanics/entities/initial_accounts 必须为空。仅确需 design 不支持的高级机制时，使用原生格式（design=null），严格遵循 native_minimal_examples 和 entity_component_binding；无把握的高级配置如实留空，不自创契约。按 requested_capabilities 选择相符机制。至少2项有实际作用的属性和2项开局可执行普通行动（整数效果总绝对值≤20、1–60分钟、无需目标），消耗属性须有恢复行动；共享货币默认值通常为0，玩家/组织资金分列 initial_accounts。市场交易须具名非玩家代表和真实组织库存、资金账户；权益与融资需真实条款。组织创建和自治依赖真实根组织、权限与资源；不猜测授权、初始持股或NPC同意。所有候选均待审核。不要把已有 character/faction/location 重复放进 entities。",
         5:"优先玩家加2–4位有明确动机的角色，除非真实组织绑定要求更多；先输出必需的角色字段、简短动机与有效地点日程，每人1–2个目标、至多2段日程，关系边只记录关键联系，不重复全部背景；逐项核对 office_references 的拟任角色，character_id 对应 characters[].id，faction_id 对应 faction_ids 中的成员资格候选，office_id 不是人名。组织已有初始任职提议时，人物使用同一 actor ID 并引用真实对应 faction_ids，不为无依据的职位编造人物或关系；没有必要时省略可选复杂字段，保留足够空间完整闭合JSON。日程与地点相符；simulation_tier 只能 core/supporting/background；不熟悉 psychology 等可选字段的完整枚举与边界时省略而非猜测。不要生成未经确认的来源证据或重复人物；简短但具体。",
         6:"local_candidate_issues 与 initial_rule_preview 是实际本地检查结果。先修组织任职、成员、市场代表等上游引用，再看依赖它们的玩法。若任职人确实存在但人物缺明确成员候选，按已提议的 office_references 修订第5阶段 characters 完整列表，不能代替玩家审核。只修明确缺项，不为改写而改写；不要只删除玩法或用叙事替代真实结算。无需修订时 repair_stage/repair/repair_fields/repair_design_fields 均为 null。否则三选一：第4阶段已有 design 时，优先 repair_stage=4 并用 repair_design_fields 仅替换 design 内一个完整分区，例如只改组织则只交 organizations 完整列表，不重写市场、账户等其他分区；参考 design_schema。其他情况用 repair_fields 替换该阶段合法顶层字段（其中 design 必须是整个设计），或必要时才用 repair 替换整个阶段。不是 JSON Patch。保留已定义实体身份、来源和授权边界。修订后本地重新校验全部下游依赖。无法合法修复的内容如实列 issues，不能宣称成功。",
         7:"简明且贴合玩家身份，三个行动应具体可执行。"

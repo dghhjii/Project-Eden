@@ -476,9 +476,9 @@ class ReviewWorkspace:
                 from app.services.wcs_pipeline import opening_rule_preview
                 previous_readiness = (prior.candidates.get("wcs_readiness")
                                       or prior.candidates.get("wcs_proposals") or {})
-                requirement_fields = ("description", "capability", "required")
+                requirement_fields = ("description", "capability", "required", "action_id")
                 intent = {
-                    "requirements": [{key: row[key] for key in requirement_fields}
+                    "requirements": [{key: row[key] for key in requirement_fields if key in row}
                                      for row in previous_readiness.get("gameplay_requirements", [])],
                     "capabilities": [row["capability"] for row in
                                      previous_readiness.get("capability_coverage", [])],
