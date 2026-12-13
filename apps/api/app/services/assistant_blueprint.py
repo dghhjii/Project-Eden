@@ -58,7 +58,7 @@ class Start(Blueprint, WorldCompileRequest):
         return self
 
 
-def world(blueprint: Blueprint, request: WorldCompileRequest, world_id: str) -> WorldDefinition:
+def world(blueprint: Blueprint, request: WorldCompileRequest, world_id: str, *, propose=False) -> WorldDefinition:
     if blueprint.protagonist == blueprint.guide or blueprint.location == blueprint.archive:
         raise ValueError("开局人物或地点名称不能重名。")
     from app.services.wcs_design_compiler import compile_design
@@ -70,7 +70,7 @@ def world(blueprint: Blueprint, request: WorldCompileRequest, world_id: str) -> 
                         "clerk":{"title":"记录员","actions":["other"],"rank":50}},
             "members":{"player":"chair","guide":"clerk"},
         })
-    mechanics, _, _ = compile_design({
+    design = {
         "attributes": {
             "energy":{"label":"精力","kind":"integer","default":8,"minimum":0,"maximum":10},
             "progress":{"label":"档案进度","kind":"integer","default":0,"minimum":0,"maximum":100},
@@ -83,17 +83,22 @@ def world(blueprint: Blueprint, request: WorldCompileRequest, world_id: str) -> 
             "rest":{"label":"短暂休整","minutes":5,"max_before":{"energy":9},"gains":{"energy":1}},
         },
         "organizations":organizations,
-    })
+    }
+    from app.services.blueprint_equity import configure
+    note = configure(design, request.prompt, blueprint) if propose else ""
+    investment = bool(design.get("rights"))
+    mechanics, entities, accounts = compile_design(design)
     membership = ["office"] if organizations else []
     premise = request.prompt.strip() or "先核对手上的两份档案，再决定接下来怎么做。"
     return WorldDefinition(
-        id=world_id,title=blueprint.title,tagline="本地审核蓝图",premise=premise,
+        id=world_id,initial_accounts=accounts,title=blueprint.title,tagline="本地审核蓝图",premise=premise,
         setting=premise,protagonist_name=blueprint.protagonist,protagonist_role=blueprint.identity,
-        opening_narration=f"{blueprint.protagonist}来到{blueprint.location}。桌上有两份等待核对的档案。",
-        opening_line="我们先核对这两份记录，再决定接下来怎么办。",
+        opening_narration=note or f"{blueprint.protagonist}来到{blueprint.location}。桌上有两份等待核对的档案。",
+        opening_line="先核对尽调资料，认购和到账以实际回执为准。" if investment else "我们先核对这两份记录，再决定接下来怎么办。",
         opening_location_id="hall",opening_speaker_id="guide",opening_present_ids=["player","guide"],
         choices=[{"id":"ask","label":"询问两份记录的来历"}],
         world_bible={
+            **({"genre":"现代企业"} if investment else {}),
             "central_premise":premise,
             "locations": [
                 {"id":"region","name":"辖区","description":"玩家目前所在的辖区。","location_level":"region"},
@@ -103,13 +108,13 @@ def world(blueprint: Blueprint, request: WorldCompileRequest, world_id: str) -> 
                  "parent_location_id":"region","connections":["hall"]},
             ],
             "characters":[
-                {"id":"player","name":blueprint.protagonist,"role":blueprint.identity,"faction_ids":membership},
-                {"id":"guide","name":blueprint.guide,"role":"记录员","faction_ids":membership,
+                {"id":"player","name":blueprint.protagonist,"role":blueprint.identity,"faction_ids":[] if investment else membership},
+                {"id":"guide","name":blueprint.guide,"role":"创始人兼公司代表" if investment else "记录员","faction_ids":membership,
                  "daily_schedule":[{"id":"opening-watch","start_minute":480,"end_minute":720,"location_id":"hall",
-                                    "activity":"值班核对档案","weekdays":blueprint.weekdays}]},
+                                    "activity":"核对尽调材料" if investment else "值班核对档案","weekdays":blueprint.weekdays}]},
             ],
             "factions":[{"id":"office","name":blueprint.organization,"goal":"核对真实记录后再议。"}] if organizations else [],
-            "mechanics":mechanics,
+            "mechanics":mechanics, "entities":entities,
         },
     )
 
@@ -147,10 +152,29 @@ def candidates(world, request, blueprint, previous=None, *, editable=True):
     from app.services.world_review import build_world_review_candidates
     source=build_compilation_source_input(request.source_text)
     bindings=classify_world_provenance(world,source)
+    proposal = investment_candidate(blueprint, request, world)
     return {
+        **proposal,
         "provenance_bindings":[asdict(item) for item in bindings],
         "review_candidates":asdict(build_world_review_candidates(source,world)),
         "blueprint":{"version":VERSION,"fields":blueprint.model_dump(mode="json"),
                      "previous":previous,"editable":editable},
         "wcs_readiness":readiness(world,blueprint),
     }
+
+def investment_candidate(blueprint, request, draft):
+    # Keep the reviewed draft clean until the player explicitly applies this edit.
+    from app.services.blueprint_equity import matches
+    if not matches(request.prompt):
+        return {}
+    defaults = Blueprint()
+    labels = dict(title="第一笔投资", identity="股权投资人", guide="创始人", location="公司会议室",
+                  archive="尽调资料室", organization="目标企业")
+    updates = {k:v for k,v in labels.items() if getattr(blueprint,k)==getattr(defaults,k)
+               and v not in (blueprint.protagonist, blueprint.archive, blueprint.location)}
+    proposed = world(blueprint.model_copy(update=updates), request, draft.id, propose=True)
+    if proposed.initial_accounts:
+        return {"equity_candidate": proposed.model_dump(mode="json", exclude_none=True)}
+    if proposed.opening_narration != draft.opening_narration:
+        return {"equity_hint": proposed.opening_narration}
+    return {}

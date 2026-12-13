@@ -1516,6 +1516,17 @@ function WorldPreview({ world, review, busy, error, onBack, onEdit, onAbandon, m
         <h1>{world.title}</h1>
         <p className="preview-tagline">{world.tagline}</p>
         <p className="preview-premise">{world.premise}</p>
+        {review?.candidates.equity_hint && <p role="status">{review.candidates.equity_hint}</p>}
+        {review?.candidates.equity_candidate && <section aria-label="投资开局审核">
+          <h2>投资方案待审核</h2>
+          <p>{review.candidates.equity_candidate.opening_narration}</p>
+          <button disabled={busy || editing} onClick={() => {
+            const proposed = review.candidates.equity_candidate;
+            if (proposed) void onEdit(proposed);
+          }}>载入账户与股权方案</button>
+          <p>载入后仍需确认开局。也可以手动修订。</p>
+        </section>}
+        {review?.candidates.blueprint && !review.candidates.blueprint.editable && <p>开局预览 · {world.opening_narration}</p>}
         <div className="preview-meta">
           <span>{bible.genre}</span><i />
           <span>{bible.era}</span><i />
@@ -1731,7 +1742,7 @@ function WorldPreview({ world, review, busy, error, onBack, onEdit, onAbandon, m
       <div className="preview-actions">
         <button className="button-quiet" disabled={busy} onClick={onBack}>返回修改设定</button>
         {review && <button className="button-quiet" disabled={busy} onClick={onAbandon}>放弃待审核版本</button>}
-        <button className="button-primary" disabled={busy || editing} onClick={() => onStart(missingRequired !== null)}>
+        <button className="button-primary" disabled={busy || editing || !!review?.candidates.equity_candidate} onClick={() => onStart(missingRequired !== null)}>
           {missingRequired !== null ? "仍开局（接受缺失玩法）" : review ? "确认第 " + review.revision.number + " 版并创建新存档" : "仅开始临时故事（不保存）"} <span>↗</span>
         </button>
       </div>

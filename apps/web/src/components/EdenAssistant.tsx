@@ -79,6 +79,8 @@ export function BlueprintChat({ draft, setDraft, onPreview, onExit }: {
         <ul>{data && Object.entries(data.fields).filter(([name])=>fields[name]).map(([name,value])=>
           <li key={name}>{fields[name]}：{Array.isArray(value)?value.length?value.join("、"):"每天":
             typeof value==="boolean"?value?"是":"否":String(value)}</li>)}</ul>
+        {draft.candidates.equity_candidate && <p>待审核 · {draft.candidates.equity_candidate.opening_narration}</p>}
+        {draft.candidates.equity_hint && <p>{draft.candidates.equity_hint}</p>}
         {readiness?.gaps?.map(gap=><p key={gap.code} role="status">{gap.detail}</p>)}
         {readiness?.meeting_checks?.map(check=><p key={check.minute}>
           {Math.floor(check.minute/60)}:{String(check.minute%60).padStart(2,"0")} 会议{check.available?"可用":"不可用"}</p>)}

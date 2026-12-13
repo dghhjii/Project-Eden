@@ -95,6 +95,44 @@ def _conversation_partner(request):
     return None
 
 
+def _shared_equity_receipts(request):
+    """Only a joint participant can discuss a recorded subscription with the player."""
+    if not isinstance(request, GameTurnRequest):
+        return []
+    state = request.world_state
+    if not any(e.id.startswith("urs-") for e in state.events):
+        return []
+    partner = _conversation_partner(request)
+    if not partner:
+        return []
+    people = request.world.world_bible.characters
+    audience = {c.id for c in people if c.name in (partner, request.world.protagonist_name)}
+    if len(audience) != 2:
+        return []
+    shared = {e.id for e in state.events if e.id.startswith("urs-") and e.id == e.source_action_id
+              and audience.issubset(e.known_by_character_ids) and audience.issubset(e.participant_character_ids)}
+    if not shared:
+        return []
+    from app.services import urs_transactions as tx
+    try:
+        entries, _, journals = tx._read(request.world, state)
+    except ValueError:
+        return []
+    receipts = []
+    for key, records in journals.items():
+        entity, spec = entries[key]
+        for record in reversed(records):
+            if tx._event_id(key, record) not in shared or record.quote:
+                continue
+            term = spec.terms.get(record.term)
+            if not term or term.operation != "issue":
+                continue
+            status = ("已结算" if record.settled else "已失效或撤回" if record.reset else "当时待签")
+            receipts.append(dict(turn=record.turn, pool=entity.name, term=record.term,
+                                 status=status, units=term.units, amount=term.cash, attribute=spec.cash_attribute))
+    return sorted(receipts, key=lambda row: row["turn"])[-4:]
+
+
 def _earlier_conversation(request):
     """Bounded, same-speaker presentation, never an action or memory grant."""
     scenes = request._accepted_scene_history[-20:]
@@ -265,8 +303,11 @@ async def direct_story_turn(
         earlier = _earlier_conversation(request)
         quotes = _relevant_dialogue(request)
         pacing = _dialogue_pacing_note(request)
-        if earlier or quotes or pacing:
+        receipts = _shared_equity_receipts(request)
+        if earlier or quotes or pacing or receipts:
             data = json.loads(messages[-1]["content"])
+            if receipts:
+                data["shared_issue_receipts"] = receipts
             if earlier:
                 data["earlier_same_speaker_dialogue"] = earlier
             if quotes:
@@ -288,6 +329,7 @@ async def direct_story_turn(
             "旁白不超过80字，若无新的可观察细节，允许 narration 为空字符串。优先遵从 dialogue_pacing_guidance，"
             "不要把历史里重复的开头和动作当作写作模版；对白尽量在150字内。"
             "若提案归属有误，纠正归属并复述实际听到的条件。不知道的内容不要补造。"
+            "若有 shared_issue_receipts，按事项和回合核对增资。仅已结算记录证明当时到账，待签、撤回和口头报价不能算成交。新增份数不等于持股百分比。"
             "禁止声称交易、任命、关系变化、移动或其他未结算结果已经发生。"
             "只返回一个 JSON 对象，格式如下："
             '{"turn":{"chapter":"短标题","narration":"简短旁白","speaker_name":"实际说话人",'

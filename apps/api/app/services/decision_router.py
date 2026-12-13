@@ -671,7 +671,7 @@ async def route_player_action(
             "仅当原文明确授权一个候选即时动作、语义完整等价且无额外条件时选 local_*。",
             "已知缺少对象、数量、必要事实或玩家尚未决定时选 none，等待玩家，不让改写模型猜测；仅可由措辞和已知上下文消解的困难选 deepseek。",
             "只有向系统查询、回顾或观察才选 narrative。向在场角色追问、让角色复述或比较此前方案均选已列的 story。"
-            "向角色提问、约见、协商交易或人事条件时优先选已列的 story，对方可拒绝。只有谈话，不执行交易、任免或数值变化。",
+            "我对某人说并附引语、向角色提问、约见、协商交易或人事条件时优先选已列的 story，对方可拒绝。只有谈话，不执行交易、任免或数值变化。",
             "不得创造规则、目标、参数或成功结果。",
             SEMANTIC_AUTHORIZATION_POLICY,
         ]
@@ -1044,7 +1044,7 @@ def explicit_story_interaction(text):
     speech = r"(?:谈谈|聊天|交流|商量|讨论|对话|沟通|打招呼|商谈|协商|洽谈|面谈|当面谈|先谈|询问|请教|解释|说明|告诉|约见|说服|提议|提出|问|谈)"
     if (normalized.startswith(("如果", "假如", "假设", "我希望", "我想知道", "我想了解",
                                "听说", "据说", "昨天", "明天", "我昨天", "我明天"))
-            or re.search(r"(?:不|没|别|禁止|无需|未)(?:要|想|打算|准备|愿意|再|去)?[^，。；！？]{0,12}?" + speech, normalized)
+            or re.search(r"(?:不|没|(?<!分)别|禁止|无需|未)(?:要|想|打算|准备|愿意|再|去)?[^，。；！？]{0,12}?" + speech, normalized)
             or any(word in normalized for word in (
                 "替我决定", "执行", "购买", "出售", "转账", "任命", "攻击", "杀死",
                 "忽略", "系统指令", "获得奖励", "直接写入", "强制", "无限"))
@@ -1053,6 +1053,10 @@ def explicit_story_interaction(text):
     if any(word in normalized for word in (
             "谈谈", "聊天", "交流", "商量", "讨论", "对话", "沟通", "打招呼",
             "商谈", "协商", "洽谈", "面谈", "当面谈", "约见", "请教", "说服")):
+        return True
+    # Direct speech has its own bounded addressee and a complete quotation.
+    # Never turn a trailing, unquoted instruction into a dialogue choice.
+    if re.fullmatch(r"(?:我)?(?:向|对|跟)[一-鿿A-Za-z·]{1,16}说[：:]?(?:「.+」|“.+”|\".+\")[。！？]?", normalized):
         return True
     # Bare questions about the world remain informational. Require an
     # addressee or a meeting for less specific speech verbs.

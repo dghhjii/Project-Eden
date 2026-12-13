@@ -623,6 +623,8 @@ class ReviewWorkspace:
                     raise RequiredGameplayReviewConflict(gaps)
 
             construction = {}
+            if draft.candidates.get("equity_candidate"):
+                raise ReviewConflict("请先核对并载入投资方案，或手动修订本次开局。")
             if blueprint := draft.candidates.get("blueprint"):
                 from app.services import assistant_blueprint as local
 
