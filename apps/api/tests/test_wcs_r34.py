@@ -346,3 +346,40 @@ def test_priced_stage_four_schema_error_then_unpriced_503_stops(fake,monkeypatch
     assert "wcs_action_no_effect" in stage_four[1][0]["content"]
     assert "undeclared_effect_fixture" not in stage_four[1][0]["content"]
     assert len(calls)==5
+
+
+def test_opportunity_preflight_guides_existing_repair_without_extra_call(fake, monkeypatch):
+    from test_wcs_r12 import design
+    client, calls, _ = fake
+    good = design()
+    bad = deepcopy(good)
+    rule = bad["organizations"][0]["opportunities"]["work"]
+    rule["inputs"] = {"undeclared": 1}
+    rule["demand"] = {"goods": 1}
+    findings = []
+
+    class Port(wcs.OpenAICompatibleClient):
+        async def complete(self, messages, *, max_tokens):
+            reply = await super().complete(messages, max_tokens=max_tokens)
+            raw = json.loads(reply.content)
+            if "factions" in raw:
+                raw["factions"][0].update(id="faction_sect", resources=["raw", "goods"])
+                raw.update(mechanics={}, design=bad)
+            if "characters" in raw:
+                for person in raw["characters"]:
+                    person["faction_ids"] = ["faction_sect"]
+                raw["relationships"][0]["target_id"] = "faction_sect"
+            if "issues" in raw:
+                findings.extend(json.loads(messages[-1]["content"])["local_candidate_issues"])
+                raw = {"issues": [], "repair_stage": 4,
+                       "repair_design_fields": {"organizations": good["organizations"]}}
+            reply.content = json.dumps(raw)
+            return reply
+
+    monkeypatch.setattr(wcs, "OpenAICompatibleClient", Port)
+    task = start(client)
+    assert task["status"] == "completed" and len(calls) == 7
+    assert all(any(key in issue for issue in findings)
+               for key in ("faction.resources", "values", "demand"))
+    review = client.post("/api/worlds/construction/"+task["task_id"]+"/review", json={})
+    assert not review.json()["candidates"]["wcs_proposals"]["local_candidate_issues"]

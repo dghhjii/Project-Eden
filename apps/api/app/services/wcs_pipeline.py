@@ -301,6 +301,8 @@ def institution_candidate_issues(products):
                     issues.append(name+": "+".".join(str(part) for part in error["loc"])+" "+error["type"])
             else:
                 issues.append(name+": "+str(exc)[:240])
+                if name == "organization" and str(exc) == "invalid reviewed organization opportunity":
+                    issues.extend("organization: " + note[:320] for note in getattr(exc, "__notes__", ()))
     from app.services.wcr_construction import requirement_coverage, recovery_candidates, validate_initial_accounts, opening_account_issues
     trial.initial_accounts=org.initial_accounts
     try:
@@ -505,6 +507,7 @@ def messages(task,stage):
             }
         contracts["reviewed_cross_field_limits"]={
             "organization":"每项组织引用唯一已声明的 faction；上级必须是已配置组织且无环。reports_to 只能指向本组织中 rank 严格更高的职位 ID，并非人物或上级组织 ID。初始任职须引用真实角色、同一势力成员身份及有效职位，不能拿称谓、另一势力或不存在的ID补位。",
+            "opportunities":"仅在需要组织自主工作时配置。inputs和outputs使用本faction.resources中的精确字符串，互不重叠，数量1至20。values键为两者并集，单价1至100。demand键与outputs相同，对应产量≤需求≤100。缺少ability_attribute时minimum_ability=0。",
             "research":"普通项目可以不设赞助。faction、actor、正整数 cash_per_period 必须三者齐全或都省略；非零 cash_reserve、strategic_goal、social_cohort 须有真实赞助。source_market 须有知识 key。不知道预算或代表时不猜测，省略依赖赞助的字段或列为待审核缺项。",
             "trader":"每项必须绑定真实非玩家代表；actor 与 alternates 不得重复，report_to 内不得重复。alternates 或 report_to 非空，或指定 location_id 时，必须提供已审核 unit_value；没有合法依据则不要填这些扩展字段。",
         }

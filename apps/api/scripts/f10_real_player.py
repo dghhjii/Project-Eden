@@ -249,6 +249,10 @@ def construction(client,case,result):
                   "rights:", "market:", "初始账户", "核心玩法", "必需玩法", "消耗型属性")
     result["candidate_issue_types"] = [next((prefix.strip() for prefix in categories if issue.startswith(prefix)),
                                             "other") for issue in org.get("local_candidate_issues", [])]
+    result["required_gaps"] = [row.get("capability") if row.get("capability") in {
+        "organization", "market", "rights", "technology", "finance", "long_projects", "recovery"
+    } else "unmapped" for row in org.get("gameplay_requirements", [])
+        if row.get("required") and row.get("status") != "candidate_present"]
     result["opening_rule_preview_count"]=org.get("opening_rule_preview",{}).get("count")
     log("REVIEW detached opening option count=%s"%result["opening_rule_preview_count"])
     log("REVIEW effective candidate issues=%s"%result["local_candidate_issue_count"])

@@ -49,13 +49,13 @@ def main():
     if not key:
         return 2
     logging.disable(logging.CRITICAL)
-    runner.LIMIT = .13
+    runner.LIMIT = .09
     result = {}
     audit.log = lambda *_: None
     with tempfile.TemporaryDirectory() as tmp:
         audit.REPORT = Path(tmp)/"technical.json"
         audit.configure(Path(tmp)/"probe.sqlite3", key)
-        os.environ.update(EDEN_F10_CALL_LIMIT="16", EDEN_SESSION_BUDGET_USD="0.13")
+        os.environ.update(EDEN_F10_CALL_LIMIT="16", EDEN_SESSION_BUDGET_USD="0.09")
         from app.main import app
         from app.services import llm_client, jev_client
         adapter = SimpleNamespace(AsyncClient=runner.BudgetGuard, Timeout=audit.httpx.Timeout)
@@ -69,7 +69,7 @@ def main():
         finally:
             print("OPENING", result.get("world_source"), result.get("candidate_review_http"),
                   result.get("opening_options"), result.get("candidate_issue_types"),
-                  result.get("review_reject_code"), result.get("organization_review_issue"), result.get("fresh_wcs_failure"))
+                  result.get("review_reject_code"), result.get("organization_review_issue"), result.get("required_gaps"), result.get("fresh_wcs_failure"))
             print("CALLS", len(audit.CALLS), "estimate_usd", round(sum(
                 runner.rate_cost(c) for c in audit.CALLS), 6))
             print("STATUS", [(c["phase"], c.get("status")) for c in audit.CALLS])

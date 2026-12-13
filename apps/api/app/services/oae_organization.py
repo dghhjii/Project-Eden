@@ -117,6 +117,30 @@ class OrganizationPolicies(DomainModel):
     organizations: dict[StrictStr, OrganizationPolicy] = Field(max_length=50)
 
 
+def opportunity_errors(world, faction, key, rule):
+    """Shared validation of organization work, independent of model output."""
+    names = set(rule.inputs) | set(rule.outputs)
+    errors = []
+    if not 1 <= len(key) <= 64:
+        errors.append("ID长度须为1至64")
+    if sum(loc.id == rule.location_id for loc in world.world_bible.locations) != 1:
+        errors.append("location_id须对应唯一地点")
+    if not names <= set(faction.resources):
+        errors.append("inputs和outputs均须使用本组织faction.resources中的原始名称")
+    if set(rule.inputs) & set(rule.outputs):
+        errors.append("inputs与outputs不可重叠")
+    if set(rule.values) != names or any(not 1 <= v <= 100 for v in rule.values.values()):
+        errors.append("values键须恰为全部投入和产出的并集，每项1至100")
+    if (set(rule.demand) != set(rule.outputs)
+            or any(not rule.outputs[k] <= v <= 100 for k, v in rule.demand.items())):
+        errors.append("demand键须恰为outputs的键，数值不低于对应产量且不超过100")
+    if any(not 1 <= v <= 20 for v in (*rule.inputs.values(), *rule.outputs.values())):
+        errors.append("inputs与outputs数量须为1至20")
+    if rule.ability_attribute is None and rule.minimum_ability != 0:
+        errors.append("未指定ability_attribute时minimum_ability须为0")
+    return errors
+
+
 def policies(world):
     mechanics = world.world_bible.mechanics
     if CONFIG not in mechanics:
@@ -125,7 +149,7 @@ def policies(world):
     factions = Counter(f.id for f in world.world_bible.factions)
     characters = Counter(c.id for c in world.world_bible.characters)
     static = {c.id: c.faction_ids for c in world.world_bible.characters}
-    for faction_id, policy in configured.items():
+    for org_index, (faction_id, policy) in enumerate(configured.items()):
         if factions[faction_id] != 1 or not 1 <= len(faction_id) <= 64:
             raise ValueError("OAE organization must reference a unique faction")
         if policy.parent_id is not None and policy.parent_id not in configured:
@@ -152,17 +176,14 @@ def policies(world):
                 or campaign.resource is not None and campaign.resource not in faction.resources
                 or campaign.resource is None and campaign.minimum_resource!=0):
             raise ValueError("invalid reviewed political campaign policy")
-        for key,opportunity in policy.opportunities.items():
-            names=set(opportunity.inputs)|set(opportunity.outputs)
-            if (not 1<=len(key)<=64
-                    or sum(l.id==opportunity.location_id for l in world.world_bible.locations)!=1
-                    or not names<=set(faction.resources) or set(opportunity.inputs)&set(opportunity.outputs)
-                    or set(opportunity.values)!=names or set(opportunity.demand)!=set(opportunity.outputs)
-                    or any(not 1<=v<=20 for v in (*opportunity.inputs.values(),*opportunity.outputs.values()))
-                    or any(not 1<=v<=100 for v in opportunity.values.values())
-                    or any(not opportunity.outputs[k]<=v<=100 for k,v in opportunity.demand.items())
-                    or opportunity.ability_attribute is None and opportunity.minimum_ability!=0):
-                raise ValueError("invalid reviewed organization opportunity")
+        for index, (key, opportunity) in enumerate(policy.opportunities.items()):
+            errors = opportunity_errors(world, faction, key, opportunity)
+            if errors:
+                # Keep the public 409 code stable. Only positional references
+                # and fixed validation hints are exposed to the draft reviewer.
+                error = ValueError("invalid reviewed organization opportunity")
+                error.add_note(f"organizations[{org_index}].opportunities[{index}]: " + "；".join(errors))
+                raise error
             if opportunity.technology is not None:
                 from app.services.oae2_opportunity import validate_technology_binding
                 validate_technology_binding(world,opportunity)
