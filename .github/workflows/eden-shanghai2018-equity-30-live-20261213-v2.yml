@@ -1,0 +1,99 @@
+name: Eden Shanghai 2018 - live trial with single-intent player inputs
+on:
+  push:
+    branches: ['test/shanghai2018-equity-30-live-20261213-v2']
+    paths: ['.github/workflows/eden-shanghai2018-equity-30-live-20261213-v2.yml']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: eden-shanghai2018-equity-30-live-20261213-v2
+  cancel-in-progress: false
+env:
+  VERIFIED_PRODUCT_SHA: 'f514b14e2c43cfdeb12f9f3afa9896fd595e2799'
+  RECIPIENT_CERT_B64: 'LS0tLS1CRUdJTiBDRVJUSUZJQ0FURS0tLS0tCk1JSUVQekNDQXFlZ0F3SUJBZ0lVWFhGcjNLc2EyRTFiUjVrOUg1bTdkRitFeVFBd0RRWUpLb1pJaHZjTkFRRUwKQlFBd0x6RXRNQ3NHQTFVRUF3d2tVSEp2YW1WamRDMUZaR1Z1TFVacGJtRnNMVk41Ym5Sb1pYUnBZeTFEWVhCMApkWEpsTUI0WERUSTJNVEl4TWpFMU5EUXdOVm9YRFRJMk1USXhOakUxTkRRd05Wb3dMekV0TUNzR0ExVUVBd3drClVISnZhbVZqZEMxRlpHVnVMVVpwYm1Gc0xWTjViblJvWlhScFl5MURZWEIwZFhKbE1JSUJvakFOQmdrcWhraUcKOXcwQkFRRUZBQU9DQVk4QU1JSUJpZ0tDQVlFQXdkY1RkeFB1OEI2SytmdmpWNHFGaUJvak9URFUyeUJaR2FmRwpxV1ZKYzcyeVd0QitHOXdSRHcxbFlKdGUwRi9VWThhSzllQ2cydlFmUVRMcVZlSUl2VDVLcVdCdU5GSnJBV0VUCmFtYW9qNnZNenkvSUJGOGpzSEg3OHhySnlnWEJuZ3BQVnBxQ3YybWZWdEdYOThpcC9sSUNvcW9PMHgzbVl4bDEKUlBVWHhHYXlObDlCYXBqYkQ5Ni9KbmVlQTFrelZUUU13Z3FLNVI0N0I0RUxPOHorZ1J4ZHQ1Vzl1NUJoaDQ0WApLNDVtLzhLODliL2dVWTN1dFNOUDV0N0R2Ny91M0dQRWtLMTJqUGVRaFRQRFFWa2p2MVFCMnFDNUhNZG1xVTFXCjRPdit3ajBMQ0E2TkNuemhlL3BQTm1mTVVyWVFTMlVpM0JjRXhIZFBjRWpyNmFRLytVUk93WnNvOVEvaGZ6OFQKSlJSWUhtd3YyNlhTMHhBdXFrM3NscDZJeVgzT01OSmgzdUZjTzVqcEZDaTh0NCtiK0RSVFY5ZFdiUXF2K3hIWgpZMlJzR2tLZU9YR0lZaTY5eFNrekJYbi91OW9iTUlGSWl6NmFrdlVRaGliLzluMlNMUjA1a2NXVkpvZHpybWpBCjh3cFQxNmVzRURPSFk0Y0t6d0JRS1ZjY2ttV3BBZ01CQUFHalV6QlJNQjBHQTFVZERnUVdCQlJDNFpDdlBEY3MKWnp6ZEFZV29jNENKYmVNL1JEQWZCZ05WSFNNRUdEQVdnQlJDNFpDdlBEY3NaenpkQVlXb2M0Q0piZU0vUkRBUApCZ05WSFJNQkFmOEVCVEFEQVFIL01BMEdDU3FHU0liM0RRRUJDd1VBQTRJQmdRQjZNRjFLNEthak5WRWdKY1gwClNraHZOS3ZRaGl5d1pGZVZQVHJZZWlXL1hST3hMNjJLcFRUejAxcTB4N0VBdkNsb2NDVWY0ejBVWnRpcE5IbWsKeVRSZHVBV3l4N3JRbzVYVnN4RmhpWlpVdEhhTUswOTF1dDcxL1V6S2pCTkZmakRmNXh6RXg2ck9oajUzU2FjMQp0TVNsbnJoeXVHQ0FQZ2NNWTNHamlUZXkwK0xWV1M5TVp3VkJuNlh6VFBxcFY3NFdlU0UrUkVOTWFXNnlnTCtvCjZtdVhJMzNJME9GVGdhN3QzNzJiVlBoMU95T0I1NWFkUWJ1eU03MWFFdHNZTE1KQnI3YmRDYkJRUXNMY1lyTU8KdmlsS3Z1VG5LNlhqaUs4TEVISDV4K0hEeTQ0MnB0Z3l5WGlMN3hnMnJBM0ZoRzhzYUtWRFZpM1hWN1UxVUkvZwpmbzc4OVVEWUVoTGxnNHZOZjNDMFVhZlFoTXBWWFQ4SklOTnhDb0NkWE94dXNsRmFzZFQ1cjAxZnQzeGhPNzRNCnRxdzdDaWY5bnQ0NUNwczhXOXJhOXF1aEowQnZsVyt3blo1WVdjQ2tDeXR0bG1FRHFxdElMSm1FT2ppdWtiLzQKdFJTemsyTHNES2NaQnpMT3hub0xxd21hcUswVC9nN0NRWGZVNFMwMW12VlR3Nnc9Ci0tLS0tRU5EIENFUlRJRklDQVRFLS0tLS0K'
+jobs:
+  story:
+    if: github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 38
+    steps:
+      - name: Check one-shot authorization
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          workflow=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --jq .workflow_id)
+          gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/$workflow/runs" -f branch="$GITHUB_REF_NAME" -f event=push -f per_page=100 | jq -e --argjson current "$GITHUB_RUN_ID" '.total_count == 1 and any(.workflow_runs[]; .id == $current)' >/dev/null
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 3
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: apps/api/requirements.txt
+      - name: Verify exact product files and public encryption certificate
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          git merge-base --is-ancestor "$VERIFIED_PRODUCT_SHA" HEAD
+          printf '%s\n' .github/workflows/eden-shanghai2018-equity-30-live-20261213-v2.yml apps/api/scripts/shanghai_2018_30.py | sort > "$RUNNER_TEMP/expected"
+          git diff --name-only "$VERIFIED_PRODUCT_SHA"..HEAD | sort | diff - "$RUNNER_TEMP/expected"
+          mkdir -m 700 "$RUNNER_TEMP/eden-private" "$RUNNER_TEMP/eden-sealed"
+          printf '%s' "$RECIPIENT_CERT_B64" | base64 -d > "$RUNNER_TEMP/eden-sealed/cert.pem"
+          openssl x509 -in "$RUNNER_TEMP/eden-sealed/cert.pem" -noout -checkend 7200
+      - working-directory: apps/api
+        run: python -m pip install -r requirements.txt
+      - name: Exercise real entry points without providers
+        working-directory: apps/api
+        env:
+          LLM_API_KEY: ''
+          EDEN_TEST_API_KEY: ''
+          JEV_API_KEY: ''
+          JEV_ENABLED: 'false'
+        run: |
+          python -m pytest -q tests/test_eden_assistant.py tests/test_f10_story_delivery.py
+          EDEN_SHANGHAI_PREFLIGHT=1 python -m scripts.shanghai_2018_30
+      - name: Play one synthetic saved game with approved providers
+        timeout-minutes: 31
+        working-directory: apps/api
+        env:
+          LLM_API_KEY: ${{ secrets.EDEN_TEST_API_KEY }}
+        run: |
+          set -euo pipefail
+          umask 077
+          export EDEN_RUNNER_SHA="$GITHUB_SHA"
+          export GITHUB_SHA="$VERIFIED_PRODUCT_SHA"
+          export EDEN_F10_REPORT="$RUNNER_TEMP/eden-private/technical.json"
+          export EDEN_F10_STORY_PATH="$RUNNER_TEMP/eden-private/story.jsonl"
+          export EDEN_PRIVATE_DIR="$RUNNER_TEMP/eden-private"
+          python -m scripts.shanghai_2018_30 > "$RUNNER_TEMP/eden-private/player-run.log" 2>&1
+      - name: Seal player-visible story and technical receipt
+        if: always()
+        working-directory: apps/api
+        run: |
+          set -euo pipefail
+          private="$RUNNER_TEMP/eden-private"
+          sealed="$RUNNER_TEMP/eden-sealed"
+          if [[ ! -s "$sealed/cert.pem" || ! -s "$private/technical.json" ]]; then exit 0; fi
+          umask 077
+          status=0
+          python scripts/f10_story_delivery.py "$private/story.jsonl" "$private/technical.json" "$private" || status=$?
+          files=()
+          for f in technical.json story.jsonl story.md story-index.json player-run.log coverage.json checkpoint.sqlite3; do
+            if [[ -f "$private/$f" && ! -L "$private/$f" ]]; then files+=("$f"); fi
+          done
+          tar -czf "$private/delivery.tar.gz" -C "$private" -- "${files[@]}"
+          openssl cms -encrypt -binary -aes-256-gcm -outform DER -in "$private/delivery.tar.gz" -out "$sealed/player-evidence.cms" "$sealed/cert.pem"
+          shred -u "$private/delivery.tar.gz"
+          exit "$status"
+      - name: Upload encrypted evidence only
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: eden-shanghai2018-equity-30-v2-encrypted
+          path: ${{ runner.temp }}/eden-sealed/player-evidence.cms
+          if-no-files-found: warn
+          retention-days: 3
