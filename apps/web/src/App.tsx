@@ -1750,6 +1750,16 @@ interface GameViewProps {
   onExit: () => void;
 }
 
+function TurnWaitStatus() {
+  const [seconds, setSeconds] = useState(0);
+  useEffect(() => {
+    const started = performance.now();
+    const timer = window.setInterval(() => setSeconds(Math.floor((performance.now() - started) / 1000)), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+  return <span>等待回合结果 · {seconds} 秒{seconds >= 30 ? "，请勿重复提交" : ""}</span>;
+}
+
 function GameView(props: GameViewProps) {
   const [tab,setTab]=useState<InformationTab>("overview");
   const [dynamicOpen,setDynamicOpen]=useState(true);
@@ -1978,7 +1988,7 @@ function GameView(props: GameViewProps) {
             </div>
           </div>
         </section>
-        <div className="game-bottomline"><span>静态立绘 / AI 剧情演出</span><span>{props.busy ? "剧情导演正在思考" : "你的选择将决定接下来的故事"}</span><span>伊甸原型 0.1</span></div>
+        <div className="game-bottomline"><span>静态立绘 / AI 剧情演出</span>{props.busy ? <TurnWaitStatus/> : <span>你的选择将决定接下来的故事</span>}<span>伊甸原型 0.1</span></div>
       </div>
       {settingsOpen&&<div className="ui-settings-overlay" role="dialog" aria-modal="true" aria-label="游戏设置"><SettingsView inGame preferences={props.preferences} setPreferences={props.setPreferences} onBack={()=>setSettingsOpen(false)} onRestored={props.onRefreshSaves}/></div>}
       <p className="runtime-disclaimer">{apiConfigured ? "游戏通过本机服务推进；仅在首次尚未取得权威状态且连接失败时，允许进入隔离的本地预览。服务端拒绝不会被替换为离线成功。" : "当前已关闭本机 AI 服务，使用本地剧情预览。可在本机配置中重新启用 AI 服务。"}</p>

@@ -9,7 +9,7 @@ const source = await readFile(new URL("../src/lib/sessionTurnRequest.ts", import
 const { outputText } = ts.transpileModule(source, {
   compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext }
 });
-const { selectPendingSavedTurn, savedTurnHttpError, SavedTurnRequestError, playerIntentBody, parseActionOptions, assertStructuredTurnIdentity, parseRecipeTurnMetadata, parseActionFeedback, isNonCommittedTurn, actionFeedbackTitle, sameReadOnlyGameplay } =
+const { withSavedTurnDeadline, selectPendingSavedTurn, savedTurnHttpError, SavedTurnRequestError, playerIntentBody, parseActionOptions, assertStructuredTurnIdentity, parseRecipeTurnMetadata, parseActionFeedback, isNonCommittedTurn, actionFeedbackTitle, sameReadOnlyGameplay } =
   await import("data:text/javascript;base64," + Buffer.from(outputText).toString("base64"));
 
 test("same session and exact action retry reuses original identity", () => {
@@ -233,4 +233,16 @@ test("a read-only response can project fees but cannot alter world facts", ()=>{
  assert.equal(sameReadOnlyGameplay(before,{...before,entities:{hero:{energy:1,cash:5}}}),true);
  assert.equal(sameReadOnlyGameplay(before,{...before,entities:{hero:{cash:50,energy:1}}}),false);
  assert.equal(sameReadOnlyGameplay(before,{...before,events:["unknown"]}),false);
+});
+
+test("a stalled saved turn is aborted once and never resubmitted automatically", async () => {
+  let calls = 0;
+  await assert.rejects(withSavedTurnDeadline(signal => new Promise((_, reject) => {
+    calls++;
+    signal.addEventListener("abort", () => reject(signal.reason));
+  }), 5), /超时.*重试原行动/);
+  assert.equal(calls, 1);
+  assert.equal(await withSavedTurnDeadline(async () => 42), 42);
+  const conflict = new Error("conflict");
+  await assert.rejects(withSavedTurnDeadline(async () => { throw conflict; }), e => e === conflict);
 });

@@ -2501,3 +2501,50 @@ def test_w1_product_objective_check_never_commits_without_selection(offline, mon
     assert saved_turn(offline, sid, selection, request_id="objective-replay").status_code == 409
     assert_session_unchanged(sid, persisted)
     assert not fake.calls and len(jev.calls) == 1
+
+
+def test_addressed_order_terms_survive_reload_without_trade(offline, monkeypatch):
+    from app.services import decision_router, semantic_repair, story_director
+    from app.services.completion_port import ModelResult
+    from app.services.mock_jev_client import MockJevClient
+    from test_task_routing import choice
+    import json
+
+    world = world_fixture()
+    sid, snapshot = saved_fixture(world)
+    actor = next(c.id for c in world.world_bible.characters if c.name == world.protagonist_name)
+    guest = next(c.id for c in world.world_bible.characters if c.id != actor)
+    jev = MockJevClient([choice("story", .95), choice("story", .95)])
+    prompts = []
+
+    class Story:
+        configured = True
+        model = "fake-dialogue"
+
+        async def complete(self, messages, **kwargs):
+            prompts.append(str(messages))
+            delta = {"time_advance_minutes": 5,
+                     "rule_actions": [{"action_id": RULE, "summary": "使用补给"}],
+                     "events": [{"id": f"conversation-{len(prompts)}",
+                                 "summary": "双方商谈首笔订单，拟预付三成，尚未签约。",
+                                 "location_id": snapshot["current_location_id"],
+                                 "participant_character_ids": [actor, guest],
+                                 "known_by_character_ids": [actor, guest]}]}
+            return ModelResult(json.dumps({"turn": NEUTRAL.model_dump(mode="json"), "state_delta": delta}),
+                               self.model, {"prompt_tokens": 20, "completion_tokens": 10})
+
+    monkeypatch.setenv("EDEN_BUDGET_ENABLED", "false")
+    monkeypatch.setattr(decision_router, "JevClient", lambda: jev)
+    monkeypatch.setattr(story_director, "OpenAICompatibleClient", Story)
+    monkeypatch.setattr(semantic_repair, "OpenAICompatibleClient", Story)
+    endpoint = f"/api/sessions/{sid}"
+    for i, phrase in enumerate(("我向同事提出首单预付三成，问她是否认可。", "我跟同事讨论上次的条件，不签约。"), 1):
+        body = {"player_action": phrase, "request_id": f"talk-{i}", "director_preference": "no_intervention"}
+        ok(offline.post(endpoint+"/turns", json=body))
+        saved = ok(offline.get(endpoint))
+        assert saved["turn_count"] == i
+        assert saved["world_state"]["entity_attributes"] == snapshot["entity_attributes"]
+        assert any("拟预付三成" in e["summary"] for e in saved["world_state"]["events"])
+        assert offline.post(endpoint+"/turns", json=body).status_code == 409
+    assert len(prompts) == len(jev.calls) == 2
+    assert "拟预付三成" in prompts[1]

@@ -291,3 +291,22 @@ export function parseRecipeTurnMetadata(payload: unknown, revision: number): Rec
     recipePendingCalls: pending,
   };
 }
+
+// Cover both response headers and body. The server may already have committed,
+// so leave the existing request ID pending and never retry automatically.
+export async function withSavedTurnDeadline<T>(
+  send: (signal: AbortSignal) => Promise<T>, timeoutMs = 240_000
+): Promise<T> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await send(controller.signal);
+  } catch (error) {
+    if (controller.signal.aborted) {
+      throw new Error("等待回合结果超时，服务端可能仍在处理。请重新载入存档核对，或重试原行动，系统会沿用同一请求编号。");
+    }
+    throw error;
+  } finally {
+    clearTimeout(timer);
+  }
+}

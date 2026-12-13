@@ -1,6 +1,6 @@
 import type { BudgetSettings, BudgetSettingsInput, JevSettings, JevSettingsInput, JevTestResult, ProviderSettings, ProviderSettingsInput, ProviderTestResult, SessionCreateResult, SessionDetail, SessionSummary, SessionTurnResult, StoryTurn, WorldDefinition, WorldState } from "../types";
 import { advanceLocally, createOpeningTurn } from "./localRuntime";
-import { savedTurnHttpError, playerIntentBody, parseActionOptions, parseRecipeTurnMetadata, parseActionFeedback, isNonCommittedTurn, assertStructuredTurnIdentity, type RecipeTurnMetadata, type DirectorPreference, type DirectorStyle, type StructuredActionSelection, type ActionOptionsResponse } from "./sessionTurnRequest";
+import { withSavedTurnDeadline, savedTurnHttpError, playerIntentBody, parseActionOptions, parseRecipeTurnMetadata, parseActionFeedback, isNonCommittedTurn, assertStructuredTurnIdentity, type RecipeTurnMetadata, type DirectorPreference, type DirectorStyle, type StructuredActionSelection, type ActionOptionsResponse } from "./sessionTurnRequest";
 import { createReviewClient } from "./worldReviewClient";
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL || "").replace(/\/$/, "");
@@ -389,16 +389,18 @@ export async function requestSavedSessionTurn(
   selection?: StructuredActionSelection,
   directorStyle: DirectorStyle = "balanced"
 ): Promise<SessionTurnResult & RecipeTurnMetadata> {
-  const response = await fetch(apiUrl("/api/sessions/" + encodeURIComponent(sessionId) + "/turns"), {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ ...playerIntentBody(playerAction, selection), request_id: requestId, director_preference: directorPreference, director_style: directorStyle })
+  const payload = await withSavedTurnDeadline(async signal => {
+    const response = await fetch(apiUrl("/api/sessions/" + encodeURIComponent(sessionId) + "/turns"), {
+      method: "POST", signal,
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ...playerIntentBody(playerAction, selection), request_id: requestId, director_preference: directorPreference, director_style: directorStyle })
+    });
+    if (!response.ok) {
+      const failure = await response.json().catch(() => ({}));
+      throw savedTurnHttpError(response.status, failure?.detail);
+    }
+    return response.json();
   });
-  if (!response.ok) {
-    const payload = await response.json().catch(() => ({}));
-    throw savedTurnHttpError(response.status, payload?.detail);
-  }
-  const payload = await response.json();
   const validated = validateAuthoritativeTurn(payload);
   // Keep the structured response's exact session/revision rejection contract.
   // Validate it before the generic saved-envelope check, so its identity
