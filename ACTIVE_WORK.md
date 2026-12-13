@@ -1,5 +1,11 @@
 # Project Eden — ACTIVE_WORK
 
+## 2026-12-13 — Ancient continuity takeover from Work (no live pass yet)
+
+- Branch `fix/ancient-continuity-20261213` resumes exact Work tip `862163f499c95927881e0bad7c066935e8be689a` without moving main or the prior Work branch. Work live evidence `49067757665`: 20 accepted scenes on a generated modern world; earlier codename was denied on two later rounds. Long-term continuity was not accepted.
+- `cbb95fcfc5e15b2098981f8aeb3bd2fd1f79c5d8` retrieves at most three earlier accepted quotes for the same identifiable currently present speaker on the active timeline. No authority, automatic execution, or canonical memories are derived from that prose. Root reran 335 offline tests on the exact changed files; includes real saved API after 22 intervening actions plus backup/reload.
+- Added one fresh fictional county relief campaign for 200 accepted rounds: scripted player wording only, no paid player-planner, existing reviewed mechanical routes and real receipts, early/late unstated continuity probes, persistent archive, periodic backup/checkpoints. Track unsupported market/organization actions separately from dialogue; require exact source/run and no fixture substitution. Intended live use only for DeepSeek 4.1 Flash and JEV; single run, capped at 520 calls, 105 minutes inside runner and conservative USD 4 estimate. No actual player saves, transcript, credentials, or generated database in Git. No delivery or main merge just because the round count is reached.
+
 ## 2026-12-13 — 20 committed dialogue turns, continuity findings still open
 
 - Branch `fix/playable-dialogue-20261213`, tested product `41d68093d519b3ce7542283e46ba8af30577287a`. [First attempt](https://github.com/dghhjii/Project-Eden/actions/runs/49066432485) blocked by one unmapped mandatory requirement. [Explicit ordinary actions](https://github.com/dghhjii/Project-Eden/actions/runs/49066959261) reached 13 turns, 7 settlement replacements and a read-only response at 14. Ordinary conversation now requests empty event lists and reuses bounded accepted same-speaker presentation history. No change to transaction authority. 423 local targeted tests passed.

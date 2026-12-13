@@ -158,7 +158,10 @@ def _relevant_dialogue(request):
         if not common:
             continue
         counts.update(common)
-        shared = bool((question_terms & answer_terms) - query)
+        # A term supplied by the player AND repeated in the same response
+        # is stronger source evidence than a later question or a retelling.
+        # Do not infer agreement: a refusal can repeat those words too.
+        shared = (question_terms & answer_terms) - query
         candidates.append((row, common, query & question_terms, shared))
 
     ranked = []
@@ -171,14 +174,20 @@ def _relevant_dialogue(request):
                     / counts[t] for t in sorted(common))
         if score < 1.25:
             continue
-        if shared:
-            score *= 1.25
-        ranked.append((score, row))
-    # Stable ties favour the earlier source, but show selected evidence in
-    # chronological order, preserving later revisions/refusals as such.
-    best = sorted(ranked, key=lambda item: (-item[0], item[1]["turn"]))[:3]
+        quoted = any(t in shared for t in re.findall(r"[「『‘“《](\w{2,4})[」』’”》]", row["action"][:180].casefold()))
+        source = (len(question_terms) >= 3 and
+                  (quoted or (len(shared) >= 2 and not row["action"].rstrip().endswith(("?", "？")))))
+        ranked.append((score, row, source))
+    # Reserve up to two slots for matching source exchanges where *both*
+    # parties used a concrete term absent from this follow-up. Keep one
+    # slot for the closest other evidence (including corrections/refusals).
+    # Require multiple matching topic terms. A lone two-character answer
+    # can anchor evidence when explicitly quoted by the player.
+    by_match = sorted(ranked, key=lambda item: (-item[0], item[1]["turn"]))
+    sources = [item for item in by_match if item[2]][:2]
+    best = (sources + [item for item in by_match if item not in sources])[:3]
     result = []
-    for _, row in sorted(best, key=lambda item: item[1]["turn"]):
+    for _, row, _source in sorted(best, key=lambda item: item[1]["turn"]):
         result.append({"turn":row["turn"], "speaker":partner,
                        "player_said":row["action"][:180],
                        "speaker_said":row["dialogue"][:240],
