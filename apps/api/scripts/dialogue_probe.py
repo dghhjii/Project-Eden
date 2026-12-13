@@ -60,7 +60,10 @@ def probe(client, result):
         recall = _both_terms(dialogue)
         story = story and payload.get("model") == audit.MODELS[audit.BASE+"/chat/completions"]
         print("TURN", number, response.status_code, evidence.kind, "jev", jev,
-              "story", story, "both_terms_in_reply", recall, flush=True)
+              "story", story, "both_terms_in_reply", recall,
+              "settlement_replacement", saved["current_turn"].get("speaker_role") == "状态结算",
+              "same_speaker", before["current_turn"].get("speaker_name") == saved["current_turn"].get("speaker_name"),
+              flush=True)
         if evidence.kind != "committed" or not story or not jev or (number == 2 and not recall):
             return False
         result["committed"] += 1
@@ -73,7 +76,7 @@ def main():
     if not key:
         return 2
     logging.disable(logging.CRITICAL)
-    runner.LIMIT = .15
+    runner.LIMIT = .12
     result = {}
     audit.log = lambda *_: None
     with tempfile.TemporaryDirectory() as tmp:

@@ -2548,3 +2548,5 @@ def test_addressed_order_terms_survive_reload_without_trade(offline, monkeypatch
         assert offline.post(endpoint+"/turns", json=body).status_code == 409
     assert len(prompts) == len(jev.calls) == 2
     assert "拟预付三成" in prompts[1]
+    assert all("对话导演" in prompt and "recent_accepted_scene_history" in prompt for prompt in prompts)
+    assert all("PROJECT EDEN STORY DIRECTOR — PROMPT VERSION" not in prompt for prompt in prompts)
