@@ -309,8 +309,11 @@ def institution_candidate_issues(products):
     except (ValueError,TypeError,KeyError):
         issues.append("初始账户候选存在未知实体、非法属性、重复或越界数值")
     coverage, requirements = requirement_coverage(p.get("1", {}), trial)
+    # Optional wishes remain visible in coverage, but do not block opening.
+    # Required mapped capabilities already have a per-requirement diagnostic.
+    core = set(p.get("1", {}).get("capabilities", []))
     for row in coverage:
-        if row["status"]!="candidate_present":
+        if row["capability"] in core and row["status"]!="candidate_present":
             issues.append("核心玩法尚缺合法候选配置: "+row["capability"])
     for row in requirements:
         if row["required"] and row["status"] != "candidate_present":

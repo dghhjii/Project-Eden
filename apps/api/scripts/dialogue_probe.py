@@ -1,0 +1,79 @@
+"""One short synthetic run, no player planner, no transcript or secret in logs."""
+import logging
+import os
+from pathlib import Path
+import tempfile
+from types import SimpleNamespace
+
+from scripts import f10_story_100 as runner
+from scripts.f10_turn_evidence import classify_saved
+
+audit = runner.audit
+
+
+def probe(client, result):
+    sid = runner.initial_save(client, result)
+    path = "/api/sessions/" + sid
+    before = audit.get(client, path)
+    result["committed"] = 0
+    for number, action in enumerate((
+        "我找在场同事当面谈首笔订单，提出预付三成，余款三十天结清，问对方是否认可。",
+        "我跟刚才的同事讨论这笔订单，询问对方刚才提到的预付款比例和账期，不签约。",
+    ), 1):
+        audit.phase = f"turn-{number}"
+        offset = len(audit.CALLS)
+        response = client.post(path + "/turns", json={"player_action": action,
+            "request_id": f"short-dialogue-{number}", "director_style":"natural_simulation"})
+        payload = response.json() if response.status_code == 200 else {}
+        saved = audit.get(client, path)
+        evidence = classify_saved(before, saved, response.status_code, payload)
+        calls = audit.CALLS[offset:]
+        story = any(c.get("task_type") == "story_turn" and c.get("model_match")
+                    and c.get("story_shape") == "pass" and c.get("status") == 200 for c in calls)
+        jev = any(c.get("requested_model") == audit.MODELS[audit.BASE+"/systemone"]
+                  and c.get("model_match") and c.get("status") == 200 for c in calls)
+        dialogue = saved["current_turn"].get("dialogue", "")
+        recall = any(t in dialogue for t in ("三成","30%","百分之三十")) and any(
+            t in dialogue for t in ("三十天","30天","一个月"))
+        print("TURN", number, response.status_code, evidence.kind, "jev", jev,
+              "story", story, "both_terms_in_reply", recall, flush=True)
+        if evidence.kind != "committed" or not story or not jev:
+            return False
+        result["committed"] += 1
+        before = saved
+    return result["world_source"] == "fresh_wcs"
+
+
+def main():
+    key = os.environ.get("LLM_API_KEY", "").strip()
+    if not key:
+        return 2
+    logging.disable(logging.CRITICAL)
+    runner.LIMIT = .20
+    result = {}
+    audit.log = lambda *_: None
+    with tempfile.TemporaryDirectory() as tmp:
+        audit.REPORT = Path(tmp)/"technical.json"
+        audit.configure(Path(tmp)/"probe.sqlite3", key)
+        os.environ.update(EDEN_F10_CALL_LIMIT="16", EDEN_SESSION_BUDGET_USD="0.20")
+        from app.main import app
+        from app.services import llm_client, jev_client
+        adapter = SimpleNamespace(AsyncClient=runner.BudgetGuard, Timeout=audit.httpx.Timeout)
+        llm_client.httpx = jev_client.httpx = adapter
+        try:
+            with audit.TestClient(app, raise_server_exceptions=False) as client:
+                return 0 if probe(client, result) else 1
+        except Exception as error:
+            print("STOP", audit.phase, type(error).__name__)
+            return 1
+        finally:
+            print("OPENING", result.get("world_source"), result.get("candidate_review_http"),
+                  result.get("opening_options"), result.get("candidate_issue_types"),
+                  result.get("review_reject_code"), result.get("fresh_wcs_failure"))
+            print("CALLS", len(audit.CALLS), "estimate_usd", round(sum(
+                runner.rate_cost(c) for c in audit.CALLS), 6))
+            print("STATUS", [(c["phase"], c.get("status")) for c in audit.CALLS])
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

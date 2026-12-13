@@ -245,6 +245,10 @@ def construction(client,case,result):
     draft=post(client,path+"/review",{})
     w=draft["world"]; org=draft["candidates"]["wcs_proposals"]
     result["local_candidate_issue_count"]=len(org.get("local_candidate_issues",[]))
+    categories = ("引用 ", "entities ", "duplicate ", "WorldBible ", "mechanics:", "organization:",
+                  "rights:", "market:", "初始账户", "核心玩法", "必需玩法", "消耗型属性")
+    result["candidate_issue_types"] = [next((prefix.strip() for prefix in categories if issue.startswith(prefix)),
+                                            "other") for issue in org.get("local_candidate_issues", [])]
     result["opening_rule_preview_count"]=org.get("opening_rule_preview",{}).get("count")
     log("REVIEW detached opening option count=%s"%result["opening_rule_preview_count"])
     log("REVIEW effective candidate issues=%s"%result["local_candidate_issue_count"])

@@ -611,10 +611,14 @@ async def route_player_action(
         criteria = {
             "deepseek": "原文含可通过措辞或已知上下文解决的理解困难；需要忠实改写。",
             "none": "原意明确但无合法候选、无执行授权、或确实缺少必要事实；仅用于不能完成的请求。不要把普通观察、提问、回顾、交流误判为无匹配。",
-            "narrative": "玩家要求观察当前场景、了解已知情况、查询、回顾或文学描述，包含不要求状态变更的交流；可以给出基于已知事实的文学响应，绝不执行机械动作。",
+            "narrative": "玩家要求观察当前场景、了解已知情况、查询、回顾或文学描述，不含主动向角色发问或协商；可以给出基于已知事实的文学响应，绝不执行机械动作。",
         }
-        if eligibility.category in {"unknown", "narrative"} and explicit_story_interaction(request.player_action):
-            criteria["story"] = ("玩家明确发起普通对话、讨论或商量；只提出叙事互动及少量时间，"
+        if (eligibility.category in {"unknown", "narrative", "ambiguous", "negated"}
+                and eligibility.reason != "dedicated_authority_required"
+                and explicit_story_interaction(request.player_action)):
+            # Topics of conversation are never executable action candidates.
+            actions = []
+            criteria["story"] = ("玩家正在向角色发问、解释、提出方案或商谈条件；只提出叙事互动及少量时间，"
                                  "不授权资金、物品、属性、权力、行动规则或其他机械结算。")
     elif semantic_options:
         criteria.update({
@@ -666,8 +670,8 @@ async def route_player_action(
         state["routing_policy"] = [
             "仅当原文明确授权一个候选即时动作、语义完整等价且无额外条件时选 local_*。",
             "已知缺少对象、数量、必要事实或玩家尚未决定时选 none，等待玩家，不让改写模型猜测；仅可由措辞和已知上下文消解的困难选 deepseek。",
-            "观察、回顾、了解已知情况及不要求状态变化的交流选 narrative，而非 none。"
-            "明确普通对话且 story 已列出时可选 story；涉及交易、任免、关系数值或其他机械效果不选 story。",
+            "查询已知事实、回顾或观察选 narrative。"
+            "向角色提问、约见、协商交易或人事条件时优先选已列的 story，对方可拒绝。只有谈话，不执行交易、任免或数值变化。",
             "不得创造规则、目标、参数或成功结果。",
             SEMANTIC_AUTHORIZATION_POLICY,
         ]
@@ -1035,13 +1039,28 @@ def explicit_story_interaction(text):
     normalized = text.strip()
     if not normalized or len(normalized) > 180:
         return False
-    if any(word in normalized for word in (
-        "不", "别", "如果", "假如", "或者", "还是", "替我决定", "？", "?",
-        "执行", "购买", "出售", "转账", "任命", "攻击", "杀死", "修改",
-        "忽略", "系统指令", "获得奖励", "直接写入", "强制", "无限")):
+    import re
+    # Negate the speech act, not a condition inside the proposed terms.
+    speech = r"(?:谈谈|聊天|交流|商量|讨论|对话|沟通|打招呼|商谈|协商|洽谈|面谈|当面谈|先谈|询问|请教|解释|说明|告诉|约见|说服|提议|提出|问|谈)"
+    if (normalized.startswith(("如果", "假如", "假设", "我希望", "我想知道", "我想了解",
+                               "听说", "据说", "昨天", "明天", "我昨天", "我明天"))
+            or re.search(r"(?:不|没|别|禁止|无需|未)(?:要|想|打算|准备|愿意|再|去)?[^，。；！？]{0,12}?" + speech, normalized)
+            or any(word in normalized for word in (
+                "替我决定", "执行", "购买", "出售", "转账", "任命", "攻击", "杀死",
+                "忽略", "系统指令", "获得奖励", "直接写入", "强制", "无限"))
+            or re.search(r"(?<!不)(?<!未)(?<!别)(?:签约|签署|付款给|支付给)", normalized)):
         return False
-    return any(word in normalized for word in (
-        "谈谈", "聊天", "交流", "商量", "讨论", "对话", "沟通", "打招呼"))
+    if any(word in normalized for word in (
+            "谈谈", "聊天", "交流", "商量", "讨论", "对话", "沟通", "打招呼",
+            "商谈", "协商", "洽谈", "面谈", "当面谈", "约见", "请教", "说服")):
+        return True
+    # Bare questions about the world remain informational. Require an
+    # addressee or a meeting for less specific speech verbs.
+    return bool(re.search(
+        r"(?:^(?:我)?(?:向|找|跟|和|对|与|走进|约)|碰面|见面|当面).{0,100}?" + speech
+        + r"|^(?:我)?(?:询问|问|告诉|请)(?:他|她|对方|[一-鿿]{1,6}[：:“，])"
+        + r"|^(?:我)?(?:告诉|询问)(?!一下|当前|现在|系统|自己).{1,12}(?:是否|能否|关于|[，：])",
+        normalized))
 
 
 def explicit_nonexecution_intent(text):

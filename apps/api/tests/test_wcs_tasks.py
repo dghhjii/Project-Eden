@@ -657,3 +657,13 @@ def test_f10_accounts_replace_only_matching_explicit_reviewed_row():
                                                "initial_accounts":[replacement]})==1
     assert world["initial_accounts"]==[sibling,replacement]
     assert target["value"]==10
+
+
+def test_optional_unavailable_capability_remains_visible_without_blocking_opening(fake):
+    client, _, options = fake
+    options["requirements"] = [{"description":"可选市场", "capability":"market", "required":False}]
+    task = start(client)
+    draft = client.post("/api/worlds/construction/"+task["task_id"]+"/review", json={}).json()
+    proposals = draft["candidates"]["wcs_proposals"]
+    assert proposals["gameplay_requirements"][0]["status"] == "missing"
+    assert not any("market" in issue for issue in proposals["local_candidate_issues"])

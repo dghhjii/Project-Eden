@@ -95,7 +95,7 @@ async def direct_story_turn(
     elif interaction_only and messages is not None:
         messages = list(messages)
         messages.insert(-1, {"role": "system", "content":
-            "本轮是普通对话或商量，不授权机械动作。返回正常 turn 和 state_delta JSON；"
+            "本轮是普通对话或商量，不授权机械动作。接续已知事件中同一人物的提议、条件及未决问题，让在场对方按自身立场答复、反问或拒绝。不要替缺席人物回答。将实际谈及的条件、回应和未决事项简记为对话事件，区分提议和已履行事实。返回正常 turn 和 state_delta JSON；"
             "state_delta 仅可含0至15分钟和至多2条玩家实际在场的普通对话事件。"
             "保留真实角色、地点和知情范围；不要输出规则动作、库存、旗标、移动、任务、属性、"
             "组织、权益、财务变化或创造性机制提案。仅描述交流本身，不声称未结算结果。"})

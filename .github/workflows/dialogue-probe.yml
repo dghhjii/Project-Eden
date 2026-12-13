@@ -1,0 +1,33 @@
+name: Bounded dialogue probe
+on:
+  push:
+    branches: ['fix/playable-dialogue-20261213']
+    paths: ['.github/workflows/dialogue-probe.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  probe:
+    if: github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - working-directory: apps/api
+        run: python -m pip install -q -r requirements.txt && python -m pytest -q tests/test_jev_semantic_repair.py
+      - name: Verify single run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/dialogue-probe.yml/runs" -f branch="$GITHUB_REF_NAME" | jq -e '.total_count == 1'
+      - name: Check synthetic opening and two turns
+        working-directory: apps/api
+        env:
+          LLM_API_KEY: ${{ secrets.EDEN_TEST_API_KEY }}
+        run: python -m scripts.dialogue_probe

@@ -435,3 +435,32 @@ def test_wp1_colloquial_single_action_is_discovered_but_compound_is_not(monkeypa
     for phrase in ("我想先休息，然后检查库存","我想先休息，检查库存","我不想先休息"):
         req=GameTurnRequest(world=world,world_state=state,player_action=phrase)
         assert not semantic_intent_discovery(req)
+
+
+@pytest.mark.parametrize("text", [
+    "我找同事当面谈初步方案，问她是否同意。",
+    "我向掌柜提出预付款三成、余款月底结清，请他提出修改。",
+    "我跟师姐讨论新章程，不签约。",
+    "我问她：“预付三成可以吗？”",
+    "我找同学碰面，告诉她活动安排，再听她的意见。",
+    "我找同事讨论练习和休息的安排。",
+])
+def test_addressed_speech_only_offers_conversation(text, monkeypatch):
+    monkeypatch.setenv("EDEN_BUDGET_ENABLED", "false")
+    world, state = fixture()
+    request = GameTurnRequest(world=world, world_state=state, player_action=text)
+    jev = MockJevClient([choice("story", .8)])
+    primary = MockDeepSeekClient([])
+    route = asyncio.run(route_with_semantic_repair(request, jev_client=jev, completion_client=primary))
+    assert route.semantic_story_interaction and not route.binding and not route.action_id
+    assert len(jev.calls) == 1 and not primary.calls
+    assert not any(key.startswith("local_") for key in jev.calls[0].questions["route"]["criteria"])
+
+
+@pytest.mark.parametrize("text", [
+    "我不想和她讨论这件事", "我没有找她谈谈", "我跟她讨论并转账",
+    "我想知道是否可以练习", "我找掌柜谈谈并签署合同", "如果我找她谈谈会怎样？",
+])
+def test_non_speech_is_not_a_conversation(text):
+    from app.services.decision_router import explicit_story_interaction
+    assert not explicit_story_interaction(text)
