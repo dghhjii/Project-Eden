@@ -12,7 +12,7 @@ audit = runner.audit
 
 
 def probe(client, result):
-    sid = runner.initial_save(client, result)
+    sid = runner.initial_save(client, result, require_generated=True)
     path = "/api/sessions/" + sid
     before = audit.get(client, path)
     result["committed"] = 0
@@ -37,7 +37,7 @@ def probe(client, result):
             t in dialogue for t in ("三十天","30天","一个月"))
         print("TURN", number, response.status_code, evidence.kind, "jev", jev,
               "story", story, "both_terms_in_reply", recall, flush=True)
-        if evidence.kind != "committed" or not story or not jev:
+        if evidence.kind != "committed" or not story or not jev or (number == 2 and not recall):
             return False
         result["committed"] += 1
         before = saved
@@ -49,13 +49,13 @@ def main():
     if not key:
         return 2
     logging.disable(logging.CRITICAL)
-    runner.LIMIT = .20
+    runner.LIMIT = .13
     result = {}
     audit.log = lambda *_: None
     with tempfile.TemporaryDirectory() as tmp:
         audit.REPORT = Path(tmp)/"technical.json"
         audit.configure(Path(tmp)/"probe.sqlite3", key)
-        os.environ.update(EDEN_F10_CALL_LIMIT="16", EDEN_SESSION_BUDGET_USD="0.20")
+        os.environ.update(EDEN_F10_CALL_LIMIT="16", EDEN_SESSION_BUDGET_USD="0.13")
         from app.main import app
         from app.services import llm_client, jev_client
         adapter = SimpleNamespace(AsyncClient=runner.BudgetGuard, Timeout=audit.httpx.Timeout)
@@ -69,7 +69,7 @@ def main():
         finally:
             print("OPENING", result.get("world_source"), result.get("candidate_review_http"),
                   result.get("opening_options"), result.get("candidate_issue_types"),
-                  result.get("review_reject_code"), result.get("fresh_wcs_failure"))
+                  result.get("review_reject_code"), result.get("organization_review_issue"), result.get("fresh_wcs_failure"))
             print("CALLS", len(audit.CALLS), "estimate_usd", round(sum(
                 runner.rate_cost(c) for c in audit.CALLS), 6))
             print("STATUS", [(c["phase"], c.get("status")) for c in audit.CALLS])

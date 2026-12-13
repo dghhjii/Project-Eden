@@ -667,3 +667,15 @@ def test_optional_unavailable_capability_remains_visible_without_blocking_openin
     proposals = draft["candidates"]["wcs_proposals"]
     assert proposals["gameplay_requirements"][0]["status"] == "missing"
     assert not any("market" in issue for issue in proposals["local_candidate_issues"])
+
+
+def test_people_and_audit_receive_same_pending_office_ids(fake):
+    client, calls, options = fake
+    options["organization"] = True
+    assert start(client)["status"] == "completed"
+    for stage in (5, 6):
+        payload = json.loads(calls[stage-1][0][1]["content"])
+        assert sorted((r["character_id"], r["faction_id"], r["office_id"])
+                      for r in payload["office_references"]) == [
+                          ("hero", "sect", "manager"), ("mentor", "sect", "manager")]
+        assert "character" not in payload["identity_catalogue"] or stage == 6

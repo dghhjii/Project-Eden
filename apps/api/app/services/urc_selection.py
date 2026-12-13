@@ -35,7 +35,7 @@ def capability_batch(task):
     # missing needs, but cannot silently delete a requirement or enable a system.
     for key,label in CAPABILITIES.items():
         if key not in task.products["1"].get("capabilities",[]):
-            questions[key]={"type":"choice","instructions":"该世界是否明确需要以下已有机制？"+label+"。仅在明确需要时选择 required；不相关或不确定不要猜测。",
+            questions[key]={"type":"choice","instructions":"该世界是否明确需要以下已有机制？"+label+"。以玩家原文为准。仅明确要求独立机制时选 required。背景身份、一次普通行动或商谈意向不能推断出该系统，存疑弃权。",
                 "criteria":{"required":"明确需要","unneeded":"无需此机制",ABSTAIN:"信息不足"}}
     return (prepare_jev_batch(state,questions) if questions else None),{}
 

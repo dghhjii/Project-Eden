@@ -107,7 +107,7 @@ def visible_scene(turn):
         "choices": [x.get("label") for x in turn.get("choices", []) if isinstance(x,dict)]}
 
 
-def initial_save(client, result):
+def initial_save(client, result, *, require_generated=False):
     # One real WCS attempt. Never replace or restart an existing saved world.
     from scripts.f10_enterprise_300 import reviewed_world
     audit.CASES[CASE] = ("原创现代商业故事，玩家是刚接手一家小企业的经理，"
@@ -120,6 +120,8 @@ def initial_save(client, result):
         return sid
     except Exception as error:
         result["fresh_wcs_failure"] = {"phase": audit.phase, "type": type(error).__name__}
+        if require_generated:
+            raise
         sessions = audit.get(client, "/api/sessions")["sessions"]
         if len(sessions) == 1 and result.get("confirm_http") == 200:
             result["world_source"] = "fresh_wcs_with_opening_findings"
