@@ -136,7 +136,7 @@ test("actual review page: preview, recompile, edit and explicit confirmation", {
     await page.locator(".game-page").waitFor();
     await page.getByText("本机自动存档已开启", { exact: true }).waitFor();
     assert.deepEqual(writes().map(c => c.path), [
-      "/api/worlds/review/compile", "/api/worlds/review/compile",
+      "/api/worlds/blueprint", "/api/worlds/blueprint",
       "/api/worlds/review/" + draftId + "/edit",
       "/api/worlds/review/" + draftId + "/confirm",
       "/api/worlds/review/" + draftId + "/confirm",
