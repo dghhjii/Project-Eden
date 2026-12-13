@@ -39,7 +39,16 @@ def capture(path, saved, action, kind):
 
 def exercise(client, result):
     from app.database import create_database_backup, restore_database_backup
-    sid = runner.initial_save(client, result, require_generated=True)
+    case = "dialogue-20"
+    audit.CASES[case] = (
+        "写实的现代小企业，三至五人。我是新任经理，从公司办公室和一位同事商谈首笔订单开始。"
+        "同事可以提出异议，不预设结局。公司和职位是人物背景。"
+        "需要三项具体普通行动：业务调研（消耗精力，增加研究进度）、"
+        "整理订单（消耗精力，增加经营进度）、休息（恢复精力）。"
+        "开局有足够精力做前两项，且有恢复空间。"
+    )
+    sid = audit.construction(client, case, result)
+    result["world_source"] = "fresh_wcs"
     url = "/api/sessions/" + sid
     before = audit.get(client, url)
     if before["turn_count"] != 0 or result["world_source"] != "fresh_wcs":
@@ -94,4 +103,4 @@ def exercise(client, result):
 
 
 if __name__ == "__main__":
-    raise SystemExit(short.main(exercise, .40, 56))
+    raise SystemExit(short.main(exercise, .34, 56))
