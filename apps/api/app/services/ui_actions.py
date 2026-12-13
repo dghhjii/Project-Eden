@@ -232,10 +232,7 @@ def catalogue(world,state,*,all_information=False,include_opportunities=False,in
         if view["can_manage"]:
             # command_choices is intentionally truncated for Galgame dialogue.
             # The panel exposes additional supported management commands.
-            from app.services.state_transition import resolve_npc_presence
-            present={p.character_id for p in resolve_npc_presence(world,state.day_index,state.minute_of_day,state.npc_travel)
-                     if p.location_id==state.current_location_id}
-            if state.current_location_id and any(cid!=actor and cid in offices and permitted(world,state,fid,cid,"other") for cid in members & present):
+            if mg.meeting_officers(world,state,fid,actor):
                 add("组织管理",f"{factions.get(fid,fid)} · 召开会议",f"组织 {fid} 会议")
             if policy.operating_shift:
                 op="恢复" if view["paused"] else "暂停"

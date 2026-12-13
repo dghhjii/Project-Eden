@@ -134,6 +134,19 @@ def meeting_officers(world, state, faction_id, player):
                   key=lambda cid: (-policy.offices[offices[cid]].rank, cid))[:3]
 
 
+def can_convene_opening_meeting(world, state):
+    """Evaluate the same management permission and presence required on submit."""
+    player = _player(world)
+    if player is None:
+        return False
+    return any(
+        player in organization_roster(world, state, fid)[0]
+        and permitted(world, state, fid, player, "internal_reform")
+        and bool(meeting_officers(world, state, fid, player))
+        for fid in policies(world)
+    )
+
+
 def settle_command(world, state, command):
     """Called only by F3 after the exact player input advances the revision.
     Management does not create NPC consent or transfer stock.
@@ -215,7 +228,10 @@ def render_view(view):
         lines.append(f"市场：{market['name']}｜{market['resource']}参考价{market['price']}" + (f"｜{market['phase']}" if market['phase'] else ""))
         if market['own_trade']:
             t=market['own_trade']
-            lines.append(f"已知本期交易：{'出售' if t['side']=='sell' else '采购'}{t['quantity']}，净价值{t['net']}，功绩{t['points']}。")
+            credit = "实收货款" if t["side"] == "sell" else "实付货款"
+            valuation = "净经营评价未知" if t["net"] is None else f"净经营评价{t['net']}"
+            lines.append(f"已知本期交易：{'出售' if t['side']=='sell' else '采购'}{t['quantity']}，"
+                         f"成交单价{t['unit_price']}，{credit}{t['settled_gross_cash']}，{valuation}，功绩{t['points']}。")
     lines.extend(view["known_events"] or ["暂无本人已知的组织事件。"])
     return "\n".join(lines)
 

@@ -5,7 +5,7 @@ WorldReview, rule package, cross-reference and local action catalogue gates.
 """
 from copy import deepcopy
 
-CAPABILITIES=("organization","market","rights","technology","finance","long_projects","recovery")
+CAPABILITIES=("organization","organization_meeting","market","rights","technology","finance","long_projects","recovery")
 
 
 def recovery_candidates(mechanics):
@@ -61,7 +61,7 @@ def recovery_candidates(mechanics):
     return out,added
 
 
-def capability_coverage(requested,world):
+def capability_coverage(requested,world,*,opening=False,state=None):
     """Read actual detached definitions, not narrative claims or genre names."""
     from app.services import ame_market as ame, urs_rights as urs, oae2_lifecycle as lifecycle
     from app.services.world_profile import resolve_world_profile
@@ -107,8 +107,28 @@ def capability_coverage(requested,world):
                          or (e.op=="set" and getattr(spec,"minimum",None) is not None
                              and e.value>spec.minimum))):
                     replenished.add(e.attribute)
+    meeting = False
+    if "organization_meeting" in requested and organizations:
+        # Early construction lacks an opening location and actor state. A
+        # configured office pair is only a detached candidate, not permission.
+        if not opening and state is None:
+            meeting = any(
+                any("internal_reform" in policy.offices[office].actions and
+                    any(other != actor and "other" in policy.offices[other_office].actions
+                        for other, other_office in policy.assignments.items())
+                    for actor, office in policy.assignments.items())
+                for policy in organizations.values())
+        else:
+            try:
+                from app.services.oae_management import can_convene_opening_meeting
+                from app.services.state_engine import create_initial_world_state
+                meeting = can_convene_opening_meeting(
+                    world, state if state is not None else create_initial_world_state(world))
+            except (ValueError, TypeError, KeyError, StopIteration, AttributeError):
+                meeting = False
     checks={
         "organization":bool(roots),
+        "organization_meeting":meeting,
         "market":bool(market_specs),
         "rights":bool(rights) or any(r.formation_rights for r in roots.values()),
         "technology":any(m.society and (m.society.projects or m.society.knowledge) for m in market_specs),
@@ -123,7 +143,7 @@ def capability_coverage(requested,world):
 
 
 
-def requirement_coverage(intent, world):
+def requirement_coverage(intent, world, *, opening=False, state=None):
     """Map proposed requirements to validated candidate families, not receipts.
 
     A family match cannot prove a specific scenario, entry or consent. An
@@ -132,7 +152,7 @@ def requirement_coverage(intent, world):
     requirements = intent.get("requirements", [])
     requested = [*intent.get("capabilities", []),
                  *(row["capability"] for row in requirements if row.get("capability"))]
-    coverage = capability_coverage(requested, world)
+    coverage = capability_coverage(requested, world, opening=opening, state=state)
     by_capability = {row["capability"]: row["status"] for row in coverage}
     # An explicit ordinary-action reference is a draft binding only. Re-read
     # the validated package on each edit so removal invalidates old coverage.

@@ -1462,7 +1462,7 @@ function WorldPreview({ world, review, busy, error, onBack, onEdit, onAbandon, m
   const readiness=review?.candidates.wcs_readiness||proposals;
   const capabilityRows=(Array.isArray(readiness?.capability_coverage)?readiness.capability_coverage:[]) as {capability:string;status:string;authority:string}[];
   const requirementRows=(Array.isArray(readiness?.gameplay_requirements)?readiness.gameplay_requirements:[]) as {description:string;status:string;required:boolean}[];
-  const capabilityNames:Record<string,string>={organization:"组织",market:"市场",rights:"权益",technology:"技术",finance:"融资",long_projects:"长期项目",recovery:"恢复"};
+  const capabilityNames:Record<string,string>={organization:"创设组织",organization_meeting:"既有组织会议",market:"市场",rights:"权益",technology:"技术",finance:"融资",long_projects:"长期项目",recovery:"恢复"};
   const canImportAccounts=proposals?.initial_accounts_status==="pending_review";
   const edges=(Array.isArray(proposals?.relationships)?proposals.relationships:[]) as {source_kind:string;source_id:string;target_kind:string;target_id:string;relation_type:string;evidence:string;status:string}[];
   const playerId=bible.characters.find(c=>c.name===world.protagonist_name)?.id;

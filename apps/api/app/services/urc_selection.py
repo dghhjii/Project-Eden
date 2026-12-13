@@ -8,7 +8,7 @@ from app.services.urc_catalogue import choice_records, MAX_SELECTIONS, CATALOGUE
 MIN_CONFIDENCE=0.85
 ABSTAIN="unspecified"
 CAPABILITIES={
-    "organization":"组织成立、自治、职位和治理",
+    "organization":"明确创设或扩建新组织；不含既有组织的职位、管理或开会",
     "market":"实际市场供需、交易、生产或库存",
     "rights":"所有权、收益权、治理权及权益交易",
     "technology":"技术研究、传播或生产能力演化",

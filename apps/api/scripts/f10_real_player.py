@@ -233,6 +233,7 @@ def select_wcs_initial_accounts(world, proposals):
 
 
 def construction(client,case,result):
+    from app.services.wcr_construction import CAPABILITIES
     global phase
     phase="wcs";tid=uuid.uuid4().hex
     post(client,"/api/worlds/construction",{"task_id":tid,"prompt":CASES[case],"source_text":"","source_name":""})
@@ -249,9 +250,7 @@ def construction(client,case,result):
                   "rights:", "market:", "初始账户", "核心玩法", "必需玩法", "消耗型属性")
     result["candidate_issue_types"] = [next((prefix.strip() for prefix in categories if issue.startswith(prefix)),
                                             "other") for issue in org.get("local_candidate_issues", [])]
-    result["required_gaps"] = [row.get("capability") if row.get("capability") in {
-        "organization", "market", "rights", "technology", "finance", "long_projects", "recovery"
-    } else "unmapped" for row in org.get("gameplay_requirements", [])
+    result["required_gaps"] = [row.get("capability") if row.get("capability") in CAPABILITIES else "unmapped" for row in org.get("gameplay_requirements", [])
         if row.get("required") and row.get("status") != "candidate_present"]
     result["opening_rule_preview_count"]=org.get("opening_rule_preview",{}).get("count")
     log("REVIEW detached opening option count=%s"%result["opening_rule_preview_count"])
@@ -282,8 +281,13 @@ def construction(client,case,result):
         result["accepted_attribute_count"]=len(accepted.get("attributes",{}))
         result["rule_ids_preserved"]=set(requested.get("actions",{}))==set(accepted.get("actions",{}))
         log("REVIEW rules requested=%s accepted=%s attributes=%s"%(result["requested_rule_count"],result["accepted_rule_count"],result["accepted_attribute_count"]))
-        if result["local_candidate_issue_count"] or result["accepted_rule_count"]<2 or result["accepted_attribute_count"]<2 or not result["rule_ids_preserved"]:
-            raise RuntimeError("WCS did not retain valid playable rules")
+        # Detached warnings are context, not the current revision's verdict.
+        # Keep attempting the real gate unless the server itself rejects the edit.
+        readiness = draft.get("candidates", {}).get("wcs_readiness") or {}
+        result["revised_required_gaps"] = [
+            row.get("capability") if row.get("capability") in CAPABILITIES else "unmapped"
+            for row in readiness.get("gameplay_requirements", [])
+            if row.get("required") and row.get("status") != "candidate_present"]
     else:
         detail=edit.json().get("detail")
         if isinstance(detail,list):
@@ -309,7 +313,20 @@ def construction(client,case,result):
     response=client.post(review+"/confirm",json={"expected_revision_id":draft["revision"]["revision_id"],"confirmed":True})
     result["confirm_http"]=response.status_code
     log("REVIEW confirm http=%s"%response.status_code)
+    if response.status_code == 409:
+        detail = response.json().get("detail")
+        if isinstance(detail, dict) and detail.get("code") == "required_gameplay_missing":
+            result["confirm_reject_code"] = "required_gameplay_missing"
+            result["confirm_required_gaps"] = [
+                {key: row.get(key) if row.get(key) in values else "other" for key, values in
+                 {"capability": (*CAPABILITIES, None),
+                  "status": ("missing", "unmapped", "no_initial_action")}.items()}
+                for row in detail.get("gaps", [])[:12]]
     saved=require(response,"CONFIRM")
+    # Verify this harness's ordinary-action scope only after product confirmation.
+    if (result["accepted_rule_count"]<2 or result["accepted_attribute_count"]<2
+            or not result["rule_ids_preserved"]):
+        raise RuntimeError("WCS did not retain valid playable rules for this scenario")
     # Verify the actual saved player menu, not just detached schema validity.
     available=get(client,"/api/sessions/"+saved["session_id"]+"/action-options?page=0")["options"]
     result["opening_options"]=len({o["selection"]["action_id"] for o in available})

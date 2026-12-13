@@ -138,7 +138,7 @@ def _unfulfilled_wcs_requirements(world, state, intent, receipt):
     from app.services.wcr_construction import requirement_coverage
     from app.services.wcs_pipeline import opening_rule_preview
 
-    _, requirements = requirement_coverage(intent, world)
+    _, requirements = requirement_coverage(intent, world, state=state)
     gaps = []
     declared_ordinary = False
     for row in requirements:
@@ -521,7 +521,7 @@ class ReviewWorkspace:
                 # exact normalized revision, never the earlier proposal.
                 from app.services.wcr_construction import requirement_coverage
                 from app.services.wcs_pipeline import opening_rule_preview
-                coverage, requirements = requirement_coverage(_wcs_review_intent(prior), world)
+                coverage, requirements = requirement_coverage(_wcs_review_intent(prior), world, opening=True)
                 wcs_readiness = {"capability_coverage": coverage,
                                  "gameplay_requirements": requirements,
                                  "opening_rule_preview": opening_rule_preview(world)}
