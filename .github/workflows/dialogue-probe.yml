@@ -8,9 +8,9 @@ permissions:
   actions: read
 jobs:
   probe:
-    if: github.run_attempt == 1 && github.run_number == 6
+    if: github.run_attempt == 1 && github.run_number == 7
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 32
     steps:
       - uses: actions/checkout@v4
         with:
@@ -25,9 +25,29 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/dialogue-probe.yml/runs" -f branch="$GITHUB_REF_NAME" | jq -e '.total_count == 6'
-      - name: Check synthetic opening and two turns
+          gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/dialogue-probe.yml/runs" -f branch="$GITHUB_REF_NAME" | jq -e '.total_count == 7'
+      - name: Play twenty saved turns on a fresh generated world
         working-directory: apps/api
         env:
           LLM_API_KEY: ${{ secrets.EDEN_TEST_API_KEY }}
-        run: python -m scripts.dialogue_probe
+          EDEN_PRIVATE_TRACE: ${{ runner.temp }}/eden20.jsonl
+        run: python -m scripts.continuity_20
+      - name: Seal synthetic transcript
+        if: always()
+        env:
+          CERT: "LS0tLS1CRUdJTiBDRVJUSUZJQ0FURS0tLS0tCk1JSUVBekNDQW11Z0F3SUJBZ0lVTjdISTN5MksxWmJBY1ZERUs0MXpPdkd6Ym5rd0RRWUpLb1pJaHZjTkFRRUwKQlFBd0VURVBNQTBHQTFVRUF3d0dSV1JsYmpJd01CNFhEVEkyTVRJeE16QTBNak14T1ZvWERUSTJNVEl4TkRBMApNak14T1Zvd0VURVBNQTBHQTFVRUF3d0dSV1JsYmpJd01JSUJvakFOQmdrcWhraUc5dzBCQVFFRkFBT0NBWThBCk1JSUJpZ0tDQVlFQTJGZG42WnB0L1ZFcmJmdVBXRFpGUU90clhOK2E4VHFNQVVPZ1hLamRNRUx4R3pGRjk1NzUKZEQrSUNwb25TeENjL1VZdzNvS1RQLzVGS29iaFhOemRBOEJzUUN3R3pHdEIzczZlN2lUT0syUHhMSCt1elZSLworVE1Qd25YcTB0dTh4YzNFQTRwY0VERVJiWkhDZEcwb092SUJHNzBnczZmSUd2ZXZ2blNsUnRJTkRZMUxySEJsCmNLTGJacVl0ZTZ2VVREdVRwcStOdFNoQWw3K0ZYV09KN3FrVSt1R2ZMM0xBUm9naG11T0ZadGpwZUVRWVZud1oKSlZKamZobnpZWVQ5dElXcEtLK1dLa1BUUXZza1FWY3lHOWxxSVp3Q3dGOVI1TVJFL1I2dDQwTE91cmNrK0NIbApxRDB3VWFVaVd0TmEvcmszdy9uUDBYNWRBY3h3cVZkTHN0cmRDQUVDVEtzSHNsQWt5NGJSVWhaSWFlVjdFZWg3Cm1GanVRUDJQRHZNRFc3MThmYndQT2pCTklncnlDOGxiM2haNTJudENtVWM1TlkwSE5FZm1DK0xabUY0clF4cEUKeFBoSVlzRUR5UEdYYkJZNThmbmZJRHJWUjNiOEI2cjNZaitGNjFxSmFFL2ppRE9RNE9XNUtKSC9NVzdQRHZNUwpmbjVsWXM0V0hrOTlBZ01CQUFHalV6QlJNQjBHQTFVZERnUVdCQlRrWnlZOVRDTjkzdGJqeHA2b290T1phZllKCmhqQWZCZ05WSFNNRUdEQVdnQlRrWnlZOVRDTjkzdGJqeHA2b290T1phZllKaGpBUEJnTlZIUk1CQWY4RUJUQUQKQVFIL01BMEdDU3FHU0liM0RRRUJDd1VBQTRJQmdRQTQ5Z3FpZWg3V1QzVVkwRmx3NUNXRlZvQzNZb2hXSXI0aApGSktUT3RwSGt6bjlUbGVPYmdjclZ2ZHorZ0VFSUJmMTN2Tk1tT0l4Q25rTDFrbTNlUzJKSHFxVWU5WTJubDRRCjRYUG1NTmxCVnFRTTVYSGEvWk5hMkgwOXNjeGU1azV5M3BpWnR1RFN1RThIdU9xdHg4QmFnMGZvcnFvNEZJb2QKczFoMm05YzlCTjhsVGo0UFQrcGdtQXozU2pTbytOdEh3Z2M4SHZmVjFxQ3BFVWxIRUpBdGFCME5mejdWS3NZTwpzQS9ERk5pUkRoVDdQUWNMK0plWjhmTDZieFdZQmVyK1BqTi9LQ1Fsa0Q5Y1N3UHRLQXgwUzc1M1VUb3UyN2lkClJ6Qm03dkZ2bk9iNDJBUHBlcXVLODgyUnMzSVB3SFl1UU1jRXp2SW1razAzWmFja1pGekVzUk5VMEorblUrakYKZm93T01iZ2hod1ZrNlNWb2dSVmNqUXJleHE0aC9YTUpObGNlZFFBUytTNFBvSVlRaHkyc21QaXJXQnJTTmE3NQovRU9zd2Z1Qi84ZWlWc2pDak5mcnlaWEIzNkdaYnhHWmVjTWJSY0J0N2l2dUpmTXJudnh2VlMzbU14VzJjRWgyClpHWFp6VHZSUGZMbkZ2U2Q4Z2JWalQyUUk1LzRTbGs9Ci0tLS0tRU5EIENFUlRJRklDQVRFLS0tLS0K"
+        run: |
+          set -eu
+          cd "$RUNNER_TEMP"
+          if test -s eden20.jsonl; then
+            echo "$CERT" | base64 -d > public.pem
+            openssl cms -encrypt -binary -aes-256-gcm -outform DER -in eden20.jsonl -out eden20.cms public.pem
+            rm eden20.jsonl
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: sealed-eden20
+          path: ${{ runner.temp }}/eden20.cms
+          retention-days: 1
+          if-no-files-found: ignore

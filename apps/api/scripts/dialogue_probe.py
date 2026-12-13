@@ -71,25 +71,25 @@ def probe(client, result):
     return result["world_source"] == "fresh_wcs"
 
 
-def main():
+def main(exercise=probe, limit=.12, call_limit=16):
     key = os.environ.get("LLM_API_KEY", "").strip()
     if not key:
         return 2
     logging.disable(logging.CRITICAL)
-    runner.LIMIT = .12
+    runner.LIMIT = limit
     result = {}
     audit.log = lambda *_: None
     with tempfile.TemporaryDirectory() as tmp:
         audit.REPORT = Path(tmp)/"technical.json"
         audit.configure(Path(tmp)/"probe.sqlite3", key)
-        os.environ.update(EDEN_F10_CALL_LIMIT="16", EDEN_SESSION_BUDGET_USD=str(runner.LIMIT))
+        os.environ.update(EDEN_F10_CALL_LIMIT=str(call_limit), EDEN_SESSION_BUDGET_USD=str(runner.LIMIT))
         from app.main import app
         from app.services import llm_client, jev_client
         adapter = SimpleNamespace(AsyncClient=ProbeGuard, Timeout=audit.httpx.Timeout)
         llm_client.httpx = jev_client.httpx = adapter
         try:
             with audit.TestClient(app, raise_server_exceptions=False) as client:
-                return 0 if probe(client, result) else 1
+                return 0 if exercise(client, result) else 1
         except Exception as error:
             print("STOP", audit.phase, type(error).__name__)
             return 1
