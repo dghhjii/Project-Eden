@@ -1,5 +1,12 @@
 # Project Eden — ACTIVE_WORK
 
+## 2026-12-13 — Generated-world opening and saved dialogue short probe passed
+
+- Branch `fix/playable-dialogue-20261213`, tested product `6d5d0b63f2d525df376799588f94636d98762487`, separate from main. Local targeted API regression 482 passed, one dependency warning. Synthetic data only.
+- Explicit ordinary-action requirements now retain an action ID through review and re-evaluate the validated definition on edits. Cross-reference failures supply fixed hints to the existing bounded stage retry. Dialogue-only prompts retain scene history and authority checks without soliciting the general mechanical proposal schema.
+- [49064509195](https://github.com/dghhjii/Project-Eden/actions/runs/49064509195) and [49064998441](https://github.com/dghhjii/Project-Eden/actions/runs/49064998441) each generated a fresh world and committed both turns but failed the saved terms check. The latter verified both terms in the second raw reply and their absence in the saved dialogue. [49065510543](https://github.com/dghhjii/Project-Eden/actions/runs/49065510543) passed all seven stages, review, three available actions, two committed JEV + DeepSeek 4.1 Flash turns, same speaker and both terms in the two saved replies. No fixture fallback. Three runs estimated USD 0.155416 total.
+- Scope limited to a short synthetic enterprise case. Term presence is a string check, not evidence of contract fulfillment or long-term memory. No full acceptance, merge or desktop deployment. Next broader gate is extended continuity across saved sessions. No automatic paid repeat.
+
 ## 2026-12-13 — Playability repair, generated opening still unverified
 
 - Separate branch `fix/playable-dialogue-20261213` from `15f90dfb19ee6accdd85910244833229e23925b1`, product HEAD `86d8ff6a365a12b848ddf0c7ce572b10a25db904`. User authorized this Work session and limited live diagnostics. No merge or real player saves. No unattended paid reruns.
