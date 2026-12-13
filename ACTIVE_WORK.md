@@ -1,5 +1,12 @@
 # Project Eden — ACTIVE_WORK
 
+## 2026-12-13 — Reviewed opening and acceptance repair batch
+
+- Product `bbb0eee6868393b7b3dabda5ba9f7549b850d229` on `fix/architecture-findings-20261213`; [offline run 49090237492](https://github.com/dghhjii/Project-Eden/actions/runs/49090237492) checked this exact revision: API **170 passed, 1 warning**; Web typecheck, request tests, production build and WCS/world review browser tests passed using synthetic model ports.
+- Existing-institution meeting readiness is separate from legacy organization founding. Current opening checks managerial authority and a present authorized officer. No new permissions or database formats; review and unauthorized action still fail closed. Intent messages distinguish explicit required mechanics from conditional optional wishes; live model interpretation has not been reverified.
+- The acceptance harness logs detached warnings, reads the revised readiness, then submits ordinary final review confirmation without degradation. It now records scoped confirm deficiencies. Organization reports distinguish actual settled cash and price from unknown net evaluation.
+- This scoped batch completed without provider calls, default-branch merge or deployment. No repeat of the 150-turn generated Ming world. A later approved real-provider short opening and court-action rehearsal remains distinct from offline evidence.
+
 ## 2026-12-13 — Market and construction repair offline verification complete
 
 - [Affected offline run 49083818942](https://github.com/dghhjii/Project-Eden/actions/runs/49083818942) passed 282 tests, one warning, on exact product `f5809819f32b401aade11ceb956d6641dfbe2053`. WCS compiler recovery, real scoped AME cash receipt, restored narrative reconciliation and affected system/privacy regressions passed. No new provider calls or known claim that an arbitrary fresh real-model market world now passes.
