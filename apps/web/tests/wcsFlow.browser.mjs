@@ -83,7 +83,21 @@ test("WCS04/UI07 actual browser and SQLite: five genres, review, play, save and 
    await page.getByText(/当前审核版本开局预检：1 项行动通过绑定检查/).waitFor();
    if(index===0){await page.reload();await page.getByRole("button",{name:"进入统一审核"}).click();await page.getByRole("heading",{name:"待审核 · 第 2 版"}).waitFor();}
    assert.equal((await read("/api/sessions")).sessions.length,index);
-   await page.getByRole("button",{name:/确认第 2 版并创建新存档/}).click();
+   const [blocked]=await Promise.all([
+    page.waitForResponse(r=>r.url().includes("/api/worlds/review/")&&r.url().endsWith("/confirm")&&r.request().method()==="POST"),
+    page.getByRole("button",{name:/确认第 2 版并创建新存档/}).click(),
+   ]);
+   const rejection=await blocked.json();
+   assert.equal(blocked.status(),409,JSON.stringify(rejection));
+   assert.equal(rejection.detail.code,"required_gameplay_missing");
+   assert.equal((await read("/api/sessions")).sessions.length,index);
+   await page.getByRole("region",{name:"缺失的必需玩法"}).getByText("迁移意识",{exact:true}).waitFor();
+   const [confirmed]=await Promise.all([
+    page.waitForResponse(r=>r.url().includes("/api/worlds/review/")&&r.url().endsWith("/confirm")&&r.request().method()==="POST"),
+    page.getByRole("button",{name:/仍开局（接受缺失玩法）/}).click(),
+   ]);
+   assert.equal(confirmed.status(),200,await confirmed.text());
+   assert.equal(confirmed.request().postDataJSON().accept_missing_required,true);
    await page.getByText("本机自动存档已开启",{exact:true}).waitFor();
    await page.locator(".speaker-line").getByText(speaker,{exact:true}).waitFor();
    await page.locator(".world-state-location").getByText(room,{exact:true}).waitFor();
