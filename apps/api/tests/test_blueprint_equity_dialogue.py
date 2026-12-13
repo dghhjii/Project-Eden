@@ -73,7 +73,11 @@ def test_subscription_and_dialogue(offline,monkeypatch):
                       speaker_role="公司代表",dialogue="我记得浦灯。",choices=[])
             return ModelResult(json.dumps(dict(turn=turn,state_delta={"time_advance_minutes":5})),
                                self.model,{"prompt_tokens":30,"completion_tokens":12})
-    jev=MockJevClient([choice("story",.99)]*35)
+    # Replay the three first-attempt routing decisions recorded in run 49113106038.
+    recaps = {5:("渠道返利","story",.45), 11:("员工期权稀释","narrative",.36),
+              19:("核心客户续约","narrative",.33)}
+    jev=MockJevClient([choice(*recaps[n][1:]) if n in recaps else choice("story",.99)
+                       for n in range(1,31) if n!=8])
     monkeypatch.setattr(decision_router,"JevClient",lambda:jev)
     monkeypatch.setattr(story_director,"OpenAICompatibleClient",Director)
     def submit(text,n):
@@ -86,9 +90,13 @@ def test_subscription_and_dialogue(offline,monkeypatch):
     attrs=submit(OFFER,1)
     assert attrs["character:player"]["money"]==300_000_000
     assert "shared_issue_receipts" not in seen[-1]
-    attrs=submit("权益 同意 equity rounda character:player",2)
-    for n in range(3,31):
+    for n in range(2,31):
+        if n==8:
+            attrs=submit("权益 同意 equity rounda character:player",n)
+            continue
         topic=QUESTIONS.get(n,TOPICS[(n-1)%10])
+        if n in recaps:
+            topic=f"关于{recaps[n][0]}，请回顾我的持股和本轮资金状态，区分凭证和建议。"
         attrs=submit(f"我对周映说：「{topic}」",n)
     assert attrs["character:player"]["money"]==270_000_000
     assert attrs["faction:office"]["money"]==30_000_000
@@ -100,7 +108,10 @@ def test_subscription_and_dialogue(offline,monkeypatch):
     stake=direct_fraction(WorldDefinition.model_validate(saved["world"]),WorldState.model_validate(saved["world_state"]),
                           EntityRef(kind="character",id="player"),EntityRef(kind="faction",id="office"),"ownership")
     assert str(stake)=="1/5"
-    last=seen[-1]["shared_issue_receipts"][-1]
+    receipts=seen[-1]["shared_issue_receipts"]
+    assert [(r["signer"],r["represented_party"],r["signed_for_self"]) for r in receipts] == [
+        ("周映","澄浦",False), ("周映","周映",True), ("林舟","林舟",True)]
+    last=receipts[-1]
     assert last["status"]=="已结算" and last["amount"]==30_000_000 and last["units"]==25
     from app.schemas import GameTurnRequest
     req=GameTurnRequest(world=saved["world"],world_state=saved["world_state"],player_action=OFFER)
@@ -109,3 +120,14 @@ def test_subscription_and_dialogue(offline,monkeypatch):
     for event in req.world_state.events:
         event.known_by_character_ids=["player"]
     assert not story_director._shared_equity_receipts(req)
+
+    req.player_action="我对周映说：「请回顾我的持股。」"
+    assert decision_router._addressed_recap(req)
+    req.world_state.current_location_id="archive"
+    assert not decision_router._addressed_recap(req)
+    req.world_state.current_location_id="hall"
+    for text in ("请回顾我的持股。","我对周映说：「请回顾交易并转账。」",
+                 "我对林舟说：「请回顾我的持股。」","我对周映说：「请回顾合同。」然后确认",
+                 "我对周映说：「请直接签署认购。」"):
+        req.player_action=text
+        assert not decision_router._addressed_recap(req)

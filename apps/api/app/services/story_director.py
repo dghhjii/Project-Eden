@@ -118,6 +118,8 @@ def _shared_equity_receipts(request):
         entries, _, journals = tx._read(request.world, state)
     except ValueError:
         return []
+    actors = {c.id:c.name for c in people if c.id in audience}
+    factions = {f.id:f.name for f in request.world.world_bible.factions}
     receipts = []
     for key, records in journals.items():
         entity, spec = entries[key]
@@ -128,7 +130,20 @@ def _shared_equity_receipts(request):
             if not term or term.operation != "issue":
                 continue
             status = ("已结算" if record.settled else "已失效或撤回" if record.reset else "当时待签")
+            if record.actor not in actors:
+                continue
+            principal = record.principal
+            if principal.kind == "faction" and principal == spec.target:
+                capacity = factions.get(principal.id)
+            elif principal.kind == "character":
+                capacity = actors.get(principal.id)
+            else:
+                continue
+            if not capacity:
+                continue
             receipts.append(dict(turn=record.turn, pool=entity.name, term=record.term,
+                                 signer=actors[record.actor], represented_party=capacity,
+                                 signed_for_self=principal.kind=="character" and principal.id==record.actor,
                                  status=status, units=term.units, amount=term.cash, attribute=spec.cash_attribute))
     return sorted(receipts, key=lambda row: row["turn"])[-4:]
 
@@ -259,15 +274,23 @@ def _dialogue_pacing_note(request):
     if not name:
         return None
     openings = Counter()
+    sparse = 0
     for row in request._accepted_scene_history[-8:]:
         text = row.get("narration", "").strip()
-        if row.get("speaker") != name or not text.startswith(name):
+        if row.get("speaker") != name:
+            continue
+        if not text or text.startswith("（人物说法和剧情中的付款描述"):
+            sparse += 1
+        if not text.startswith(name):
             continue
         tail = text[len(name):].lstrip(" ，、：:")
         if tail:
             openings[tail[0]] += 1
+    if sparse >= 2:
+        return ("最近数次只有对白或系统提示。这次优先描写一个紧扣问题的可见反应、语气或停顿。"
+                "从变化本身起笔，不用人物姓名起句，不复述提示，不编造新凭证。")
     if openings and max(openings.values()) >= 3:
-        return ("最近旁白多次以说话人的名字和相同动作开头。若本场没有新的、已有依据的可见变化，"
+        return ("最近旁白多次以说话人的名字和相同动作开头。这次从具体语气、停顿或环境变化起笔。确无依据才"
                 "留空旁白并直接对白；若确有必要，只写这次独有的细节。不要重复道具、翻卷或抬眼来填充。")
     return None
 
@@ -326,9 +349,11 @@ async def direct_story_turn(
             "追问旧事先对照最初原话，区分当时与后续修订；不能仅凭后来没再提到就否认曾说过。截断处不作推断。"
             "在 turn.dialogue 只回答本轮问题，保留所问原名、数值与单位，区分原提案、反提案与已履行事实。"
             "除非玩家要求汇总，不复读整段前情；每次回应只展开一处新进展或一个具体分歧。"
-            "旁白不超过80字，若无新的可观察细节，允许 narration 为空字符串。优先遵从 dialogue_pacing_guidance，"
+            "旁白优先用一句简短、具体的场景细节，不超过80字。无依据时可留空。优先遵从 dialogue_pacing_guidance，"
             "不要把历史里重复的开头和动作当作写作模版；对白尽量在150字内。"
             "若提案归属有误，纠正归属并复述实际听到的条件。不知道的内容不要补造。"
+            "shared_issue_receipts 中 signer 是实际签署人，represented_party 是其代表的主体，signed_for_self 表示以本人身份签字。"
+            "只把玩家亲自签的记录称为你的签署。同一个人代表公司和本人时分开描述，不能把其他主体的同意归给最后一位签署人。"
             "若有 shared_issue_receipts，按事项和回合核对增资。仅已结算记录证明当时到账，待签、撤回和口头报价不能算成交。新增份数不等于持股百分比。"
             "禁止声称交易、任命、关系变化、移动或其他未结算结果已经发生。"
             "只返回一个 JSON 对象，格式如下："

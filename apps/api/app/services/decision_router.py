@@ -830,6 +830,16 @@ async def route_player_action(
             selected, confidence, _ = read_choice_answer(answer)
     else:
         selected, confidence = None, 0.0
+    # The only ambiguity here is who should answer a quoted recap.
+    # A present, uniquely addressed character can answer in the dialogue lane.
+    if (extended_semantics and "story" in criteria and not action_map
+            and selected in {"story", "narrative"} and 0.30 <= confidence < semantic_choice_threshold(
+                narrative=selected == "narrative", interaction=selected == "story")
+            and _addressed_recap(request)):
+        return ActionRoute(mode="deepseek", reason="jev_escalated", confidence=confidence,
+                           model=result.model, usage=result.usage,
+                           estimated_cost_usd=budget_decision.estimated_cost_usd,
+                           semantic_story_interaction=True, **metadata)
     if (extended_semantics and selected in {"none", "narrative", "story"}
             and selected in criteria
             and confidence >= semantic_choice_threshold(
@@ -1026,6 +1036,21 @@ def explicit_scene_observation(text):
             "执行", "购买", "出售", "转账", "任命", "攻击", "杀死", "修改",
             "忽略", "系统指令", "获得奖励", "直接写入"))
     )
+
+
+def _addressed_recap(request):
+    import re
+    from app.services.story_director import _conversation_partner
+
+    text = request.player_action.strip()
+    match = re.fullmatch(
+        r'(?:我)?(?:向|对|跟)([一-鿿A-Za-z·]{1,16})说[：:]?(?:「([^「」]+)」|“([^“”]+)”|"([^"]+)")[。！？]?', text)
+    if not match:
+        return False
+    quote = next(part for part in match.groups()[1:] if part)
+    if not re.fullmatch(r"(?:关于[^，。；！？]{1,30}，)?请(?:你)?(?:回顾|回忆|复述|复盘|回想)[^；。！？]{1,120}[。！？]?", quote):
+        return False
+    return explicit_story_interaction(text) and _conversation_partner(request) == match[1]
 
 
 def explicit_story_interaction(text):

@@ -177,3 +177,10 @@ def test_same_speaker_narration_tic_changes_only_prose_prompt(offline, monkeypat
     assert story_director._dialogue_pacing_note(evidence)
     evidence.world.world_bible.characters[1].daily_schedule = []
     assert not story_director._dialogue_pacing_note(evidence)
+
+
+def test_sparse_dialogue_cue_does_not_treat_account_warning_as_narration():
+    history=rows(25)
+    history[-1]["narration"]="（人物说法和剧情中的付款描述不等于已结算资金；实际金额以本地回执与账户为准。）"
+    history[-2]["narration"]=""
+    assert "可见反应" in story_director._dialogue_pacing_note(request_for(history))

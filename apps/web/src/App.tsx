@@ -1,3 +1,4 @@
+import { discussionTopic, sceneText } from "./lib/dialogueReview";
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import { DisplaySettings, RevealText, useUiPreferences, type UiPreferences } from "./components/UiPreferences";
 import { visualTheme } from "./lib/backgroundLibrary";
@@ -1834,6 +1835,8 @@ function GameView(props: GameViewProps) {
   const major=eventProjection(props.world,props.worldState,all).recent.filter(x=>x.event.turn_index===props.worldState?.turn_index&&x.event.importance>=4);
   const topAttributes=ownAttributes(props.world,props.worldState).slice(0,4);
   const tabs=informationTabs(props.world,props.worldState,all);
+  const sceneCopy=sceneText(props.turn.narration);
+  const topic=discussionTopic(props.turn.dialogue);
   const currentTab=tabs.some(t=>t.id===tab)?tab:"overview";
   const [settingsOpen,setSettingsOpen]=useState(false);
   const [navCollapsed,setNavCollapsed]=useState(false);
@@ -1925,7 +1928,7 @@ function GameView(props: GameViewProps) {
           <div className="world-state-location"><small>当前地点</small><b>{currentLocation?.name||"位置尚未明确"}</b></div>
           <div className="world-state-metrics"><div><small>世界时间</small><WorldClock worldState={props.worldState}/></div><div><small>已探索</small><b>{props.worldState?.explored_location_ids.length??0} 处</b></div><div><small>{all?"全部记录":"已知事件"}</small><b>{playerEvents.count}</b></div></div>
           <div ref={recordRef} tabIndex={-1} className="ui-panel-section" aria-label="当前信息记录"><InformationPanel world={props.world} displayWorld={displayWorld} state={props.worldState} sessionId={props.sessionId} online={props.mechanismOnline} apiState={props.mechanismApiState} tab={panelOpen?currentTab:"overview"} all={all}/></div>
-          {hasActionPanel&&<div ref={actionRef} tabIndex={-1} className="ui-panel-section" aria-label="当前操作入口"><PlayableActions key={currentTab+appearanceScope} world={props.world} displayWorld={displayWorld} state={props.worldState} apiState={props.mechanismApiState} sessionId={props.sessionId} online={props.mechanismOnline} all={all} busy={props.busy} locked={!!props.structuredRetry||props.preferenceLocked} options={[...props.options,...props.cohortPromotions]} onRefresh={props.onRefreshOptions} cataloguePage={props.cataloguePage} nextPage={props.nextCataloguePage} onCatalogue={props.onCatalogue} waitSequence={props.waitSequence} onStartSequence={props.onStartSequence} onStartRuleSequence={props.onStartRuleSequence} onContact={props.onMechanismContact} onAction={props.onAction} onStructured={props.onStructuredAction} tab={currentTab==="relationships"?"relations":currentTab as "actions"|"map"|"organizations"|"economy"|"resources"|"tasks"}/></div> }
+          {hasActionPanel&&<div ref={actionRef} tabIndex={-1} className="ui-panel-section" aria-label="当前操作入口"><PlayableActions dialogue={props.turn.dialogue} key={currentTab+appearanceScope} world={props.world} displayWorld={displayWorld} state={props.worldState} apiState={props.mechanismApiState} sessionId={props.sessionId} online={props.mechanismOnline} all={all} busy={props.busy} locked={!!props.structuredRetry||props.preferenceLocked} options={[...props.options,...props.cohortPromotions]} onRefresh={props.onRefreshOptions} cataloguePage={props.cataloguePage} nextPage={props.nextCataloguePage} onCatalogue={props.onCatalogue} waitSequence={props.waitSequence} onStartSequence={props.onStartSequence} onStartRuleSequence={props.onStartRuleSequence} onContact={props.onMechanismContact} onAction={props.onAction} onStructured={props.onStructuredAction} tab={currentTab==="relationships"?"relations":currentTab as "actions"|"map"|"organizations"|"economy"|"resources"|"tasks"}/></div> }
           {panelOpen&&currentTab==="messages"&&<MessageCenter key={appearanceScope} world={props.world} state={props.worldState} all={all}/>}
           {panelOpen&&currentTab==="history"&&<DialogueHistory key={appearanceScope} sessionId={props.sessionId} revision={props.worldState?.turn_index??0} snapshot={props.worldState} local={props.dialogueHistory} busy={props.busy} current={props.turn}/>}
           {panelOpen&&currentTab==="interactions"&&<SceneInteraction world={displayWorld} state={props.worldState} selected={target} onSelect={setTarget} options={props.options} disabled={props.busy||props.preferenceLocked||!!props.structuredRetry} onDraft={props.setPlayerInput} onStructured={props.onStructuredAction} onMap={()=>{setTab("map");setPanelOpen(true)}}/>}
@@ -1954,9 +1957,17 @@ function GameView(props: GameViewProps) {
             )}
             {props.lastReceipt&&<TurnReceipt receipt={displayWorld===props.world?props.lastReceipt:{...props.lastReceipt,world:displayWorld}} all={all}/>}
             {(contacts.length>0||major.length>0)&&<button type="button" className="ui-contact-notice" onClick={()=>{setTab(contacts.length?"interactions":"messages");setPanelOpen(true)}}>{contacts.length?"人物动态："+contacts[0].summary:"重要事件："+major[0].event.summary}</button>}
-            <div className="ui-story-buttons"><button type="button" onClick={()=>selectTab("map")}>移动</button><button type="button" onClick={()=>selectTab("actions")}>行动与等待</button><button type="button" onClick={()=>{setTab("history");setPanelOpen(true)}}>查看对白历史</button><button type="button" onClick={()=>{setTab("interactions");setPanelOpen(true)}}>在场人物（{present.length}）</button></div>
-            <div className="narration-label"><span /> 旁白</div>
-            <p className="narration-text"><RevealText text={props.turn.narration} speed={props.preferences.textSpeed}/></p>
+            <div className="ui-story-buttons"><button type="button" onClick={()=>selectTab("map")}>移动</button><button type="button" onClick={()=>selectTab("actions")}>行动与等待</button><button type="button" onClick={()=>{setTab("history");setPanelOpen(true)}}>查看对白历史</button><button type="button" onClick={()=>{setTab("interactions");setPanelOpen(true)}}>在场人物（{present.length}）</button>
+              {topic && tabs.some(t=>t.id===topic.tab) && <button type="button"
+                onClick={()=>selectTab(topic.tab)}>查看{topic.label}相关操作</button>}
+            </div>
+            {sceneCopy.narration && <>
+              <div className="narration-label"><span /> 旁白</div>
+              <p className="narration-text"><RevealText text={sceneCopy.narration} speed={props.preferences.textSpeed}/></p>
+            </>}
+            {sceneCopy.caution && <details className="world-state-note">
+              <summary>资金变动以账户回执为准</summary>{sceneCopy.caution}
+            </details>}
             <div className="speaker-line"><strong>{props.turn.speaker_name}</strong><span>{props.turn.speaker_role}</span></div>
             <p className="character-dialogue"><RevealText text={props.turn.dialogue} speed={props.preferences.textSpeed}/></p>
           </div>
