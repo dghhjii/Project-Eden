@@ -1,0 +1,44 @@
+name: Eden market readback and construction — offline regression
+on:
+  push:
+    branches: ['fix/architecture-findings-20261213']
+    paths: ['.github/workflows/eden-market-construction-offline.yml']
+permissions:
+  contents: read
+env:
+  LLM_API_KEY: ''
+  LLM_BASE_URL: ''
+  JEV_API_KEY: ''
+  JEV_ENABLED: 'false'
+  EDEN_RUN_LIVE_JEV_STRESS: '0'
+  EDEN_TEST_API_KEY: ''
+jobs:
+  regression:
+    if: github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    defaults:
+      run:
+        working-directory: apps/api
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 'f5809819f32b401aade11ceb956d6641dfbe2053'
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: apps/api/requirements.txt
+      - name: Check candidate and install runtime
+        run: test "$(git rev-parse HEAD)" = 'f5809819f32b401aade11ceb956d6641dfbe2053' && python -m pip install -r requirements.txt
+      - name: Exercise the exact WCS and accepted market consumer paths
+        run: >-
+          python -m pytest -q --durations=12
+          tests/test_market_finance_readback.py tests/test_wcs_stage4_market_repair.py
+          tests/test_wcs_tasks.py tests/test_wcs_r12.py tests/test_wcs_r34.py
+          tests/test_wcs_required_review.py tests/test_ame_market.py
+          tests/test_ame_dynamics.py tests/test_wsi_dynamic_world.py tests/test_wsi_economic_tail.py
+          tests/test_urs_integration.py tests/test_oae_operations.py tests/test_story_recall.py
+          tests/test_jev_semantic_repair.py tests/test_f10_story_continuity.py
+          tests/test_ure_contest_prompt_privacy.py
