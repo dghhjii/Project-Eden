@@ -33,6 +33,7 @@ const fields: Record<string,string> = {
 type DraftReply = { reply:string; patch:Record<string,unknown>; offer:string|null; usage:{estimated_usd:number} };
 type HelpReply = {
   category:"conditions"|"fix"|"development"|"unknown"; reply:string;
+  proposal_status?:"offered"|"unavailable"|"not_requested";
   evidence:{turn:number; day:number; minute:number; location:string|null; present:string[]; facts:{id:string;turn:number;summary:string}[]};
   offer:{token:string; label:string; minutes:number}|null;
   usage:{estimated_usd:number};
@@ -128,7 +129,7 @@ export function GameAssistant({ sessionId, revision, onClose, onCommitted }: {
     try{await action();}catch(error){setError(err(error));}
     finally{locking.current=false;setBusy(false);}
   }
-  const categories={conditions:"条件未满足",fix:"可经授权操作",development:"需要开发处理",unknown:"证据不足"};
+  const categories={conditions:"条件说明",fix:"可经授权操作",development:"需要开发处理",unknown:"证据不足"};
   return <div className="ui-settings-overlay" role="dialog" aria-modal="true" aria-label="遇到问题">
     <section className="setup-card">
       <button disabled={busy} onClick={onClose}>关闭求助</button><h2>遇到问题</h2>
@@ -143,7 +144,8 @@ export function GameAssistant({ sessionId, revision, onClose, onCommitted }: {
         <PaidConsent paid={paid} onPaid={setPaid} disabled={busy}/>
         <button disabled={busy||!paid||!question.trim()}>查看卡点</button>
       </form>
-      {reply&&<div aria-label="求助结果"><h3>{categories[reply.category]}</h3><p>助手判断（未执行）：{reply.reply}</p>
+      {reply&&<div aria-label="求助结果"><h3>{reply.offer?"可经授权操作":categories[reply.category]}</h3><p>助手判断（未执行）：{reply.reply}</p>
+        {!reply.offer&&reply.proposal_status==="unavailable"&&<p role="status">未找到可确认的移动选项，未执行任何动作。</p>}
         <small>当前第 {reply.evidence.turn} 回合 · 第 {reply.evidence.day} 日 {reply.evidence.location} · 技术费用估算 US${reply.usage.estimated_usd}</small>
         {reply.evidence.facts.length>0&&<ul>{reply.evidence.facts.map(item=>
           <li key={item.id}>第 {item.turn} 回合 · {item.summary}</li>)}</ul>}

@@ -129,17 +129,24 @@ def test_schedule_first_minute_false_green_and_versioned_draft_patch_undo(offlin
     assert len(calls)==1 and client.get("/api/sessions").json()["sessions"]==[]
 
 
-def test_saved_help_real_move_observe_approve_readback_and_no_replay(offline):
+@pytest.mark.parametrize("selection",[{"option":"move_1"},{"destination_key":"archive"}])
+def test_saved_help_real_move_observe_approve_readback_and_no_replay(offline,selection):
     client,calls,responses=offline
     path,rev=make_game(client)
     sid=path.rsplit("/",1)[-1]
-    responses.append(json.dumps({"category":"fix","reply":"案牍房可直接前往。","option":"move_1"}))
-    args={"text":"去案牍房是什么路径？","request_id":"read-help-"+("a"*20),
+    # These are synthetic outputs, not the provider's earlier unreleased JSON.
+    # Either an exact option or the corresponding target may identify the card.
+    responses.append(json.dumps({"category":"conditions","reply":"案牍房可直接前往。",
+                                 "proposal_intent":"confirm_move",**selection}))
+    args={"text":"我想现在去案牍房，但找不到移动入口。如果当前可以去，就请给出可以确认的移动建议，先不要替我执行。",
+          "request_id":"read-help-"+("a"*20),
           "expected_view_revision":rev,"max_cost_usd":"0.02"}
     initial=client.get(path).json()
     asked=client.post(path+"/assistant",json=args)
     assert asked.status_code==200,asked.text
     offer=asked.json()["offer"]
+    assert asked.json()["category"]=="conditions" and asked.json()["proposal_status"]=="offered"
+    assert "‘先别执行’不等于‘不要待确认按钮’" in calls[0]["messages"][0]["content"]
     assert offer["label"]=="案牍房"
     assert client.get(path).json()==initial
     assert len(calls)==1 and recent_attempts("saved",sid)[0]["game_outcome"]=="read_only"
@@ -168,10 +175,37 @@ def test_help_forbidden_model_stale_limits_and_nonexistent_action(offline,monkey
     with monkeypatch.context() as m:
         m.setenv("LLM_MODEL","unapproved-model")
         assert client.post(path+"/assistant",json=args).status_code==409 and not calls
-    responses.append(json.dumps({"category":"fix","reply":"未核实","option":"move_99"}))
+    responses.append(json.dumps({"category":"fix","reply":"未核实",
+                                 "proposal_intent":"confirm_move","option":"move_99","destination_key":"archive"}))
     reply=client.post(path+"/assistant",json=args)
     assert reply.status_code==200 and reply.json()["category"]=="unknown" and reply.json()["offer"] is None
     assert client.get(path).json()==initial and len(calls)==1
+
+
+@pytest.mark.parametrize(("intent","selection","asked_text","status"),[
+    ("observe",{"option":"move_1"},"现在能到案牍房吗？只查看，不要按钮。","not_requested"),
+    (None,{"option":"move_1"},"先看看附近有什么。","not_requested"),
+    ("confirm_move",{},"如果能到案牍房，请给我确认按钮，不替我执行。","unavailable"),
+    ("confirm_move",{"destination_key":"missing"},"给我去未配置地点的确认按钮。","unavailable"),
+    ("confirm_move",{"option":"move_0","destination_key":"archive"},"给我去案牍房的确认按钮。","unavailable"),
+])
+def test_saved_help_no_grounded_explicit_proposal_never_moves(offline,intent,selection,asked_text,status):
+    client,calls,responses=offline
+    path,rev=make_game(client)
+    before=client.get(path).json()
+    model={"category":"conditions","reply":"查找移动路径。",**selection}
+    if intent is not None:
+        model["proposal_intent"]=intent
+    responses.append(json.dumps(model))
+    result=client.post(path+"/assistant",json={
+        "text":asked_text,"request_id":"grounded-help-"+("b"*20),
+        "expected_view_revision":rev,"max_cost_usd":"0.02",
+    })
+    assert result.status_code==200,result.text
+    payload=result.json()
+    assert payload["category"]=="conditions" and payload["proposal_status"]==status
+    assert payload["offer"] is None and len(calls)==1
+    assert client.get(path).json()==before
 
 
 def test_historical_terminal_task_read_review_confirm_retained(historical_fixture,monkeypatch):

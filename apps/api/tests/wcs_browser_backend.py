@@ -78,7 +78,8 @@ def main():
                             "patch":{"title":"助手机构小档","meeting_required":True,"weekdays":[0,1,2,3,4,5]}}
                 else:
                     selected=next(row["option"] for row in data["context"]["moves"] if row["label"]=="案牍房")
-                    answer={"category":"fix","reply":"当前能直接前往案牍房。","option":selected}
+                    answer={"category":"conditions","reply":"当前有直接路线，可确认后前往。",
+                            "proposal_intent":"confirm_move","option":selected}
                 return SimpleNamespace(content=json.dumps(answer,ensure_ascii=False),
                     usage={"prompt_tokens":500,"completion_tokens":70},model=self.model)
         patch.setattr(assistant,"OpenAICompatibleClient",AssistantPort)

@@ -519,12 +519,14 @@ async def ask_game_assistant(session_id: str,request: assistant.HelpQuestion):
             fresh = get_session(session_id,read_only=True)
             if fresh is None or _saved_view(fresh)!=request.expected_view_revision:
                 raise assistant.AssistantError("求助期间存档已变化。请重新载入。")
-            move = moves.get(answer.option) if answer.category=="fix" and answer.option else None
+            move = assistant.confirmable_move(answer,moves)
             token = (assistant.issue("move",session_id,request.expected_view_revision,
                                     {**move,"request_id":"assistant-move-"+assistant.token_hex(20)})
                      if move else None)
             category=answer.category if answer.category!="fix" or move else "unknown"
             return {"category":category,"reply":answer.reply,
+                    "proposal_status":("offered" if move else
+                                       "unavailable" if answer.proposal_intent=="confirm_move" else "not_requested"),
                     "evidence":{k:context[k] for k in ("turn","day","minute","location","present","facts","organizations","trades")},
                     "offer":{"token":token,"label":move["label"],"minutes":move["minutes"]} if move else None,
                     "usage":usage}
