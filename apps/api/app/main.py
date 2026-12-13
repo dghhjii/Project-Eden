@@ -83,7 +83,7 @@ from app.services.social_transition import run_jev_social_simulation
 from app.services.world_compiler import compile_world
 from app.services.world_review import (
     ReviewCompileRequest, ReviewEditRequest, ReviewConfirmRequest, ReviewVersionRequest,
-    ReviewConflict, review_workspace,
+    ReviewConflict, OrganizationReviewConflict, review_workspace,
 )
 from app.services.state_engine import create_initial_world_state
 from app.services.ure_initialization import InitializationReviewRequired, has_initialization_record
@@ -511,6 +511,9 @@ async def compile_review_endpoint(request: ReviewCompileRequest):
 def edit_review_endpoint(draft_id: str, request: ReviewEditRequest):
     try:
         return review_workspace.edit(draft_id, request)
+    except OrganizationReviewConflict as error:
+        raise HTTPException(status_code=409, detail=str(error),
+                            headers={"X-Eden-Review-Issue": error.code}) from None
     except ReviewConflict as error:
         raise HTTPException(status_code=409, detail=str(error)) from None
 

@@ -44,6 +44,32 @@ class ReviewConflict(Exception):
     pass
 
 
+class OrganizationReviewConflict(ReviewConflict):
+    """Fixed diagnostic labels only; never include entity IDs or validator text."""
+    _codes = {
+        "OAE organization must reference a unique faction": "organization_faction",
+        "OAE parent must be a configured organization": "organization_parent",
+        "OAE invalid hierarchy, cycle or depth limit": "organization_hierarchy",
+        "OAE resource must belong to the organization": "organization_resource",
+        "OAE invalid initial organization roster": "organization_roster",
+        "OAE initial office requires unique authored membership": "office_assignment",
+        "OAE invalid office identity or duplicate permission": "office_definition",
+        "office jurisdiction requires reviewed institution": "office_institution",
+        "reporting hierarchy must ascend in rank": "office_reporting",
+        "invalid reviewed organization opportunity": "organization_opportunity",
+        "invalid reviewed standing purchase opportunity": "organization_purchase",
+        "invalid reviewed governance policy": "organization_governance",
+        "control requires a unique authorized office": "office_control",
+        "jurisdiction cannot grant new actions": "office_jurisdiction",
+    }
+    allowed_codes = frozenset(_codes.values())
+
+    def __init__(self, error):
+        super().__init__("组织层级、初始职位或权限引用无效。")
+        reason = error.args[0] if type(error) is ValueError and len(error.args) == 1 else None
+        self.code = self._codes.get(reason, "other") if isinstance(reason, str) else "other"
+
+
 class ReviewCompileRequest(WorldCompileRequest):
     model_config = ConfigDict(extra="forbid")
     draft_id: str | None = Field(default=None, pattern=r"^[0-9a-f]{32}$")
@@ -193,7 +219,7 @@ class ReviewWorkspace:
             try:
                 validate_oae_policies(world)
             except (ValueError, TypeError, KeyError) as error:
-                raise ReviewConflict("组织层级、初始职位或权限引用无效。") from error
+                raise OrganizationReviewConflict(error) from error
             history = prior.history if prior else ()
             revision = _revision(world, request, history[-1] if history else None, origin)
             draft = PendingReview(draft_id or uuid.uuid4().hex, generation,
@@ -307,7 +333,7 @@ class ReviewWorkspace:
             try:
                 validate_oae_policies(world)
             except (ValueError, TypeError, KeyError) as error:
-                raise ReviewConflict("组织层级、初始职位或权限引用无效。") from error
+                raise OrganizationReviewConflict(error) from error
             from app.services.npl_social_information import validate_definitions as validate_n03_definitions
             try:
                 validate_n03_definitions(world)

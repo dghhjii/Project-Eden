@@ -81,6 +81,24 @@ def counts(u):
         v=u.get(k)
         if isinstance(v,dict):out[k]={a:b for a,b in v.items() if type(b) is int and b>=0}
     return out
+def _wcs_stage(payload):
+    """Read only the request schema. Retries repeat stages; JEV batches are not stages."""
+    from app.services.wcs_tasks import IntentProduct
+    from app.services.wcs_pipeline import PRODUCTS
+    try:
+        message=payload["messages"][-1]
+        if message["role"]!="user":
+            return None
+        props=json.loads(message["content"])["schema"]["properties"]
+    except (KeyError,IndexError,TypeError,ValueError,RecursionError):
+        return None
+    if not isinstance(props,dict):
+        return None
+    matches=[stage for stage,model in {1:IntentProduct,**PRODUCTS}.items()
+             if props.keys()==model.model_fields.keys()]
+    return matches[0] if len(matches)==1 else None
+
+
 class Guard:
     def __init__(self,**kwargs):
         self.inner=RealClient(**kwargs,follow_redirects=False,trust_env=False)
@@ -93,6 +111,8 @@ class Guard:
             raise RuntimeError("provider allowlist")
         if len(CALLS)>=int(os.environ.get("EDEN_F10_CALL_LIMIT","120")):raise RuntimeError("finite diagnostic call limit")
         row={"phase":phase,"requested_model":MODELS[url],"request_bytes":len(__import__("json").dumps(json,ensure_ascii=False).encode()),"max_tokens":json.get("max_tokens")}
+        if phase=="wcs" and url.endswith("chat/completions"):
+            row["wcs_stage"]=_wcs_stage(json)
         CALLS.append(row);started=time.monotonic()
         try:
             response=await self.inner.post(url,headers=headers,json=json,**kwargs)
@@ -122,22 +142,22 @@ class Guard:
                         row["finish_reason"]=str(choices[0].get("finish_reason",""))[:24]
                         m=choices[0].get("message",{})
                         row["content_chars"]=len(m.get("content") or "") if isinstance(m,dict) and isinstance(m.get("content"),str) else 0
-                if phase=="wcs" and row.get("content_chars"):
+                if row.get("wcs_stage") is not None and row.get("content_chars"):
                     # Diagnostic only: don't alter, retry or replace model output.
                     from app.services.llm_client import parse_json_content
                     from app.services.wcs_tasks import IntentProduct
                     from app.services.compilation_source import build_compilation_source_input
                     from app.services.entity_extraction import bind_extraction
                     from pydantic import ValidationError
-                    stage_count=sum(c["phase"]=="wcs" for c in CALLS)
+                    stage=row["wcs_stage"]
                     try:
                         raw=parse_json_content(p["choices"][0]["message"]["content"])
-                        if stage_count==1:
+                        if stage==1:
                             obj=IntentProduct.model_validate(raw)
                             bind_extraction(build_compilation_source_input(""),obj.extraction)
                         else:
                             from app.services.wcs_pipeline import PRODUCTS
-                            PRODUCTS[stage_count].model_validate(raw)
+                            PRODUCTS[stage].model_validate(raw)
                         row["shape_validation"]="pass"
                     except ValidationError as e:
                         allowed={"genre","intent","protagonist","constraints","extraction","schema_version","reports","unit_index","candidates","locations","characters","factions","rules","choices","id","title","name","role","player_id","speaker_id","present_ids","mechanics","entities","repair","repair_stage"}
@@ -145,7 +165,7 @@ class Guard:
                         row["validation_issues"]=[{"field":".".join(str(v) if isinstance(v,int) or v in allowed else "other" for v in err["loc"]),"type":err["type"]} for err in e.errors(include_input=False,include_url=False)[:12]]
                     except Exception as e:
                         row["shape_validation"]=type(e).__name__
-                    log("WCS shape stage=%d status=%s issues=%s"%(stage_count,row.get("shape_validation"),__import__("json").dumps(row.get("validation_issues",[]))))
+                    log("WCS shape stage=%d status=%s issues=%s"%(stage,row.get("shape_validation"),__import__("json").dumps(row.get("validation_issues",[]))))
                 if phase.startswith("turn-") and url.endswith("chat/completions"):
                     from app.services.semantic_repair import SEMANTIC_REPAIR_SYSTEM
                     clarification = any(
@@ -270,6 +290,11 @@ def construction(client,case,result):
             "地点层级或开局引用无效。":"opening_reference",
         }
         result["review_reject_code"]=known_review_errors.get(detail,"other") if isinstance(detail,str) else "schema"
+        if result["review_reject_code"]=="organization_authority":
+            from app.services.world_review import OrganizationReviewConflict
+            issue=edit.headers.get("X-Eden-Review-Issue")
+            result["organization_review_issue"]=issue if issue in OrganizationReviewConflict.allowed_codes else "other"
+            log("REVIEW organization issue="+result["organization_review_issue"])
         log("REVIEW edit http=%s code=%s errors=%s"%(edit.status_code,result["review_reject_code"],json.dumps(result.get("candidate_review_errors",[]))))
         raise RuntimeError("WCS candidate review rejected")
     phase="confirm"

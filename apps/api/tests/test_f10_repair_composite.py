@@ -8,6 +8,7 @@ from test_urs_rights import ref
 from app.services import oae2_lifecycle as life, urs_rights as rights
 from app.services.oae_organization import organization_roster
 from app.repositories.sessions import get_session
+from test_wcs_tasks import fake,start
 
 @pytest.mark.parametrize("npc_value",[100,-100])
 def test_composite_formation_and_independent_equity_trade(offline,monkeypatch,npc_value):
@@ -59,3 +60,78 @@ def test_warning_report_keeps_counts_without_raw_content(monkeypatch):
     assert warning_codes(source)=={"npc_context":1,"rule_action_rejected":2,"unclassified":1}
     assert "private-fixture" not in str(warning_codes(source))
     assert warning_codes([])=={}
+
+
+def test_wcs_diagnostics_follow_stage_schema_not_call_index(fake,monkeypatch):
+    import json
+    import httpx
+    from app.services import wcs_tasks as wcs
+    from scripts import f10_real_player as audit
+    client,_,_=fake
+    rows=[]
+    monkeypatch.setattr(audit,"CALLS",rows)
+    monkeypatch.setattr(audit,"save",lambda: None)
+    monkeypatch.setattr(audit,"phase","wcs")
+    class Local:
+        def __init__(self,**kwargs):
+            self.response=None
+        async def post(self,*args,**kwargs):
+            return self.response
+    monkeypatch.setattr(audit,"RealClient",Local)
+    guard=audit.Guard()
+    async def replay(path,payload,result,status=200):
+        url=audit.BASE+path
+        guard.inner.response=httpx.Response(status,json=result)
+        assert await guard.post(url,json={"model":audit.MODELS[url],**payload}) is guard.inner.response
+    class Port(wcs.OpenAICompatibleClient):
+        async def complete(self,messages,*,max_tokens):
+            answer=await super().complete(messages,max_tokens=max_tokens)
+            props=json.loads(messages[-1]["content"])["schema"]["properties"]
+            if "title" in props or "characters" in props:
+                await replay("/systemone",{"questions":{}},{"answers":{}})
+            if "factions" in props:
+                await replay("/chat/completions",{"messages":messages},{},503)
+            await replay("/chat/completions",{"messages":messages},{
+                "choices":[{"finish_reason":"stop","message":{"content":answer.content}}]})
+            return answer
+    monkeypatch.setattr(wcs,"OpenAICompatibleClient",Port)
+    assert start(client)["status"]=="completed"
+    assert [row.get("wcs_stage") for row in rows]==[1,None,2,3,4,4,None,5,6,7]
+    assert rows[4]["status"]==503 and "shape_validation" not in rows[4]
+    assert [r["shape_validation"] for r in rows if "shape_validation" in r]==["pass"]*7
+    assert audit._wcs_stage({"messages":[{"role":"user","content":"{}"}]}) is None
+    assert "青山宗" not in str(rows)
+
+
+def test_wcs_audit_reports_specific_office_failure_without_accepting_it(fake,monkeypatch):
+    import json
+    from app.database import get_connection
+    from app.services import wcs_tasks as wcs
+    from app.services.world_review import OrganizationReviewConflict
+    from app.services.oae_organization import CONFIG
+    from scripts import f10_real_player as audit
+    client,_,options=fake
+    options["organization"]=True
+    monkeypatch.setattr(audit,"save",lambda: None)
+    monkeypatch.setattr(audit,"phase","setup")
+    class Port(wcs.OpenAICompatibleClient):
+        async def complete(self,messages,*,max_tokens):
+            answer=await super().complete(messages,max_tokens=max_tokens)
+            raw=json.loads(answer.content)
+            if "factions" in raw:
+                org=raw["mechanics"][CONFIG]["organizations"]["sect"]
+                org["assignments"]["mentor"]="unknown-private-office"
+                answer.content=json.dumps(raw)
+            return answer
+    monkeypatch.setattr(wcs,"OpenAICompatibleClient",Port)
+    result={}
+    with pytest.raises(RuntimeError,match="WCS candidate review rejected"):
+        audit.construction(client,"historical",result)
+    assert result["candidate_review_http"]==409
+    assert result["review_reject_code"]=="organization_authority"
+    assert result["organization_review_issue"]=="office_assignment"
+    assert "unknown-private-office" not in str(result)
+    assert OrganizationReviewConflict(ValueError("private")).code=="other"
+    assert OrganizationReviewConflict(KeyError("OAE invalid initial organization roster")).code=="other"
+    with get_connection() as db:
+        assert db.execute("SELECT count(*) FROM game_sessions").fetchone()[0]==0
