@@ -1,5 +1,11 @@
 # Project Eden — ACTIVE_WORK
 
+## 2026-12-13 — Postflight primary quote and repeated narration repair (offline)
+
+- The 200-round live game below correctly answered all 11 later recall checks, but three late prompts showed only retellings. Prefer original lines that introduce concrete quoted identifiers or measured terms, retaining independent original proposals without using them as canon, permission, or NPC agreement. Replayed the authenticated private saved archive offline: original source(s) found for all 11, including 182 (35/66), 199 (4) and 200 (35/66). No source dialogue in repository tests.
+- After multiple similar accepted narration openings, the dialogue prompt now permits omitting an uneventful aside and requests a scene-specific detail when warranted. No mechanical state or authority change. This corrects prompt behavior; actual literary improvement remains unverified.
+- 348 targeted offline tests passed. Below live run establishes the earlier exact candidate only. No paid repeat, threshold change, main merge, or release claim.
+
 ## 2026-12-13 — 200-turn ancient campaign completed; release findings remain
 
 - [Live run 49073212715](https://github.com/dghhjii/Project-Eden/actions/runs/49073212715), pinned product `8e306656c8a30b10efc90b1d8a7566f02fd20983`. Fresh generated fictional county world; reviewed save, 3 opening actions, 200 accepted / 206 submissions on one save. 167 proved DeepSeek 4.1 Flash + JEV story turns, 31 ordinary rule receipts, 2 movement receipts, no padded waits. Eight reloads and one duplicate-request rejection passed; decrypt verification independently compared all 200 archive turns to the saved database. 349 permitted calls, 31m47s, USD 0.86648662 estimated, not provider invoice.

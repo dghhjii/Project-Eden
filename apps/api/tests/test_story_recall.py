@@ -110,3 +110,70 @@ def test_http_recall_after_restore_and_intervening_local_actions(offline,monkeyp
     assert after["world_state"]["entity_attributes"]==before["world_state"]["entity_attributes"]
     assert "topic_source_quotes" not in str(after)
     assert "recent_scene_history" not in get_session(sid)
+
+
+def test_concrete_quotes_beat_echoed_followup_phrasing():
+    history = rows(200)
+    history[3].update(action="我和米拉商量：《试单簿》的内部代号先拟作「青桐」。",
+                      dialogue="听见了，是青桐；但这不是同意。")
+    history[34].update(action="我和米拉商量：《试单簿》首案，先送九箱样品，试行四天。",
+                       dialogue="九箱样品、试行四天可以谈，数量未确定。")
+    history[65].update(action="我和米拉商量：《试单簿》备选案，另提七箱样品、试行两天。",
+                       dialogue="七箱样品、试行两天仍未答应。")
+    review = "我找米拉当面谈谈：《试单簿》的内部代号，照最早原话复述，再按先后说清。"
+    recap = "我和米拉商量：《试单簿》首案和备选案各几箱样品、试行几天？请按先后说清，定案要分清。"
+    for n in (71, 91, 132, 156):
+        history[n].update(action=review, dialogue="按先后说清，内部代号未核实。")
+    for n in (99, 122, 151, 172):
+        history[n].update(action=recap, dialogue="按先后说清，定案要分清，旧话不记得。")
+    quotes = story_director._relevant_dialogue(request_for(history, recap))
+    assert {35, 66} <= {r["turn"] for r in quotes}
+    assert any(r["turn"] > 66 and "定案要分清" in r["speaker_said"] for r in quotes)
+    assert "仍未答应" in str(quotes)
+    quotes = story_director._relevant_dialogue(request_for(history, review))
+    assert any(r["turn"] == 4 and "但这不是同意" in r["speaker_said"] for r in quotes)
+
+
+def test_same_speaker_narration_tic_changes_only_prose_prompt(offline, monkeypatch):
+    world = world_fixture()
+    sid, _initial = saved_fixture(world)
+    url = "/api/sessions/" + sid
+    jev = MockJevClient([choice("story", .99)] * 5)
+    contexts = []
+
+    class Director:
+        configured = True
+        model = "fake-prose"
+        async def complete(self, messages, **kwargs):
+            ctx = json.loads(messages[-1]["content"])
+            contexts.append(ctx)
+            has_hint = "dialogue_pacing_guidance" in ctx
+            return ModelResult(json.dumps({"turn": {"chapter": "商谈",
+                "narration": "" if has_hint else "米拉把账簿推近。",
+                "speaker_name":"米拉", "speaker_role":"管理者", "dialogue":"我们再看细项。",
+                "choices":[]}, "state_delta": {"time_advance_minutes":0, "events":[]}}),
+                self.model, {"prompt_tokens":30, "completion_tokens":10})
+
+    monkeypatch.setattr(decision_router, "JevClient", lambda: jev)
+    monkeypatch.setattr(story_director, "OpenAICompatibleClient", Director)
+    monkeypatch.setattr(semantic_repair, "OpenAICompatibleClient", Director)
+    for n in range(4):
+        before = ok(offline.get(url))
+        reply = ok(offline.post(url + "/turns", json={
+            "player_action": "我找米拉谈谈账簿中的一项凭据。",
+            "request_id": f"pacing-{n}"}))
+        after = ok(offline.get(url))
+        assert reply["execution_status"] == "accepted"
+        assert after["turn_count"] == n + 1
+        assert "dialogue_pacing_guidance" not in str(after)
+        assert before["world_state"]["entity_attributes"] == after["world_state"]["entity_attributes"]
+    assert all("dialogue_pacing_guidance" not in ctx for ctx in contexts[:3])
+    assert "留空旁白" in contexts[3]["dialogue_pacing_guidance"]
+    assert after["current_turn"]["narration"] == ""
+    history = rows(25)
+    for row in history[-8:]:
+        row["narration"] = "米拉把账簿推近。"
+    evidence = request_for(history)
+    assert story_director._dialogue_pacing_note(evidence)
+    evidence.world.world_bible.characters[1].daily_schedule = []
+    assert not story_director._dialogue_pacing_note(evidence)
