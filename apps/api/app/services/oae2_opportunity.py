@@ -125,7 +125,8 @@ def history(state):
         if r.stage=="start":
             if (r.project or r.before or r.changes or r.net or r.merit or r.scope or r.proof
                     or r.audience!=[r.actor]
-                    or any(k not in ends and (s.actor==r.actor or s.faction==r.faction) for k,s in starts.items())
+                    or any(k not in ends and (s.actor==r.actor or
+                        (s.faction,s.opportunity)==(r.faction,r.opportunity)) for k,s in starts.items())
                     or len(starts)-len(ends)>=MAX_ACTIVE):
                 raise ValueError("invalid opportunity start")
             starts[identity(r)]=r
@@ -484,7 +485,13 @@ def candidate_state(world,previous,state,*,scope):
     active_orders=[s for key,s in order_starts.items() if key not in order_ends]
     committed={p.character_id for p in state.npc_plans if p.status in {"active","paused"}}|{s.actor for s in [*active.values(),*active_orders]}
     rotated=fids[offset:]+fids[:offset]
-    occupied=used_factions|{s.faction for s in [*active.values(),*active_orders]}
+    # One settlement per organization per turn still applies. Independent
+    # projects may overlap in time, but never share a worker or stock lane.
+    occupied=used_factions|{s.faction for s in active_orders}
+    reserved={}
+    for pending in active.values():
+        other=configs[pending.faction].opportunities[pending.opportunity]
+        reserved.setdefault(pending.faction,set()).update(other.inputs,other.outputs)
     def eligible(fid):
         return fid not in occupied and state.flags.get(pause_key(fid))!="paused"
     # Keep the old small-world scan exactly as before. In scaled worlds,
@@ -496,6 +503,8 @@ def candidate_state(world,previous,state,*,scope):
             continue
         members,offices=organization_roster(world,state,fid)
         for key,rule in sorted(p.opportunities.items()):
+            if reserved.get(fid,set()).intersection(rule.inputs.keys() | rule.outputs.keys()):
+                continue
             if not _strategy_need(state,fid,rule,p.opportunities) or not _technology_ready(state,rule,state.turn_index,technology_cache):
                 continue
             if any(s.faction==fid and s.opportunity==key and now-ends[k].minute<rule.cooldown
@@ -550,6 +559,9 @@ def validate_snapshot(world,state):
     events={e.id:e for e in state.events}
     technology_cache={}
     rights_cache={}
+    # Validate overlap on replay as well as during selection. The end turn
+    # itself is protected by the per-faction journal uniqueness constraint.
+    lanes = {}
     for key,s in starts.items():
         p=configs.get(s.faction)
         rule=p.opportunities.get(s.opportunity) if p else None
@@ -562,6 +574,11 @@ def validate_snapshot(world,state):
                 or not _technology_authorized(world,state,rule,s.faction,s.actor,s.turn-1,rights_cache)):
             raise ValueError("invalid opportunity policy binding")
         r=ends.get(key)
+        for resource in rule.inputs.keys() | rule.outputs.keys():
+            lane=(s.faction,resource)
+            if lanes.get(lane,0)>=s.turn:
+                raise ValueError("concurrent work shares a resource")
+            lanes[lane]=r.turn if r else state.turn_index
         if r and r.stage in {"success","failure"}:
             if (r.minute<s.minute+rule.minutes or r.minute>s.minute+rule.minutes+720
                     or r.ability<rule.minimum_ability or not _demand(rule,r.before)

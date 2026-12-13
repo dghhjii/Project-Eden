@@ -90,6 +90,7 @@ class PoliticalPolicy(DomainModel):
 
 
 class OrganizationPolicy(DomainModel):
+    owner_briefings: StrictBool = False
     kind: Literal["organization", "department", "faction", "alliance"] = "organization"
     parent_id: StrictStr | None = Field(default=None, min_length=1, max_length=64)
     decision: LocalDecisionPolicy = Field(default_factory=LocalDecisionPolicy)

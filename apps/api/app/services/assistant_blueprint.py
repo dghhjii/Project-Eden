@@ -88,6 +88,10 @@ def world(blueprint: Blueprint, request: WorldCompileRequest, world_id: str, *, 
     note = configure(design, request.prompt, blueprint) if propose else ""
     investment = bool(design.get("rights"))
     mechanics, entities, accounts = compile_design(design)
+    if investment:
+        from app.services.oae_organization import CONFIG
+        mechanics[CONFIG]["organizations"]["office"]["owner_briefings"] = True
+        note += "直接持股后可向在场公司代表核对认购账户余额和当日工作汇总。"
     membership = ["office"] if organizations else []
     premise = request.prompt.strip() or "先核对手上的两份档案，再决定接下来怎么做。"
     return WorldDefinition(

@@ -612,6 +612,11 @@ async def coordinate_turn(
         from app.services.world_integration import reconcile_local_command
         state, command_warnings = reconcile_local_command(request.world,current_state,state)
         turn=turn.model_copy(update={"story_result":StateTransitionService.project_story_result(request.world,state)})
+        from app.services.organization_briefing import briefing_notices
+        turn, extra = briefing_notices(request.world,current_state,state,turn,
+                                       request.player_action,False,turn.choices)
+        if extra:
+            turn=turn.model_copy(update={"narration":"\n\n".join([turn.narration,*extra])})
         turn=normalize_scene_plan(request.world,state,turn)
         return CandidateTurn(turn,state,command_warnings,"local-rule-engine",CacheMetrics(),runtime,final_route="local")
     if structured_route is None and (request.player_action.strip()=="组织治理" or request.player_action.strip().startswith("组织治理 ")): 
@@ -1784,6 +1789,10 @@ async def coordinate_turn(
         from app.services.oae2_lifecycle import _player
         work_notices=[e.summary for e in next_state.events if e.turn_index==next_state.turn_index
                       and e.id.startswith((WORK_PREFIX,ORDER_WORK_PREFIX,AUTHORITY_PREFIX)) and _player(request.world) in e.known_by_character_ids]
+        from app.services.organization_briefing import briefing_notices
+        turn,briefing_lines=briefing_notices(request.world,current_state,next_state,turn,
+                                             request.player_action,bool(route and route.semantic_story_interaction),choices)
+        work_notices.extend(briefing_lines)
         notices = [notice for notice in visible_shift_notices(request.world, next_state)+visible_notices(request.world,next_state)+social_notices(request.world,next_state)+governance_notices(request.world,next_state)+work_notices
                    if notice not in turn.narration]
         if notices:

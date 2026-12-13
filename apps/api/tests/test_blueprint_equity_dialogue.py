@@ -90,9 +90,13 @@ def test_subscription_and_dialogue(offline,monkeypatch):
     attrs=submit(OFFER,1)
     assert attrs["character:player"]["money"]==300_000_000
     assert "shared_issue_receipts" not in seen[-1]
+    assert "verified_briefings" not in seen[-1]
     for n in range(2,31):
         if n==8:
             attrs=submit("权益 同意 equity rounda character:player",n)
+            accepted=offline.get(url).json()["current_turn"]
+            assert "预算" in accepted["narration"]
+            assert any(c["id"]=="office-briefing-talk" for c in accepted["choices"])
             continue
         topic=QUESTIONS.get(n,TOPICS[(n-1)%10])
         if n in recaps:
@@ -101,6 +105,7 @@ def test_subscription_and_dialogue(offline,monkeypatch):
     assert attrs["character:player"]["money"]==270_000_000
     assert attrs["faction:office"]["money"]==30_000_000
     assert len(seen)==29
+    assert seen[-1]["verified_briefings"][0]["balance"]==30000000
     assert "浦灯" in json.dumps(seen[-1].get("topic_source_quotes",[]),ensure_ascii=False)
     from app.schemas import WorldDefinition, WorldState
     from app.services.urs_rights import direct_fraction, EntityRef
@@ -117,6 +122,13 @@ def test_subscription_and_dialogue(offline,monkeypatch):
     req=GameTurnRequest(world=saved["world"],world_state=saved["world_state"],player_action=OFFER)
     req._accepted_scene_history=({"turn":30,"speaker":"周映"},)
     assert story_director._shared_equity_receipts(req)
+    from app.services.organization_briefing import briefings
+    from app.services.oae_organization import CONFIG
+    policy=req.world.world_bible.mechanics[CONFIG]["organizations"]["office"]
+    assert briefings(req.world,req.world_state,speaker="周映")
+    assert not briefings(req.world,req.world_state,speaker="其他人")
+    policy.pop("owner_briefings")
+    assert not briefings(req.world,req.world_state,speaker="周映")
     for event in req.world_state.events:
         event.known_by_character_ids=["player"]
     assert not story_director._shared_equity_receipts(req)

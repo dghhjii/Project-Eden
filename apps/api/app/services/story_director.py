@@ -327,8 +327,13 @@ async def direct_story_turn(
         quotes = _relevant_dialogue(request)
         pacing = _dialogue_pacing_note(request)
         receipts = _shared_equity_receipts(request)
-        if earlier or quotes or pacing or receipts:
+        from app.services.organization_briefing import briefings
+        partner = _conversation_partner(request)
+        reports = [r[0] for r in briefings(request.world,request.world_state,speaker=partner)] if partner else []
+        if earlier or quotes or pacing or receipts or reports:
             data = json.loads(messages[-1]["content"])
+            if reports:
+                data["verified_briefings"] = reports
             if receipts:
                 data["shared_issue_receipts"] = receipts
             if earlier:
@@ -352,6 +357,8 @@ async def direct_story_turn(
             "旁白优先用一句简短、具体的场景细节，不超过80字。无依据时可留空。优先遵从 dialogue_pacing_guidance，"
             "不要把历史里重复的开头和动作当作写作模版；对白尽量在150字内。"
             "若提案归属有误，纠正归属并复述实际听到的条件。不知道的内容不要补造。"
+            "verified_briefings 是当前获准披露的汇总，优先于开局与历史说法。balance 是现有余额，缺失时不得推断为零。"
+            "按 by_project 和 completed_in_retained_reports 报告今日可核实的完工次数，不把项目种类数当次数。没有凭据时不要编造客户或订单号。"
             "shared_issue_receipts 中 signer 是实际签署人，represented_party 是其代表的主体，signed_for_self 表示以本人身份签字。"
             "只把玩家亲自签的记录称为你的签署。同一个人代表公司和本人时分开描述，不能把其他主体的同意归给最后一位签署人。"
             "若有 shared_issue_receipts，按事项和回合核对增资。仅已结算记录证明当时到账，待签、撤回和口头报价不能算成交。新增份数不等于持股百分比。"
