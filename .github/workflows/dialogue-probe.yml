@@ -8,7 +8,7 @@ permissions:
   actions: read
 jobs:
   probe:
-    if: github.run_attempt == 1 && github.run_number == 8
+    if: github.run_attempt == 1 && github.run_number == 9
     runs-on: ubuntu-24.04
     timeout-minutes: 32
     steps:
@@ -25,7 +25,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/dialogue-probe.yml/runs" -f branch="$GITHUB_REF_NAME" | jq -e '.total_count == 8'
+          gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/dialogue-probe.yml/runs" -f branch="$GITHUB_REF_NAME" | jq -e '.total_count == 9'
       - name: Play twenty saved turns on a fresh generated world
         working-directory: apps/api
         env:

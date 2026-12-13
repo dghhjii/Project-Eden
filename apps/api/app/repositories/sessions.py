@@ -304,7 +304,7 @@ def get_session(session_id: str, *, read_only: bool = False, include_recent_scen
             # snapshot as the world. Never restore a prior timeline's deleted rows.
             rows=connection.execute(
                 "SELECT turn_index,player_action,turn_json FROM session_turns "
-                "WHERE session_id=? AND turn_index<=? ORDER BY turn_index DESC LIMIT 8",
+                "WHERE session_id=? AND turn_index<=? ORDER BY turn_index DESC LIMIT 20",
                 (session_id,turn_count)).fetchall()
             recent=[]
             for entry in reversed(rows):
@@ -314,7 +314,7 @@ def get_session(session_id: str, *, read_only: bool = False, include_recent_scen
                     continue
                 recent.append(_scene_context(int(entry["turn_index"]),entry["player_action"],scene))
             if not recent or recent[-1]["turn"]!=turn_count:
-                recent=recent[-7:]+[_scene_context(turn_count,"",current_turn)]
+                recent=recent[-19:]+[_scene_context(turn_count,"",current_turn)]
             recent_scene_history=tuple(recent)
         created_at = row["created_at"]
         updated_at = row["updated_at"]

@@ -670,7 +670,7 @@ async def route_player_action(
         state["routing_policy"] = [
             "仅当原文明确授权一个候选即时动作、语义完整等价且无额外条件时选 local_*。",
             "已知缺少对象、数量、必要事实或玩家尚未决定时选 none，等待玩家，不让改写模型猜测；仅可由措辞和已知上下文消解的困难选 deepseek。",
-            "查询已知事实、回顾或观察选 narrative。"
+            "只有向系统查询、回顾或观察才选 narrative。向在场角色追问、让角色复述或比较此前方案均选已列的 story。"
             "向角色提问、约见、协商交易或人事条件时优先选已列的 story，对方可拒绝。只有谈话，不执行交易、任免或数值变化。",
             "不得创造规则、目标、参数或成功结果。",
             SEMANTIC_AUTHORIZATION_POLICY,

@@ -277,3 +277,23 @@ def test_saved_scene_memory_is_bounded_same_revision_and_not_http_authority(offl
     assert prompt["recent_accepted_scene_history"][-1]["turn"]==saved["turn_count"]
     assert "伪造历史" not in json.dumps(prompt,ensure_ascii=False)
     assert "_accepted_scene_history" not in req.model_dump()
+
+
+def test_older_dialogue_is_bounded_and_stops_at_a_speaker_or_revision_change(monkeypatch):
+    from app.services import state_engine
+    from app.services.story_director import _earlier_conversation
+    present = [NS(character_id="npc", location_id="hall")]
+    monkeypatch.setattr(state_engine,"resolve_npc_presence",lambda *args:present)
+    rows = [dict(turn=n, speaker="NPC", action=f"问{n}", dialogue="答"*300) for n in range(1,26)]
+    req = NS(world=world(),world_state=NS(day_index=1,minute_of_day=600,npc_travel=[],
+             current_location_id="hall",turn_index=25), _accepted_scene_history=rows)
+    result = _earlier_conversation(req)
+    assert [x["turn"] for x in result] == list(range(6,18))
+    assert len(result[0]["dialogue"]) == 160
+    rows[12]["speaker"] = "other"
+    assert [x["turn"] for x in _earlier_conversation(req)] == list(range(14,18))
+    rows[-3]["turn"] = 500
+    assert not _earlier_conversation(req)
+    rows[-3]["turn"] = 23
+    present.clear()
+    assert not _earlier_conversation(req)
