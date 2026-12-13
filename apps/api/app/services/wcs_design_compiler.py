@@ -191,8 +191,7 @@ def compile_design(design):
         design=WorldDesign.model_validate(design)
     if design.template_selections:
         raw=design.model_dump(mode="json",exclude_unset=True,exclude={"template_selections"})
-        with compact_section("template_selections"):
-            expanded=apply_templates(raw,design.template_selections)
+        expanded=apply_templates(raw,design.template_selections)
         # Expanded design validation retains its own field locations.
         with compact_section():
             design=WorldDesign.model_validate(expanded)
