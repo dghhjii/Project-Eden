@@ -45,7 +45,10 @@ def main():
         patch.setenv("EDEN_PRIMARY_INPUT_USD_PER_MILLION","1")
         patch.setenv("EDEN_PRIMARY_OUTPUT_USD_PER_MILLION","2")
         from app import main as api
-        from app.services import wcs_tasks,llm_client
+        from app.services import assistant,wcs_tasks,llm_client
+        patch.setenv("JEV_ENABLED","false")
+        patch.delenv("LLM_API_KEY",raising=False)
+        patch.delenv("JEV_API_KEY",raising=False)
         def no_http(*args,**kwargs):
             raise AssertionError("WCS fixture forbids external HTTP")
         patch.setattr(llm_client.httpx,"AsyncClient",no_http)
@@ -63,6 +66,33 @@ def main():
                     usage={}
                 return SimpleNamespace(content=json.dumps(products(genre)[stage-1],ensure_ascii=False),usage=usage,model=self.model)
         patch.setattr(wcs_tasks,"OpenAICompatibleClient",Port)
+        class AssistantPort:
+            configured=True
+            model="deepseek/deepseek-v4.1-flash"
+            timeout_seconds=30
+
+            async def complete(self,messages,*,max_tokens):
+                data=json.loads(messages[-1]["content"])
+                if "patch" in data["schema"]["properties"]:
+                    answer={"reply":"将稿件改为既有官署并要求可开会。",
+                            "patch":{"title":"助手机构小档","meeting_required":True,"weekdays":[0,1,2,3,4,5]}}
+                else:
+                    selected=next(row["option"] for row in data["context"]["moves"] if row["label"]=="案牍房")
+                    answer={"category":"fix","reply":"当前能直接前往案牍房。","option":selected}
+                return SimpleNamespace(content=json.dumps(answer,ensure_ascii=False),
+                    usage={"prompt_tokens":500,"completion_tokens":70},model=self.model)
+        patch.setattr(assistant,"OpenAICompatibleClient",AssistantPort)
+
+        async def seed_retained(request: wcs_tasks.StartRequest):
+            result,created,generation=wcs_tasks.start(request)
+            if created:
+                await wcs_tasks.run_pipeline(request.task_id,generation)
+            return wcs_tasks.get(request.task_id)
+
+        # Seed a historical task using the fake port without re-enabling the
+        # retired production routes anywhere, even in this browser fixture.
+        api.app.add_api_route("/api/__fixture__/retained-wcs",seed_retained,methods=["POST"])
+
         with socket.socket() as listener:
             listener.bind(("127.0.0.1",0))
             listener.listen(128)

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
+import { randomBytes } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
 import { createServer } from "vite";
@@ -30,20 +31,30 @@ test("WCS04/UI07 actual browser and SQLite: five genres, review, play, save and 
   const url="http://127.0.0.1:"+server.httpServer.address().port;
   browser=await chromium.launch({headless:true,executablePath:process.env.EDEN_BROWSER_EXECUTABLE||undefined,args:["--no-sandbox"]});
   const page=await browser.newPage();
-  const start=async prompt=>{
-   await page.goto(url);
+  const viewOld=async()=>{
    await page.locator(".nav-cta").click();
-   await page.getByRole("textbox").first().fill(prompt);
-   const [response]=await Promise.all([page.waitForResponse(r=>r.url().endsWith("/api/worlds/construction")&&r.request().method()==="POST"),page.getByRole("button",{name:/开始七阶段构筑/}).click()]);
-   assert.equal(response.status(),200,await response.text());
-   return (await response.json()).task_id;
+   await page.getByRole("button",{name:"查看旧构筑草稿",exact:true}).click();
+   await page.getByRole("main",{name:"世界构筑工作台"}).waitFor();
+  };
+  const retire=await fetch(origin+"/api/worlds/construction",{method:"POST",headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({task_id:randomBytes(16).toString("hex"),prompt:"不应再启动七阶段"})});
+  assert.equal(retire.status,410);
+  const start=async prompt=>{
+   const id=randomBytes(16).toString("hex");
+   const response=await fetch(origin+"/api/__fixture__/retained-wcs",{method:"POST",
+     headers:{"Content-Type":"application/json"},body:JSON.stringify({task_id:id,prompt})});
+   assert.equal(response.status,200,await response.text());
+   await page.goto(url);
+   await page.evaluate(id=>localStorage.setItem("eden-wcs-task",id),id);
+   await viewOld();
+   return id;
   };
   for(const [index,[genre,title,role,speaker,building,room]] of cases.entries()){
    const id=await start(genre+"：以"+role+"开始");
    const path="/api/worlds/construction/"+id;
    if(index===0){
     await page.reload();
-    await page.getByRole("main",{name:"世界构筑工作台"}).waitFor();
+    await viewOld();
     assert.equal(await page.evaluate(()=>localStorage.getItem("eden-wcs-task")),id);
    }
    await page.getByRole("button",{name:"进入统一审核"}).waitFor({timeout:30000});
@@ -81,7 +92,7 @@ test("WCS04/UI07 actual browser and SQLite: five genres, review, play, save and 
    await page.getByRole("heading",{name:"待审核 · 第 2 版"}).waitFor();
    await page.getByText(/必需：迁移意识.*尚未匹配本地机制/).waitFor();
    await page.getByText(/当前审核版本开局预检：1 项行动通过绑定检查/).waitFor();
-   if(index===0){await page.reload();await page.getByRole("button",{name:"进入统一审核"}).click();await page.getByRole("heading",{name:"待审核 · 第 2 版"}).waitFor();}
+   if(index===0){await page.reload();await viewOld();await page.getByRole("button",{name:"进入统一审核"}).click();await page.getByRole("heading",{name:"待审核 · 第 2 版"}).waitFor();}
    assert.equal((await read("/api/sessions")).sessions.length,index);
    const [blocked]=await Promise.all([
     page.waitForResponse(r=>r.url().includes("/api/worlds/review/")&&r.url().endsWith("/confirm")&&r.request().method()==="POST"),
@@ -190,10 +201,50 @@ test("WCS04/UI07 actual browser and SQLite: five genres, review, play, save and 
   assert.equal(task.status,"budget_stopped");assert.equal(task.budget.charges.length,3);assert.equal(task.stages[2].status,"completed");
   assert.equal(await page.getByRole("button",{name:"进入统一审核"}).count(),0);
   await page.reload();
+  await viewOld();
   await page.getByRole("button",{name:"丢弃构筑"}).click();
   await page.locator(".nav-cta").waitFor();
   assert.equal((await read("/api/worlds/construction/"+stopped)).status,"discarded");
   assert.equal((await read("/api/sessions")).sessions.length,5);
+
+  // Ordinary new-world entry cannot call a generation or assistant route.
+  const traffic=[];
+  page.on("request", request=>traffic.push(new URL(request.url()).pathname));
+  await page.locator(".nav-cta").click();
+  await page.getByLabel("初始身份",{exact:true}).fill("经办人");
+  await page.getByRole("textbox").first().fill("普通本地蓝图");
+  await page.getByRole("button",{name:/构筑世界档案/}).click();
+  await page.getByRole("heading",{name:"待审核 · 第 1 版"}).waitFor();
+  await page.getByRole("button",{name:/确认第 1 版并创建新存档/}).click();
+  await page.getByText("本机自动存档已开启",{exact:true}).waitFor();
+  assert.equal(traffic.filter(p=>p.includes("/assistant")||p.includes("/construction")).length,0);
+  await page.goto(url);
+  await page.getByRole("button",{name:"聊着构筑（可选）",exact:true}).click();
+  await page.getByLabel("构筑助手设定").fill("经办官先读粮簿，再议赈务。");
+  await page.getByRole("button",{name:"准备本地草稿（免费）",exact:true}).click();
+  await page.getByLabel("构筑助手消息").fill("明确需要开会，改成助手机构小档");
+  await page.getByLabel(/同意发送这次请求/).check();
+  await page.getByRole("button",{name:"发送给构筑助手",exact:true}).click();
+  await page.getByRole("button",{name:"采纳这项草稿修改",exact:true}).click();
+  await page.getByText("08:05 会议可用").or(page.getByText("8:05 会议可用")).waitFor();
+  await page.getByRole("button",{name:"预览并审核开局",exact:true}).click();
+  await page.getByRole("button",{name:/确认第 2 版并创建新存档/}).click();
+  await page.getByText("本机自动存档已开启",{exact:true}).waitFor();
+  const newSave=(await read("/api/sessions")).sessions.find(s=>s.world_title==="助手机构小档");
+  assert.ok(newSave);
+  await page.getByRole("button",{name:"遇到问题",exact:true}).click();
+  await page.getByLabel("描述你的问题").fill("帮我找去案牍房的路");
+  await page.getByLabel(/同意发送这次请求/).check();
+  await page.getByRole("button",{name:"查看卡点",exact:true}).click();
+  assert.equal((await read("/api/sessions/"+newSave.session_id)).turn_count,0);
+  await page.getByRole("button",{name:/确认前往案牍房/}).click();
+  await page.getByText(/已到达案牍房.*turn-1-ui-action-1/).waitFor();
+  const verified=await read("/api/sessions/"+newSave.session_id);
+  assert.equal(verified.turn_count,1);
+  assert.equal(verified.world_state.current_location_id,"archive");
+  await page.getByRole("button",{name:"关闭求助",exact:true}).click();
+  await page.locator(".world-state-location").getByText("案牍房",{exact:true}).waitFor();
+  console.log("Optional blueprint chat and in-game helper: normal entry no assistant, saved movement receipt verified.");
  }catch(e){throw new Error(e.stack+"\nBackend:\n"+output);}
  finally{
   if(oldBase===undefined)delete process.env.VITE_API_BASE_URL;else process.env.VITE_API_BASE_URL=oldBase;

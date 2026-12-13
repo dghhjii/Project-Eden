@@ -49,7 +49,7 @@ test("actual review page: preview, recompile, edit and explicit confirmation", {
           turn_count: turnCount, history: ["观察", "等待"], world_state: latestState,
           created_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-01T00:00:00Z" } });
       }
-      if (method === "POST" && path === "/api/worlds/review/compile") {
+      if (method === "POST" && path === "/api/worlds/blueprint") {
         return route.fulfill({ json: revision({ ...world, title: current ? "重新构筑版" : "审核初版" }, current ? "recompile" : "compile") });
       }
       if (method === "POST" && path === "/api/worlds/review/" + draftId + "/edit") {

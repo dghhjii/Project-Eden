@@ -2,7 +2,8 @@ import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent 
 import { DisplaySettings, RevealText, useUiPreferences, type UiPreferences } from "./components/UiPreferences";
 import { visualTheme } from "./lib/backgroundLibrary";
 import { SceneStage } from "./components/SceneStage";
-import { ConstructionStudio, rememberedConstruction, forgetConstruction, startConstruction } from "./components/ConstructionStudio";
+import { ConstructionStudio, rememberedConstruction, forgetConstruction } from "./components/ConstructionStudio";
+import { BlueprintChat, GameAssistant, startLocalBlueprint } from "./components/EdenAssistant";
 import { AppearanceEditor } from "./components/AppearanceEditor";
 import type { FullPortraitProfile } from "./lib/fullPortraitLibrary";
 import { InventoryPanel } from "./components/InventoryPanel";
@@ -24,17 +25,19 @@ import { WorldClock } from "./components/WorldClock";
 import { demoWorld } from "./data/demoWorld";
 import { advanceLocally } from "./lib/localRuntime";
 import { selectPendingSavedTurn, SavedTurnRequestError, isNonCommittedTurn, actionFeedbackTitle, sameReadOnlyGameplay, type PendingSavedTurn, type StructuredActionOption, type RecipeTurnMetadata, type DirectorStyle } from "./lib/sessionTurnRequest";
-import { requestActionOptions, requestEphemeralStructuredTurn, openingTurn, compileReviewWorld, editReviewWorld, confirmReviewWorld, discardReviewWorld, requestNextTurn, listSavedSessions, createSavedSession, loadSavedSession, deleteSavedSession, requestSavedSessionTurn, getProviderSettings, saveProviderSettings, testProviderConnection, getJevSettings, saveJevSettings, testJevConnection, getBudgetSettings, saveBudgetSettings, createLocalInitialWorldState, downloadDatabaseBackup, restoreDatabaseBackup } from "./lib/worldClient";
+import { requestActionOptions, requestEphemeralStructuredTurn, openingTurn, editReviewWorld, confirmReviewWorld, discardReviewWorld, requestNextTurn, listSavedSessions, createSavedSession, loadSavedSession, deleteSavedSession, requestSavedSessionTurn, getProviderSettings, saveProviderSettings, testProviderConnection, getJevSettings, saveJevSettings, testJevConnection, getBudgetSettings, saveBudgetSettings, createLocalInitialWorldState, downloadDatabaseBackup, restoreDatabaseBackup } from "./lib/worldClient";
 import { RequiredGameplayMissingError } from "./lib/worldReviewClient";
 import type { BudgetSettings, BudgetSettingsInput, ModelPriceSettings, JevSettings, JevTestResult, ProviderSettings, ProviderTestResult, ReviewDraft, SessionCreateResult, SessionSummary, SourceIndexSummary, StoryTurn, WorldDefinition, WorldState } from "./types";
 
-type Screen = "landing" | "setup" | "construction" | "preview" | "settings" | "game";
+type Screen = "landing" | "setup" | "blueprint-chat" | "construction" | "preview" | "settings" | "game";
 type SourceMode = "premise" | "novel";
 
 export default function App() {
   const [preferences,setPreferences]=useUiPreferences();
   const [constructionId,setConstructionId]=useState<string|null>(rememberedConstruction);
-  const [screen, setScreen] = useState<Screen>(()=>rememberedConstruction()?"construction":"landing");
+  const [screen, setScreen] = useState<Screen>("landing");
+  const [chatDraft,setChatDraft]=useState<ReviewDraft|null>(null);
+  const [helpOpen,setHelpOpen]=useState(false);
   const [sourceMode, setSourceMode] = useState<SourceMode>("premise");
   const [prompt, setPrompt] = useState("");
   const [initialIdentity,setInitialIdentity]=useState("");
@@ -181,6 +184,8 @@ export default function App() {
     setSourceIndex(created?.source_index ?? null);
     setPendingWorld(null);
     setPendingReview(null);
+    setChatDraft(null);
+    setHelpOpen(false);
     setWorld(nextWorld);
     setTurn(opening);
     setHistory([]);
@@ -247,9 +252,8 @@ export default function App() {
     setPendingWorld(null);
     setPendingReview(null);
     setError("");
-    const existing=rememberedConstruction();
-    if(existing){setConstructionId(existing);setScreen("construction");}
-    else setScreen("setup");
+    setConstructionId(null);
+    setScreen("setup");
   };
 
   const handleFile = async (event: ChangeEvent<HTMLInputElement>) => {
@@ -286,22 +290,6 @@ export default function App() {
     }
   };
 
-  const buildStudio = async () => {
-    if(reviewBusyRef.current||(!constructionPrompt().trim()&&!(sourceMode==="novel"&&sourceText.trim())))return;
-    if(constructionPrompt().length>6000){setError("世界设定与初始身份合计不能超过6000字。");return;}
-    reviewBusyRef.current=true;setCompiling(true);setError("");
-    try{
-      if(pendingReview)await discardReviewWorld(pendingReview);
-      setPendingReview(null);setPendingWorld(null);
-      const id=await startConstruction(constructionPrompt(),sourceMode==="novel"?sourceText:"",sourceMode==="novel"?sourceName:"");
-      setConstructionId(id);setScreen("construction");
-    }catch(e){
-      const id=rememberedConstruction();
-      if(id){setConstructionId(id);setScreen("construction");}
-      else setError(e instanceof Error?e.message:"构筑请求失败。");
-    }finally{reviewBusyRef.current=false;setCompiling(false);}
-  };
-
   const buildWorld = async () => {
     if(constructionPrompt().length>6000){setError("世界设定与初始身份合计不能超过6000字。");return;}
     if (!constructionPrompt().trim() && !(sourceMode === "novel" && sourceText.trim())) {
@@ -313,10 +301,11 @@ export default function App() {
     setCompiling(true);
     setError("");
     try {
-      const result = await compileReviewWorld(constructionPrompt(), sourceMode === "novel" ? sourceText : "",
-        sourceMode === "novel" ? sourceName : "", pendingReview);
-      setPendingWorld(result.world);
-      setPendingReview(result.review);
+      const draft = await startLocalBlueprint(constructionPrompt(),initialIdentity,
+        sourceMode === "novel" ? sourceText : "",sourceMode === "novel" ? sourceName : "",pendingReview);
+      setChatDraft(null);
+      setPendingWorld(draft.world);
+      setPendingReview(draft);
       setScreen("preview");
     } catch (error) {
       setError(error instanceof Error ? error.message : "世界构筑暂时失败，请稍后重试。");
@@ -339,6 +328,7 @@ export default function App() {
     } finally {
       setPendingWorld(null);
       setPendingReview(null);
+      setChatDraft(null);
       setError("");
       setScreen("setup");
       reviewBusyRef.current = false;
@@ -354,6 +344,7 @@ export default function App() {
     try {
       const next = await editReviewWorld(pendingReview, edited);
       setPendingReview(next);
+      if(chatDraft?.draft_id===next.draft_id)setChatDraft(next);
       setPendingWorld(next.world);
     } catch (error) {
       setError(error instanceof Error ? error.message : "修订未提交。");
@@ -607,6 +598,12 @@ export default function App() {
     return <ConstructionStudio id={constructionId} onReview={draft=>{setPendingReview(draft);setPendingWorld(draft.world);setScreen("preview");}} onExit={()=>{setConstructionId(rememberedConstruction());setScreen("landing");}}/>;
   }
 
+  if(screen==="blueprint-chat"){
+    return <BlueprintChat draft={chatDraft} setDraft={setChatDraft}
+      onPreview={draft=>{setPendingWorld(draft.world);setPendingReview(draft);setScreen("preview");}}
+      onExit={()=>{setPendingWorld(null);setPendingReview(null);setScreen("landing");}}/>;
+  }
+
   if (screen === "setup") {
     return (
       <WorldSetup
@@ -625,7 +622,7 @@ export default function App() {
         onAbandon={() => { void abandonReview(); }}
         onBack={() => { if (!reviewBusyRef.current) setScreen("landing"); }}
         onBuild={() => void buildWorld()}
-        onBuildStudio={() => void buildStudio()}
+        onLegacy={rememberedConstruction()?()=>{setConstructionId(rememberedConstruction());setScreen("construction");}:undefined}
       />
     );
   }
@@ -642,7 +639,7 @@ export default function App() {
         review={pendingReview}
         busy={reviewBusy}
         error={error}
-        onBack={() => { if (!reviewBusyRef.current) setScreen(constructionId?"construction":"setup"); }}
+        onBack={() => { if (!reviewBusyRef.current) setScreen(constructionId?"construction":chatDraft?"blueprint-chat":"setup"); }}
         onEdit={editPendingWorld}
         onAbandon={() => { void abandonReview(); }}
         missingRequired={pendingReview && requiredGapReview?.draft === pendingReview.draft_id
@@ -654,7 +651,9 @@ export default function App() {
 
   if (screen === "game" && world && turn) {
     return (
+      <>
       <GameView
+        onAssistant={sessionId&&savedViewRevisionRef.current&&!pendingSavedTurnRef.current?()=>setHelpOpen(true):undefined}
         preferences={preferences} setPreferences={setPreferences} onRefreshSaves={refreshSavedSessions}
         world={world}
         worldState={worldState}
@@ -696,6 +695,7 @@ export default function App() {
         onExit={() => {
           if (submittingRef.current||waitSequenceRef.current) return;
           setWaitNotice("");
+          setHelpOpen(false);
           pendingSavedTurnRef.current = null;
           savedViewRevisionRef.current = undefined;
           setRequiredGapReview(null);
@@ -715,6 +715,9 @@ export default function App() {
           void refreshSavedSessions();
         }}
       />
+      {helpOpen&&sessionId&&savedViewRevisionRef.current&&<GameAssistant key={sessionId} sessionId={sessionId}
+        revision={savedViewRevisionRef.current} onClose={()=>setHelpOpen(false)} onCommitted={()=>continueSession(sessionId)}/>}
+      </>
     );
   }
 
@@ -722,6 +725,7 @@ export default function App() {
     <Landing
       onPlayDemo={() => { void startWorld(demoWorld, null, true); }}
       onCreate={openSetup}
+      onAssistant={()=>{setConstructionId(null);setChatDraft(null);setError("");setScreen("blueprint-chat");}}
       savedSessions={savedSessions}
       loadingSaves={loadingSaves}
       onSettings={() => setScreen("settings")}
@@ -734,6 +738,7 @@ export default function App() {
 }
 
 interface LandingProps {
+  onAssistant: () => void;
   onPlayDemo: () => void;
   onCreate: () => void;
   savedSessions: SessionSummary[];
@@ -745,7 +750,7 @@ interface LandingProps {
   manageSlot:SlotOperation;busy:boolean;
 }
 
-function Landing({ onPlayDemo, onCreate, savedSessions, loadingSaves, error, onContinue, onDelete, onSettings,manageSlot,busy }: LandingProps) {
+function Landing({ onPlayDemo, onCreate, onAssistant, savedSessions, loadingSaves, error, onContinue, onDelete, onSettings,manageSlot,busy }: LandingProps) {
   const [showSaves,setShowSaves]=useState(true);
   const [exitNotice,setExitNotice]=useState(false);
   const [saveSearch,setSaveSearch]=useState("");
@@ -756,6 +761,7 @@ function Landing({ onPlayDemo, onCreate, savedSessions, loadingSaves, error, onC
       <div className="menu-copy"><span className="section-kicker">PROJECT EDEN</span><h1>伊甸</h1><p>你的人生，由你书写。</p>
         <nav className="main-menu-buttons" aria-label="主导航">
           <button className="nav-cta ui-menu-action" onClick={onCreate}>新游戏 · 构筑世界</button>
+          <button className="ui-menu-action" onClick={onAssistant}>聊着构筑（可选）</button>
           <button className="ui-menu-action" disabled={!latest||loadingSaves} onClick={()=>latest&&onContinue(latest.session_id)}>继续游戏</button>
           <button className="ui-menu-action" aria-expanded={showSaves} onClick={()=>setShowSaves(!showSaves)}>读取存档</button>
           <button className="ui-menu-action settings-nav-button" onClick={onSettings}>模型设置</button>
@@ -794,7 +800,7 @@ interface WorldSetupProps {
   onAbandon: () => void;
   onBack: () => void;
   onBuild: () => void;
-  onBuildStudio: () => void;
+  onLegacy?: () => void;
 }
 
 function WorldSetup(props: WorldSetupProps) {
@@ -826,9 +832,9 @@ function WorldSetup(props: WorldSetupProps) {
           )}
           <label className="field-label">希望的初始身份（可选）<input aria-label="初始身份" maxLength={120} value={props.initialIdentity} onChange={e=>props.setInitialIdentity(e.target.value)} placeholder="例如：皇帝、创业者、外门弟子"/></label>
           <label className="field-label">开始游戏时的信息模式<select aria-label="初始信息模式" value={props.information} onChange={e=>props.setInformation(e.target.value as UiPreferences["information"])}><option value="known">隐藏未知信息</option><option value="all">显示全部信息</option></select><small>身份仍需经过世界审核；信息模式只影响查看。</small></label>
-          <div className="setup-notice"><span>✧</span><p>构筑完成后会先进入世界档案预览。原文摘录候选、合理推断和创作补充会分别标记，语义未核验。明确确认版本后，导入全文才会保存在本机存档；构筑时模型接收全文抽样，游玩时本机按行动检索少量相关原文，再发送给你配置的模型服务。</p></div>
+          <div className="setup-notice"><span>✧</span><p>构筑完成后会先进入世界档案预览。原文摘录候选、合理推断和创作补充会分别标记，语义未核验。明确确认版本后，导入全文才会保存在本机存档；本地蓝图不调用构筑模型，也不会把原文改成已证实事件。游玩时沿用已有的原文检索和模型设置。</p></div>
           {props.error && <p className="form-error" role="alert">{props.error}</p>}
-          <div className="setup-actions"><span>{props.revisionNumber ? "修改第 " + props.revisionNumber + " 版 · 重新构筑" : "第一版 · 文本世界输入"}</span><button className="button-primary" disabled={!canBuild || props.compiling} onClick={props.onBuildStudio}>开始七阶段构筑 <span>↗</span></button><button className="button-quiet" disabled={!canBuild || props.compiling} onClick={props.onBuild}>构筑世界档案（旧版快速草稿）</button></div>
+          <div className="setup-actions"><span>{props.revisionNumber ? "修改第 " + props.revisionNumber + " 版 · 重新构筑" : "第一版 · 文本世界输入"}</span><button className="button-primary" disabled={!canBuild || props.compiling} onClick={props.onBuild}>构筑世界档案 <span>↗</span></button>{props.onLegacy&&<button className="button-quiet" disabled={props.compiling} onClick={props.onLegacy}>查看旧构筑草稿</button>}</div>
           {props.revisionNumber && <button className="button-quiet" disabled={props.compiling} onClick={props.onAbandon}>放弃待审核版本，重新开始</button>}
         </div>
       </section>
@@ -1735,6 +1741,7 @@ function WorldPreview({ world, review, busy, error, onBack, onEdit, onAbandon, m
 }
 
 interface GameViewProps {
+  onAssistant?: () => void;
   preferences:UiPreferences;
   setPreferences:(v:UiPreferences)=>void;
   onRefreshSaves:()=>Promise<void>;
@@ -1884,7 +1891,7 @@ function GameView(props: GameViewProps) {
           <button className="game-brand" disabled={props.busy} onClick={props.onExit}><span className="brand-symbol">E</span><span><strong>PROJECT EDEN</strong><small>世界与故事</small></span></button>
           <div className="game-world-label"><strong>{props.world.title}</strong><span>{props.world.protagonist_name} · {props.world.protagonist_role}</span></div>
           <div className="ui-top-metrics"><WorldClock worldState={props.worldState}/><span>{currentLocation?.name||"位置未记录"}</span>{topAttributes.map(a=><span key={a.key}>{a.label} <b>{a.value===true?"是":a.value===false?"否":a.value}{a.unit?" "+a.unit:""}</b></span>)}</div>
-          <div className="ui-top-actions"><span className="ui-mode-indicator">{all?"显示全部信息":"隐藏未知信息"}</span><button className="button-quiet" disabled={props.busy||props.preferenceLocked} onClick={()=>setSettingsOpen(true)}>游戏设置</button>
+          <div className="ui-top-actions">{props.onAssistant&&<button className="button-quiet" disabled={props.busy||props.preferenceLocked} onClick={props.onAssistant}>遇到问题</button>}<span className="ui-mode-indicator">{all?"显示全部信息":"隐藏未知信息"}</span><button className="button-quiet" disabled={props.busy||props.preferenceLocked} onClick={()=>setSettingsOpen(true)}>游戏设置</button>
           {props.sessionSaved&&<button className="button-quiet" disabled={props.busy||props.preferenceLocked} onClick={()=>{setTab("saves");setPanelOpen(true)}}>存档管理</button>}
           {player && <button className="button-quiet" disabled={props.busy} onClick={()=>setEditingAppearance(true)}>玩家外貌</button>}
           <div className="game-status"><span className="status-dot" /> {props.sessionSaved ? "本机自动存档已开启" : apiConfigured ? "本地 AI 服务 · 未保存" : "本地剧情预览 · 未保存"}</div></div>

@@ -1,0 +1,156 @@
+"""Local, reviewed world starter. No provider or seven-stage task is needed."""
+from __future__ import annotations
+
+from dataclasses import asdict
+from typing import Annotated
+
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, StrictStr, field_validator, model_validator
+
+from app.schemas import WorldCompileRequest, WorldDefinition
+
+VERSION = 1
+DAY = Annotated[StrictInt, Field(ge=0, le=6)]
+Caption = Annotated[StrictStr, Field(min_length=1, max_length=80)]
+
+
+class Blueprint(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    title: Caption = "未完的账册"
+    identity: Caption = "档案经办人"
+    protagonist: Caption = "主角"
+    guide: Caption = "当值记录员"
+    location: Caption = "议事厅"
+    archive: Caption = "案牍房"
+    organization: Caption = "议事处"
+    meeting_required: StrictBool = False
+    weekdays: list[DAY] = Field(default_factory=list, max_length=7)
+
+    @field_validator("weekdays")
+    @classmethod
+    def unique_days(cls, values):
+        if len(set(values)) != len(values):
+            raise ValueError("重复的排班日")
+        return values
+
+
+class BlueprintPatch(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    title: Caption | None = None
+    identity: Caption | None = None
+    protagonist: Caption | None = None
+    guide: Caption | None = None
+    location: Caption | None = None
+    archive: Caption | None = None
+    organization: Caption | None = None
+    meeting_required: StrictBool | None = None
+    weekdays: list[DAY] | None = Field(default=None, max_length=7)
+
+
+class Start(Blueprint, WorldCompileRequest):
+    """Non-provider start; only explicit form fields may change native configuration."""
+    draft_id: str | None = Field(default=None,pattern=r"^[a-f0-9]{32}$")
+    expected_revision_id: str | None = Field(default=None,pattern=r"^[a-f0-9]{32}$")
+
+    @model_validator(mode="after")
+    def paired(self):
+        if (self.draft_id is None)!=(self.expected_revision_id is None):
+            raise ValueError("需要明确指定要修改的草稿与版本")
+        return self
+
+
+def world(blueprint: Blueprint, request: WorldCompileRequest, world_id: str) -> WorldDefinition:
+    if blueprint.protagonist == blueprint.guide or blueprint.location == blueprint.archive:
+        raise ValueError("开局人物或地点名称不能重名。")
+    from app.services.wcs_design_compiler import compile_design
+    organizations = []
+    if blueprint.meeting_required:
+        organizations.append({
+            "faction_id": "office",
+            "offices": {"chair":{"title":"主持人","actions":["internal_reform"],"rank":75},
+                        "clerk":{"title":"记录员","actions":["other"],"rank":50}},
+            "members":{"player":"chair","guide":"clerk"},
+        })
+    mechanics, _, _ = compile_design({
+        "attributes": {
+            "energy":{"label":"精力","kind":"integer","default":8,"minimum":0,"maximum":10},
+            "progress":{"label":"档案进度","kind":"integer","default":0,"minimum":0,"maximum":100},
+        },
+        "actions": {
+            "inspect":{"label":"核对账册","minutes":5,"requirements":{"energy":1},"max_before":{"progress":99},
+                       "costs":{"energy":1},"gains":{"progress":1}},
+            "organize":{"label":"整理案卷","minutes":5,"requirements":{"energy":1},"max_before":{"progress":98},
+                        "costs":{"energy":1},"gains":{"progress":2}},
+            "rest":{"label":"短暂休整","minutes":5,"max_before":{"energy":9},"gains":{"energy":1}},
+        },
+        "organizations":organizations,
+    })
+    membership = ["office"] if organizations else []
+    premise = request.prompt.strip() or "先核对手上的两份档案，再决定接下来怎么做。"
+    return WorldDefinition(
+        id=world_id,title=blueprint.title,tagline="本地审核蓝图",premise=premise,
+        setting=premise,protagonist_name=blueprint.protagonist,protagonist_role=blueprint.identity,
+        opening_narration=f"{blueprint.protagonist}来到{blueprint.location}。桌上有两份等待核对的档案。",
+        opening_line="我们先核对这两份记录，再决定接下来怎么办。",
+        opening_location_id="hall",opening_speaker_id="guide",opening_present_ids=["player","guide"],
+        choices=[{"id":"ask","label":"询问两份记录的来历"}],
+        world_bible={
+            "central_premise":premise,
+            "locations": [
+                {"id":"region","name":"辖区","description":"玩家目前所在的辖区。","location_level":"region"},
+                {"id":"hall","name":blueprint.location,"description":"最初处理档案和商谈的地点。",
+                 "location_level":"building","parent_location_id":"region","connections":["archive"]},
+                {"id":"archive","name":blueprint.archive,"description":"存放和查阅案卷。","location_level":"building",
+                 "parent_location_id":"region","connections":["hall"]},
+            ],
+            "characters":[
+                {"id":"player","name":blueprint.protagonist,"role":blueprint.identity,"faction_ids":membership},
+                {"id":"guide","name":blueprint.guide,"role":"记录员","faction_ids":membership,
+                 "daily_schedule":[{"id":"opening-watch","start_minute":480,"end_minute":720,"location_id":"hall",
+                                    "activity":"值班核对档案","weekdays":blueprint.weekdays}]},
+            ],
+            "factions":[{"id":"office","name":blueprint.organization,"goal":"核对真实记录后再议。"}] if organizations else [],
+            "mechanics":mechanics,
+        },
+    )
+
+
+def readiness(world: WorldDefinition, blueprint: Blueprint, state=None) -> dict:
+    from app.services.oae_management import can_convene_opening_meeting
+    from app.services.state_engine import create_initial_world_state
+    from app.services.state_transition import resolve_npc_presence
+    from app.services.wcs_pipeline import opening_rule_preview
+    state = state if state is not None else create_initial_world_state(world)
+    original = opening_rule_preview(world, state=state)
+    gaps = []
+    if original["count"] < 2:
+        gaps.append({"code":"ordinary_options", "detail":"开局少于两项可执行的普通行动。"})
+    checks = []
+    if blueprint.meeting_required:
+        # An 08:00 story placement is not a shift. At 08:01/08:05 use
+        # the same native presence/meeting predicate as the live game.
+        for offset in (0, 1, 5):
+            minute = state.minute_of_day + offset
+            projected = state.model_copy(update={
+                "minute_of_day":minute,
+                "npc_presence":resolve_npc_presence(world,state.day_index,minute,state.npc_travel,life_state=state),
+            })
+            checks.append({"minute":minute,"available":can_convene_opening_meeting(world,projected)})
+        if not all(row["available"] for row in checks):
+            gaps.append({"code":"meeting_shift", "detail":"必需会议未通过开场后排班或权限校验。"})
+    return {"status":"ready" if not gaps else "needs_edit","opening_rule_preview":original,
+            "meeting_checks":checks,"gaps":gaps}
+
+
+def candidates(world, request, blueprint, previous=None, *, editable=True):
+    from app.services.compilation_source import build_compilation_source_input
+    from app.services.source_evidence import classify_world_provenance
+    from app.services.world_review import build_world_review_candidates
+    source=build_compilation_source_input(request.source_text)
+    bindings=classify_world_provenance(world,source)
+    return {
+        "provenance_bindings":[asdict(item) for item in bindings],
+        "review_candidates":asdict(build_world_review_candidates(source,world)),
+        "blueprint":{"version":VERSION,"fields":blueprint.model_dump(mode="json"),
+                     "previous":previous,"editable":editable},
+        "wcs_readiness":readiness(world,blueprint),
+    }

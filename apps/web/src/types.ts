@@ -605,6 +605,7 @@ export interface ReviewDraft {
     previous_model_candidates_invalidated?: boolean;
     wcs_proposals?: Record<string, unknown>;
     wcs_readiness?: Record<string, unknown>;
+    blueprint?: { version:number; fields:Record<string,unknown>; previous:Record<string,unknown>|null; editable:boolean };
   };
 }
 

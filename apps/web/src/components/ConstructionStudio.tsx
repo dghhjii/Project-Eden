@@ -49,16 +49,6 @@ async function call<T>(path: string, body?: object): Promise<T> {
     clearTimeout(timer);
   }
 }
-export async function startConstruction(prompt:string,source_text:string,source_name:string) {
-  // Reuse the ID on a lost start response; never silently start another job.
-  const existing=rememberedConstruction();
-  const id=existing || Array.from(crypto.getRandomValues(new Uint8Array(16)),v=>v.toString(16).padStart(2,"0")).join("");
-  localStorage.setItem(KEY,id);
-  if(existing) return existing;
-  try{await call<Task>("",{task_id:id,prompt,source_text,source_name});}catch(e){if(e instanceof ConstructionHttpError&&e.status>=400&&e.status<500)forgetConstruction();throw e;}
-  return id;
-}
-
 export function ConstructionMap({locations}:{locations:Location[]}) {
   const [parent,setParent]=useState<string|null>(null);
   const selected=locations.find(l=>l.id===parent);
@@ -90,13 +80,13 @@ export function ConstructionRelations({characters,factions,edges}:{characters:Pe
 }
 
 export function ConstructionStudio({id,onReview,onExit}:{id:string;onReview:(review:ReviewDraft)=>void;onExit:()=>void}) {
-  const [task,setTask]=useState<Task|null>(null),[error,setError]=useState(""),[busy,setBusy]=useState(false),[selected,setSelected]=useState(1),[missing,setMissing]=useState(false),[pollVersion,setPollVersion]=useState(0);
+  const [task,setTask]=useState<Task|null>(null),[error,setError]=useState(""),[busy,setBusy]=useState(false),[selected,setSelected]=useState(1),[missing,setMissing]=useState(false);
   useEffect(()=>{
     let stopped=false;let timer:ReturnType<typeof setTimeout>|undefined;
     const poll=async()=>{try{const t=await call<Task>("/"+id);if(stopped)return;setTask(t);setError("");if(active(t.status))timer=setTimeout(poll,1200);}
     catch(e){if(stopped)return;setError(e instanceof Error?e.message:"连接中断");if(e instanceof ConstructionHttpError&&e.status===404){setMissing(true);return;}timer=setTimeout(poll,2500);}};
     void poll();return()=>{stopped=true;if(timer)clearTimeout(timer);};
-  },[id,pollVersion]);
+  },[id]);
   const products=Object.fromEntries((task?.stages||[]).map(s=>[s.number,s.product]));
   const repair=products[6];
   if(repair&&typeof repair.repair_stage==="number"){
@@ -108,21 +98,21 @@ export function ConstructionStudio({id,onReview,onExit}:{id:string;onReview:(rev
   const factions=(products[4]?.factions||[]) as Person[];
   const edges=(products[5]?.relationships||[]) as Edge[];
   const perform=async(review:boolean)=>{if(busy)return;setBusy(true);try{if(review)onReview(await call<ReviewDraft>("/"+id+"/review",{}));else{await call<Task>("/"+id+"/discard",{});forgetConstruction();onExit();}}catch(e){setError(e instanceof Error?e.message:"操作失败");}finally{setBusy(false);}};
-  const resume=async()=>{if(busy||!task?.resume_stage)return;setBusy(true);setError("");try{const t=await call<Task>("/"+id+"/resume",{});setTask(t);setSelected(task.resume_stage);setPollVersion(v=>v+1);}catch(e){setError(e instanceof Error?e.message:"续接失败");setPollVersion(v=>v+1);}finally{setBusy(false);}};
   return <main className="preview-page" aria-label="世界构筑工作台"><header className="preview-header"><strong>世界构筑工作台</strong><span>{task?statuses[task.status]||task.status:"连接中"}</span></header>
-    <section className="preview-card"><h1>{task?.status==="completed"?"构筑完成，等待审核":task?.resume_stage?"构筑暂停，可继续":active(task?.status||"queued")?"世界正在构筑":"构筑任务"}</h1><p>已完成成果会保存；只有全部阶段完成才能进入审核。</p>
+    <section className="preview-card"><h1>{task?.status==="completed"?"构筑完成，等待审核":"已停用的旧构筑"}</h1><p>旧七阶段构筑不再启动或续跑；已完成候选仍可进入审核。</p>
       {task&&<><p>阶段 {task.stages.filter(s=>s.status==="completed").length} / 7</p><progress max={7} value={task.stages.filter(s=>s.status==="completed").length}/>
       <p>应用侧费用 US$ {task.budget.charged_usd.toFixed(6)} · 预留 {task.budget.reserved_usd.toFixed(6)} · 剩余 {task.budget.remaining_usd.toFixed(6)} / 0.50</p>
       {typeof task.model_elapsed_ms==="number"&&<p>已结算调用累计耗时 {(task.model_elapsed_ms/1000).toFixed(1)} 秒 · 已调用 {task.budget.charges.length} 次</p>}
       {task.budget.charges.map((c,i)=><div key={i}><p>阶段 {c.stage} · {c.model} · 输入 {c.input_tokens??"未返回"} / 输出 {c.output_tokens??"未返回"} token · {c.source}{typeof c.elapsed_ms==="number"? " · "+(c.elapsed_ms/1000).toFixed(1)+"秒":""}</p>
       {c.failure_code&&<p>失败类型：{c.failure_code}{c.error_paths?.length?" · "+c.error_paths.join("；"):""}</p>}</div>)}</>}
-      {error&&<p role="alert">{error}（不自动重新构筑）</p>}{task?.error&&<p role="alert">{task.error}</p>}{task?.resume_stage&&<p>可从第 {task.resume_stage} 阶段继续；此前成果及已结算费用不清除。继续会按剩余预算发起新调用，不自动退款。</p>}
+      {error&&<p role="alert">{error}（不自动重新构筑）</p>}{task?.error&&<p role="alert">{task.error}</p>}{task?.resume_stage&&<p>未完成的旧任务保留原记录与已结算费用，不再产生新调用。可返回首页使用本地蓝图。</p>}
     </section>
     {!task&&<div className="preview-actions"><button className="button-quiet" onClick={onExit}>返回首页（保留任务编号）</button>{missing&&<button className="button-quiet" onClick={()=>{forgetConstruction();onExit();}}>清除不存在的任务编号</button>}</div>}
     {task&&<><section className="preview-card"><h2>阶段成果</h2>{task.stages.map(s=><button key={s.number} className="button-quiet" onClick={()=>setSelected(s.number)} aria-pressed={selected===s.number}>{s.number}. {s.name} · {statuses[s.status]||s.status}</button>)}<pre style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere",maxHeight:350,overflow:"auto"}}>{products[selected]?JSON.stringify(products[selected],null,2):"该阶段暂无已接受成果"}</pre></section>
     {locations.length>0&&<section className="preview-card"><ConstructionMap locations={locations}/></section>}
     {(characters.length>0||factions.length>0)&&<section className="preview-card"><ConstructionRelations characters={characters} factions={factions} edges={edges}/></section>}
     <section className="preview-card"><h2>任务事件</h2>{task.events.map(e=><p key={e.cursor}>#{e.cursor} {e.stage?"阶段 "+e.stage+" · ":""}{e.kind}</p>)}</section>
-    <div className="preview-actions">{task.resume_stage&&<button className="button-primary" disabled={busy} onClick={()=>void resume()}>从第 {task.resume_stage} 阶段继续</button>}{task.status==="completed"&&<button className="button-primary" disabled={busy} onClick={()=>void perform(true)}>进入统一审核</button>}{!active(task.status)&&!["confirmed","discarded"].includes(task.status)&&<button className="button-quiet" disabled={busy} onClick={()=>void perform(false)}>丢弃构筑</button>}<button className="button-quiet" onClick={()=>{if(task.status==="confirmed"||task.status==="discarded")forgetConstruction();onExit();}}>返回首页（保留任务）</button></div></>}
+    <div className="preview-actions">{task.status==="completed"&&<button className="button-primary" disabled={busy} onClick={()=>void perform(true)}>进入统一审核</button>}{!active(task.status)&&!["confirmed","discarded"].includes(task.status)&&<button className="button-quiet" disabled={busy} onClick={()=>void perform(false)}>丢弃构筑</button>}<button className="button-quiet" onClick={()=>{if(task.status==="confirmed"||task.status==="discarded")forgetConstruction();onExit();}}>返回首页（保留任务）</button></div></>}
   </main>;
 }
+

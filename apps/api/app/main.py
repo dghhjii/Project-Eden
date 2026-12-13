@@ -11,7 +11,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[3]
 ENV_PATH = PROJECT_ROOT / ".env"
 load_dotenv(dotenv_path=ENV_PATH)
 
-from fastapi import BackgroundTasks, FastAPI, HTTPException, Request, Response
+from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.domain.source_provenance import SourceSpanMismatch
@@ -90,7 +90,7 @@ from app.services.state_engine import create_initial_world_state
 from app.services.ure_initialization import InitializationReviewRequired, has_initialization_record
 from app.services.ure_cohort_initialization import has_cohort_record
 from app.services.structured_actions import action_option_groups, resolve_selection
-from app.services import npl3_configuration
+from app.services import npl3_configuration, assistant, assistant_blueprint
 
 logger = logging.getLogger(__name__)
 
@@ -445,11 +445,132 @@ async def compile_world_endpoint(request: WorldCompileRequest) -> WorldCompileRe
     return WorldCompileResponse(world=world, model=model, cache=cache)
 
 
+# Historical WCS tasks remain readable and confirmed candidates reviewable.
+# Only internal historical regression fixtures override this dependency.
+def _legacy_construction_allowed():
+    return False
+
+
+@app.post("/api/worlds/blueprint")
+def start_blueprint_endpoint(request: assistant_blueprint.Start):
+    try:
+        return review_workspace.start_blueprint(request)
+    except ReviewConflict as error:
+        raise HTTPException(status_code=409,detail=str(error)) from None
+
+
+@app.post("/api/worlds/review/{draft_id}/assistant")
+async def ask_blueprint_assistant(draft_id: str,request: assistant.RevisionQuestion):
+    try:
+        draft = review_workspace.blueprint_current(draft_id,request.expected_revision_id)
+        # Intent and bounded fields only, not imported source text.
+        answer,usage = await assistant.ask(
+            request,kind="wcs",scope="blueprint-"+draft_id,generation=draft.generation,turn=None,
+            baseline=0.0,limit=0.50,schema=assistant.DraftAnswer,
+            context={"fields":draft.candidates["blueprint"]["fields"],
+                     "readiness":draft.candidates["wcs_readiness"],
+                     "player_premise":draft.request.prompt[:800]},
+        )
+        review_workspace.blueprint_current(draft_id,request.expected_revision_id)
+        patch = answer.patch.model_dump(exclude_none=True) if answer.patch else {}
+        token = assistant.issue("blueprint",draft_id,request.expected_revision_id,patch) if patch else None
+        return {"reply":answer.reply,"patch":patch,"offer":token,"usage":usage}
+    except (ReviewConflict,assistant.AssistantError) as error:
+        raise HTTPException(status_code=409,detail=str(error)) from None
+
+
+@app.post("/api/worlds/review/{draft_id}/assistant/apply")
+def apply_blueprint_assistant(draft_id: str,request: assistant.Apply):
+    try:
+        if request.accepted is not True:
+            raise assistant.AssistantError("必须明确同意该处草稿更改。")
+        patch = assistant.resolve(request.offer,"blueprint",draft_id,request.expected_revision_id)
+        return review_workspace.change_blueprint(draft_id,request.expected_revision_id,patch=patch)
+    except (ReviewConflict,assistant.AssistantError) as error:
+        raise HTTPException(status_code=409,detail=str(error)) from None
+
+
+@app.post("/api/worlds/review/{draft_id}/assistant/undo")
+def undo_blueprint_assistant(draft_id: str,request: ReviewVersionRequest):
+    try:
+        return review_workspace.change_blueprint(draft_id,request.expected_revision_id,undo=True)
+    except ReviewConflict as error:
+        raise HTTPException(status_code=409,detail=str(error)) from None
+
+
+@app.post("/api/sessions/{session_id}/assistant")
+async def ask_game_assistant(session_id: str,request: assistant.HelpQuestion):
+    try:
+        with saved_turn_lease(session_id,exclusive=True):
+            session = get_session(session_id,read_only=True)
+            if session is None:
+                raise HTTPException(status_code=404,detail="存档不存在。")
+            _require_saved_view(session,request)
+            context,moves = assistant.saved_context(session)
+            config = load_budget_config()
+            if config.enabled and config.session_budget_usd <= 0:
+                raise assistant.AssistantError("该存档没有许可的模型预算。")
+            limit = float(config.session_budget_usd) if config.enabled else None
+            answer,usage = await assistant.ask(
+                request,kind="saved",scope=session_id,generation=session["database_generation"],
+                turn=session["turn_count"],baseline=float(session["runtime_metadata"].budget.spent_usd),
+                limit=limit,schema=assistant.HelpAnswer,context=context,
+            )
+            fresh = get_session(session_id,read_only=True)
+            if fresh is None or _saved_view(fresh)!=request.expected_view_revision:
+                raise assistant.AssistantError("求助期间存档已变化。请重新载入。")
+            move = moves.get(answer.option) if answer.category=="fix" and answer.option else None
+            token = (assistant.issue("move",session_id,request.expected_view_revision,
+                                    {**move,"request_id":"assistant-move-"+assistant.token_hex(20)})
+                     if move else None)
+            category=answer.category if answer.category!="fix" or move else "unknown"
+            return {"category":category,"reply":answer.reply,
+                    "evidence":{k:context[k] for k in ("turn","day","minute","location","present","facts","organizations","trades")},
+                    "offer":{"token":token,"label":move["label"],"minutes":move["minutes"]} if move else None,
+                    "usage":usage}
+    except assistant.AssistantError as error:
+        raise HTTPException(status_code=409,detail=str(error)) from None
+    except (ValueError,TypeError,KeyError,sqlite3.Error,OSError):
+        raise HTTPException(status_code=409,detail="当前存档无法安全读取；原游戏状态未被助手更改。") from None
+
+
+@app.post("/api/sessions/{session_id}/assistant/execute")
+async def execute_game_assistant(session_id: str,request: assistant.Execute,response: Response):
+    try:
+        if request.accepted is not True:
+            raise assistant.AssistantError("必须明确同意这次移动。")
+        move = assistant.resolve(request.offer,"move",session_id,request.expected_view_revision)
+        current = get_session(session_id,read_only=True)
+        if current is None:
+            raise HTTPException(status_code=404,detail="存档不存在。")
+        _require_saved_view(current,request)
+        result = await create_session_turn_endpoint(session_id,SessionTurnRequest(
+            player_action=move["command"],request_id=move["request_id"],
+            expected_view_revision=request.expected_view_revision,
+        ),response)
+        saved = get_session(session_id,read_only=True)
+        from app.services.npl3_mechanism import player
+        index = current["turn_count"] + 1
+        receipt = f"turn-{index}-ui-action-{index}"
+        actor = player(current["world"])
+        if (saved is None or saved["turn_count"]!=index or result.turn_index!=index
+                or saved["world_state"].current_location_id!=move["target"]
+                or not any(e.id==receipt and e.turn_index==index and e.location_id==move["target"]
+                           and actor in e.participant_character_ids for e in saved["world_state"].events)):
+            raise assistant.AssistantError("不能核验移动结果；请先重新载入，不要重复提交。")
+        return {"status":"committed","turn":index,"location":move["label"],"receipt":receipt}
+    except assistant.AssistantError as error:
+        raise HTTPException(status_code=409,detail=str(error)) from None
+
+
 # WCS is separate from the legacy one-shot preview; neither creates a save.
 from app.services import wcs_tasks
 
 @app.post("/api/worlds/construction")
-def start_construction(request: wcs_tasks.StartRequest, background: BackgroundTasks):
+def start_construction(request: wcs_tasks.StartRequest, background: BackgroundTasks,
+                       enabled: bool = Depends(_legacy_construction_allowed)):
+    if not enabled:
+        raise HTTPException(status_code=410,detail="旧七阶段构筑已停用；请使用本地蓝图。")
     try:
         result,created,generation=wcs_tasks.start(request)
         if created:
@@ -470,7 +591,10 @@ def get_construction(task_id: str):
 
 
 @app.post("/api/worlds/construction/{task_id}/resume")
-def resume_construction(task_id: str, background: BackgroundTasks):
+def resume_construction(task_id: str, background: BackgroundTasks,
+                        enabled: bool = Depends(_legacy_construction_allowed)):
+    if not enabled:
+        raise HTTPException(status_code=410,detail="旧七阶段构筑不再续跑；已有候选仍可读取和审核。")
     try:
         result,created,generation=wcs_tasks.resume(task_id)
         if created:

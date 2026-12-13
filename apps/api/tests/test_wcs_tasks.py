@@ -6,7 +6,7 @@ from types import SimpleNamespace
 import pytest
 from fastapi.testclient import TestClient
 
-from app.main import app
+from app.main import _legacy_construction_allowed, app
 from app.database import get_connection, invalidate_database_generation
 from app.services import wcs_tasks as wcs
 
@@ -74,6 +74,9 @@ def fake(tmp_path,monkeypatch):
                     "candidates":[{"kind":"character","char_start":0,"char_end":1,"mention":"假"}]}]
             return SimpleNamespace(content=json.dumps(body,ensure_ascii=False),usage=options["usage"],model=self.model)
     monkeypatch.setattr(wcs,"OpenAICompatibleClient",Port)
+    # Historical pipeline regression runs only the synthetic port: production
+    # public routes remain retired for new tasks and resumes.
+    monkeypatch.setitem(app.dependency_overrides,_legacy_construction_allowed,lambda: True)
     with TestClient(app) as client:
         yield client,calls,options
     invalidate_database_generation()

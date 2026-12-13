@@ -276,6 +276,48 @@ class ReviewWorkspace:
             self.drafts[draft.draft_id] = draft
             return _preview(draft)
 
+    def start_blueprint(self, request):
+        from app.services import assistant_blueprint as local
+        config = local.Blueprint.model_validate(request.model_dump(include=set(local.Blueprint.model_fields)))
+        req = _request(request)
+        with self.lock:
+            generation = self._prune()
+            prior = self._current(request.draft_id,request.expected_revision_id) if request.draft_id else None
+            if prior and "blueprint" not in prior.candidates:
+                raise ReviewConflict("旧草稿只能通过旧审核入口继续验证。")
+            try:
+                world = local.world(config,req,prior.world.id if prior else "blueprint-"+uuid.uuid4().hex)
+                report = local.candidates(world,req,config)
+            except (ValueError, TypeError, KeyError) as error:
+                raise ReviewConflict("本地蓝图的名称、规则或地点无效。") from error
+            return self._install(req,world,report,generation,request.draft_id,request.expected_revision_id,
+                                 "recompile" if prior else "compile")
+
+    def blueprint_current(self, draft_id, revision_id):
+        with self.lock:
+            draft = self._current(draft_id,revision_id)
+            if not draft.candidates.get("blueprint",{}).get("editable"):
+                raise ReviewConflict("该草稿不支持助手继续编辑。")
+            return draft
+
+    def change_blueprint(self,draft_id,revision_id,*,patch=None,undo=False):
+        from app.services import assistant_blueprint as local
+        with self.lock:
+            draft = self.blueprint_current(draft_id,revision_id)
+            data = draft.candidates["blueprint"]
+            if undo and data["previous"] is None:
+                raise ReviewConflict("没有可以撤回的蓝图修改。")
+            fields = data["previous"] if undo else {**data["fields"],**(patch or {})}
+            if fields == data["fields"]:
+                return _preview(draft)
+            try:
+                config = local.Blueprint.model_validate(fields)
+                world = local.world(config,draft.request,draft.world.id)
+                report = local.candidates(world,draft.request,config,data["fields"] if not undo else None)
+            except (ValueError, TypeError, KeyError) as error:
+                raise ReviewConflict("更改不能通过本地规则校验。") from error
+            return self._install(draft.request,world,report,draft.generation,draft_id,revision_id,"manual_edit")
+
     async def compile(self, request: ReviewCompileRequest):
         with self.lock:
             generation = self._prune()
@@ -285,6 +327,8 @@ class ReviewWorkspace:
                 prior = self._current(request.draft_id, request.expected_revision_id)
                 if prior.construction_task_id:
                     raise ReviewConflict("构筑工作台草稿不得通过旧接口重新调用模型。")
+                if prior.candidates.get("blueprint"):
+                    raise ReviewConflict("本地蓝图草稿不能改走旧模型构筑入口。")
                 if len(prior.history) >= MAX_REVIEW_REVISIONS:
                     raise ReviewConflict("已达到本次审核的修订上限。")
         compiled_request = _request(request)
@@ -526,8 +570,18 @@ class ReviewWorkspace:
                                  "gameplay_requirements": requirements,
                                  "opening_rule_preview": opening_rule_preview(world)}
 
+            blueprint = prior.candidates.get("blueprint")
+            if blueprint:
+                from app.services import assistant_blueprint as local
+                try:
+                    wcs_readiness = local.readiness(world,local.Blueprint.model_validate(blueprint["fields"]))
+                except (ValueError,TypeError,KeyError) as error:
+                    raise ReviewConflict("修改后的蓝图无法验证有效开局。") from error
+                blueprint = {**blueprint,"editable":False,"previous":None}
+
             return self._install(prior.request, world, {
                 "extraction": None, "entity_groups": None,
+                **({"blueprint": blueprint} if blueprint else {}),
                 **({"wcs_readiness": wcs_readiness} if wcs_readiness is not None else {}),
                 "provenance_bindings": [asdict(item) for item in bindings],
                 "review_candidates": asdict(report),
@@ -569,6 +623,15 @@ class ReviewWorkspace:
                     raise RequiredGameplayReviewConflict(gaps)
 
             construction = {}
+            if blueprint := draft.candidates.get("blueprint"):
+                from app.services import assistant_blueprint as local
+
+                def validate_blueprint(state):
+                    gaps = local.readiness(world,local.Blueprint.model_validate(blueprint["fields"]),state)["gaps"]
+                    if gaps:
+                        raise ReviewConflict("当前蓝图不能开局：" + "；".join(gap["detail"] for gap in gaps))
+
+                construction["opening_validator"] = validate_blueprint
             if draft.construction_task_id:
                 construction["construction_task_id"] = draft.construction_task_id
                 if intent["requirements"]:
