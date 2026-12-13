@@ -18,9 +18,36 @@ export function rememberedConstruction(): string | null { try { const id=localSt
 export function forgetConstruction() { try { localStorage.removeItem(KEY); } catch { /* unavailable */ } }
 class ConstructionHttpError extends Error { constructor(public status:number,message:string){super(message);} }
 async function call<T>(path: string, body?: object): Promise<T> {
-  const r=await fetch(BASE+path,body===undefined?undefined:{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
-  if(!r.ok) { let msg="构筑接口 HTTP "+r.status; try { const p=await r.json(); if(typeof p.detail==="string") msg=p.detail; } catch { /* not JSON */ } throw new ConstructionHttpError(r.status,msg); }
-  return r.json() as Promise<T>;
+  // The job runs on the server. A lost poll must never restart a paid stage.
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), body === undefined ? 15_000 : 60_000);
+  try {
+    const options: RequestInit = { signal: controller.signal };
+    if (body !== undefined) {
+      options.method = "POST";
+      options.headers = {"Content-Type": "application/json"};
+      options.body = JSON.stringify(body);
+    }
+    const r = await fetch(BASE + path, options);
+    if (!r.ok) {
+      let message = "构筑接口 HTTP " + r.status;
+      try {
+        const payload = await r.json();
+        if (typeof payload.detail === "string") message = payload.detail;
+      } catch { /* no JSON error body */ }
+      throw new ConstructionHttpError(r.status, message);
+    }
+    return await r.json() as T;
+  } catch (error) {
+    if (controller.signal.aborted) {
+      throw new Error(body === undefined
+        ? "读取进度超时，正在重新连接原任务。"
+        : "构筑请求超时，请重新打开原任务核对进度。");
+    }
+    throw error;
+  } finally {
+    clearTimeout(timer);
+  }
 }
 export async function startConstruction(prompt:string,source_text:string,source_name:string) {
   // Reuse the ID on a lost start response; never silently start another job.

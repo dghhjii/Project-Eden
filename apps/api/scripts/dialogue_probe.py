@@ -72,7 +72,14 @@ def main():
                   result.get("review_reject_code"), result.get("organization_review_issue"), result.get("required_gaps"), result.get("fresh_wcs_failure"))
             print("CALLS", len(audit.CALLS), "estimate_usd", round(sum(
                 runner.rate_cost(c) for c in audit.CALLS), 6))
-            print("STATUS", [(c["phase"], c.get("status")) for c in audit.CALLS])
+            task = result.get("construction", {})
+            print("STAGES", task.get("status"), [(s["number"], s["status"])
+                                                 for s in task.get("stages", [])])
+            print("FAILURES", [(c.get("stage"), c.get("failure_code"))
+                               for c in task.get("budget", {}).get("charges", [])
+                               if c.get("failure_code")])
+            print("STATUS", [(c["phase"], c.get("wcs_stage"), c.get("status"),
+                              c.get("shape_validation")) for c in audit.CALLS])
 
 
 if __name__ == "__main__":
