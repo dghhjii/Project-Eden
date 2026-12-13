@@ -88,6 +88,84 @@ def design():
              {"entity_kind":"faction","entity_id":"org_sect","attribute_id":"money","value":50}]}
 
 
+def test_compact_reporting_line_requires_explicit_review_and_native_checks(fake,monkeypatch):
+    from app.database import get_connection
+    from app.services import story_director
+    from test_structured_actions import saved_options,saved_turn
+    monkeypatch.delenv("EDEN_API_KEY",raising=False)
+    monkeypatch.delenv("EDEN_TEST_API_KEY",raising=False)
+    monkeypatch.setattr(story_director,"OpenAICompatibleClient",lambda: SimpleNamespace(configured=False))
+    client,calls,_=fake
+    class Port(wcs.OpenAICompatibleClient):
+        async def complete(self,messages,*,max_tokens):
+            result=await super().complete(messages,max_tokens=max_tokens)
+            raw=json.loads(result.content)
+            if "factions" in raw:
+                compact={k:v for k,v in design().items() if k in {"attributes","actions"}}
+                compact["organizations"]=[{"faction_id":"sect","offices":{
+                    "elder":{"title":"长老","rank":80},
+                    "student":{"title":"弟子","rank":10,"reports_to":"elder"}},
+                    "members":{"hero":"student","mentor":"elder"}}]
+                raw.update(mechanics={},design=compact)
+            if "characters" in raw:
+                raw["characters"][1]["faction_ids"]=["sect"]
+            return SimpleNamespace(content=json.dumps(raw),usage=result.usage,model=result.model)
+    monkeypatch.setattr(wcs,"OpenAICompatibleClient",Port)
+    task=start(client)
+    assert task["status"]=="completed"
+    entry="/api/worlds/construction/"+task["task_id"]+"/review"
+    draft=client.post(entry,json={}).json()
+    proposals=draft["candidates"]["wcs_proposals"]
+    assert not proposals["local_candidate_issues"]
+    assert proposals["opening_rule_preview"]["count"]==2
+    assert OAE not in draft["world"]["world_bible"]["mechanics"]
+    world=deepcopy(draft["world"])
+    bible=world["world_bible"]
+    bible["mechanics"]=proposals["mechanics"]
+    org=bible["mechanics"][OAE]["organizations"]["sect"]
+    assert org["institution"]=={} and org["offices"]["student"]["reports_to"]=="elder"
+    for character in bible["characters"]:
+        assert not character.get("faction_ids")
+        character["faction_ids"]=["sect"]
+    path="/api/worlds/review/"+draft["draft_id"]
+    def edit(candidate):
+        return client.post(path+"/edit",json={"world":candidate,"expected_revision_id":draft["revision"]["revision_id"]})
+    for change in ("equal_rank","unknown_office","missing_membership","missing_institution"):
+        bad=deepcopy(world)
+        bad_org=bad["world_bible"]["mechanics"][OAE]["organizations"]["sect"]
+        if change=="equal_rank":
+            bad_org["offices"]["elder"]["rank"]=10
+        elif change=="unknown_office":
+            bad_org["offices"]["student"]["reports_to"]="absent"
+        elif change=="missing_membership":
+            bad["world_bible"]["characters"][1]["faction_ids"]=[]
+        else:
+            del bad_org["institution"]
+        rejected=edit(bad)
+        assert rejected.status_code==409 and rejected.json()["detail"]=="组织层级、初始职位或权限引用无效。"
+        assert client.post(entry,json={}).json()==draft
+    accepted=edit(world)
+    assert accepted.status_code==200,accepted.text
+    with get_connection() as db:
+        assert db.execute("SELECT count(*) FROM game_sessions").fetchone()[0]==0
+    confirmed=client.post(path+"/confirm",json={"expected_revision_id":accepted.json()["revision"]["revision_id"],"confirmed":True})
+    assert confirmed.status_code==200,confirmed.text
+    sid=confirmed.json()["session_id"]
+    endpoint="/api/sessions/"+sid
+    before=client.get(endpoint).json()["world_state"]
+    selection=next(row["selection"] for row in saved_options(client,sid)["options"] if row["selection"]["action_id"]=="practice")
+    turn=saved_turn(client,sid,selection)
+    assert turn.status_code==200,turn.text
+    after=client.get(endpoint).json()["world_state"]
+    assert after["turn_index"]==before["turn_index"]+1
+    assert after["minute_of_day"]==before["minute_of_day"]+15
+    player=after["entity_attributes"]["character:hero"]
+    assert (player["energy"],player["skill"])==(48,1)
+    assert sum(e["id"]==f"turn-{after['turn_index']}-rule-practice" for e in after["events"])==1
+    assert saved_turn(client,sid,selection,request_id="repeat").status_code==409
+    assert client.get(endpoint).json()["world_state"]==after and len(calls)==7
+
+
 @pytest.mark.parametrize("genre",["现代商业","古代朝堂","修仙宗门","校园","科幻"])
 def test_compact_design_real_wcs_review_and_local_execution(fake,monkeypatch,genre):
     # Neither the construction fixture nor its saved-turn proof may contact a live provider.
@@ -137,6 +215,7 @@ def test_compact_design_real_wcs_review_and_local_execution(fake,monkeypatch,gen
     linked=genre in {"现代商业","古代朝堂"}
     if linked:
         organization=w["world_bible"]["mechanics"][OAE]["organizations"]["faction_sect"]
+        assert "institution" not in organization  # No reporting lines, unchanged native shape.
         organization["offices"]["convener"]={"title":"议事召集人","actions":["internal_reform"]}
         organization["assignments"]["hero"]="convener"
         rights=next(e for e in w["world_bible"]["entities"] if e["ref"]["id"]=="rights_sect")

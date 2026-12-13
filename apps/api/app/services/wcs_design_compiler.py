@@ -12,6 +12,7 @@ from pydantic_core import PydanticCustomError
 from app.domain.entities import DomainModel, EntityDefinition, EntityRef, EntityProvenance, ComponentInstance
 from app.services.rule_engine import AttributeSpec, ActionRule, Condition, Effect
 from app.services.oae_organization import Action, Office, OrganizationPolicies, OrganizationPolicy
+from app.services.oae2_authority import Institution
 from app.services.oae2_governance import GovernancePolicy
 from app.services.oae2_opportunity import OpportunityPolicy, MeritPolicy
 from app.services.oae2_lifecycle import RootPolicy, LifecyclePolicy, OrganizationKind
@@ -193,8 +194,13 @@ def compile_design(design):
         if o.faction_id in orgs:
             raise ValueError("duplicate design organization")
         offices={k:Office.model_validate(v.model_dump(mode="python")) for k,v in o.offices.items()}
+        # A reviewed reporting line needs the native institution envelope.
+        # An empty envelope grants no controls, approvals or membership.
+        # Native validation still checks the target office and rank.
+        institution=Institution() if any(v.reports_to is not None for v in offices.values()) else None
         orgs[o.faction_id]=OrganizationPolicy(kind=o.kind,parent_id=o.parent_id,offices=offices,
-            assignments=o.members,governance=o.governance,opportunities=o.opportunities,merit=o.merit)
+            assignments=o.members,governance=o.governance,opportunities=o.opportunities,merit=o.merit,
+            institution=institution)
         f=o.formation
         if f is not None:
             mandate=None
