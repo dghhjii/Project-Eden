@@ -6,7 +6,7 @@
 - `82ab419`: valid compact organization reporting lines now compile the existing native institution envelope, without creating controls, approving membership, or weakening validation. Offline real HTTP reaches review, saved action, a single rule receipt and durable state; malformed rank/office/membership is still rejected before any save.
 - `cec0200`: classify known organization-review failures using fixed reason codes, and label actual construction stages rather than total provider requests. HTTP 409, reviewer authority, usage caps, and paid workflow are unchanged.
 - `94c53d3`: Stage 6 can replace one existing compact design section, preserving unrelated rules, entities and template choices. Runtime still checks the merged design and downstream links, with no extra attempts or budget changes.
-- Exact consolidated offline retest started by the existing offline workflow only; pending until GitHub shows its jobs and conclusion. Follow-up should distinguish offline contract proof from a successful future live short smoke. Keep main unchanged.
+- Exact [consolidated offline retest 49051596392](https://github.com/dghhjii/Project-Eden/actions/runs/49051596392) on `80b180d7dcfc8a02a0ce6326ba2d9f9aaf45f7b6`: 8/8 jobs passed, API 5,888 passed / 9 skipped, real Chromium WCS across five genres with synthetic ports and W3/W4 flows, Windows clean launch/autosave/restart, and five × 200 accepted durable offline actions. This is not a paid model pass. For a future separately bounded live smoke, prioritize one fresh world → explicit review → persisted state-changing action over another long narrative run. Main unchanged.
 
 
 ## 2026-12-13 — Further WCS authoring and synthetic review parity (offline)
