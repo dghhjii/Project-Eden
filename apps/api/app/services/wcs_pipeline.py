@@ -512,6 +512,13 @@ def messages(task,stage):
             "research":"普通项目可以不设赞助。faction、actor、正整数 cash_per_period 必须三者齐全或都省略；非零 cash_reserve、strategic_goal、social_cohort 须有真实赞助。source_market 须有知识 key。不知道预算或代表时不猜测，省略依赖赞助的字段或列为待审核缺项。",
             "trader":"每项必须绑定真实非玩家代表；actor 与 alternates 不得重复，report_to 内不得重复。alternates 或 report_to 非空，或指定 location_id 时，必须提供已审核 unit_value；没有合法依据则不要填这些扩展字段。",
         }
+        if set(requested).intersection({"rights","finance","organization","formation"}):
+            contracts["compact_rights_constraints"]={
+                "holdings":"rights 与 holders 各自不得重复。每个主体只写一次，只能是 character 或 faction；标的不能持有自身权益。shares 用 share，exclusive 只有一个不可分割单位，eligibility 是资格而非所有权。",
+                "authority":"根权力仅用于明示的独立、不可转让排他权，不与股份混配。不要把代表权限写成持股或授权成交。",
+                "formation":"只需创建组织时可只配置 formation.kinds，不必创设权益。若明确要求成立时发权益，formation.rights、formation_kind、representative_office 同时提供；其余情况下省略这三项及资金委托。",
+                "small_scope":"禁止用 template_selections 覆盖明示值，或代替已有主体、资金与同意。没有完整依据的可选高级配置留待审查，不能说已生效。",
+            }
         if set(requested).intersection({"market","finance"}):
             contracts["compact_market_constraints"]={
                 "opening_bounds":"min_price ≤ base_price ≤ max_price；initial_cash 不超过 cash_capacity，initial_stock 不超过 stock_capacity。",

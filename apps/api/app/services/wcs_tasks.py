@@ -457,6 +457,18 @@ def _schema_field_names():
 # Native cross-field validators share Pydantic's "value_error" type. Give
 # a bounded repair its actual contract without returning messages or inputs.
 _REPAIR_CODES={
+    "invalid explicit formation rights":"wcs_formation_rights",
+    "formation entitlements require explicit kind, rights and representative office":"wcs_formation_mandate",
+    "formation resource mandate requires explicit rights":"wcs_formation_mandate",
+    "duplicate right":"wcs_rights_duplicate_right",
+    "duplicate holder":"wcs_rights_duplicate_holder",
+    "rights holders must be persons or organizations":"wcs_rights_holder_kind",
+    "self holding":"wcs_rights_self_holding",
+    "exclusive rights require one indivisible unit":"wcs_rights_exclusive_units",
+    "eligibility is not a weighted share":"wcs_rights_eligibility_units",
+    "root authority is exclusive, independent and non-tradable":"wcs_rights_root_authority",
+    "eligibility does not confer ownership":"wcs_rights_eligibility_ownership",
+    "entity id contains unsupported characters":"wcs_entity_id",
     "research sponsorship requires reviewed representative and actual budget":"wcs_research_sponsorship",
     "strategic research requires reviewed organizational sponsorship":"wcs_research_initiative",
     "technology transfer requires reviewed knowledge identity":"wcs_knowledge_identity",
@@ -467,6 +479,12 @@ _REPAIR_CODES={
 # Native validators can reject a structurally valid JSON product. Pass only
 # fixed field hints to the existing bounded retry, never exception text.
 _REFERENCE_HINTS = {
+    "unknown URC template":"design.template_selections:unknown_template",
+    "unknown URC option":"design.template_selections:unknown_option",
+    "URC target missing or ambiguous":"design.template_selections:use_existing_unique_target",
+    "duplicate URC field selection":"design.template_selections:duplicate_selection",
+    "URC prerequisite policy absent":"design.template_selections:reviewed_policy_required",
+    "URC selection conflicts with explicit design":"design.template_selections:authored_value_conflict",
     "invalid stable IDs": "id:unique_ascii_id_required",
     "invalid location connection": "locations.connections:existing_distinct_neighbors_only",
     "invalid location hierarchy": "locations.parent_location_id:use_higher_level",
@@ -483,7 +501,20 @@ _REFERENCE_HINTS = {
 
 # Only fixed earlier diagnostics may select a repair hint; never reflect the
 # rejected stage payload (including free-form world or source text).
-_MARKET_REPAIR_HINTS={
+_STAGE4_REPAIR_HINTS={
+    "wcs_formation_rights":"成立即分配权益需合法 kind、明确 rights、同一组织代表职位；不得从叙事推定授权。",
+    "wcs_formation_mandate":"formation 的 rights、formation_kind、representative_office 三项齐备或者都省略；无明确权益不得填写资金委托。",
+    "wcs_rights_duplicate_right":"同一池的 rights 不可重复。",
+    "wcs_rights_duplicate_holder":"holders 每个主体只能有一条，保留真实份额，不自动合并。",
+    "wcs_rights_holder_kind":"holders 使用实际 character 或 faction，不能把地点、池或角色名字当主体。",
+    "wcs_rights_self_holding":"权益标的不能持有自身的权益。",
+    "wcs_rights_exclusive_units":"exclusive 恰好一个不可分割单位，不能用来模拟多人股权。",
+    "wcs_rights_eligibility_units":"eligibility 不得写作有权重的股份。",
+    "wcs_rights_root_authority":"根权力只能是独立、不可转让的排他权；不要把它混入股份权益。",
+    "wcs_rights_eligibility_ownership":"资格不是所有权；按实际权限选择权益类型。",
+    "wcs_entity_id":"使用已声明的 ASCII ID 合约，不用中文名称作为 ID。",
+    "authored_value_conflict":"保留已明确配置的值，撤下与该值冲突的模板选择。",
+
     "market_price_order": "检查 min_price ≤ base_price ≤ max_price，均为正整数。",
     "market_opening_capacity": "检查 initial_cash≤cash_capacity 且 initial_stock≤stock_capacity。",
     "market_internal_inflow": "内生市场不得填入外部现金或货物流入。",
@@ -505,16 +536,19 @@ def _error_paths(failure):
     prefix=()
     if isinstance(failure,CompactNativeValidationError):
         prefix,failure=failure.location,failure.validation
+    safe=_schema_field_names()
+    def render(location):
+        return ".".join(str(x) if isinstance(x,int) else x if x in safe else "[key]"
+                        for x in location) or "$"
     if type(failure) is ValueError and len(failure.args) == 1 and isinstance(failure.args[0], str):
         hint = _REFERENCE_HINTS.get(failure.args[0])
-        return [hint] if hint else []
+        if hint:
+            return [(render(prefix)+":"+hint.rsplit(":",1)[-1])[:180] if len(prefix)>2 else hint]
     if not isinstance(failure,ValidationError):
-        return []
-    safe=_schema_field_names()
+        return [(render(prefix)+":contract_mismatch")[:180]] if prefix else []
     rows=[]
     for row in failure.errors(include_input=False,include_url=False)[:6]:
-        path=".".join(str(x) if isinstance(x,int) else x if x in safe else "[key]"
-                      for x in (*prefix,*row["loc"])) or "$"
+        path=render((*prefix,*row["loc"]))
         code=row["type"]
         error=row.get("ctx",{}).get("error")
         if code=="value_error" and type(error) is ValueError and len(error.args)==1 and isinstance(error.args[0],str):
@@ -554,8 +588,9 @@ async def run_stage(task_id,generation,stage,*,_repair=False):
                 if last and last.error_paths:
                     messages[0]["content"]+=" 上次校验路径："+",".join(last.error_paths)
                     if stage==4:
-                        hints=dict.fromkeys(_MARKET_REPAIR_HINTS[code] for path in last.error_paths
-                                            if (code:=path.rsplit(":",1)[-1]) in _MARKET_REPAIR_HINTS)
+                        messages[0]["content"]+=" 仅修改这些路径对应的错误；保留其余已合法候选、明确市场与权益目标，不新增模板或未授权的条款。"
+                        hints=dict.fromkeys(_STAGE4_REPAIR_HINTS[code] for path in last.error_paths
+                                            if (code:=path.rsplit(":",1)[-1]) in _STAGE4_REPAIR_HINTS)
                         if hints:
                             messages[0]["content"]+=" 该段须检查："+"".join(hints)
                 elif last and last.failure_code:
@@ -658,6 +693,10 @@ async def run_stage(task_id,generation,stage,*,_repair=False):
         label={"json":"JSON解析","schema":"结构校验","source":"来源校验","timeout":"请求超时",
                "cancelled":"调用中断","transport_or_internal":"连接或内部错误"}.get(failure_code,failure_code)
         paths=_error_paths(failure)
+        if stage==4 and failure_code=="schema" and not paths:
+            # A fixed fallback distinguishes a schema/compile failure from
+            # provider transport without fabricating a specific field.
+            paths=["stage4:unclassified_contract"]
         fields="（"+",".join(paths)[:90]+"）" if paths else ""
         error=f"第 {stage} 阶段{label}失败{fields}；未生成默认世界。"
     with get_connection() as db:

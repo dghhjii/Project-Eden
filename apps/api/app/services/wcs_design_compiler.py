@@ -6,8 +6,9 @@ contracts still validate shape and cross references; review remains explicit.
 Advanced native features can use the legacy raw candidate path.
 """
 from __future__ import annotations
+from contextlib import contextmanager
 from typing import Annotated, Literal
-from pydantic import Field, StrictInt, StrictBool, StrictStr, ValidationError, model_validator
+from pydantic import Field, StrictInt, StrictBool, StrictStr, model_validator
 from pydantic_core import PydanticCustomError
 from app.domain.entities import DomainModel, EntityDefinition, EntityRef, EntityProvenance, ComponentInstance
 from app.services.rule_engine import AttributeSpec, ActionRule, Condition, Effect
@@ -152,11 +153,22 @@ class WorldDesign(DomainModel):
 class CompactNativeValidationError(ValueError):
     """Existing native validation plus the compact document section that supplied it."""
 
-    def __init__(self, section, index, error):
+    def __init__(self, location, error):
         super().__init__("compact design did not compile to a native contract")
-        self.location=("design",section,index)
+        self.location=location
         self.validation=error
 
+
+
+@contextmanager
+def compact_section(*location):
+    """Carry schema location across typed construction without exposing input."""
+    try:
+        yield
+    except CompactNativeValidationError:
+        raise
+    except (ValueError, TypeError) as failure:
+        raise CompactNativeValidationError(("design", *location),failure) from None
 
 
 def _dump(value):
@@ -179,10 +191,11 @@ def compile_design(design):
         design=WorldDesign.model_validate(design)
     if design.template_selections:
         raw=design.model_dump(mode="json",exclude_unset=True,exclude={"template_selections"})
-        expanded=apply_templates(raw,design.template_selections)
-        # Reuse complete typed validation after template resolution; selections
-        # never bypass any native configuration or explicit review consumer.
-        design=WorldDesign.model_validate(expanded)
+        with compact_section("template_selections"):
+            expanded=apply_templates(raw,design.template_selections)
+        # Expanded design validation retains its own field locations.
+        with compact_section():
+            design=WorldDesign.model_validate(expanded)
     from app.services.oae_organization import CONFIG as OAE
     from app.services.oae2_lifecycle import CONFIG as LIFE
     mechanics={}
@@ -190,63 +203,68 @@ def compile_design(design):
     if design.attributes or design.actions:
         mechanics={"version":1,"attributes":{k:_dump(v) for k,v in design.attributes.items()},"actions":{}}
         for key,a in design.actions.items():
-            attrs=set(a.requirements)|set(a.costs)|set(a.gains)|set(a.max_before)
-            if any(k not in design.attributes or design.attributes[k].kind!="integer" for k in attrs):
-                raise ValueError("ordinary design references noninteger or unknown attribute")
-            conditions=[Condition(role="actor",attribute=k,op="gte",value=v) for k,v in a.requirements.items()]
-            conditions.extend(Condition(role="actor",attribute=k,op="lte",value=v) for k,v in a.max_before.items())
-            rule=ActionRule(label=a.label,minutes=a.minutes,success_percent=100,conditions=conditions,
-                costs=[Effect(role="actor",attribute=k,op="add",value=-v) for k,v in a.costs.items()],
-                success_effects=[Effect(role="actor",attribute=k,op="add",value=v) for k,v in a.gains.items()])
-            mechanics["actions"][key]=rule.model_dump(mode="json")
+            with compact_section("actions",key):
+                attrs=set(a.requirements)|set(a.costs)|set(a.gains)|set(a.max_before)
+                if any(k not in design.attributes or design.attributes[k].kind!="integer" for k in attrs):
+                    raise ValueError("ordinary design references noninteger or unknown attribute")
+                conditions=[Condition(role="actor",attribute=k,op="gte",value=v) for k,v in a.requirements.items()]
+                conditions.extend(Condition(role="actor",attribute=k,op="lte",value=v) for k,v in a.max_before.items())
+                rule=ActionRule(label=a.label,minutes=a.minutes,success_percent=100,conditions=conditions,
+                    costs=[Effect(role="actor",attribute=k,op="add",value=-v) for k,v in a.costs.items()],
+                    success_effects=[Effect(role="actor",attribute=k,op="add",value=v) for k,v in a.gains.items()])
+                mechanics["actions"][key]=rule.model_dump(mode="json")
     orgs={}
     roots={}
-    for o in design.organizations:
-        if o.faction_id in orgs:
-            raise ValueError("duplicate design organization")
-        offices={k:Office.model_validate(v.model_dump(mode="python")) for k,v in o.offices.items()}
-        # A reviewed reporting line needs the native institution envelope.
-        # An empty envelope grants no controls, approvals or membership.
-        # Native validation still checks the target office and rank.
-        institution=Institution() if any(v.reports_to is not None for v in offices.values()) else None
-        orgs[o.faction_id]=OrganizationPolicy(kind=o.kind,parent_id=o.parent_id,offices=offices,
-            assignments=o.members,governance=o.governance,opportunities=o.opportunities,merit=o.merit,
-            institution=institution)
-        f=o.formation
-        if f is not None:
-            mandate=None
-            if f.rights:
-                mandate=FormationPolicy(kind=f.formation_kind,rights=f.rights,mode=f.mode,
-                    initial_units=f.initial_units,representative_office=f.representative_office,
-                    resource_attribute=f.resource_attribute,initial_amount=f.initial_amount,
-                    reserve=f.reserve,resource_action=f.resource_action)
-            roots[o.faction_id]=RootPolicy(kinds=f.kinds,autonomous=f.autonomous,
-                interval_minutes=f.interval_minutes,max_children=f.max_children,
-                transferable_attributes=f.transferable_attributes,formation_rights=mandate)
+    for index,o in enumerate(design.organizations):
+        with compact_section("organizations",index):
+            if o.faction_id in orgs:
+                raise ValueError("duplicate design organization")
+            offices={k:Office.model_validate(v.model_dump(mode="python")) for k,v in o.offices.items()}
+            # A reviewed reporting line needs the native institution envelope.
+            # An empty envelope grants no controls, approvals or membership.
+            # Native validation still checks the target office and rank.
+            institution=Institution() if any(v.reports_to is not None for v in offices.values()) else None
+            orgs[o.faction_id]=OrganizationPolicy(kind=o.kind,parent_id=o.parent_id,offices=offices,
+                assignments=o.members,governance=o.governance,opportunities=o.opportunities,merit=o.merit,
+                institution=institution)
+            f=o.formation
+            if f is not None:
+                mandate=None
+                if f.rights:
+                    mandate=FormationPolicy(kind=f.formation_kind,rights=f.rights,mode=f.mode,
+                        initial_units=f.initial_units,representative_office=f.representative_office,
+                        resource_attribute=f.resource_attribute,initial_amount=f.initial_amount,
+                        reserve=f.reserve,resource_action=f.resource_action)
+                roots[o.faction_id]=RootPolicy(kinds=f.kinds,autonomous=f.autonomous,
+                    interval_minutes=f.interval_minutes,max_children=f.max_children,
+                    transferable_attributes=f.transferable_attributes,formation_rights=mandate)
     if orgs:
         mechanics[OAE]=_dump(OrganizationPolicies(organizations=orgs))
     if roots:
-        mechanics[LIFE]=_dump(LifecyclePolicy(roots=roots))
+        with compact_section("organizations"):
+            mechanics[LIFE]=_dump(LifecyclePolicy(roots=roots))
     for index,market in enumerate(design.markets):
         data=market.model_dump(mode="python",exclude={"id","name","research"},exclude_none=True)
         if market.research:
             data["society"]=market.research.model_dump(mode="python",exclude_none=True)
-        try:
+        with compact_section("markets",index):
             spec=ame.Market.model_validate(data)
             entities.append(_entity(ame.KIND,ame.CONFIG,market.id,market.name,spec))
-        except ValidationError as failure:
-            raise CompactNativeValidationError("markets",index,failure) from None
     for index,pool in enumerate(design.rights):
         data=pool.model_dump(mode="python",exclude={"id","name"},exclude_none=True)
         # Issued units are the exact sum of the supplied explicit holdings.
         data["issued_units"]=sum(h.units for h in pool.holders)
-        try:
+        with compact_section("rights",index):
             spec=urs.RightsPool.model_validate(data)
             entities.append(_entity(urs.KIND,urs.CONFIG,pool.id,pool.name,spec))
-        except ValidationError as failure:
-            raise CompactNativeValidationError("rights",index,failure) from None
     if len({(e["ref"]["kind"],e["ref"]["id"]) for e in entities})!=len(entities):
-        raise ValueError("duplicate design entity")
+        for section,items in (("markets",design.markets),("rights",design.rights)):
+            seen=set()
+            for index,item in enumerate(items):
+                with compact_section(section,index,"id"):
+                    if item.id in seen:
+                        raise ValueError("duplicate design entity")
+                    seen.add(item.id)
     return mechanics,entities,[r.model_dump(mode="json") for r in design.initial_accounts]
 
 
