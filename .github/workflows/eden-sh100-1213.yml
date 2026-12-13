@@ -1,0 +1,53 @@
+name: Eden Shanghai single-save 100 live turns
+on:
+  push:
+    branches: ['test/shanghai-equity-live100-20261213']
+    paths: ['.github/workflows/eden-sh100-1213.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  probe:
+    if: github.run_attempt == 1 && github.run_number == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 65
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - working-directory: apps/api
+        run: python -m pip install -q -r requirements.txt && python -m pytest -q tests/test_blueprint_equity_dialogue.py
+      - name: Verify one Shanghai run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/eden-sh100-1213.yml/runs" -f branch="$GITHUB_REF_NAME" | jq -e '.total_count == 1'
+      - name: Play 100 turns on a reviewed investment save
+        working-directory: apps/api
+        env:
+          LLM_API_KEY: ${{ secrets.EDEN_TEST_API_KEY }}
+          EDEN_PRIVATE_TRACE: ${{ runner.temp }}/eden100.jsonl
+        run: python -m scripts.shanghai_live100
+      - name: Seal synthetic transcript
+        if: always()
+        env:
+          CERT: "LS0tLS1CRUdJTiBDRVJUSUZJQ0FURS0tLS0tCk1JSUVEVENDQW5XZ0F3SUJBZ0lVTzNldnA5cEcxZmxXWFR3NEd6WVMydVprblZnd0RRWUpLb1pJaHZjTkFRRUwKQlFBd0ZqRVVNQklHQTFVRUF3d0xSV1JsYmt4cGRtVXhNREF3SGhjTk1qWXhNakV6TVRNd016STNXaGNOTWpZeApNakUxTVRNd016STNXakFXTVJRd0VnWURWUVFEREF0RlpHVnVUR2wyWlRFd01EQ0NBYUl3RFFZSktvWklodmNOCkFRRUJCUUFEZ2dHUEFEQ0NBWW9DZ2dHQkFObHp1T0RZMUhpdU9EUU96cUZHcE14TXIrVlhYVEJTb1BzVktpVUQKZmhGS1lQMGRmMUxHQmd6OXJFdnhnM0ZqTHVUZzA2SUduZ2dsQ1JSUDZDQWdhUWZyb21jUlpoUENra05VVm9BcgpVQWxpZ3RGblRvdjhKV3pwaHFCMEEzSng3aE9vUlJhQTFRcy9vbEtRMnAwVXNCaVhSUW5nNktvdHRnKzh2S3pxCnJKZFN6bG14d1d2TXJmR1RVYXRIeG42RkZFNUV3K1BCYVhML3NCSUNUc3I4QVd1TGE4NzVlTUtvYVNjYzBybVYKbHJoOTIyRWtDOXVZNGJqOHJzVWhSRkZiQVBwdkJLb1RIMkZYNlVNaGVnZ1lrNnFYelVxVUVBTkZKRUhFcVM2ZQpXcHdtejlOVmpPbEZadktqdm9qMFlGTytUWFk1T3c2Rm5UTkNCWnF3UlhvdVc4S0tPaDY0Z20xRWZMY2VqbmRpCnhULzMzdndYQ3N3RXIrR09pcGlIRmI3amJ1TVp4UEdXamlYajBXaENJUEE3ZExvMjhOT0ZidkFjd1E0VmNnYUoKS1dJbU5aT0tuK2JpczdNZElkVzRHTjRvYlVoMWZudStLMnFkQyt5M3ZsbzR3OS9xa3lMVlJuajhqcFVhd2pMMwpjaDNTbVZzbFpxc3lzNjBMcVdyYWwwYmgxUUlEQVFBQm8xTXdVVEFkQmdOVkhRNEVGZ1FVVVFsSlhaMjNCaHRGCjdsUWp5dy9pOHBJakpMWXdId1lEVlIwakJCZ3dGb0FVVVFsSlhaMjNCaHRGN2xRanl3L2k4cElqSkxZd0R3WUQKVlIwVEFRSC9CQVV3QXdFQi96QU5CZ2txaGtpRzl3MEJBUXNGQUFPQ0FZRUFzWWpjWktMZnVnbzFVdEh0cC9KRQpnbE9VZE9TbndtYjMxL280WFBLb2tiMDBPV1NRZDRxSDE2TEREaVYvaW1EQlNwSHluaTcyS1ltaDduRWh6cDAxCm9Bc2t6Wk9zaHlLa3FBMlJUVmUwaFI1V1Y5Vzl4NGd6QTRTclJZUjhKUUVlT3NJS2hoSEhiQlFLNDI0MXZGTVgKSnlVc3JiSGdCalBoMlZiYXl2STVSNHpDcmxTZ004R0xSU0RuNnNSVE5QU08vdlN6MFR2b1BOVXpNM1NPblQ3NgozVjBxZU52LzVsV0w1aVZaQUlDTm9KTFdJV2RBdHNkOGo5SW9TRXJzRFJxaUpHdkRrK1JjZEVhVWdTR0xRbDNwCkF2SS9lSWVyaXFMbmNIL3FBMUw0a3ZWelpDWnc5T2M5RW5rS1dzYXkraFBhWW5SQmtIVnVUMHhHcGRoV2ptUlIKVHpPVEMxSmtnQkRNMHU4d1ZQMUlnRVdDQWNJVmZPelY0T2xtSFc1R0ZvZFRFQldRRFZPdmllckNFUnZJRVdNOApJVHREN1ZWTnErc1lydGRNeU10ODBxK3RTdTAvM1NqOGtVVWN3bSszaWVJWE9ScDUraXNpN01OSTFkUjQzbGNwCkltaVV2OXJFczd5OXJlWlk3ajZ0V0VvQVVkY2lzVDVoN1ZLME9NUWpjbzhSCi0tLS0tRU5EIENFUlRJRklDQVRFLS0tLS0K"
+        run: |
+          set -eu
+          cd "$RUNNER_TEMP"
+          if test -s eden100.jsonl; then
+            echo "$CERT" | base64 -d > public.pem
+            openssl cms -encrypt -binary -aes-256-gcm -outform DER -in eden100.jsonl -out eden100.cms public.pem
+            rm eden100.jsonl
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: sealed-eden100
+          path: ${{ runner.temp }}/eden100.cms
+          retention-days: 1
+          if-no-files-found: ignore
