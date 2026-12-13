@@ -352,7 +352,6 @@ def get_session(session_id: str, *, read_only: bool = False, include_recent_scen
         "world_state": world_state,
         "runtime_metadata": metadata,
         "database_generation": database_generation,
-        "view_revision": session_view_revision(row["id"], row["world_id"], turn_count, database_generation),
         "source_index": source_index,
         "history": history,
         **({"recent_scene_history":recent_scene_history} if include_recent_scene_history else {}),

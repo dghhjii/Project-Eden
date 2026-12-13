@@ -91,9 +91,9 @@ def assert_private_absent(text, audit):
 
 
 def test_actual_post_contest_provider_prompts_and_logs_exclude_private_evidence(client, monkeypatch, caplog):
-    # Use actual F5 compile, manual edit and confirmed save. A distinct
-    # ordinary action permits the real semantic JEV routing consumer; a
-    # supporting rival makes the real social scheduler eligible later.
+    # Use actual F5 compile, manual edit and confirmed save. An eligible
+    # ordinary action is a control: it must not enter the bounded story
+    # router's candidate set. A supporting rival triggers real social dispatch.
     draft, proposed, config, compiler = review_draft(client, monkeypatch)
     mechanics = proposed["world_bible"]["mechanics"]
     mechanics["actions"]["privacy_observe"] = {
@@ -148,6 +148,13 @@ def test_actual_post_contest_provider_prompts_and_logs_exclude_private_evidence(
     assert event["summary"].endswith("【URE Contest-v2；对抗仍在进行；minutes=2】")
     assert_private_absent(caplog.text, audit)
 
+    # The real saved catalogue demonstrably has this ordinary action. Its
+    # absence from the story lane cannot merely reflect a broken fixture.
+    catalogue = client.get(f"/api/sessions/{sid}/action-options")
+    private_absent(catalogue, audit)
+    assert any(row["selection"]["action_id"] == "privacy_observe"
+               for row in catalogue.json()["options"])
+
     # Continue with a genuinely routed ordinary conversation. JEV selects
     # the explicit bounded story lane; primary proposes a lawful public event
     # so the actual F6 social consumer builds a second JEV batch.
@@ -180,15 +187,20 @@ def test_actual_post_contest_provider_prompts_and_logs_exclude_private_evidence(
     assert route_state["player_action"] == CONTINUE
     assert route_state["world_time"] == stage["world_time"]
     assert route_state["player_attributes"] == stage["entity_attributes"]["character:lyra"]
-    assert any(item["id"] == "privacy_observe" for item in route_state["candidate_actions"])
+    assert route_state["candidate_actions"] == []
+    assert json.loads(route_wire.state)["candidate_actions"] == []
     assert any(item["summary"] == event["summary"][:120] for item in route_state["player_known_events"])
-    assert "route" in route_questions
+    criteria = route_questions["route"]["criteria"]
+    assert "story" in criteria and not any(key.startswith("local_") for key in criteria)
     assert_private_absent(route_wire.state, audit)
     assert_private_absent(json.dumps(route_wire.questions, ensure_ascii=False), audit)
 
     messages, kwargs = primary.calls[0]
-    assert len(messages) == 6
-    assert "普通对话或商量" in messages[-2]["content"]
+    # The scoped story policy replaces the general director system message;
+    # it is no longer a sixth message appended before the player input.
+    assert [m["role"] for m in messages] == ["system", "system", "system", "system", "user"]
+    assert "本轮只处理在场人物之间的对话" in messages[0]["content"]
+    assert "禁止声称交易、任命、关系变化、移动或其他未结算结果已经发生" in messages[0]["content"]
     world = json.loads(messages[1]["content"].split("\n", 1)[1])
     dynamic = json.loads(messages[2]["content"].split("\n", 1)[1])
     user = json.loads(messages[-1]["content"])

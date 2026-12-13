@@ -630,6 +630,12 @@ def _saved_option_scope(session_id, session):
     return ("saved", session_id, session["database_generation"])
 
 
+def _saved_view(session):
+    # This is an HTTP transport token, not part of the restorable game facts.
+    return session_view_revision(session["session_id"], session["world_id"],
+                                 session["turn_count"], session["database_generation"])
+
+
 @app.post("/api/game/narrative-programs/{program_id}/preview")
 def preview_ephemeral_narrative_program(program_id: str, request: ActionOptionsRequest):
     """Read-only N07 root decision; never accept a caller-supplied observer."""
@@ -1036,7 +1042,7 @@ def get_session_endpoint(session_id: str, response: Response) -> SessionDetail:
     session = _load_session_or_conflict(session_id)
     if session is None:
         raise HTTPException(status_code=404, detail="存档不存在或已被删除。")
-    response.headers["X-Eden-View-Revision"] = session["view_revision"]
+    response.headers["X-Eden-View-Revision"] = _saved_view(session)
     return SessionDetail(**session)
 
 
@@ -1183,7 +1189,7 @@ def _turn_identity_http_error(error: TurnRequestIdentityError) -> HTTPException:
 
 def _require_saved_view(session, request) -> None:
     if (request.expected_view_revision is not None
-            and request.expected_view_revision != session["view_revision"]):
+            and request.expected_view_revision != _saved_view(session)):
         raise HTTPException(status_code=409, detail={
             "code": "stale_saved_view",
             "message": "当前页面的存档已经更新。请重新载入后再决定是否执行。",
@@ -1219,10 +1225,10 @@ async def create_session_turn_endpoint(
                             raise HTTPException(status_code=409, detail="存档已更新。")
                         _require_saved_view(prior, request)
                     session=execute_rewind(session_id,*rewind,request_id=request.request_id)
-                response.headers["X-Eden-View-Revision"] = session["view_revision"]
+                response.headers["X-Eden-View-Revision"] = _saved_view(session)
                 return SessionTurnResponse(turn=session['current_turn'],world_state=session['world_state'],
                     session_id=session_id,turn_index=session['turn_count'],model='local-rule-engine',cache=CacheMetrics(),
-                    rewind_history=session['history'],view_revision=session["view_revision"])
+                    rewind_history=session['history'],view_revision=_saved_view(session))
             with attempt_scope("saved", session_id, request.request_id):
                 result = await _create_session_turn(session_id, request)
                 if result.view_revision is not None:
@@ -1275,7 +1281,7 @@ async def _create_session_turn(session_id, request):
                 model=route.model, cache=CacheMetrics(), recipe_usage=usage_summary(runtime, session["runtime_metadata"]),
                 recipe_proposal=issue_recipe_offer(session["world"], session["world_state"], route.recipe_proposal,
                                                    scope=_saved_option_scope(session_id, session)),
-                session_id=session_id, turn_index=session["turn_count"], view_revision=session["view_revision"],
+                session_id=session_id, turn_index=session["turn_count"], view_revision=_saved_view(session),
                 **_turn_response_fields(route, preview=True))
         session = _load_session_or_conflict(session_id, recent_scene_history=True)
         if session is None:
@@ -1399,7 +1405,7 @@ async def _create_session_turn(session_id, request):
         return SessionTurnResponse(
             turn=candidate.turn, world_state=session["world_state"], model=candidate.model,
             cache=candidate.cache, state_warnings=candidate.state_warnings,
-            session_id=session_id, turn_index=session["turn_count"], view_revision=session["view_revision"],
+            session_id=session_id, turn_index=session["turn_count"], view_revision=_saved_view(session),
             recipe_usage={**usage_summary(runtime, session["runtime_metadata"]),
                           "semantic_read_only": True},
             **_turn_response_fields(candidate.route_decision, final_route=candidate.final_route,
@@ -1463,7 +1469,7 @@ async def _create_session_turn(session_id, request):
         # No player-facing notice identifying the hidden NPC or its memories.
         return SessionTurnResponse(turn=restored["current_turn"],world_state=restored["world_state"],
             session_id=session_id,turn_index=0,model=candidate.model,cache=candidate.cache,
-            rewind_history=restored["history"],view_revision=restored["view_revision"])
+            rewind_history=restored["history"],view_revision=_saved_view(restored))
     committed_state = compacted_state[0] if compacted_state else candidate.world_state
     return SessionTurnResponse(
         turn=candidate.turn,
