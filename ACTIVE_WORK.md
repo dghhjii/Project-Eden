@@ -1,5 +1,11 @@
 # Project Eden — ACTIVE_WORK
 
+## 2026-12-13 — 20 committed dialogue turns, continuity findings still open
+
+- Branch `fix/playable-dialogue-20261213`, tested product `41d68093d519b3ce7542283e46ba8af30577287a`. [First attempt](https://github.com/dghhjii/Project-Eden/actions/runs/49066432485) blocked by one unmapped mandatory requirement. [Explicit ordinary actions](https://github.com/dghhjii/Project-Eden/actions/runs/49066959261) reached 13 turns, 7 settlement replacements and a read-only response at 14. Ordinary conversation now requests empty event lists and reuses bounded accepted same-speaker presentation history. No change to transaction authority. 423 local targeted tests passed.
+- [Final run](https://github.com/dghhjii/Project-Eden/actions/runs/49067757665) generated a new world, 3 opening choices, 21 submissions, 20 committed JEV + DeepSeek 4.1 Flash turns, one manual-style rephrase at 14 after read-only, no settlement replacements. Backup restoration and equality passed at 10 and 20. Both payment proposals recalled accurately. The speaker denied a previously accepted identifier at 13 and 20. Overall continuity FAILED. Three runs estimated USD 0.303800. No player data or raw transcript committed.
+- Next isolate older scene retrieval vs model omission for single-mention details. Check speaker presence, timeline boundaries and actual prompt inclusion before claiming memory loss. Keep proposal and execution separate. No merge or deployment.
+
 ## 2026-12-13 — Generated-world opening and saved dialogue short probe passed
 
 - Branch `fix/playable-dialogue-20261213`, tested product `6d5d0b63f2d525df376799588f94636d98762487`, separate from main. Local targeted API regression 482 passed, one dependency warning. Synthetic data only.
