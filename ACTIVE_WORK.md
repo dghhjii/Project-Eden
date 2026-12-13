@@ -1,5 +1,11 @@
 # Project Eden — ACTIVE_WORK
 
+## 2026-12-13 — 200-turn ancient campaign completed; release findings remain
+
+- [Live run 49073212715](https://github.com/dghhjii/Project-Eden/actions/runs/49073212715), pinned product `8e306656c8a30b10efc90b1d8a7566f02fd20983`. Fresh generated fictional county world; reviewed save, 3 opening actions, 200 accepted / 206 submissions on one save. 167 proved DeepSeek 4.1 Flash + JEV story turns, 31 ordinary rule receipts, 2 movement receipts, no padded waits. Eight reloads and one duplicate-request rejection passed; decrypt verification independently compared all 200 archive turns to the saved database. 349 permitted calls, 31m47s, USD 0.86648662 estimated, not provider invoice.
+- All 11 later recall questions were answered by the same NPC with expected details; a fourth-turn identifier was correctly recalled at turn 199, and each late relief proposal was still identified as not finalized. The quotation lookup fell back to later retellings at turns 182, 199 and 200. Six inputs were read-only before alternate wording succeeded. Story narration is repetitive even with unique full dialogues. Market and organization/meeting actions were not configured or covered. Completion of this scenario is not release/test coverage for those systems.
+- The original fictional player-visible transcript was delivered privately, not added to the repository. No real player saves, raw prompts, credentials, or playthrough artifacts committed. No automatic repeat. Follow-up is bounded offline repair of primary quotation selection and narration variety; do not weaken transaction permissions, confirmation, or turn guards. No main merge or local deployment.
+
 ## 2026-12-13 — Ancient continuity takeover from Work (no live pass yet)
 
 - Branch `fix/ancient-continuity-20261213` resumes exact Work tip `862163f499c95927881e0bad7c066935e8be689a` without moving main or the prior Work branch. Work live evidence `49067757665`: 20 accepted scenes on a generated modern world; earlier codename was denied on two later rounds. Long-term continuity was not accepted.
