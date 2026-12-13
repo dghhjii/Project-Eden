@@ -1,5 +1,10 @@
 # Project Eden — ACTIVE_WORK
 
+## 2026-12-13 — Market and construction repair offline verification complete
+
+- [Affected offline run 49083818942](https://github.com/dghhjii/Project-Eden/actions/runs/49083818942) passed 282 tests, one warning, on exact product `f5809819f32b401aade11ceb956d6641dfbe2053`. WCS compiler recovery, real scoped AME cash receipt, restored narrative reconciliation and affected system/privacy regressions passed. No new provider calls or known claim that an arbitrary fresh real-model market world now passes.
+- Earlier five architecture issues separately verified by the offline baseline and the API/browser increments recorded below. No default-branch merge or release deployment.
+
 ## 2026-12-13 — Repair the two live institution/market findings (offline only)
 
 - AME accepted trade readback records the known actor and existing audience, quantity, actual clearing price, gross paid cash and separate nullable economic evaluation. Unknown cost is not zero revenue/profit. The dialogue reconciler checks a current explicitly scoped fill (or exact known receipt); without an unambiguous known match it does not invent a value, and it does not rewrite unrelated older or hypothetical trading. No permission granting or changes to stock, cash, consent, replay, or persistence. Restored synthetic receipt demonstrates 6 units, 2 per unit and 12 received, replaces obsolete net-zero readback, with unrelated/unknown audience negative coverage.
