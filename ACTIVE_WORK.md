@@ -1,5 +1,10 @@
 # Project Eden — ACTIVE_WORK
 
+## 2026-12-13 — Bounded live recheck of dialogue fixes
+
+- [Run 49078156803](https://github.com/dghhjii/Project-Eden/actions/runs/49078156803) completed on the isolated test branch. Product code matches `733248e`; exact tested tree `7e35b9a9e6300bd98129a8c2d0080524572694d9` adds only the bounded test harness. Fresh synthetic ancient opening, 20/20 accepted, 17 real model story turns and 3 rule receipts. Both recall prompts (13, 20) received the original turn 4 quote and answered correctly without saying the proposal was executed. Archive matches all 20 checkpoint records.
+- The repeated speaker-name-plus-action opener occurred 7/17 vs 13/17 in the old first twenty; eight narration fields were empty. Same player plan, different generated save, not a controlled A/B. Both approved models only; 42 matched calls, USD 0.11436416 estimated. No new 200-turn run, market/organization coverage, main merge or deployment. Original story delivered privately.
+
 ## 2026-12-13 — Postflight primary quote and repeated narration repair (offline)
 
 - The 200-round live game below correctly answered all 11 later recall checks, but three late prompts showed only retellings. Prefer original lines that introduce concrete quoted identifiers or measured terms, retaining independent original proposals without using them as canon, permission, or NPC agreement. Replayed the authenticated private saved archive offline: original source(s) found for all 11, including 182 (35/66), 199 (4) and 200 (35/66). No source dialogue in repository tests.
