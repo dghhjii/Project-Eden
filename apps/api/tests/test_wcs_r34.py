@@ -122,6 +122,102 @@ def test_partial_audit_repair_revalidates_downstream_and_never_mutates_raw(fake)
     assert products==original
 
 
+def test_stage_six_can_repair_one_compact_section_without_reauthoring_other_systems(fake,monkeypatch):
+    from test_wcs_r12 import design
+    from app.services.ame_market import CONFIG as MARKET
+    from app.services.oae_organization import CONFIG as OAE
+    client,calls,_=fake
+    original=design()
+    audits=[]
+    class Port(wcs.OpenAICompatibleClient):
+        async def complete(self,messages,*,max_tokens):
+            result=await super().complete(messages,max_tokens=max_tokens)
+            raw=json.loads(result.content)
+            if "factions" in raw:
+                raw["factions"][0].update(id="faction_sect",resources=["raw","goods"])
+                raw.update(mechanics={},design=original)
+            if "characters" in raw:
+                for person in raw["characters"]:
+                    person["faction_ids"]=["faction_sect"]
+                raw["relationships"][0]["target_id"]="faction_sect"
+            if "issues" in raw:
+                audits.append(messages)
+                markets=deepcopy(original["markets"])
+                markets[0]["initial_stock"]=3
+                if len(audits)==1:
+                    markets[0]["research"]["projects"]=[{
+                        "key":"project_one","actor":"private-unapproved-sponsor",
+                        "material_per_period":1,"materials_required":3,"yield_bonus_bp":100}]
+                raw={"issues":[],"repair_stage":4,"repair_design_fields":{"markets":markets}}
+            result.content=json.dumps(raw)
+            return result
+    monkeypatch.setattr(wcs,"OpenAICompatibleClient",Port)
+    task=start(client)
+    assert task["status"]=="completed",task["error"]
+    assert [c["stage"] for c in task["budget"]["charges"]]==[1,2,3,4,5,6,6,7]
+    assert task["budget"]["charged_usd"]==0.0016 and task["budget"]["reserved_usd"]==0
+    assert len(calls)==8 and len(audits)==2
+    first=task["budget"]["charges"][5]
+    assert first["error_paths"]==["design.markets.0.research.projects.0:wcs_research_sponsorship"]
+    assert "wcs_research_sponsorship" in audits[1][0]["content"]
+    assert "private-unapproved-sponsor" not in json.dumps([task,audits[1]])
+    assert "repair_design_fields" in json.loads(audits[0][-1]["content"])["schema"]["properties"]
+    assert "reports_to" in json.loads(calls[3][0][-1]["content"])["review_candidate_contracts"]["reviewed_cross_field_limits"]["organization"]
+    assert task["stages"][3]["product"]["design"]==original
+    products={str(s["number"]):s["product"] for s in task["stages"]}
+    effective=pipeline._effective_raw(products)["4"]["design"]
+    expected=deepcopy(original)
+    expected["markets"][0]["initial_stock"]=3
+    assert effective==expected
+    draft=client.post("/api/worlds/construction/"+task["task_id"]+"/review",json={}).json()
+    candidates=draft["candidates"]["wcs_proposals"]
+    assert candidates["initial_accounts_status"]=="pending_review"
+    assert len(candidates["initial_accounts"])==2
+    assert not draft["world"].get("initial_accounts") and not draft["world"]["world_bible"]["entities"]
+    assert not candidates["local_candidate_issues"],candidates["local_candidate_issues"]
+    assert candidates["opening_rule_preview"]["count"]==2 and OAE in candidates["mechanics"]
+    market=next(e for e in candidates["entities"] if e["ref"]["id"]=="market_port")
+    assert market["components"][MARKET]["data"]["initial_stock"]==3
+    assert task["stages"][3]["product"]["design"]==original
+    with get_connection() as db:
+        assert db.execute("SELECT count(*) FROM game_sessions").fetchone()[0]==0
+
+
+def test_compact_section_repair_is_exclusive_bounded_and_revalidated():
+    from test_wcs_r12 import design
+    raw={"4":{"design":design()},"2":{"title":"待审核"}}
+    original=deepcopy(raw)
+    target={"repair_stage":4,"repair_design_fields":{"actions":design()["actions"]}}
+    bad_actions={"work":{"label":"学习","minutes":15,"gains":{"missing_attribute":1}}}
+    for change in ({"repair_stage":None},{"repair_stage":2},{"repair":{}},{"repair_fields":{"factions":[]}},
+                   *({"repair_design_fields":value} for value in ({},{"template_selections":[]},{"version":1},
+                       {"extras":[]},{"markets":[],"rights":[]},{"actions":bad_actions}))):
+        with pytest.raises(ValueError):
+            pipeline._effective({**raw,"6":{**target,**change}})
+    with pytest.raises(ValueError):
+        pipeline._effective({"4":{"mechanics":{}},"6":target})
+    assert raw==original
+
+
+def test_market_repair_diagnostics_use_only_recognized_cross_field_codes():
+    from pydantic import ValidationError
+    from app.services.uwe_evolution import Knowledge,ResearchProject
+    from app.services.ame_market import Trader
+    knowledge={"materials_required":3,"material_per_period":1,"yield_bonus_bp":100}
+    for model,values,expected in (
+        (Knowledge,{**knowledge,"source_market":"private"},"wcs_knowledge_identity"),
+        (ResearchProject,{**knowledge,"key":"stable","strategic_goal":"private"},"wcs_research_initiative"),
+        (Trader,{"faction":"sect","actor":"private","side":"sell","quantity":1,
+                 "limit_price":5,"location_id":"hall"},"wcs_trader_representatives"),
+    ):
+        with pytest.raises(ValidationError) as caught:
+            model.model_validate(values)
+        assert wcs._error_paths(caught.value)==["$:"+expected]
+    unknown=ValidationError.from_exception_data("example",[{
+        "type":"value_error","loc":("private_dynamic_key",),"input":"private","ctx":{"error":ValueError("private")}}])
+    assert wcs._error_paths(unknown)==["[key]:value_error"]
+
+
 def test_compact_schema_preserves_title_property_and_bounds(fake):
     from app.services.ame_market import Market
     from app.services.urs_rights import RightsPool

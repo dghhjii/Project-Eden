@@ -419,15 +419,29 @@ def _schema_field_names():
     return frozenset(names)
 
 
+# Native cross-field validators share Pydantic's "value_error" type. Give
+# a bounded repair its actual contract without returning messages or inputs.
+_REPAIR_CODES={
+    "research sponsorship requires reviewed representative and actual budget":"wcs_research_sponsorship",
+    "strategic research requires reviewed organizational sponsorship":"wcs_research_initiative",
+    "technology transfer requires reviewed knowledge identity":"wcs_knowledge_identity",
+    "invalid autonomous market representatives":"wcs_trader_representatives",
+}
+
+
 def _error_paths(failure):
     from pydantic import ValidationError
     if not isinstance(failure,ValidationError):
         return []
     safe=_schema_field_names()
     rows=[]
-    for row in failure.errors(include_input=False,include_url=False,include_context=False)[:6]:
+    for row in failure.errors(include_input=False,include_url=False)[:6]:
         path=".".join(str(x) if isinstance(x,int) else x if x in safe else "[key]" for x in row["loc"]) or "$"
-        rows.append((path+":"+row["type"])[:180])
+        code=row["type"]
+        error=row.get("ctx",{}).get("error")
+        if code=="value_error" and type(error) is ValueError and len(error.args)==1 and isinstance(error.args[0],str):
+            code=_REPAIR_CODES.get(error.args[0],code)
+        rows.append((path+":"+code)[:180])
     return rows
 
 
