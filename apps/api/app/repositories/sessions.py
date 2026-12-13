@@ -304,7 +304,7 @@ def get_session(session_id: str, *, read_only: bool = False, include_recent_scen
             # snapshot as the world. Never restore a prior timeline's deleted rows.
             rows=connection.execute(
                 "SELECT turn_index,player_action,turn_json FROM session_turns "
-                "WHERE session_id=? AND turn_index<=? ORDER BY turn_index DESC LIMIT 20",
+                "WHERE session_id=? AND turn_index<=? ORDER BY turn_index DESC LIMIT 256",
                 (session_id,turn_count)).fetchall()
             recent=[]
             for entry in reversed(rows):
@@ -312,9 +312,15 @@ def get_session(session_id: str, *, read_only: bool = False, include_recent_scen
                     scene=StoryTurn.model_validate_json(entry["turn_json"])
                 except (ValueError,TypeError):
                     continue
-                recent.append(_scene_context(int(entry["turn_index"]),entry["player_action"],scene))
+                item = _scene_context(int(entry["turn_index"]),entry["player_action"],scene)
+                # Older rows are local retrieval inputs, not extended model
+                # context. Keep only quotes and their direct player prompt.
+                if item["turn"] <= turn_count - 20:
+                    item.pop("narration")
+                    item.pop("chapter")
+                recent.append(item)
             if not recent or recent[-1]["turn"]!=turn_count:
-                recent=recent[-19:]+[_scene_context(turn_count,"",current_turn)]
+                recent=recent[-255:]+[_scene_context(turn_count,"",current_turn)]
             recent_scene_history=tuple(recent)
         created_at = row["created_at"]
         updated_at = row["updated_at"]
