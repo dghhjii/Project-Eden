@@ -750,3 +750,42 @@ def test_reference_hints_reach_only_the_failed_stage(fake, monkeypatch):
     assert "present_ids:include_existing_player" in calls[7][0][0]["content"]
     assert "private-invalid-id" not in str(calls[7])
     assert wcs._error_paths(ValueError("private-invalid-id")) == []
+
+
+def test_terminal_tasks_release_capacity_without_reusing_paid_identity(fake, monkeypatch):
+    client, calls, _ = fake
+    monkeypatch.setattr(wcs, "MAX_TASKS", 2)
+    base = "/api/worlds/construction"
+    a, b, c, d = (req(n * 32) for n in "abcd")
+    a_saved, _b_saved = start(client, a), start(client, b)
+    assert len(calls) == 14
+    assert client.post(base, json=c).status_code == 409
+    discarded = client.post(base + "/" + a["task_id"] + "/discard").json()
+    assert discarded["status"] == "discarded"
+    assert discarded["budget"] == a_saved["budget"]
+
+    c_saved = start(client, c)
+    assert c_saved["status"] == "completed" and len(calls) == 21
+    reviewed = client.post(base + "/" + c["task_id"] + "/review").json()
+    confirm = client.post("/api/worlds/review/" + reviewed["draft_id"] + "/confirm", json={
+        "expected_revision_id": reviewed["revision"]["revision_id"], "confirmed": True,
+    })
+    assert confirm.status_code == 200, confirm.text
+    c_final = client.get(base + "/" + c["task_id"]).json()
+    assert c_final["status"] == "confirmed" and c_final["budget"] == c_saved["budget"]
+
+    assert start(client, d)["status"] == "completed" and len(calls) == 28
+    backup = client.get("/api/system/backup")
+    assert backup.status_code == 200
+    assert client.post("/api/system/restore", content=backup.content).status_code == 200
+    assert start(client, a) == discarded
+    assert start(client, c) == c_final
+    assert client.post(base, json={**c, "prompt": "不同的构筑"}).status_code == 409
+    assert client.post(base + "/" + a["task_id"] + "/resume").status_code == 409
+    assert len(calls) == 28
+    with get_connection() as db:
+        assert db.execute("SELECT COUNT(*) FROM wcs_tasks").fetchone()[0] == 4
+        assert db.execute("PRAGMA user_version").fetchone()[0] == 15
+        for body in (a, c):
+            record = wcs._load(db, body["task_id"])
+            assert record.request is None and not record.products and record.charges

@@ -5,7 +5,7 @@ import json
 import sqlite3
 import uuid
 from datetime import datetime, timezone
-from typing import Any, Literal, TYPE_CHECKING
+from typing import Any, Callable, Literal, TYPE_CHECKING
 
 if TYPE_CHECKING:
     from app.services.state_transition import GradedAuditCapture, ContestAuditCapture
@@ -28,6 +28,14 @@ from app.services.ure_cohort_initialization import apply_reviewed_cohort, valida
 from app.repositories.sources import get_source_index_summary, store_source_document
 
 MAX_STORED_ACTIONS = 2000
+_VIEW_PROCESS_EPOCH = uuid.uuid4().hex
+
+
+def session_view_revision(session_id: str, world_id: str, turn_count: int, generation: int) -> str:
+    """Opaque optimistic view token; not an action permission."""
+    data = json.dumps([_VIEW_PROCESS_EPOCH, session_id, world_id, turn_count, generation],
+                      separators=(",", ":")).encode("utf-8")
+    return hashlib.sha256(data).hexdigest()
 
 
 def _now() -> str:
@@ -69,6 +77,7 @@ def create_session(
     *, review_receipt: WorldReviewReceipt | None = None,
     expected_database_generation: int | None = None,
     construction_task_id: str | None = None,
+    opening_validator: Callable[[WorldState], None] | None = None,
 ) -> dict[str, Any]:
     now = _now()
     session_id = "session-" + uuid.uuid4().hex[:16]
@@ -93,6 +102,10 @@ def create_session(
     if automatic_loop:
         world_state,_=migrate_world_state(world,world_state.model_dump(mode="json"))
         world_state=project_runtime_metadata_to_legacy_state(world_state,runtime_metadata)
+    # Review can inspect this exact initialized snapshot without duplicating
+    # calibration, cohort, contest, or loop setup, and before any SQL writes.
+    if opening_validator is not None:
+        opening_validator(world_state)
     world_record_id = world.id
     source_index = None
 
@@ -162,6 +175,7 @@ def create_session(
         if construction_task_id:
             from app.services.wcs_tasks import consume
             consume(connection,construction_task_id,world,review_receipt)
+        view_revision = session_view_revision(session_id, world_record_id, 0, get_database_generation())
 
     return {
         "session_id": session_id,
@@ -169,6 +183,7 @@ def create_session(
         "created_at": now,
         "world_state": world_state,
         "source_index": source_index,
+        "view_revision": view_revision,
     }
 
 
@@ -337,6 +352,7 @@ def get_session(session_id: str, *, read_only: bool = False, include_recent_scen
         "world_state": world_state,
         "runtime_metadata": metadata,
         "database_generation": database_generation,
+        "view_revision": session_view_revision(row["id"], row["world_id"], turn_count, database_generation),
         "source_index": source_index,
         "history": history,
         **({"recent_scene_history":recent_scene_history} if include_recent_scene_history else {}),

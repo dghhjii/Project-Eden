@@ -1490,6 +1490,8 @@ class SessionTurnRequest(PlayerIntentInput):
     request_id: str | None = Field(
         default=None, min_length=1, max_length=128, pattern=r"^[A-Za-z0-9._:-]+$"
     )
+    # Optional for existing clients; the shipped UI supplies this for saved turns.
+    expected_view_revision: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
 
     @model_validator(mode="after")
     def require_structured_identity(self):
@@ -1502,6 +1504,7 @@ class SessionTurnResponse(GameTurnResponse):
     session_id: str
     turn_index: int
     rewind_history: list[str] | None = None
+    view_revision: str | None = Field(default=None, exclude=True)
 
 
 class SessionDeleteResponse(BaseModel):

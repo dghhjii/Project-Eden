@@ -141,3 +141,29 @@ def test_oversized_backup_is_rejected(tmp_path, monkeypatch) -> None:
     )
 
     assert response.status_code == 413
+
+
+def test_export_never_downloads_an_ordinary_backup_too_large_to_restore(tmp_path, monkeypatch):
+    from app import database as database_module, main as main_module
+
+    monkeypatch.setenv("EDEN_DATABASE_PATH", str(tmp_path / "ordinary.db"))
+    sid = _create_test_session()  # No played turns, hence no protected audit rows.
+    loaded = client.get(f"/api/sessions/{sid}").json()
+    good = client.get("/api/system/backup")
+    assert good.status_code == 200
+    file_size = len(good.content)
+
+    # Restore accepts an exact-boundary copy; export uses the same strict > check.
+    monkeypatch.setattr(database_module, "MAX_DATABASE_BACKUP_BYTES", file_size)
+    monkeypatch.setattr(main_module, "MAX_DATABASE_BACKUP_BYTES", file_size)
+    assert client.get("/api/system/backup").status_code == 200
+    assert client.post("/api/system/restore", content=good.content).status_code == 200
+
+    monkeypatch.setattr(database_module, "MAX_DATABASE_BACKUP_BYTES", file_size - 1)
+    monkeypatch.setattr(main_module, "MAX_DATABASE_BACKUP_BYTES", file_size - 1)
+    refused = client.get("/api/system/backup")
+    assert refused.status_code == 409
+    assert "未生成文件" in refused.json()["detail"] and "原存档未改动" in refused.json()["detail"]
+    assert "content-disposition" not in refused.headers
+    assert client.post("/api/system/restore", content=good.content).status_code == 413
+    assert client.get(f"/api/sessions/{sid}").json() == loaded

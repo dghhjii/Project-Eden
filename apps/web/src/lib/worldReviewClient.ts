@@ -1,21 +1,41 @@
 import type { ReviewDraft, ReviewedSessionResult, WorldDefinition } from "../types";
 
+export class RequiredGameplayMissingError extends Error {
+  constructor(message: string, readonly gaps: string[]) {
+    super(message);
+  }
+}
+
 export function createReviewClient(
   apiUrl: (path: string) => string,
   useLocalApi: boolean,
   localDraft: (prompt: string, sourceText: string, sourceName: string) => WorldDefinition,
   fetcher: typeof fetch = fetch
 ) {
-  async function reviewRequest<T>(path: string, body: unknown): Promise<T> {
+  async function reviewRequest<T>(path: string, body: unknown, withSavedView = false): Promise<T> {
     const response = await fetcher(apiUrl(path), {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body)
     });
     if (!response.ok) {
       const error = await response.json().catch(() => null);
+      const detail = error?.detail;
+      if (response.status === 409 && detail?.code === "required_gameplay_missing"
+          && Array.isArray(detail.gaps)) {
+        throw new RequiredGameplayMissingError(
+          typeof detail.message === "string" ? detail.message : "必需玩法尚未配置。",
+          detail.gaps.flatMap((gap: unknown) => {
+            if (gap && typeof gap === "object" && "description" in gap
+                && typeof gap.description === "string") return [gap.description];
+            return [];
+          }));
+      }
       throw new Error(typeof error?.detail === "string" ? error.detail : "审核请求失败，请检查输入或重新构筑。");
     }
-    return await response.json() as T;
+    const payload = await response.json();
+    return (withSavedView
+      ? { ...payload, view_revision: response.headers?.get("X-Eden-View-Revision") ?? null }
+      : payload) as T;
   }
 
   async function compileReviewWorld(
@@ -45,9 +65,10 @@ export function createReviewClient(
                          { expected_revision_id: prior.revision.revision_id, world });
   }
 
-  function confirmReviewWorld(prior: ReviewDraft): Promise<ReviewedSessionResult> {
+  function confirmReviewWorld(prior: ReviewDraft, acceptMissingRequired = false): Promise<ReviewedSessionResult> {
     return reviewRequest("/api/worlds/review/" + prior.draft_id + "/confirm",
-                         { expected_revision_id: prior.revision.revision_id, confirmed: true });
+                         { expected_revision_id: prior.revision.revision_id, confirmed: true,
+                           ...(acceptMissingRequired ? { accept_missing_required: true } : {}) }, true);
   }
 
   function discardReviewWorld(prior: ReviewDraft): Promise<{ discarded: boolean }> {

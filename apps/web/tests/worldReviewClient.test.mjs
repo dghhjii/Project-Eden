@@ -7,10 +7,31 @@ const source = await readFile(new URL("../src/lib/worldReviewClient.ts", import.
 const { outputText } = ts.transpileModule(source, {
   compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext }
 });
-const { createReviewClient } = await import("data:text/javascript;base64," + Buffer.from(outputText).toString("base64"));
+const { createReviewClient, RequiredGameplayMissingError } = await import("data:text/javascript;base64," + Buffer.from(outputText).toString("base64"));
 const draft = { draft_id: "draft", revision: { revision_id: "r1" }, world: { id: "w" } };
 const revised = { ...draft, revision: { revision_id: "r2" } };
 const response = (data, status = 200) => new Response(JSON.stringify(data), { status });
+
+test("required gaps need separate acknowledgement for the exact reviewed revision", async () => {
+  const requests = [];
+  const client = createReviewClient(path => path, true, () => draft.world, async (_path, init) => {
+    requests.push(JSON.parse(init.body));
+    if (!requests.at(-1).accept_missing_required) return response({
+      detail: { code: "required_gameplay_missing", message: "尚缺玩法", gaps: [{ description: "区域粮食交易" }] }
+    }, 409);
+    return new Response(JSON.stringify({ session_id: "fixture" }), {
+      headers: { "X-Eden-View-Revision": "a".repeat(64) }
+    });
+  });
+  await assert.rejects(client.confirmReviewWorld(revised),
+    error => error instanceof RequiredGameplayMissingError && error.gaps[0] === "区域粮食交易");
+  const created = await client.confirmReviewWorld(revised, true);
+  assert.equal(created.view_revision, "a".repeat(64));
+  assert.deepEqual(requests, [
+    { expected_revision_id: "r2", confirmed: true },
+    { expected_revision_id: "r2", confirmed: true, accept_missing_required: true },
+  ]);
+});
 
 test("preview and revision do not call create; confirm submits exact revision only", async () => {
   const calls = [];

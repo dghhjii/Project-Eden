@@ -355,7 +355,8 @@ export async function createSavedSession(
     });
     if (!response.ok) throw new Error("Session create returned HTTP " + response.status);
     const payload = await response.json();
-    return typeof payload.session_id === "string" ? (payload as SessionCreateResult) : null;
+    return typeof payload.session_id === "string"
+      ? { ...payload, view_revision: response.headers.get("X-Eden-View-Revision") } as SessionCreateResult : null;
   } catch (error) {
     console.warn("Unable to create local save; continuing without a persistent session.", error);
     if (sourceText.trim()) throw error;
@@ -368,7 +369,7 @@ export async function loadSavedSession(sessionId: string): Promise<SessionDetail
   const response = await fetch(apiUrl("/api/sessions/" + encodeURIComponent(sessionId)));
   if (response.status === 404) return null;
   if (!response.ok) throw new Error("Session load returned HTTP " + response.status);
-  return (await response.json()) as SessionDetail;
+  return { ...(await response.json()), view_revision: response.headers.get("X-Eden-View-Revision") } as SessionDetail;
 }
 
 export async function deleteSavedSession(sessionId: string): Promise<boolean> {
@@ -387,19 +388,22 @@ export async function requestSavedSessionTurn(
   requestId: string,
   directorPreference?: DirectorPreference,
   selection?: StructuredActionSelection,
-  directorStyle: DirectorStyle = "balanced"
+  directorStyle: DirectorStyle = "balanced",
+  expectedViewRevision?: string
 ): Promise<SessionTurnResult & RecipeTurnMetadata> {
   const payload = await withSavedTurnDeadline(async signal => {
     const response = await fetch(apiUrl("/api/sessions/" + encodeURIComponent(sessionId) + "/turns"), {
       method: "POST", signal,
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ ...playerIntentBody(playerAction, selection), request_id: requestId, director_preference: directorPreference, director_style: directorStyle })
+      body: JSON.stringify({ ...playerIntentBody(playerAction, selection), request_id: requestId,
+        director_preference: directorPreference, director_style: directorStyle,
+        expected_view_revision: expectedViewRevision })
     });
     if (!response.ok) {
       const failure = await response.json().catch(() => ({}));
       throw savedTurnHttpError(response.status, failure?.detail);
     }
-    return response.json();
+    return { ...(await response.json()), view_revision: response.headers.get("X-Eden-View-Revision") };
   });
   const validated = validateAuthoritativeTurn(payload);
   // Keep the structured response's exact session/revision rejection contract.

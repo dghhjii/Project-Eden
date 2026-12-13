@@ -44,7 +44,7 @@ test("actual review page: preview, recompile, edit and explicit confirmation", {
         updated_at: "2026-01-01T00:00:00Z",
       }] : [] } });
       if (method === "GET" && path === "/api/sessions/review-browser-session") {
-        return route.fulfill({ json: { session_id: "review-browser-session", world_id: world.id,
+        return route.fulfill({ headers: { "X-Eden-View-Revision": String(turnCount).repeat(64) }, json: { session_id: "review-browser-session", world_id: world.id,
           title: "结局交互存档", world: current.world, current_turn: latestTurn,
           turn_count: turnCount, history: ["观察", "等待"], world_state: latestState,
           created_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-01T00:00:00Z" } });
@@ -59,11 +59,15 @@ test("actual review page: preview, recompile, edit and explicit confirmation", {
         // Inject a failure on the first explicit click. No implicit retry/save.
         const count = calls.filter(call => call.path.endsWith("/confirm")).length;
         if (count === 1) return route.fulfill({ status: 500, json: { detail: "测试事务回滚，未保存" } });
+        if (count === 2) return route.fulfill({ status: 409, json: { detail: {
+          code: "required_gameplay_missing", message: "测试缺项，尚未保存",
+          gaps: [{ description: "区域粮食交易", status: "missing", capability: "market" }]
+        } } });
         const w = current.world;
         const opening = { chapter: "测试序章", narration: w.opening_narration, speaker_name: w.protagonist_name,
           speaker_role: w.protagonist_role, dialogue: w.opening_line, choices: w.choices };
         latestState = createLocalInitialWorldState(w, opening);
-        return route.fulfill({ json: { session_id: "review-browser-session", world: w,
+        return route.fulfill({ headers: { "X-Eden-View-Revision": "0".repeat(64) }, json: { session_id: "review-browser-session", world: w,
           opening_turn: opening, world_state: latestState, source_index: null, review: { status: "user_confirmed", draft_id: draftId,
             confirmed_revision_id: current.revision.revision_id, history: current.history } } });
       }
@@ -84,7 +88,7 @@ test("actual review page: preview, recompile, edit and explicit confirmation", {
         // A successful saved turn has an authoritative state, not the old
         // null-state narrative-only fixture. Keep its exact turn identity.
         latestState = { ...latestState, turn_index: turnCount, world_time: "测试时间-" + turnCount };
-        return route.fulfill({ json: { session_id: "review-browser-session", turn_index: turnCount,
+        return route.fulfill({ headers: { "X-Eden-View-Revision": String(turnCount).repeat(64) }, json: { session_id: "review-browser-session", turn_index: turnCount,
           turn: latestTurn, world_state: latestState } });
       }
       return route.fulfill({ status: 500, json: { detail: "unexpected fixture request" } });
@@ -125,15 +129,21 @@ test("actual review page: preview, recompile, edit and explicit confirmation", {
     assert.equal(writes().length, 4);
     assert.equal(await page.locator(".game-page").count(), 0);
     await confirm.click();
+    await page.getByText("区域粮食交易", { exact: true }).waitFor();
+    assert.equal(await page.locator(".game-page").count(), 0);
+    assert.equal(writes().length, 5);
+    await page.getByRole("button", { name: /仍开局（接受缺失玩法）/ }).click();
     await page.locator(".game-page").waitFor();
     await page.getByText("本机自动存档已开启", { exact: true }).waitFor();
     assert.deepEqual(writes().map(c => c.path), [
       "/api/worlds/review/compile", "/api/worlds/review/compile",
       "/api/worlds/review/" + draftId + "/edit",
       "/api/worlds/review/" + draftId + "/confirm",
+      "/api/worlds/review/" + draftId + "/confirm",
       "/api/worlds/review/" + draftId + "/confirm"
     ]);
-    for (const call of writes().slice(3)) assert.deepEqual(call.body, { expected_revision_id: "3".repeat(32), confirmed: true });
+    for (const call of writes().slice(3, 5)) assert.deepEqual(call.body, { expected_revision_id: "3".repeat(32), confirmed: true });
+    assert.deepEqual(writes()[5].body, { expected_revision_id: "3".repeat(32), confirmed: true, accept_missing_required: true });
     const result = page.getByRole("status", { name: "剧情结果" });
     assert.equal(await result.count(), 0);
     const preference = page.getByRole("checkbox", { name: /本回合不新增导演机会/ });
@@ -158,8 +168,10 @@ test("actual review page: preview, recompile, edit and explicit confirmation", {
     const turns = writes().filter(c => c.path.endsWith("/turns"));
     assert.equal(turns.length, 3);
     assert.equal(turns[0].body.director_preference, "no_intervention");
+    assert.equal(turns[0].body.expected_view_revision, "0".repeat(64));
     assert.deepEqual(turns[0].body, turns[1].body);
     assert.equal(turns[2].body.player_action, "等待");
+    assert.equal(turns[2].body.expected_view_revision, "1".repeat(64));
     assert.equal("director_preference" in turns[2].body, false);
     assert.notEqual(turns[2].body.request_id, turns[0].body.request_id);
     await result.getByText("全局结局 · 完成", { exact: true }).waitFor();

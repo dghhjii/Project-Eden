@@ -44,6 +44,13 @@ class ReviewConflict(Exception):
     pass
 
 
+class RequiredGameplayReviewConflict(ReviewConflict):
+    """Explicitly surface unfulfilled WCS obligations without consuming the draft."""
+    def __init__(self, gaps):
+        super().__init__("当前审核版本仍缺少必需玩法。请返回修改，或明确接受缺失后开局。")
+        self.detail = {"code": "required_gameplay_missing", "message": str(self), "gaps": gaps}
+
+
 class OrganizationReviewConflict(ReviewConflict):
     """Fixed diagnostic labels only; never include entity IDs or validator text."""
     _codes = {
@@ -99,6 +106,7 @@ class ReviewVersionRequest(BaseModel):
 
 class ReviewConfirmRequest(ReviewVersionRequest):
     confirmed: StrictBool
+    accept_missing_required: StrictBool = False
 
 
 @dataclass(frozen=True)
@@ -111,6 +119,45 @@ class PendingReview:
     history: tuple[RevisionIdentity, ...]
     candidates: dict[str, Any]
     construction_task_id: str | None = None
+
+
+def _wcs_review_intent(draft: PendingReview) -> dict:
+    # Server-side candidates are data only. Extract just the original goals
+    # across an edit; never trust old proposal presence or new client bindings.
+    previous = (draft.candidates.get("wcs_readiness")
+                or draft.candidates.get("wcs_proposals") or {})
+    fields = ("description", "capability", "required", "action_id")
+    return {
+        "requirements": [{key: row[key] for key in fields if key in row}
+                         for row in previous.get("gameplay_requirements", [])],
+        "capabilities": [row["capability"] for row in previous.get("capability_coverage", [])],
+    }
+
+
+def _unfulfilled_wcs_requirements(world, state, intent, receipt):
+    from app.services.wcr_construction import requirement_coverage
+    from app.services.wcs_pipeline import opening_rule_preview
+
+    _, requirements = requirement_coverage(intent, world)
+    gaps = []
+    declared_ordinary = False
+    for row in requirements:
+        if not row["required"]:
+            continue
+        if row["status"] != "candidate_present":
+            gaps.append({key: row.get(key) for key in ("description", "capability", "action_id", "status")})
+        elif row.get("action_id"):
+            declared_ordinary = True
+    # A required role/market (or a deliberately story-only world) need not
+    # expose a generic ordinary action. Where ordinary gameplay was required,
+    # an entirely empty opening needs explicit consent. An individual action
+    # may still legitimately be gated at the start, e.g. rest at full energy.
+    if declared_ordinary:
+        preview = opening_rule_preview(world, state=state, contest_review=receipt)
+        if not preview["count"]:
+            gaps.append({"description": "必需普通规则已配置，但开局没有可执行的规则行动。", "capability": None,
+                         "action_id": None, "status": "no_initial_action"})
+    return gaps
 
 
 def _request(request: WorldCompileRequest) -> WorldCompileRequest:
@@ -474,16 +521,7 @@ class ReviewWorkspace:
                 # exact normalized revision, never the earlier proposal.
                 from app.services.wcr_construction import requirement_coverage
                 from app.services.wcs_pipeline import opening_rule_preview
-                previous_readiness = (prior.candidates.get("wcs_readiness")
-                                      or prior.candidates.get("wcs_proposals") or {})
-                requirement_fields = ("description", "capability", "required", "action_id")
-                intent = {
-                    "requirements": [{key: row[key] for key in requirement_fields if key in row}
-                                     for row in previous_readiness.get("gameplay_requirements", [])],
-                    "capabilities": [row["capability"] for row in
-                                     previous_readiness.get("capability_coverage", [])],
-                }
-                coverage, requirements = requirement_coverage(intent, world)
+                coverage, requirements = requirement_coverage(_wcs_review_intent(prior), world)
                 wcs_readiness = {"capability_coverage": coverage,
                                  "gameplay_requirements": requirements,
                                  "opening_rule_preview": opening_rule_preview(world)}
@@ -522,6 +560,19 @@ class ReviewWorkspace:
             world = draft.world
             from app.services.wcs_pipeline import opening_turn
             opening = opening_turn(world)
+            gaps = []
+            intent = _wcs_review_intent(draft) if draft.construction_task_id else None
+
+            def validate_opening_gameplay(state):
+                gaps.extend(_unfulfilled_wcs_requirements(world, state, intent, receipt))
+                if gaps and request.accept_missing_required is not True:
+                    raise RequiredGameplayReviewConflict(gaps)
+
+            construction = {}
+            if draft.construction_task_id:
+                construction["construction_task_id"] = draft.construction_task_id
+                if intent["requirements"]:
+                    construction["opening_validator"] = validate_opening_gameplay
             # The database epoch is checked again inside the DB transaction.
             # Leave the draft retryable on failure, consume only after commit.
             try:
@@ -529,11 +580,12 @@ class ReviewWorkspace:
                                          draft.request.source_text, draft.request.source_name,
                                          review_receipt=receipt,
                                          expected_database_generation=draft.generation,
-                                         **({"construction_task_id":draft.construction_task_id} if draft.construction_task_id else {}))
+                                         **construction)
             except ValueError as error:
                 raise ReviewConflict("审核存档未提交，请重新检查当前版本。") from error
             del self.drafts[draft_id]
-            return {**created, "world": world, "opening_turn": opening, "review": receipt}
+            return {**created, "world": world, "opening_turn": opening, "review": receipt,
+                    **({"accepted_missing_required": gaps} if gaps else {})}
 
 
 review_workspace = ReviewWorkspace()

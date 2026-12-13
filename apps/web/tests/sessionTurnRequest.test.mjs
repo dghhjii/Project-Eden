@@ -12,6 +12,17 @@ const { outputText } = ts.transpileModule(source, {
 const { withSavedTurnDeadline, selectPendingSavedTurn, savedTurnHttpError, SavedTurnRequestError, playerIntentBody, parseActionOptions, assertStructuredTurnIdentity, parseRecipeTurnMetadata, parseActionFeedback, isNonCommittedTurn, actionFeedbackTitle, sameReadOnlyGameplay } =
   await import("data:text/javascript;base64," + Buffer.from(outputText).toString("base64"));
 
+test("saved view identity survives a retry but not a reload of a different view", () => {
+  const first = selectPendingSavedTurn(null, "save-a", "查账", () => "a", undefined, undefined, "balanced", "old");
+  assert.equal(selectPendingSavedTurn(first, "save-a", "查账", () => "b", undefined, undefined, "balanced", "old"), first);
+  const fresh = selectPendingSavedTurn(first, "save-a", "查账", () => "b", undefined, undefined, "balanced", "new");
+  assert.equal(fresh.requestId, "b");
+  assert.equal(fresh.expectedViewRevision, "new");
+  const stale = savedTurnHttpError(409, { code: "stale_saved_view", message: "请重新载入", reload_required: true });
+  assert.equal(stale.reloadRequired, true);
+  assert.equal(stale.code, "stale_saved_view");
+});
+
 test("same session and exact action retry reuses original identity", () => {
   let generated = 0;
   const create = () => "request-" + ++generated;

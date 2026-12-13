@@ -520,6 +520,10 @@ class AuditStorageCapacityError(ValueError):
     """The existing private database must remain within its restore envelope."""
 
 
+class BackupExportCapacityError(AuditStorageCapacityError):
+    """An ordinary backup exceeds the same byte limit enforced on restore."""
+
+
 class ContestAuditBackupIntegrityError(ValueError):
     """The consistent backup copy failed private U05 history verification."""
 
@@ -611,6 +615,12 @@ def create_database_backup() -> bytes:
                 version = destination.execute("PRAGMA user_version").fetchone()[0]
                 if version >= 7:
                     _check_audit_backup_capacity(destination)
+                # Check the actual standalone file, including ordinary saves.
+                # SQLite is committed and no other writer can grow this private copy.
+                # Avoid reading an oversized file into memory or advertising it
+                # as a backup the restore endpoint will reject on size alone.
+                if backup_path.stat().st_size > MAX_DATABASE_BACKUP_BYTES:
+                    raise BackupExportCapacityError("Database backup exceeds the restore size limit")
                 if version >= 8:
                     from app.repositories.contest_audits import validate_saved_contest_audits
                     try:

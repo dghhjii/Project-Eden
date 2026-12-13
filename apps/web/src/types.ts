@@ -480,12 +480,14 @@ export interface SourceIndexSummary {
 }
 
 export interface SessionCreateResult {
+  view_revision?: string | null;
   session_id: string;
   world_state: WorldState;
   source_index: SourceIndexSummary | null;
 }
 
 export interface SessionTurnResult {
+  view_revision?: string | null;
   turn: StoryTurn;
   world_state: WorldState;
   state_warnings: string[];
@@ -505,6 +507,7 @@ export interface SessionSummary {
 }
 
 export interface SessionDetail {
+  view_revision?: string | null;
   session_id: string;
   world_id: string;
   title: string;

@@ -25,6 +25,7 @@ import { demoWorld } from "./data/demoWorld";
 import { advanceLocally } from "./lib/localRuntime";
 import { selectPendingSavedTurn, SavedTurnRequestError, isNonCommittedTurn, actionFeedbackTitle, sameReadOnlyGameplay, type PendingSavedTurn, type StructuredActionOption, type RecipeTurnMetadata, type DirectorStyle } from "./lib/sessionTurnRequest";
 import { requestActionOptions, requestEphemeralStructuredTurn, openingTurn, compileReviewWorld, editReviewWorld, confirmReviewWorld, discardReviewWorld, requestNextTurn, listSavedSessions, createSavedSession, loadSavedSession, deleteSavedSession, requestSavedSessionTurn, getProviderSettings, saveProviderSettings, testProviderConnection, getJevSettings, saveJevSettings, testJevConnection, getBudgetSettings, saveBudgetSettings, createLocalInitialWorldState, downloadDatabaseBackup, restoreDatabaseBackup } from "./lib/worldClient";
+import { RequiredGameplayMissingError } from "./lib/worldReviewClient";
 import type { BudgetSettings, BudgetSettingsInput, ModelPriceSettings, JevSettings, JevTestResult, ProviderSettings, ProviderTestResult, ReviewDraft, SessionCreateResult, SessionSummary, SourceIndexSummary, StoryTurn, WorldDefinition, WorldState } from "./types";
 
 type Screen = "landing" | "setup" | "construction" | "preview" | "settings" | "game";
@@ -49,12 +50,14 @@ export default function App() {
   const stopSequence=(reason="已停止连续行动。当前已提交回合不会撤销。")=>{waitSequenceRef.current=null;setWaitSequence(null);setWaitNotice(reason);};
   const submittingRef = useRef(false);
   const pendingSavedTurnRef = useRef<PendingSavedTurn | null>(null);
+  const savedViewRevisionRef = useRef<string | undefined>(undefined);
   const [playerInput, setPlayerInput] = useState("");
   const [noDirectorIntervention, setNoDirectorIntervention] = useState(false);
   const [directorStyle, setDirectorStyle] = useState<DirectorStyle>("balanced");
   const [world, setWorld] = useState<WorldDefinition | null>(null);
   const [pendingWorld, setPendingWorld] = useState<WorldDefinition | null>(null);
   const [pendingReview, setPendingReview] = useState<ReviewDraft | null>(null);
+  const [requiredGapReview, setRequiredGapReview] = useState<{ draft: string; revision: string; gaps: string[] } | null>(null);
   const reviewBusyRef = useRef(false);
   const [reviewBusy, setReviewBusy] = useState(false);
   const [turn, setTurn] = useState<StoryTurn | null>(null);
@@ -132,8 +135,10 @@ export default function App() {
     return () => { active = false; };
   }, []);
 
-  const startWorld = async (nextWorld: WorldDefinition, review: ReviewDraft | null = null, isDemo = false) => {
+  const startWorld = async (nextWorld: WorldDefinition, review: ReviewDraft | null = null, isDemo = false, acceptMissing = false) => {
     if (reviewBusyRef.current) return;
+    const agreed = acceptMissing && review !== null && requiredGapReview?.draft === review.draft_id
+      && requiredGapReview.revision === review.revision.revision_id;
     reviewBusyRef.current = true;
     setReviewBusy(true);
     let opening = openingTurn(nextWorld);
@@ -142,7 +147,7 @@ export default function App() {
       if (isDemo) {
         created = await createSavedSession(nextWorld, opening);
       } else if (review) {
-        const result = await confirmReviewWorld(review);
+        const result = await confirmReviewWorld(review, agreed);
         created = result;
         if(constructionId){forgetConstruction();setConstructionId(null);}
         nextWorld = result.world;
@@ -152,6 +157,11 @@ export default function App() {
       }
       // Offline non-demo previews can play ephemerally only; no legacy save.
     } catch (saveError) {
+      if (review && saveError instanceof RequiredGameplayMissingError) {
+        setRequiredGapReview({ draft: review.draft_id, revision: review.revision.revision_id, gaps: saveError.gaps });
+      } else {
+        setRequiredGapReview(null);
+      }
       setError(saveError instanceof Error ? saveError.message : "本机存档创建失败。");
       setScreen(isDemo ? "landing" : "preview");
       return;
@@ -160,6 +170,8 @@ export default function App() {
       setReviewBusy(false);
     }
     pendingSavedTurnRef.current = null;
+    savedViewRevisionRef.current = created?.view_revision ?? undefined;
+    setRequiredGapReview(null);
     setNoDirectorIntervention(false);
     setDirectorStyle("balanced");
     serverContactRef.current = false;
@@ -189,6 +201,7 @@ export default function App() {
         return;
       }
       pendingSavedTurnRef.current = null;
+      savedViewRevisionRef.current = saved.view_revision ?? undefined;
       setNoDirectorIntervention(false);
       setDirectorStyle("balanced");
       serverContactRef.current = false;
@@ -390,10 +403,12 @@ export default function App() {
       };
       if (sessionId) {
         const pending = selectPendingSavedTurn(pendingSavedTurnRef.current, sessionId, action, undefined,
-          noDirectorIntervention ? "no_intervention" : undefined, option?.selection, directorStyle);
+          noDirectorIntervention ? "no_intervention" : undefined, option?.selection, directorStyle, savedViewRevisionRef.current);
         pendingSavedTurnRef.current = pending;
-        const result = await requestSavedSessionTurn(sessionId, action, pending.requestId, pending.directorPreference, pending.selection, pending.directorStyle);
+        const result = await requestSavedSessionTurn(sessionId, action, pending.requestId, pending.directorPreference,
+          pending.selection, pending.directorStyle, pending.expectedViewRevision);
         checkPreview(result);
+        savedViewRevisionRef.current = result.view_revision ?? undefined;
         nextTurn = result.turn;
         receivedState = isNonCommittedTurn(result) ? worldState : result.world_state;
         metadata = result;
@@ -502,11 +517,12 @@ export default function App() {
           setSourceIndex(saved.source_index ?? null);
           setTurn(saved.current_turn);
           setHistory(saved.history);
+          savedViewRevisionRef.current = saved.view_revision ?? undefined;
           setPlayerInput("");
           pendingSavedTurnRef.current = null;
           setNoDirectorIntervention(false);
           setStructuredRetry(null);
-          setError(actionError.reloadRequired ? "行动已保存，已重新载入最新存档。" : "行动状态冲突，已重新载入存档；请重新选择。");
+          setError(actionError.code === "request_already_committed" ? "行动已保存，已重新载入最新存档。" : "行动状态冲突，已重新载入存档；请重新选择。");
           void refreshSavedSessions();
         } catch {
           // Keep the same pending ID until a retry can reload the saved state.
@@ -629,7 +645,9 @@ export default function App() {
         onBack={() => { if (!reviewBusyRef.current) setScreen(constructionId?"construction":"setup"); }}
         onEdit={editPendingWorld}
         onAbandon={() => { void abandonReview(); }}
-        onStart={() => { void startWorld(pendingWorld, pendingReview); }}
+        missingRequired={pendingReview && requiredGapReview?.draft === pendingReview.draft_id
+          && requiredGapReview.revision === pendingReview.revision.revision_id ? requiredGapReview.gaps : null}
+        onStart={(acceptMissing) => { void startWorld(pendingWorld, pendingReview, false, acceptMissing); }}
       />
     );
   }
@@ -679,6 +697,8 @@ export default function App() {
           if (submittingRef.current||waitSequenceRef.current) return;
           setWaitNotice("");
           pendingSavedTurnRef.current = null;
+          savedViewRevisionRef.current = undefined;
+          setRequiredGapReview(null);
           setNoDirectorIntervention(false);
           setDirectorStyle("balanced");
           setScreen("landing");
@@ -1399,7 +1419,8 @@ interface WorldPreviewProps {
   onBack: () => void;
   onEdit: (world: WorldDefinition) => Promise<void>;
   onAbandon: () => void;
-  onStart: () => void;
+  missingRequired: string[] | null;
+  onStart: (acceptMissing?: boolean) => void;
 }
 
 function provenanceLabel(kind: string): string {
@@ -1424,7 +1445,7 @@ function PreviewEmpty({ label }: { label: string }) {
   return <p className="preview-empty">当前草稿尚未构筑{label}；不能据此认定原文不存在相关信息。</p>;
 }
 
-function WorldPreview({ world, review, busy, error, onBack, onEdit, onAbandon, onStart }: WorldPreviewProps) {
+function WorldPreview({ world, review, busy, error, onBack, onEdit, onAbandon, missingRequired, onStart }: WorldPreviewProps) {
   const [editing, setEditing] = useState(false);
   const [editJson, setEditJson] = useState("");
   const [editError, setEditError] = useState("");
@@ -1696,10 +1717,17 @@ function WorldPreview({ world, review, busy, error, onBack, onEdit, onAbandon, o
         </>}
       </section>
       {error && <p className="form-error preview-error" role="alert">{error}</p>}
+      {missingRequired !== null && <section className="preview-card" aria-label="缺失的必需玩法">
+        <h3>这个世界缺少必需玩法</h3>
+        <p>可以返回修订，或明确接受这些缺项后开局。缺失玩法不会因确认而自动补齐。</p>
+        <ul>{missingRequired.map((gap, index) => <li key={index}>{gap}</li>)}</ul>
+      </section>}
       <div className="preview-actions">
         <button className="button-quiet" disabled={busy} onClick={onBack}>返回修改设定</button>
         {review && <button className="button-quiet" disabled={busy} onClick={onAbandon}>放弃待审核版本</button>}
-        <button className="button-primary" disabled={busy || editing} onClick={onStart}>{review ? "确认第 " + review.revision.number + " 版并创建新存档" : "仅开始临时故事（不保存）"} <span>↗</span></button>
+        <button className="button-primary" disabled={busy || editing} onClick={() => onStart(missingRequired !== null)}>
+          {missingRequired !== null ? "仍开局（接受缺失玩法）" : review ? "确认第 " + review.revision.number + " 版并创建新存档" : "仅开始临时故事（不保存）"} <span>↗</span>
+        </button>
       </div>
       <footer className="landing-footer"><span>PROJECT EDEN</span><span>请在进入故事前检查世界档案</span><span>02 / 02</span></footer>
     </main>

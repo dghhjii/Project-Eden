@@ -83,6 +83,7 @@ export interface PendingSavedTurn {
   selection?: StructuredActionSelection;
   directorPreference?: DirectorPreference;
   directorStyle: DirectorStyle;
+  expectedViewRevision?: string;
 }
 
 function createRequestId(): string {
@@ -100,17 +101,19 @@ export function selectPendingSavedTurn(
   createId: () => string = createRequestId,
   directorPreference?: DirectorPreference,
   selection?: StructuredActionSelection,
-  directorStyle: DirectorStyle = "balanced"
+  directorStyle: DirectorStyle = "balanced",
+  expectedViewRevision?: string
 ): PendingSavedTurn {
   if (pending?.sessionId === sessionId && pending.action === action &&
       pending.directorPreference === directorPreference &&
       pending.directorStyle === directorStyle &&
+      pending.expectedViewRevision === expectedViewRevision &&
       pending.selection?.action_id === selection?.action_id &&
       pending.selection?.revision === selection?.revision &&
       pending.selection?.option_id === selection?.option_id) {
     return pending;
   }
-  return { sessionId, action, requestId: createId(), directorPreference, directorStyle,
+  return { sessionId, action, requestId: createId(), directorPreference, directorStyle, expectedViewRevision,
     selection: selection ? { ...selection } : undefined };
 }
 
@@ -136,7 +139,8 @@ export function savedTurnHttpError(status: number, detail: unknown): SavedTurnRe
     const code = typeof value.code === "string" ? value.code : "";
     const message = typeof value.message === "string" ? value.message : fallback;
     return new SavedTurnRequestError(
-      message, code, code === "request_already_committed" && value.reload_required === true, status
+      message, code, (code === "request_already_committed" || code === "stale_saved_view")
+        && value.reload_required === true, status
     );
   }
   return new SavedTurnRequestError(fallback, "", false, status);

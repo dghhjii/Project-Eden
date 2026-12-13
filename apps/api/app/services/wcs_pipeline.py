@@ -326,7 +326,7 @@ def institution_candidate_issues(products):
     return issues[:32]
 
 
-def opening_rule_preview(world):
+def opening_rule_preview(world, *, state=None, contest_review=None):
     """Detached actual initial-state/option probe, not a receipt or grant."""
     from app.services.world_profile import resolve_world_profile
     package=resolve_world_profile(world.world_bible).rule_package
@@ -335,14 +335,15 @@ def opening_rule_preview(world):
     try:
         from app.services.state_engine import create_initial_world_state
         from app.services.structured_actions import catalogue_page, resolve_selection
-        state=create_initial_world_state(world)
+        if state is None:
+            state=create_initial_world_state(world)
         scope=("wcs-preview","detached")
         actions={}
         page=0
         while page is not None:
-            choices,_,page=catalogue_page(world,state,scope,page=page)
+            choices,_,page=catalogue_page(world,state,scope,page=page,contest_review=contest_review)
             for option in choices:
-                route=resolve_selection(world,state,option.selection,scope)
+                route=resolve_selection(world,state,option.selection,scope,contest_review=contest_review)
                 if route is not None and route.binding is not None:
                     actions[option.selection.action_id]={"id":option.selection.action_id,
                         "label":option.label,"consumer_id":route.binding.consumer_id,

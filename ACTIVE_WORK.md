@@ -1,5 +1,14 @@
 # Project Eden — ACTIVE_WORK
 
+## 2026-12-13 — Five architecture findings repaired; one offline release gate
+
+- Isolated branch `fix/architecture-findings-20261213` starts from `d7bb13e233e4bad2640b3acbc11a43a0ff35062c`. No default branch move, no migration bump, no real-provider test. Preserve the earlier live ancient 200/20 evidence as the older product's scope.
+- Backup export rejects any copied SQLite file beyond the same byte envelope as restore, with an explicit ordinary backup size error and no attachment or mutation of the source. Existing protected-history verification and limits stay in force.
+- Confirmed/discarded world-construction rows release active capacity but retain request identity, outcome, budget/fee lineage and recovery guarantees. Backup validates all fee/identity records. Existing app binaries still have the former 128-total-row backup validation; use this candidate or newer for such backups.
+- Required WCS capabilities are checked on the exact reviewed opening. Missing required setup blocks ordinary confirmation with a structured list, until the player explicitly accepts those gaps for that exact revision. No new powers, no default missing-capability bypass; narrative and optional scopes remain available.
+- Deterministic, zero-call local scene display is replayable without occupying the charged-preview journal. No change to paid planning or confirmation fences. Saved UI uses an opaque snapshot header echoed on write. Stale views reject before action, reload actual state, and never automatically resubmit; old API JSON remains compatible and duplicate committed IDs remain distinguishable.
+- One integrated offline gate on this exact product is the remaining release check; real organization/market/consent gameplay was not part of this repair. Formal delivery and any main integration remain separate decisions.
+
 ## 2026-12-13 — Bounded live recheck of dialogue fixes
 
 - [Run 49078156803](https://github.com/dghhjii/Project-Eden/actions/runs/49078156803) completed on the isolated test branch. Product code matches `733248e`; exact tested tree `7e35b9a9e6300bd98129a8c2d0080524572694d9` adds only the bounded test harness. Fresh synthetic ancient opening, 20/20 accepted, 17 real model story turns and 3 rule receipts. Both recall prompts (13, 20) received the original turn 4 quote and answered correctly without saying the proposal was executed. Archive matches all 20 checkpoint records.

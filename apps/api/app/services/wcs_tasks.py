@@ -32,8 +32,10 @@ LIMIT=50_000_000  # 10^-8 USD units; exact integer accounting
 AUDIT_RESERVE=8_000_000
 STAGES=("意图与证据","世界基础","地理地点","组织经济","人物关系","一致性审查","可玩开局")
 INSTANCE=uuid.uuid4().hex
-MAX_TASKS=128
+MAX_TASKS=128  # Retained source/product tasks; discarded/confirmed rows are identity/fee receipts.
 MAX_ACTIVE=8
+TERMINAL_TASK_STATUSES=frozenset({"discarded","confirmed"})
+ACTIVE_TASK_STATUSES=frozenset({"queued","running","stage_ready","completed"})
 MAX_OUTPUT_TOKENS=24576
 MAX_ATTEMPTS_PER_STAGE=3
 MAX_CHARGES=23  # 21 primary attempts plus at most two URC batches
@@ -207,12 +209,35 @@ def _write(db,t):
 
 
 def validate_saved_tasks(db):
-    rows=db.execute("SELECT id,payload_json FROM wcs_tasks").fetchall()
-    if len(rows)>MAX_TASKS:
-        raise ValueError("WCS task capacity")
-    for key,raw in rows:
-        if _decode(raw).task_id!=key:
+    retained = 0
+    for key, raw in db.execute("SELECT id,payload_json FROM wcs_tasks"):
+        task = _decode(raw)
+        if task.task_id != key:
             raise ValueError("WCS task identity mismatch")
+        if task.status not in TERMINAL_TASK_STATUSES:
+            retained += 1
+            if retained > MAX_TASKS:
+                raise ValueError("WCS task capacity")
+
+
+def _retained_capacity(db, *, excluding=None):
+    # Keep terminal rows as permanent idempotency/charge receipts, including
+    # inside backups. Do not reload their potentially numerous fee ledgers
+    # to start/resume an unrelated task. Treat malformed/unknown status as
+    # retained so a corrupt row does not disappear from active admission.
+    ids = db.execute(
+        """SELECT id FROM wcs_tasks WHERE id <> ? AND CASE
+               WHEN json_valid(payload_json) THEN
+                   COALESCE(json_extract(payload_json, '$.status'), '') NOT IN ('discarded','confirmed')
+               ELSE 1 END LIMIT ?""",
+        (excluding or "", MAX_TASKS + 1),
+    ).fetchall()
+    retained, active = 0, 0
+    for (task_id,) in ids:
+        task = _recover(db, _load(db, task_id))
+        retained += task.status not in TERMINAL_TASK_STATUSES
+        active += task.status in ACTIVE_TASK_STATUSES
+    return retained, active
 
 
 def _recover(db,t):
@@ -273,8 +298,8 @@ def resume(task_id):
                 bind_extraction(manifest,t.products["1"]["extraction"])
             except (ValueError,TypeError,KeyError):
                 raise TaskConflict("已保存来源绑定无法通过校验。") from None
-        existing=[_recover(db,_decode(r[0])) for r in db.execute("SELECT payload_json FROM wcs_tasks WHERE id<>?",(task_id,)).fetchall()]
-        if sum(row.status in {"queued","running","stage_ready","completed"} for row in existing)>=MAX_ACTIVE:
+        _, active = _retained_capacity(db, excluding=task_id)
+        if active >= MAX_ACTIVE:
             raise TaskConflict("待处理构筑任务过多。")
         generation=get_database_generation()
         t.owner=INSTANCE
@@ -312,10 +337,10 @@ def start(req:StartRequest):
         try:
             t=_recover(db,_load(db,req.task_id))
         except KeyError:
-            if db.execute("SELECT COUNT(*) FROM wcs_tasks").fetchone()[0]>=MAX_TASKS:
-                raise TaskConflict("构筑任务容量已满。")
-            existing=[_recover(db,_decode(r[0])) for r in db.execute("SELECT payload_json FROM wcs_tasks").fetchall()]
-            if sum(t.status in {"queued","running","stage_ready","completed"} for t in existing)>=MAX_ACTIVE:
+            retained, active = _retained_capacity(db)
+            if retained >= MAX_TASKS:
+                raise TaskConflict("未丢弃或确认的构筑任务已达上限；请先处理已有任务。")
+            if active >= MAX_ACTIVE:
                 raise TaskConflict("待处理构筑任务过多。")
             t=Task(task_id=req.task_id,digest=_digest(request),owner=INSTANCE,generation=generation,request=request)
             _log(t,"created")

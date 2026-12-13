@@ -16,7 +16,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.domain.source_provenance import SourceSpanMismatch
 from app.services.rule_engine import ContestReviewRequired, has_directed_contest
-from app.database import (MAX_DATABASE_BACKUP_BYTES, AuditStorageCapacityError,
+from app.database import (MAX_DATABASE_BACKUP_BYTES, AuditStorageCapacityError, BackupExportCapacityError,
                           ContestAuditBackupIntegrityError, LegacyRecoveryBackupIntegrityError,
                           create_database_backup, restore_database_backup)
 from app.schemas import (
@@ -56,6 +56,7 @@ from app.repositories.sessions import (
     delete_session,
     get_session,
     list_sessions,
+    session_view_revision,
 )
 from app.services.story_director import direct_story_turn
 from app.services.semantic_repair import route_with_semantic_repair, runtime_semantics_enabled
@@ -83,7 +84,7 @@ from app.services.social_transition import run_jev_social_simulation
 from app.services.world_compiler import compile_world
 from app.services.world_review import (
     ReviewCompileRequest, ReviewEditRequest, ReviewConfirmRequest, ReviewVersionRequest,
-    ReviewConflict, OrganizationReviewConflict, review_workspace,
+    ReviewConflict, OrganizationReviewConflict, RequiredGameplayReviewConflict, review_workspace,
 )
 from app.services.state_engine import create_initial_world_state
 from app.services.ure_initialization import InitializationReviewRequired, has_initialization_record
@@ -110,6 +111,7 @@ app.add_middleware(
     allow_credentials=False,
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["Content-Type", "Authorization"],
+    expose_headers=["X-Eden-View-Revision"],
 )
 
 
@@ -122,6 +124,8 @@ def health() -> dict[str, str]:
 def download_database_backup_endpoint() -> Response:
     try:
         payload = create_database_backup()
+    except BackupExportCapacityError:
+        raise HTTPException(status_code=409, detail="本机备份超过 100 MB 恢复上限，未生成文件。原存档未改动。请先另行保留原数据库，再清理不需要的存档后重试。") from None
     except AuditStorageCapacityError:
         raise HTTPException(status_code=409, detail="私有检定存档超过可恢复备份容量。") from None
     except ContestAuditBackupIntegrityError:
@@ -527,9 +531,13 @@ def discard_review_endpoint(draft_id: str, request: ReviewVersionRequest):
 
 
 @app.post("/api/worlds/review/{draft_id}/confirm")
-def confirm_review_endpoint(draft_id: str, request: ReviewConfirmRequest):
+def confirm_review_endpoint(draft_id: str, request: ReviewConfirmRequest, response: Response):
     try:
-        return review_workspace.confirm(draft_id, request)
+        result = review_workspace.confirm(draft_id, request)
+        response.headers["X-Eden-View-Revision"] = result.pop("view_revision")
+        return result
+    except RequiredGameplayReviewConflict as error:
+        raise HTTPException(status_code=409, detail=error.detail) from None
     except ReviewConflict as error:
         raise HTTPException(status_code=409, detail=str(error)) from None
 
@@ -994,7 +1002,7 @@ async def _route_runtime_player(request, *, runtime_metadata=None):
 
 
 @app.post("/api/sessions", response_model=SessionCreateResponse)
-def create_session_endpoint(request: SessionCreateRequest) -> SessionCreateResponse:
+def create_session_endpoint(request: SessionCreateRequest, response: Response) -> SessionCreateResponse:
     from app.services.npl_dsl_compiler import ProgramReviewRequired
     try:
         created = create_session(
@@ -1014,6 +1022,7 @@ def create_session_endpoint(request: SessionCreateRequest) -> SessionCreateRespo
         raise HTTPException(status_code=409, detail="N06 剧情程序必须经当前世界审核确认。") from None
     except AuditStorageCapacityError:
         raise HTTPException(status_code=409, detail="存档容量已达可恢复备份上限，未创建新存档。") from None
+    response.headers["X-Eden-View-Revision"] = created["view_revision"]
     return SessionCreateResponse(**created)
 
 
@@ -1023,10 +1032,11 @@ def list_sessions_endpoint() -> SessionListResponse:
 
 
 @app.get("/api/sessions/{session_id}", response_model=SessionDetail)
-def get_session_endpoint(session_id: str) -> SessionDetail:
+def get_session_endpoint(session_id: str, response: Response) -> SessionDetail:
     session = _load_session_or_conflict(session_id)
     if session is None:
         raise HTTPException(status_code=404, detail="存档不存在或已被删除。")
+    response.headers["X-Eden-View-Revision"] = session["view_revision"]
     return SessionDetail(**session)
 
 
@@ -1171,11 +1181,22 @@ def _turn_identity_http_error(error: TurnRequestIdentityError) -> HTTPException:
     )
 
 
+def _require_saved_view(session, request) -> None:
+    if (request.expected_view_revision is not None
+            and request.expected_view_revision != session["view_revision"]):
+        raise HTTPException(status_code=409, detail={
+            "code": "stale_saved_view",
+            "message": "当前页面的存档已经更新。请重新载入后再决定是否执行。",
+            "reload_required": True,
+        })
+
+
 @app.post("/api/sessions/{session_id}/turns", response_model=SessionTurnResponse)
 @trace_turn("saved")
 async def create_session_turn_endpoint(
     session_id: str,
     request: SessionTurnRequest,
+    response: Response,
 ) -> SessionTurnResponse:
     from app.repositories.npl3_checkpoints import parse_command as parse_rewind, execute as execute_rewind
     rewind=parse_rewind(request.player_action) if request.structured_action is None else None
@@ -1187,12 +1208,26 @@ async def create_session_turn_endpoint(
             if rewind is not None:
                 with attempt_scope("saved", session_id, request.request_id):
                     check_request_replay()
+                    if request.expected_view_revision is not None:
+                        prior = _load_session_or_conflict(session_id)
+                        if prior is None:
+                            raise HTTPException(status_code=404, detail="存档不存在或已被删除。")
+                        # Rewind uses its canonical command identity regardless of presentation style.
+                        if request.request_id is not None and not check_turn_request(
+                                session_id, request.request_id, f"机制 {rewind[0]} {rewind[1]}",
+                                expected_database_generation=prior["database_generation"], read_only=True):
+                            raise HTTPException(status_code=409, detail="存档已更新。")
+                        _require_saved_view(prior, request)
                     session=execute_rewind(session_id,*rewind,request_id=request.request_id)
+                response.headers["X-Eden-View-Revision"] = session["view_revision"]
                 return SessionTurnResponse(turn=session['current_turn'],world_state=session['world_state'],
                     session_id=session_id,turn_index=session['turn_count'],model='local-rule-engine',cache=CacheMetrics(),
-                    rewind_history=session['history'])
+                    rewind_history=session['history'],view_revision=session["view_revision"])
             with attempt_scope("saved", session_id, request.request_id):
-                return await _create_session_turn(session_id, request)
+                result = await _create_session_turn(session_id, request)
+                if result.view_revision is not None:
+                    response.headers["X-Eden-View-Revision"] = result.view_revision
+                return result
     except TurnRequestIdentityError as exc:
         raise _turn_identity_http_error(exc) from exc
     except sqlite3.Error as exc:
@@ -1222,6 +1257,7 @@ async def _create_session_turn(session_id, request):
                     director_style=request.director_style,
                     expected_database_generation=session["database_generation"], read_only=True):
                 raise HTTPException(status_code=409, detail="存档已更新。")
+            _require_saved_view(session, request)
             pending, journal = load_pending(session_id, session)
             check_preview_capacity(session, pending, journal, request.request_id)
             bind_account(float(pending.budget.spent_usd))
@@ -1239,7 +1275,7 @@ async def _create_session_turn(session_id, request):
                 model=route.model, cache=CacheMetrics(), recipe_usage=usage_summary(runtime, session["runtime_metadata"]),
                 recipe_proposal=issue_recipe_offer(session["world"], session["world_state"], route.recipe_proposal,
                                                    scope=_saved_option_scope(session_id, session)),
-                session_id=session_id, turn_index=session["turn_count"],
+                session_id=session_id, turn_index=session["turn_count"], view_revision=session["view_revision"],
                 **_turn_response_fields(route, preview=True))
         session = _load_session_or_conflict(session_id, recent_scene_history=True)
         if session is None:
@@ -1269,6 +1305,7 @@ async def _create_session_turn(session_id, request):
         except TurnRequestIdentityError as error:
             raise _turn_identity_http_error(error) from None
     check_request_replay()
+    _require_saved_view(session, request)
     if session["world_state"].turn_index != session["turn_count"]:
         raise HTTPException(status_code=409, detail="存档回合编号不一致，本回合未提交。")
 
@@ -1339,9 +1376,17 @@ async def _create_session_turn(session_id, request):
     if candidate.semantic_read_only:
         if candidate.runtime_metadata is None:
             raise RuntimeError("Read-only saved candidate has no runtime metadata")
-        runtime = store_preview_usage(
+        route = candidate.route_decision
+        pure_display = (request.structured_action is None and route is not None
+                        and route.reason == "local_read_only" and route.disposition == "display"
+                        and not route.provider_attempted and candidate.runtime_metadata == pending_runtime
+                        and candidate.world_state.turn_index == session["turn_count"])
+        # An exact deterministic display has no effect, no approval token and
+        # no technical cost to reconcile. It stays replayable, unlike any
+        # model-backed or actionable preview; never evict their fee fences.
+        runtime = pending_runtime if pure_display else store_preview_usage(
             session_id, session, pending_runtime, pending_journal, request.request_id,
-            candidate.route_decision, runtime_metadata=candidate.runtime_metadata,
+            route, runtime_metadata=candidate.runtime_metadata,
         )
         fresh = get_session(session_id, read_only=True)
         if (fresh is None or fresh["database_generation"] != session["database_generation"]
@@ -1354,7 +1399,7 @@ async def _create_session_turn(session_id, request):
         return SessionTurnResponse(
             turn=candidate.turn, world_state=session["world_state"], model=candidate.model,
             cache=candidate.cache, state_warnings=candidate.state_warnings,
-            session_id=session_id, turn_index=session["turn_count"],
+            session_id=session_id, turn_index=session["turn_count"], view_revision=session["view_revision"],
             recipe_usage={**usage_summary(runtime, session["runtime_metadata"]),
                           "semantic_read_only": True},
             **_turn_response_fields(candidate.route_decision, final_route=candidate.final_route,
@@ -1418,7 +1463,7 @@ async def _create_session_turn(session_id, request):
         # No player-facing notice identifying the hidden NPC or its memories.
         return SessionTurnResponse(turn=restored["current_turn"],world_state=restored["world_state"],
             session_id=session_id,turn_index=0,model=candidate.model,cache=candidate.cache,
-            rewind_history=restored["history"])
+            rewind_history=restored["history"],view_revision=restored["view_revision"])
     committed_state = compacted_state[0] if compacted_state else candidate.world_state
     return SessionTurnResponse(
         turn=candidate.turn,
@@ -1433,6 +1478,8 @@ async def _create_session_turn(session_id, request):
                          if candidate.route_decision is not None else None),
         session_id=session_id,
         turn_index=turn_index,
+        view_revision=session_view_revision(session_id, session["world_id"], turn_index,
+                                            session["database_generation"]),
         **_turn_response_fields(candidate.route_decision, final_route=candidate.final_route),
     )
 
