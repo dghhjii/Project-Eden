@@ -11,6 +11,30 @@ from scripts.f10_turn_evidence import classify_saved
 audit = runner.audit
 
 
+def _both_terms(text):
+    return (any(t in text for t in ("三成","30%","百分之三十"))
+            and any(t in text for t in ("三十天","30天","一个月")))
+
+
+class ProbeGuard(runner.BudgetGuard):
+    """Log fixed diagnostic booleans only. Keep the saved dialogue gate separate."""
+    async def post(self, url, *, headers=None, json=None, **kwargs):
+        response = await super().post(url, headers=headers, json=json, **kwargs)
+        if audit.phase.startswith("turn-") and url == audit.BASE + "/chat/completions":
+            from app.services.llm_client import parse_json_content
+            try:
+                context = parse_json_content(json["messages"][-1]["content"])
+                history = context.get("recent_accepted_scene_history", [])
+                raw = parse_json_content(response.json()["choices"][0]["message"]["content"])
+                turn = raw.get("turn", raw)
+                print("CONTEXT", audit.phase, "prior_offer",
+                      any(_both_terms(row.get("action", "")) for row in history),
+                      "raw_dialogue_terms", _both_terms(turn.get("dialogue", "")), flush=True)
+            except (KeyError, ValueError, TypeError, AttributeError, IndexError):
+                print("CONTEXT", audit.phase, "unavailable", flush=True)
+        return response
+
+
 def probe(client, result):
     sid = runner.initial_save(client, result, require_generated=True)
     path = "/api/sessions/" + sid
@@ -33,8 +57,8 @@ def probe(client, result):
         jev = any(c.get("requested_model") == audit.MODELS[audit.BASE+"/systemone"]
                   and c.get("model_match") and c.get("status") == 200 for c in calls)
         dialogue = saved["current_turn"].get("dialogue", "")
-        recall = any(t in dialogue for t in ("三成","30%","百分之三十")) and any(
-            t in dialogue for t in ("三十天","30天","一个月"))
+        recall = _both_terms(dialogue)
+        story = story and payload.get("model") == audit.MODELS[audit.BASE+"/chat/completions"]
         print("TURN", number, response.status_code, evidence.kind, "jev", jev,
               "story", story, "both_terms_in_reply", recall, flush=True)
         if evidence.kind != "committed" or not story or not jev or (number == 2 and not recall):
@@ -58,7 +82,7 @@ def main():
         os.environ.update(EDEN_F10_CALL_LIMIT="16", EDEN_SESSION_BUDGET_USD=str(runner.LIMIT))
         from app.main import app
         from app.services import llm_client, jev_client
-        adapter = SimpleNamespace(AsyncClient=runner.BudgetGuard, Timeout=audit.httpx.Timeout)
+        adapter = SimpleNamespace(AsyncClient=ProbeGuard, Timeout=audit.httpx.Timeout)
         llm_client.httpx = jev_client.httpx = adapter
         try:
             with audit.TestClient(app, raise_server_exceptions=False) as client:

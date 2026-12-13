@@ -439,8 +439,28 @@ _REPAIR_CODES={
 }
 
 
+# Native validators can reject a structurally valid JSON product. Pass only
+# fixed field hints to the existing bounded retry, never exception text.
+_REFERENCE_HINTS = {
+    "invalid stable IDs": "id:unique_ascii_id_required",
+    "invalid location connection": "locations.connections:existing_distinct_neighbors_only",
+    "invalid location hierarchy": "locations.parent_location_id:use_higher_level",
+    "orphan location": "locations.parent_location_id:required_for_building_floor_room",
+    "invalid character references": "characters:check_faction_ids_and_schedule_location_and_time",
+    "invalid opening references": "present_ids:include_existing_player_and_speaker_once_check_location",
+    "ambiguous player identity": "characters.name:unique_player_required",
+    "ordinary design references noninteger or unknown attribute": "design.actions:use_declared_integer_attributes",
+    "compact design cannot mix with legacy native configuration": "design:clear_top_level_mechanics_entities_initial_accounts",
+    "duplicate design organization": "design.organizations:unique_faction_id_required",
+    "duplicate design entity": "design:unique_entity_ids_required",
+}
+
+
 def _error_paths(failure):
     from pydantic import ValidationError
+    if type(failure) is ValueError and len(failure.args) == 1 and isinstance(failure.args[0], str):
+        hint = _REFERENCE_HINTS.get(failure.args[0])
+        return [hint] if hint else []
     if not isinstance(failure,ValidationError):
         return []
     safe=_schema_field_names()

@@ -697,3 +697,56 @@ def test_ordinary_requirement_rechecks_validated_action_after_edit():
     assert check()["status"] == "missing"
     with pytest.raises(ValueError):
         GameplayRequirement(description="创建组织", required=True, capability="organization", action_id=RULE)
+
+
+def test_ordinary_requirement_survives_review_then_invalidates_on_removal(fake, monkeypatch):
+    client, calls, options = fake
+    options["requirements"] = [
+        {"description":"打坐", "capability":None, "action_id":"meditate", "required":True}]
+    class Port(wcs.OpenAICompatibleClient):
+        async def complete(self, messages, *, max_tokens):
+            answer = await super().complete(messages, max_tokens=max_tokens)
+            raw = json.loads(answer.content)
+            if "factions" in raw:
+                raw.update(mechanics={}, design={
+                    "attributes":{"skill":{"label":"修为","kind":"integer","default":0,"minimum":0,"maximum":10}},
+                    "actions":{"meditate":{"label":"打坐","minutes":10,"gains":{"skill":1}},
+                               "learn":{"label":"读书","minutes":10,"gains":{"skill":1}}}})
+            answer.content = json.dumps(raw)
+            return answer
+    monkeypatch.setattr(wcs, "OpenAICompatibleClient", Port)
+    task = start(client)
+    assert task["status"] == "completed"
+    draft = client.post("/api/worlds/construction/"+task["task_id"]+"/review", json={}).json()
+    proposals = draft["candidates"]["wcs_proposals"]
+    assert not proposals["local_candidate_issues"]
+    world = draft["world"]
+    world["world_bible"]["mechanics"].update(proposals["mechanics"])
+    for expected in ("candidate_present", "missing"):
+        if expected == "missing":
+            del world["world_bible"]["mechanics"]["actions"]["meditate"]
+        edited = client.post("/api/worlds/review/"+draft["draft_id"]+"/edit",
+            json={"world":world, "expected_revision_id":draft["revision"]["revision_id"]})
+        assert edited.status_code == 200
+        draft = edited.json()
+        row = draft["candidates"]["wcs_readiness"]["gameplay_requirements"][0]
+        assert row["action_id"] == "meditate" and row["status"] == expected
+    assert len(calls) == 7
+
+
+def test_reference_hints_reach_only_the_failed_stage(fake, monkeypatch):
+    client, calls, _ = fake
+    class Port(wcs.OpenAICompatibleClient):
+        async def complete(self, messages, *, max_tokens):
+            answer = await super().complete(messages, max_tokens=max_tokens)
+            raw = json.loads(answer.content)
+            if "player_id" in raw and len(calls) == 7:
+                raw["present_ids"] = ["hero", "private-invalid-id"]
+                answer.content = json.dumps(raw)
+            return answer
+    monkeypatch.setattr(wcs, "OpenAICompatibleClient", Port)
+    assert start(client)["status"] == "completed"
+    assert len(calls) == 8
+    assert "present_ids:include_existing_player" in calls[7][0][0]["content"]
+    assert "private-invalid-id" not in str(calls[7])
+    assert wcs._error_paths(ValueError("private-invalid-id")) == []
