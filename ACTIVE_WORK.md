@@ -1,5 +1,11 @@
 # Project Eden — ACTIVE_WORK
 
+## 2026-12-13 — Five architecture fixes: offline baseline plus passing increments
+
+- Exact latest tested API product `8926e5f9ef87b0ec0be96b8e48466c5984ba97c1`, affected offline CI [49082900208](https://github.com/dghhjii/Project-Eden/actions/runs/49082900208): 478 pass. Repository snapshots no longer include the process-local view token; the HTTP header and stale-view check remain. The bounded-dialogue privacy regression verifies no mechanical candidates in dialogue while preserving all existing private-prompt, log and durable-evidence assertions. Initial four failures now covered on the updated tree.
+- Initial integrated 49080587008 tested product `6abebfa`: 5,927 API pass / 4 fail / 9 skip; clean Windows launcher/save recovery and five offline topics × 200 persisted turns passed. Browser retest [49080957042](https://github.com/dghhjii/Project-Eden/actions/runs/49080957042) on test-adjusted `be430ed` passed typecheck, build and Chromium flows. The change makes an explicitly missing requirement test verify 409/no save then consent, rather than expecting it to bypass the new gate. This is a baseline plus affected increments, not a new full-suite pass on one SHA.
+- Separately, [paid short run 49081201166](https://github.com/dghhjii/Project-Eden/actions/runs/49081201166) failed fresh market+organization WCS at stage 4 (generic schema error then timed bounded retry); a separate reviewed synthetic control verified meeting, actual cash/stock, dual consent and restore, but model prose misstated already-paid income. No main merge, no automatic paid replay.
+
 ## 2026-12-13 — Five architecture findings repaired; one offline release gate
 
 - Isolated branch `fix/architecture-findings-20261213` starts from `d7bb13e233e4bad2640b3acbc11a43a0ff35062c`. No default branch move, no migration bump, no real-provider test. Preserve the earlier live ancient 200/20 evidence as the older product's scope.
