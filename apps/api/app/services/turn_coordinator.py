@@ -23,7 +23,7 @@ from app.services.decision_router import (
     rule_package_revision,
 )
 from app.services.narrative_consistency import (
-    AcceptedNarrativeContext, newly_accepted_event_ids, reconcile_story_turn,
+    AcceptedNarrativeContext, newly_accepted_event_ids, reconcile_story_turn, reconcile_market_readback,
     reconcile_shared_opportunity_result, reconcile_shared_opportunity_expiry,
     reconcile_director_opening, reconcile_director_grant, reconcile_director_pair,
 )
@@ -940,7 +940,8 @@ async def coordinate_turn(
             context = AcceptedNarrativeContext(
                 world=request.world, current_state=current_state, proposed_delta=proposed,
                 accepted_state=current_state, accepted_proposal_event_ids=frozenset(), proposal_receipts=())
-            turn = reconcile_story_turn(turn, context).model_copy(update={"choices": []})
+            turn = reconcile_story_turn(turn, context)
+            turn = reconcile_market_readback(turn, context, request.player_action).model_copy(update={"choices": []})
         else:
             reason = str(route.reason)
             messages = {
@@ -1612,6 +1613,8 @@ async def coordinate_turn(
     turn = reconcile_story_turn(turn, context)
     if model not in {"local-rule-engine", "local-fallback", "budget-fallback"} and not (route is not None and route.mode == "local"):
         from app.services.director_system_context import annotate_unbound_finance, annotate_unsettled_finance
+        turn = reconcile_market_readback(turn, context, request.player_action,
+                    speaker_may_report=bool(route is not None and route.semantic_story_interaction))
         turn = annotate_unbound_finance(request.world,turn)
         turn = annotate_unsettled_finance(request.world,turn)
     if shared_enabled:

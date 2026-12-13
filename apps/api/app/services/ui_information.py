@@ -259,10 +259,17 @@ def project(world,state,*,all_information=False,include_evolution=False,include_
             ("市场资金",m.get("cash")),("市场库存",m.get("stock"))]
         trade=m.get("own_trade")
         if trade:
-            rows.extend([("本人可知成交量",trade["quantity"]),("净收益评价",trade["net"]),("功绩",trade["points"])])
+            rows.extend([("本人可知成交量",trade["quantity"]),("成交单价",trade["unit_price"]),
+                         ("已结算货款",trade["settled_gross_cash"]),
+                         ("本笔账户增减",trade["faction_trade_cash_delta"]),
+                         ("经营净额评价",trade["net_evaluation"] if trade["net_evaluation"] is not None else "未提供审核价值依据"),
+                         ("功绩",trade["points"])])
         result["economy"].append(_group(key,m["name"],rows))
     for report in ame.known_trade_reports(world,state,None if all_information else owner):
-        result["economy"].append(_group(report["event_id"]+":"+report["faction_id"],"真实市场成交",[("组织",factions.get(report["faction_id"],report["faction_id"])),("负责人",names.get(report["actor_id"],report["actor_id"])),("市场",report["market_id"]),("回合",report["turn"]),("方向","买入" if report["side"]=="buy" else "卖出"),("成交量",report["quantity"]),("净收益评价",report["net"]),("功绩",report["points"])]))
+        result["economy"].append(_group(report["event_id"]+":"+report["faction_id"],"真实市场成交",[("组织",factions.get(report["faction_id"],report["faction_id"])),("负责人",names.get(report["actor_id"],report["actor_id"])),("市场",report["market_id"]),("回合",report["turn"]),("方向","买入" if report["side"]=="buy" else "卖出"),("成交量",report["quantity"]),("成交单价",report["unit_price"]),("已结算货款",report["settled_gross_cash"]),
+            ("本笔账户增减",report["faction_trade_cash_delta"]),
+            ("经营净额评价",report["net_evaluation"] if report["net_evaluation"] is not None else "未提供审核价值依据"),
+            ("功绩",report["points"])]))
     if all_information:
         labels={"ownership":"所有者权益","revenue":"收益权","vote":"表决权","root_authority":"最高制度权力","use":"使用资格"}
         for key,(entity,spec) in sorted(rights.current_entries(world,state).items()):

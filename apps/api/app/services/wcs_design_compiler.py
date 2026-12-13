@@ -7,7 +7,7 @@ Advanced native features can use the legacy raw candidate path.
 """
 from __future__ import annotations
 from typing import Annotated, Literal
-from pydantic import Field, StrictInt, StrictBool, StrictStr, model_validator
+from pydantic import Field, StrictInt, StrictBool, StrictStr, ValidationError, model_validator
 from pydantic_core import PydanticCustomError
 from app.domain.entities import DomainModel, EntityDefinition, EntityRef, EntityProvenance, ComponentInstance
 from app.services.rule_engine import AttributeSpec, ActionRule, Condition, Effect
@@ -148,6 +148,17 @@ class WorldDesign(DomainModel):
     template_selections: list[TemplateSelection]=Field(default_factory=list,max_length=MAX_SELECTIONS)
 
 
+
+class CompactNativeValidationError(ValueError):
+    """Existing native validation plus the compact document section that supplied it."""
+
+    def __init__(self, section, index, error):
+        super().__init__("compact design did not compile to a native contract")
+        self.location=("design",section,index)
+        self.validation=error
+
+
+
 def _dump(value):
     return value.model_dump(mode="json",exclude_none=True,exclude_unset=True)
 
@@ -216,18 +227,24 @@ def compile_design(design):
         mechanics[OAE]=_dump(OrganizationPolicies(organizations=orgs))
     if roots:
         mechanics[LIFE]=_dump(LifecyclePolicy(roots=roots))
-    for market in design.markets:
+    for index,market in enumerate(design.markets):
         data=market.model_dump(mode="python",exclude={"id","name","research"},exclude_none=True)
         if market.research:
             data["society"]=market.research.model_dump(mode="python",exclude_none=True)
-        spec=ame.Market.model_validate(data)
-        entities.append(_entity(ame.KIND,ame.CONFIG,market.id,market.name,spec))
-    for pool in design.rights:
+        try:
+            spec=ame.Market.model_validate(data)
+            entities.append(_entity(ame.KIND,ame.CONFIG,market.id,market.name,spec))
+        except ValidationError as failure:
+            raise CompactNativeValidationError("markets",index,failure) from None
+    for index,pool in enumerate(design.rights):
         data=pool.model_dump(mode="python",exclude={"id","name"},exclude_none=True)
         # Issued units are the exact sum of the supplied explicit holdings.
         data["issued_units"]=sum(h.units for h in pool.holders)
-        spec=urs.RightsPool.model_validate(data)
-        entities.append(_entity(urs.KIND,urs.CONFIG,pool.id,pool.name,spec))
+        try:
+            spec=urs.RightsPool.model_validate(data)
+            entities.append(_entity(urs.KIND,urs.CONFIG,pool.id,pool.name,spec))
+        except ValidationError as failure:
+            raise CompactNativeValidationError("rights",index,failure) from None
     if len({(e["ref"]["kind"],e["ref"]["id"]) for e in entities})!=len(entities):
         raise ValueError("duplicate design entity")
     return mechanics,entities,[r.model_dump(mode="json") for r in design.initial_accounts]

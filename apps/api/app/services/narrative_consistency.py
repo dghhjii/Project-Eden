@@ -743,6 +743,135 @@ def reconcile_story_turn(
     return turn
 
 
+def reconcile_market_readback(turn, context, player_action, *, speaker_may_report=False):
+    """Replace only scoped market-receipt assertions with authoritative facts.
+
+    Do not infer that the most recent sale is the one the prose describes.
+    This is presentation-only and cannot authorize or disclose a settlement.
+    """
+    import re
+    from app.services.ame_market import KIND, known_market_trades
+
+    world,state=context.world,context.current_state
+    actor=next((c for c in world.world_bible.characters if c.name==world.protagonist_name),None)
+    if actor is None:
+        return turn
+    market=r"市场|买入|购入|卖出|售出|成交|这笔货|货款"
+    ledger=r"账|回执|结算|复核|实际|货款|入账|到账|进项|净额|利润|收款|现金"
+    if not any(re.search(market,t) for t in (player_action,turn.narration,turn.dialogue)):
+        return turn
+
+    hypothetical=r"如果|假如|设想|报价|拟议|打算|希望|申请|预计|将来"
+    older=r"昨天|前天|上周|上月|去年|上一笔|前一笔|另一笔|更早|挑出旧账"
+    recent=r"最近|刚才|刚结算|刚成交|经手那笔|本笔|这笔|最新|现在"
+    amount=r"[+-]?(?:[0-9]+|[零〇一二两三四五六七八九十百千万]+)"
+    monetary=r"买入|购入|卖出|售出|成交量|单价|货款|到账|入账|回款|实收|实付|净额|净收益|盈利|利润|进账|进项|收款"
+    no_cash=r"(?:没有|没见|未见|并无|尚无|没|未)[^，。；！？]{0,14}(?:入账|到账|进账|进项|收款|回款|盈利)"
+    measured=(r"(?:"+monetary+r")[^，。；！？\d]{0,7}?"+amount+
+              r"(?=\s*(?:[，。；！？]|$|[件箱袋斤斗升元钱两文份单位个块银枚条]|[A-Za-z]))")
+    # An accepted report must explain a quantity of 1–100; never interpret
+    # an arbitrary narrative number or an unrelated price as a binding.
+    filled=re.compile(r"(卖出|售出|买入|购入)\s*([0-9]{1,3}|[一二两三四五六七八九十百]{1,4})"
+                      r"(?=\s*(?:[件箱袋斤斗升份个文枚]|[，、。；！？]|$))")
+
+    def claims(text):
+        return not re.search(hypothetical,text) and bool(re.search(no_cash,text) or re.search(measured,text)
+            or (re.search(monetary,text) and re.search(r"已经结算|已到账|已入账|为零|两清",text)))
+
+    speaker=actor if turn.speaker_name==actor.name else None
+    if speaker_may_report and speaker is None:
+        people=[c for c in world.world_bible.characters if c.name==turn.speaker_name]
+        if (len(people)==1 and people[0].name in player_action and
+                any(p.character_id==people[0].id and p.location_id==state.current_location_id
+                    for p in state.npc_presence)):
+            speaker=people[0]
+
+    reports=known_market_trades(world,state)
+    market_names={e.name for e in world.world_bible.entities if e.ref.kind==KIND and e.name}
+    factions={f.id:f.name for f in world.world_bible.factions if f.name}
+    latest_claims=[]
+
+    def quantity_words(n):
+        if not 1<=n<=100:
+            return {str(n)} if 1<=n<=999 else set()
+        digits="零一二三四五六七八九"
+        if n<10:
+            return {str(n),digits[n],*({"两"} if n==2 else set())}
+        if n==100:
+            return {"100","一百"}
+        tens,ones=divmod(n,10)
+        return {str(n),("" if tens==1 else digits[tens])+"十"+(digits[ones] if ones else "")}
+
+    def facts_for(viewer,text):
+        if viewer is None:
+            return None
+        subject=player_action+" "+text
+        visible=[r for r in reports if viewer.id in r.known_by_character_ids]
+        explicit=[r for r in visible if r.event_id in subject]
+        if len(explicit)==1:
+            return explicit[0]
+        if not re.search(recent,subject) or re.search(older,subject):
+            return None
+        named_markets={name for name in market_names if name in subject}
+        named_factions={key for key,name in factions.items() if name in subject}
+        fills=set(filled.findall(text))
+        if len(fills)!=1:
+            return None
+        confirmed=[r for r in visible if 0<=state.turn_index-r.turn<=2
+            and (not named_markets or r.market_name in named_markets)
+            and (not named_factions or r.faction_id in named_factions)
+            and any((verb in {"卖出","售出"})==(r.side=="sell") and value in quantity_words(r.quantity)
+                    for verb,value in fills)
+            and (named_markets or named_factions or "回执" in subject or "经手" in text)]
+        return confirmed[0] if len(confirmed)==1 else None
+
+    def line(row):
+        if row is None:
+            return "这笔交易的实际货款和经营评价，须核对可查的结算回执"
+        operation="卖出" if row.side=="sell" else "买入"
+        balance="收入" if row.side=="sell" else "付出"
+        unit=(" "+row.cash_unit) if row.cash_unit else "（账户计量单位）"
+        evaluation=(f"按审核价值计算的经营净额为 {row.net_evaluation}，并非会计利润"
+                    if row.net_evaluation is not None else "未提供审核价值依据，不能据此判断利润")
+        return (f"回执确认已{operation} {row.quantity}，成交单价 {row.unit_price}，"
+                f"本笔交易{balance} {row.settled_gross_cash}{unit}；{evaluation}")
+
+    def checked(text,viewer):
+        sentences=re.split(r"([。！？；;\n])",text)
+        for pos in range(0,len(sentences),2):
+            sentence=sentences[pos]
+            if not (re.search(market,sentence) or re.search(r"净额|进项|进账|货款",sentence)
+                    and re.search(market,player_action)):
+                continue
+            subject=player_action+" "+sentence
+            if not re.search(ledger,subject) or re.search(older,subject):
+                continue
+            if not re.search(recent,subject) and "回执" not in subject and "经手" not in sentence:
+                continue
+            pieces=re.split(r"([，,])",sentence)
+            matched=[i for i in range(0,len(pieces),2) if claims(pieces[i])]
+            if not matched:
+                continue
+            row=facts_for(viewer,sentence)
+            latest_claims.append(row is not None)
+            pieces[matched[0]]=line(row)
+            for i in matched[1:]:
+                pieces[i]=""
+                if i: pieces[i-1]=""
+            sentences[pos]="".join(pieces).strip("，, ")
+        return "".join(sentences)
+
+    narration=checked(turn.narration,actor)
+    dialogue=checked(turn.dialogue,speaker)
+    # Only suppress freshly generated choices that assert this same fill's
+    # numbers. Other historical, hypothetical or ordinary choices are intact.
+    choices=[c for c in turn.choices if not (any(latest_claims) and re.search(r"这笔|刚才|本笔",c.label)
+                                            and not re.search(older,c.label) and claims(c.label))]
+    if narration==turn.narration and dialogue==turn.dialogue and choices==turn.choices:
+        return turn
+    return turn.model_copy(update={"narration":narration,"dialogue":dialogue,"choices":choices})
+
+
 def reconcile_shared_opportunity_result(
     turn: StoryTurn, context: AcceptedNarrativeContext, post_primary: WorldState,
     accepted_npc_claim_events: tuple[str, ...],

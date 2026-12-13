@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from typing import Literal
 from pydantic import Field, StrictInt, StrictStr, StrictBool, model_validator
+from pydantic_core import PydanticCustomError
 from app.domain.entities import DomainModel, EntityState, EntityRef, ComponentInstance
 from app.schemas import WorldEventRecord
 from app.services.oae_operations import clock, digest, append_receipt, pause_key
@@ -194,28 +195,45 @@ class Market(DomainModel):
 
     @model_validator(mode="after")
     def limits(self):
-        if (not self.min_price <= self.base_price <= self.max_price
-                or self.initial_cash > self.cash_capacity or self.initial_stock > self.stock_capacity
-                or self.market_type == "internal" and (self.external_cash or self.external_stock)
-                or (self.traders or self.formation_traders or self.cash_flows or self.credit
-                    or self.obligation and self.obligation.unit=="cash" or any(o.unit=="cash" for o in self.obligations.values()) or self.society and (self.society.development
-                    or self.society.knowledge and self.society.knowledge.faction
-                    or any(p.faction for p in self.society.projects))) and self.cash_attribute is None
-                or self.adaptive and (self.background is None or self.adaptive.fiscal_bp!=10000 and self.background.tax is None)
-                or self.society is not None and (self.background is None or self.background.self_use != 0
-                    or self.society.discretionary_need_bp is not None and self.demand!=0)
-                or len({x.faction for x in self.traders}) != len(self.traders)
-                or len({x.faction for x in self.formation_traders})!=len(self.formation_traders)
-                or any(t.unit_value is None for t in self.formation_traders)
-                or len({x.faction for x in self.cash_flows}) != len(self.cash_flows)
-                or len({x.source for x in self.imports})!=len(self.imports)
-                or any(x.target_stock>self.stock_capacity for x in self.imports)
-                or self.macro is None and any(x.employment_scaled for x in self.cash_flows)
-                or any(not key or len(key)>32 or o.net_credit for key,o in self.obligations.items())
-                or self.obligation and self.obligation.net_credit and (not self.credit
-                    or self.obligation.unit!="cash" or self.obligation.direction!="market_to_faction"
-                    or self.credit.faction!=self.obligation.faction or self.credit.actor!=self.obligation.actor)):
-            raise ValueError("invalid reviewed market boundaries")
+        # Fixed codes expose violated native contracts without reflecting
+        # any identifiers, source text or candidate values into WCS retries.
+        checks=(
+            (not self.min_price <= self.base_price <= self.max_price, "market_price_order"),
+            (self.initial_cash > self.cash_capacity or self.initial_stock > self.stock_capacity,
+             "market_opening_capacity"),
+            (self.market_type=="internal" and (self.external_cash or self.external_stock),
+             "market_internal_inflow"),
+            ((self.traders or self.formation_traders or self.cash_flows or self.credit
+              or self.obligation and self.obligation.unit=="cash"
+              or any(o.unit=="cash" for o in self.obligations.values())
+              or self.society and (self.society.development or self.society.knowledge and self.society.knowledge.faction
+                                   or any(p.faction for p in self.society.projects))) and self.cash_attribute is None,
+             "market_requires_cash_account"),
+            (self.adaptive and (self.background is None
+                                or self.adaptive.fiscal_bp!=10000 and self.background.tax is None),
+             "market_adaptive_background"),
+            (self.society is not None and (self.background is None or self.background.self_use!=0
+                                         or self.society.discretionary_need_bp is not None and self.demand!=0),
+             "market_society_background"),
+            (len({t.faction for t in self.traders})!=len(self.traders)
+             or len({t.faction for t in self.formation_traders})!=len(self.formation_traders),
+             "market_duplicate_trader"),
+            (any(t.unit_value is None for t in self.formation_traders),
+             "market_formation_trader_value"),
+            (len({f.faction for f in self.cash_flows})!=len(self.cash_flows), "market_duplicate_flow"),
+            (len({x.source for x in self.imports})!=len(self.imports)
+             or any(x.target_stock>self.stock_capacity for x in self.imports), "market_import_bounds"),
+            (self.macro is None and any(x.employment_scaled for x in self.cash_flows),
+             "market_flow_requires_macro"),
+            (any(not key or len(key)>32 or o.net_credit for key,o in self.obligations.items())
+             or self.obligation and self.obligation.net_credit and (not self.credit
+                or self.obligation.unit!="cash" or self.obligation.direction!="market_to_faction"
+                or self.credit.faction!=self.obligation.faction or self.credit.actor!=self.obligation.actor),
+             "market_obligation_binding"),
+        )
+        for invalid,code in checks:
+            if invalid:
+                raise PydanticCustomError(code,"invalid reviewed market boundaries")
         return self
 
 
@@ -2182,8 +2200,54 @@ def before_market_for_rights(world,before,after):
     return reconstructed
 
 
-def known_trade_reports(world,state,viewer=None):
-    """Latest accepted trade evidence, scoped to its individually known audience."""
+class MarketTradeReadback(DomainModel):
+    """Read-only facts of a retained, native, individually known fill."""
+
+    event_id: StrictStr
+    turn: StrictInt
+    market_id: StrictStr
+    market_name: StrictStr
+    faction_id: StrictStr
+    actor_id: StrictStr
+    side: Literal["sell","buy"]
+    quantity: StrictInt = Field(ge=1,le=100)
+    unit_price: StrictInt = Field(ge=1,le=10**7)
+    settled_gross_cash: StrictInt = Field(ge=1,le=MAX_AMOUNT)
+    faction_trade_cash_delta: StrictInt
+    cash_attribute: StrictStr
+    cash_unit: StrictStr | None
+    net_evaluation: StrictInt | None
+    points: StrictInt
+    known_by_character_ids: list[StrictStr]
+
+
+def _trade_readback(world,e,s,p,event,fid,trade,viewer):
+    if (event is None or event.actor_ref!=e.ref or event.turn_index!=p.last.turn
+            or event.source_action_id!=event.id or event.event_type!="story_event"):
+        return None
+    audience=sorted(set(trade.audience)&set(event.known_by_character_ids))
+    if not audience or (viewer is not None and viewer not in audience):
+        return None
+    binding=next((t for t in s.traders if t.faction==fid and t.side==trade.side
+                  and trade.actor in {t.actor,*t.alternates}),None)
+    if binding is None or s.cash_attribute is None:
+        return None
+    # In the exact native clearing loop, each faction receives or pays
+    # quantity * the retained period price. Do not use the full period cash
+    # delta: it can also contain credit, tax, and research/other spending.
+    cash=trade.quantity*p.price
+    account=_account(world,s)
+    return MarketTradeReadback(event_id=event.id,turn=event.turn_index,market_id=e.ref.id,
+        market_name=e.name,faction_id=fid,actor_id=trade.actor,side=trade.side,
+        quantity=trade.quantity,unit_price=p.price,settled_gross_cash=cash,
+        faction_trade_cash_delta=cash if trade.side=="sell" else -cash,
+        cash_attribute=s.cash_attribute,cash_unit=account.unit if account is not None else None,
+        net_evaluation=trade.net if binding.unit_value is not None else None,points=trade.points,
+        known_by_character_ids=audience)
+
+
+def known_market_trades(world,state,viewer=None):
+    """Director-only aggregate or per-viewer settlement facts, never an authority grant."""
     from app.services.actor_evidence import eligible_retained_events
     retained={e.id:e for e in eligible_retained_events(state)}
     rows=[]
@@ -2194,20 +2258,18 @@ def known_trade_reports(world,state,viewer=None):
             continue
         if p.last is None:
             continue
-        eid=_event_id(world,e,p.last.period)
-        event=retained.get(eid)
-        if (event is None or event.actor_ref!=e.ref or event.turn_index!=p.last.turn
-                or event.source_action_id!=eid or event.event_type!="story_event"):
-            continue
+        event=retained.get(_event_id(world,e,p.last.period))
         for fid,trade in sorted(p.last.trades.items()):
-            audience=sorted(set(trade.audience)&set(event.known_by_character_ids))
-            if not audience or viewer is not None and viewer not in audience:
-                continue
-            rows.append({"event_id":eid,"turn":event.turn_index,"market_id":key,
-                "faction_id":fid,"actor_id":trade.actor,"side":trade.side,
-                "quantity":trade.quantity,"net":trade.net,"points":trade.points,
-                "known_by_character_ids":audience})
-    return sorted(rows,key=lambda row:(-row["turn"],row["market_id"],row["faction_id"]))[:16]
+            row=_trade_readback(world,e,s,p,event,fid,trade,viewer)
+            if row is not None:
+                rows.append(row)
+    return sorted(rows,key=lambda row:(-row.turn,row.market_id,row.faction_id))[:16]
+
+
+def known_trade_reports(world,state,viewer=None):
+    """Existing report consumers receive a nullable evaluation, never zero for unknown."""
+    return [{**r.model_dump(mode="json"),"net":r.net_evaluation}
+            for r in known_market_trades(world,state,viewer)]
 
 
 def organization_markets(world,state,faction,viewer):
@@ -2215,6 +2277,8 @@ def organization_markets(world,state,faction,viewer):
     members,_=organization_roster(world,state,faction)
     if viewer not in members or not permitted(world,state,faction,viewer,"internal_reform"):
         return []
+    from app.services.actor_evidence import eligible_retained_events
+    retained={event.id:event for event in eligible_retained_events(state)}
     out=[]
     for e,s,_,fp in configurations(world,state).values():
         if faction not in {t.faction for t in s.traders}|{f.faction for f in s.cash_flows}|(
@@ -2222,12 +2286,15 @@ def organization_markets(world,state,faction,viewer):
             continue
         p=_pool(state,e,s,fp)
         trade=p.last.trades.get(faction) if p.last else None
+        report=(_trade_readback(world,e,s,p,retained.get(_event_id(world,e,p.last.period)),faction,trade,viewer)
+                if trade is not None else None)
         # A manager sees public market quote for its own reviewed connection.
         # Individual credit and trade details still require their known report.
         out.append({"id":e.ref.id,"name":e.name,"resource":s.resource,"price":p.price,
             "unmet":p.last.unmet if p.last else 0,"employment_bp":p.macro.employment_bp if p.macro else 10000,
             "phase":p.macro.phase if p.macro else None,
-            "own_trade":trade.model_dump(mode="json") if trade and viewer in trade.audience else None})
+            "own_trade":{**report.model_dump(mode="json"),"actor":trade.actor,"net":report.net_evaluation,
+                         "audience":report.known_by_character_ids} if report is not None else None})
     return out
 
 

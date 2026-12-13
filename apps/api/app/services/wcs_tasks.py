@@ -481,8 +481,30 @@ _REFERENCE_HINTS = {
 }
 
 
+# Only fixed earlier diagnostics may select a repair hint; never reflect the
+# rejected stage payload (including free-form world or source text).
+_MARKET_REPAIR_HINTS={
+    "market_price_order": "检查 min_price ≤ base_price ≤ max_price，均为正整数。",
+    "market_opening_capacity": "检查 initial_cash≤cash_capacity 且 initial_stock≤stock_capacity。",
+    "market_internal_inflow": "内生市场不得填入外部现金或货物流入。",
+    "market_requires_cash_account": "有交易/借贷/账款时 cash_attribute 必须引用声明的普通整数账户。",
+    "market_adaptive_background": "条件政策须有背景生产；动态税费须有已配置税收。",
+    "market_society_background": "研究/人口配置需对应背景生产，不能同时重复计算自用或需求。",
+    "market_duplicate_trader": "同一 markets 项内每个组织在 traders 中至多一条，扩展代表用合法 alternates。",
+    "market_formation_trader_value": "只给已审核的形成交易配置声明了 unit_value 的代表。",
+    "market_duplicate_flow": "同一市场每个组织至多一条 cash_flows。",
+    "market_import_bounds": "进口来源须唯一，目标库存不得超过该市场库容。",
+    "market_flow_requires_macro": "就业缩放款项需要真实宏观配置；不能凭空添加系数。",
+    "market_obligation_binding": "信用抵扣需要同一债权人、代表和现金方向，其他义务不得接线。",
+}
+
+
 def _error_paths(failure):
     from pydantic import ValidationError
+    from app.services.wcs_design_compiler import CompactNativeValidationError
+    prefix=()
+    if isinstance(failure,CompactNativeValidationError):
+        prefix,failure=failure.location,failure.validation
     if type(failure) is ValueError and len(failure.args) == 1 and isinstance(failure.args[0], str):
         hint = _REFERENCE_HINTS.get(failure.args[0])
         return [hint] if hint else []
@@ -491,7 +513,8 @@ def _error_paths(failure):
     safe=_schema_field_names()
     rows=[]
     for row in failure.errors(include_input=False,include_url=False)[:6]:
-        path=".".join(str(x) if isinstance(x,int) else x if x in safe else "[key]" for x in row["loc"]) or "$"
+        path=".".join(str(x) if isinstance(x,int) else x if x in safe else "[key]"
+                      for x in (*prefix,*row["loc"])) or "$"
         code=row["type"]
         error=row.get("ctx",{}).get("error")
         if code=="value_error" and type(error) is ValueError and len(error.args)==1 and isinstance(error.args[0],str):
@@ -530,6 +553,11 @@ async def run_stage(task_id,generation,stage,*,_repair=False):
                 messages[0]["content"]+=" 此为同一阶段的有限修复。保留此前已接受成果，只输出本阶段完整合法JSON。不要编造缺失事实。"
                 if last and last.error_paths:
                     messages[0]["content"]+=" 上次校验路径："+",".join(last.error_paths)
+                    if stage==4:
+                        hints=dict.fromkeys(_MARKET_REPAIR_HINTS[code] for path in last.error_paths
+                                            if (code:=path.rsplit(":",1)[-1]) in _MARKET_REPAIR_HINTS)
+                        if hints:
+                            messages[0]["content"]+=" 该段须检查："+"".join(hints)
                 elif last and last.failure_code:
                     messages[0]["content"]+=" 上次失败类型："+last.failure_code
         ceiling=sum(len(m["content"].encode("utf-8")) for m in messages)+512

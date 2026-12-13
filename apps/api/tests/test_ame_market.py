@@ -202,3 +202,37 @@ def test_legacy_unconfigured_market_no_effect():
     world,before=old_case()
     end=primary(world,before,15)
     assert F3.apply_ame_market_periods(world,before,end)==end
+
+
+def test_market_readback_has_exact_cash_but_does_not_reveal_private_trade_to_other_speakers():
+    from app.schemas import StateDelta
+    from app.services.narrative_consistency import AcceptedNarrativeContext, reconcile_market_readback
+    world, initial = case()
+    settled = advance(world, initial)
+    private, = ame.known_market_trades(world, settled, "worker")
+    assert (private.quantity, private.unit_price, private.settled_gross_cash, private.net_evaluation) == (6, 2, 12, None)
+    assert not ame.known_market_trades(world, settled, "hero")
+    visitor = next(c for c in world.world_bible.characters if c.id == "mira")
+    false = OPENING.model_copy(update={"speaker_name":visitor.name,"narration":"窗外开始落雨。",
+        "dialogue":"这笔市场成交入账0元。雨下得更急了。"})
+    ctx = AcceptedNarrativeContext(world, settled, StateDelta(), settled)
+    safe = reconcile_market_readback(false, ctx, f"我和{visitor.name}商量核对市场回执。",
+                                     speaker_may_report=True)
+    assert "入账0" not in safe.dialogue and "收入 12" not in safe.dialogue
+    assert "可查的结算回执" in safe.dialogue and "雨下得更急了" in safe.dialogue
+    assert safe.narration == false.narration
+
+
+def test_market_readback_does_not_pin_latest_receipt_to_an_unrelated_historical_trade():
+    from app.schemas import Choice, StateDelta
+    from app.services.narrative_consistency import AcceptedNarrativeContext, reconcile_market_readback
+    world, initial = case()
+    settled = advance(world, initial)
+    worker = next(c for c in world.world_bible.characters if c.id=="worker")
+    ctx = AcceptedNarrativeContext(world, settled, StateDelta(), settled)
+    older = OPENING.model_copy(update={"speaker_name":worker.name,"narration":"窗外开始落雨。",
+        "dialogue":"昨天卖出3件，货款入账9元。那是另一本早期账簿。",
+        "choices":[Choice(id="older",label="核对昨天那笔成交收入9元"),
+                   Choice(id="hypothetical",label="如果用单价3成交，请先计算报价")]})
+    assert reconcile_market_readback(older,ctx,f"我和{worker.name}商量查看昨天的成交回执。",
+                                     speaker_may_report=True) == older

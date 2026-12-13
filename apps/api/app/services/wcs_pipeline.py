@@ -512,6 +512,13 @@ def messages(task,stage):
             "research":"普通项目可以不设赞助。faction、actor、正整数 cash_per_period 必须三者齐全或都省略；非零 cash_reserve、strategic_goal、social_cohort 须有真实赞助。source_market 须有知识 key。不知道预算或代表时不猜测，省略依赖赞助的字段或列为待审核缺项。",
             "trader":"每项必须绑定真实非玩家代表；actor 与 alternates 不得重复，report_to 内不得重复。alternates 或 report_to 非空，或指定 location_id 时，必须提供已审核 unit_value；没有合法依据则不要填这些扩展字段。",
         }
+        if set(requested).intersection({"market","finance"}):
+            contracts["compact_market_constraints"]={
+                "opening_bounds":"min_price ≤ base_price ≤ max_price；initial_cash 不超过 cash_capacity，initial_stock 不超过 stock_capacity。",
+                "account":"有交易、款项或信贷时，cash_attribute 指向 design.attributes 已声明的普通整数账户（minimum=0，有有限 maximum）；市场池资金与组织账户分开。",
+                "settlement":"每个市场每个组织最多一个 traders 项。resource 逐字引用该组织的 factions.resources；代表绑定同一组织且拥有 trade 权限。unit_value 是经营评价依据，不是货款。",
+                "small_scope":"短周期单品市场只填所需的市场和已审核候选；没有明确需求，不添加借贷、进口、研究或形成交易。",
+            }
         from app.services.wcr_construction import native_examples
         if requested:
             examples=native_examples()

@@ -311,8 +311,8 @@ def build_story_messages(request: GameTurnRequest) -> list[dict[str, str]]:
         for key, action in validated_mechanics.actions.items()
         if key in executable_ids and opportunity_rule_available(request.world, state, key)
     ] if validated_mechanics is not None else []
-    from app.services.ame_market import known_trade_reports
-    trade_reports=known_trade_reports(request.world,state)
+    from app.services.ame_market import known_market_trades
+    trade_reports=[row.model_dump(mode="json") for row in known_market_trades(request.world,state)]
     dynamic_state = {
         "turn_index": state.turn_index,
         "event_reference_policy": {
@@ -330,9 +330,11 @@ def build_story_messages(request: GameTurnRequest) -> list[dict[str, str]]:
         "director_policy": director_policy,
         **({"director_market_trade_reports":trade_reports,
             "director_market_trade_policy":(
-                "实际接受的最新交易回执，每条仅列真实知情人物。导演可以提出后续候选；"
-                "角色只能使用自身知晓的报告，不得泄露其他人的利润、权限或意图，"
-                "不得把报告直接当作行动结算。")} if trade_reports else {}),
+                "实际接受的最新成交回执。unit_price 是本笔成交单价；settled_gross_cash 是已结算的货款绝对额；"
+                "faction_trade_cash_delta 是该笔成交对组织账户的实际增减，并非整期净现金变化。"
+                "net_evaluation 只是依据审核价值的经营评价，不是实际回款或会计利润；null 表示未提供依据，不能说成零。"
+                "角色只能回述本人知情的报告，不得泄露未获知的账目。"
+                "历史成交不等于授权执行本轮交易，也不证明当前报价能成交。")} if trade_reports else {}),
         "player_entity_id": player_entity_id,
         "player_entity_attributes": state.entity_attributes.get(player_entity_id, {}),
         "available_rule_actions": available_rule_actions,

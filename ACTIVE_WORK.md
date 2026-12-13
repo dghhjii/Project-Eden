@@ -1,5 +1,11 @@
 # Project Eden — ACTIVE_WORK
 
+## 2026-12-13 — Repair the two live institution/market findings (offline only)
+
+- AME accepted trade readback records the known actor and existing audience, quantity, actual clearing price, gross paid cash and separate nullable economic evaluation. Unknown cost is not zero revenue/profit. The dialogue reconciler checks a current explicitly scoped fill (or exact known receipt); without an unambiguous known match it does not invent a value, and it does not rewrite unrelated older or hypothetical trading. No permission granting or changes to stock, cash, consent, replay, or persistence. Restored synthetic receipt demonstrates 6 units, 2 per unit and 12 received, replaces obsolete net-zero readback, with unrelated/unknown audience negative coverage.
+- WCS stage 4 preserves safe native-market issue paths such as `design.markets.0:market_price_order` rather than generic schema failures. Three full synthetic failures (price order, opening stock capacity, missing cash account) each use the existing bounded correction; then seven completed stages, explicit reviewed candidates and a real local meeting/market settlement were proved. Fee, schedule, restart and validation limits unchanged. Archived paid failure's exact rejected field wasn't retained; it doesn't prove those were the fields that failed on that paid run.
+- Native Astra Ultra focused no-key suite 147 passed plus isolated exact regression checks. Targeted remote offline candidate gate follows. No further paid calls or newly generated live claim on this SHA. The older paid test remains a failure for newly generated native mechanisms; reviewed fixture mechanical success and speech contradiction are documented separately.
+
 ## 2026-12-13 — Five architecture fixes: offline baseline plus passing increments
 
 - Exact latest tested API product `8926e5f9ef87b0ec0be96b8e48466c5984ba97c1`, affected offline CI [49082900208](https://github.com/dghhjii/Project-Eden/actions/runs/49082900208): 478 pass. Repository snapshots no longer include the process-local view token; the HTTP header and stale-view check remain. The bounded-dialogue privacy regression verifies no mechanical candidates in dialogue while preserving all existing private-prompt, log and durable-evidence assertions. Initial four failures now covered on the updated tree.
