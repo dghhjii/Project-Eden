@@ -1,5 +1,14 @@
 # Project Eden — ACTIVE_WORK
 
+## 2026-12-13 — WCS audit repairs; offline recheck only
+
+- Active branch `f10/architecture-remediation-20261212`, frozen product `94c53d3eccc905986cd6099e59c67ad1830a575b`. The first real-model acceptance on earlier `a53e807` did not pass and is closed. No new paid run has been launched. All five from-prompt cases failed before a playable save; the authored enterprise control persisted 24 turns, only three DeepSeek story turns. Original narrative was retained privately. Do not count that control as a generated world or as a formal acceptance pass.
+- `82ab419`: valid compact organization reporting lines now compile the existing native institution envelope, without creating controls, approving membership, or weakening validation. Offline real HTTP reaches review, saved action, a single rule receipt and durable state; malformed rank/office/membership is still rejected before any save.
+- `cec0200`: classify known organization-review failures using fixed reason codes, and label actual construction stages rather than total provider requests. HTTP 409, reviewer authority, usage caps, and paid workflow are unchanged.
+- `94c53d3`: Stage 6 can replace one existing compact design section, preserving unrelated rules, entities and template choices. Runtime still checks the merged design and downstream links, with no extra attempts or budget changes.
+- Exact consolidated offline retest started by the existing offline workflow only; pending until GitHub shows its jobs and conclusion. Follow-up should distinguish offline contract proof from a successful future live short smoke. Keep main unchanged.
+
+
 ## 2026-12-13 — Further WCS authoring and synthetic review parity (offline)
 
 - Historical live case completed all seven generation stages but had seven local candidate issues and zero detached opening actions; actual review returned organization-authority 409. No accepted game, and no basis to name the exact invalid role. Account parity is a separate harness fix: explicitly import only pending-review account rows by exact entity/attribute key, as WorldPreview does; never invent authority or skip review. Test uses real construction/edit/confirm and checks exact resulting player/organization balances and blocked account rows.

@@ -1,4 +1,4 @@
-name: Eden integrated offline delivery gate (final remediation retest)
+name: Eden integrated offline delivery gate (WCS repair retest)
 
 on:
   push:
