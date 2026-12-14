@@ -181,16 +181,18 @@ def candidates(world, request, blueprint, previous=None, *, editable=True):
     from app.services.blueprint_team import propose as propose_team
     base = proposal.get("equity_candidate") or proposal.get("governance_candidate")
     base_world = WorldDefinition.model_validate(base) if base else world
-    team = propose_team(base_world, blueprint, request.prompt)
-    if team is not None:
-        # Isolate the optional combined candidate from the draft. A native
-        # configuration error must not destroy an otherwise valid preview.
-        from app.services.state_engine import create_initial_world_state
-        try:
+    # An optional proposal may fail native validation without making the
+    # underlying ordinary draft unavailable. The original requirements still
+    # block its confirmation, with no fabricated ready state.
+    from app.services.state_engine import create_initial_world_state
+    try:
+        team = propose_team(base_world, blueprint, request.prompt)
+        if team is not None:
             create_initial_world_state(team)
-        except (ValueError, TypeError, KeyError):
-            proposal["team_hint"] = "团队组合尚未通过本地配置校验；请修订成员、岗位、资源和市场条件。"
-        else:
+    except (ValueError, TypeError, KeyError):
+        proposal["team_hint"] = "团队组合尚未通过本地配置校验；请修订成员、岗位、资源和市场条件。"
+    else:
+        if team is not None:
             proposal["team_candidate"] = team.model_dump(mode="json", exclude_none=True)
     return {
         **proposal,
