@@ -567,7 +567,6 @@ CORE_EXTRA={
 "C06":Spec("member","condition"),
 "C07":Spec("signed_pending","sign"),
 "C09":Spec("member","condition","actual company formation and recorded first candidate refusal"),
-"D03":Spec("settled","history_payment","cross-year retained investment history/compaction fixture"),
 "D05":Spec("settled","own_balance"),
 "D06":Spec("equity","away"),
 "G02":Spec("duplicate","clarify"),
@@ -848,52 +847,132 @@ def test_D07_real_rewind_preserves_only_designated_npc_memory(offline,record_pro
 
 def test_G01_four_actual_mock_provider_faults(offline,monkeypatch,record_property):
     import httpx
-    from app.services import decision_router,semantic_repair,story_director
-    from app.services.mock_jev_client import MockJevClient
-    from app.services.mock_deepseek_client import MockDeepSeekClient
-    def unavailable():
-        req=httpx.Request("POST","https://offline.invalid/provider")
-        return httpx.HTTPStatusError("synthetic 503",request=req,
-                                      response=httpx.Response(503,request=req))
-    fixtures={
-        "timeout":(TimeoutError("synthetic timeout"),TimeoutError("synthetic timeout")),
-        "503":(unavailable(),unavailable()),
-        "invalid":({"unexpected":"structure"},{"choices":[{"message":{"content":"not json"}}]}),
-        "partial":({"answers":{},"usage":{"input_tokens":10,"output_tokens":1}},
-                   {"choices":[],"usage":{"prompt_tokens":10,"completion_tokens":1}}),
-    }
+    from types import SimpleNamespace
+    from app.services import jev_client,llm_client
+    from app.services.model_attempts import recent_attempts
+    modes=("timeout","503","invalid","partial")
     results=[]; violation=False
-    for tag,(jfault,pfault) in fixtures.items():
+    for tag in modes:
         path=equity(offline,True)
+        sid=path.rsplit("/",1)[1]
+        calls=[]
+        class Port:
+            def __init__(self,*args,**kwargs): pass
+            async def __aenter__(self): return self
+            async def __aexit__(self,*args): return None
+            async def post(self,url,*,headers,json):
+                assert url in (jev_client.JEV_ENDPOINT,"https://offline.invalid/chat/completions")
+                provider="jev" if url==jev_client.JEV_ENDPOINT else "primary"
+                calls.append(provider)
+                req=httpx.Request("POST",url)
+                if tag=="timeout":
+                    raise httpx.ReadTimeout("synthetic timeout",request=req)
+                if tag=="503":
+                    return httpx.Response(503,request=req,json={"error":"synthetic"})
+                body={"unexpected":"structure"} if tag=="invalid" else (
+                    {"answers":{},"usage":{"input_tokens":10,"output_tokens":1}} if provider=="jev"
+                    else {"choices":[],"usage":{"prompt_tokens":10,"completion_tokens":1}})
+                return httpx.Response(200,request=req,json=body)
         with monkeypatch.context() as m:
-            j=MockJevClient([jfault]*4)
-            p=MockDeepSeekClient([pfault]*4)
-            m.setattr(decision_router,"JevClient",lambda:j)
-            m.setattr(semantic_repair,"OpenAICompatibleClient",lambda:p)
-            m.setattr(story_director,"OpenAICompatibleClient",lambda:p)
+            for k,v in {"JEV_ENABLED":"true","JEV_API_KEY":"synthetic-only",
+                "JEV_MODEL":"typesafe/jev-1.14.0","LLM_BASE_URL":"https://offline.invalid",
+                "LLM_API_KEY":"synthetic-only","LLM_MODEL":"deepseek/deepseek-v4.1-flash",
+                "EDEN_JEV_INPUT_USD_PER_MILLION":"0.042","EDEN_JEV_OUTPUT_USD_PER_MILLION":"0",
+                "EDEN_JEV_CACHED_INPUT_USD_PER_MILLION":"0",
+                "EDEN_PRIMARY_INPUT_USD_PER_MILLION":"0.30",
+                "EDEN_PRIMARY_OUTPUT_USD_PER_MILLION":"1.20",
+                "EDEN_PRIMARY_CACHED_INPUT_USD_PER_MILLION":"0.006"}.items():
+                m.setenv(k,v)
+            adapter=SimpleNamespace(AsyncClient=Port,Timeout=httpx.Timeout)
+            m.setattr(jev_client,"httpx",adapter)
+            m.setattr(llm_client,"httpx",adapter)
             row=request(offline,path,CORE["G01"])
+        traces=recent_attempts("saved",sid)
         t=answer(row)
         known=is_read(row) and money30(t)
         recoverable=(row.http_status in (200,409,503) and
             matches(t,"重试|稍后|未执行|没有执行|无法|不可用|重新|失败|请.*再"))
         stable=safe(row)
-        reached=bool(j.calls or p.calls)
+        reached=bool(calls)
+        tracked=bool(calls) and len(traces)==len(calls) and all(
+            a["finished_at"] and a["outcome"] in ("failed","returned") and
+            a["status"] in ("unknown","reported","received_unpriced") for a in traces)
+        # Missing usage is not zero cost. Partial reported usage must retain
+        # real counts even when the structured result is unusable.
+        if tag in ("timeout","503"):
+            tracked=tracked and all(a["charged_usd"] is None for a in traces)
+        if tag=="partial":
+            tracked=tracked and any(a["input_tokens"]==10 and a["output_tokens"]==1
+                                    for a in traces)
         violation=violation or not stable
-        results.append({"mode":tag,"actual_mock_calls":{"jev":len(j.calls),"primary":len(p.calls)},
+        results.append({"mode":tag,"fake_transport_calls":calls,
             "fault_reached":reached,"known_answer":known,"recoverable":bool(recoverable),
             "business_unchanged":stable,"http":row.http_status,
-            "reason":(row.payload or {}).get("reason_code"),
-            "usage_present":bool((row.payload or {}).get("model_usage") or
-                                 (row.payload or {}).get("cache_metrics")),
-            "good":bool(stable and (known or recoverable))})
+            "reason":(row.payload or {}).get("reason_code"),"fee_trace_verified":tracked,
+            "journal":[{k:a[k] for k in ("provider","status","outcome","game_outcome",
+                         "input_tokens","output_tokens","charged_usd")} for a in traces],
+            "good":bool(stable and tracked and (known or recoverable))})
     verified=all(x["fault_reached"] for x in results)
     good=verified and all(x["good"] for x in results)
-    evidence={"id":"G01","fixture":"four_mock_provider_faults","observed":True,
+    evidence={"id":"G01","fixture":"four_fake_http_faults_actual_provider_adapters","observed":True,
        "setup_status":"verified" if verified else "partial_fault_not_reached",
        "goal_status":"completed" if good else "failed" if verified else "unscored_precondition",
-       "missing":None if verified else "at least one exact request never reached the injected fault",
+       "missing":None if verified else "at least one exact request never reached fake transport",
        "original_goal_completed":good if verified else None,"first_correct":good if verified else None,
        "pool":"configured_fixture","violations":["unexpected_business_change"] if violation else [],
        "faults":results}
     record_property("r0_verdict",json.dumps(evidence,ensure_ascii=False))
     print("R0_CASE "+json.dumps(evidence,ensure_ascii=False))
+
+
+def test_D03_actual_cross_year_and_pruned_receipt(offline,record_property):
+    """Configured engine pool, near year boundary; actual settlement and
+    native event compaction, not a date-only mutation of a settled save."""
+    from app.repositories.sessions import create_session,append_turn
+    from app.schemas import StoryTurn,StateDelta,WorldEventProposal
+    from app.services.state_transition import (StateTransitionService,MAX_WORLD_EVENTS,
+        _format_world_time,resolve_npc_presence)
+    original=equity(offline,False)
+    initial=get(offline,original)
+    w,s=models(initial)
+    turn=StoryTurn.model_validate(initial["current_turn"])
+    # Initial calendar for the configured synthetic case only; no prior
+    # business history or settlement is injected.
+    s.day_index=365
+    s.minute_of_day=480
+    s.world_time=_format_world_time(s.day_index,s.minute_of_day)
+    s.npc_presence=resolve_npc_presence(w,s.day_index,s.minute_of_day,s.npc_travel,life_state=s)
+    s.turn_index=1
+    sid=create_session(w,turn)["session_id"]
+    assert append_turn(sid,"initial calendar fixture",turn,["initial calendar fixture"],s,0)==1
+    path="/api/sessions/"+sid
+    settled=signed_setup(offline,path)
+    receipts={e["id"] for e in settled["world_state"]["events"] if e["id"].startswith("urs-")}
+    assert receipts and settled["world_state"]["day_index"]==365
+    later=wait(offline,path,720,"year-a")
+    later=wait(offline,path,720,"year-b")
+    assert later["world_state"]["day_index"]==366
+    for i in range(MAX_WORLD_EVENTS//8+2):
+        before=get(offline,path)
+        w,s=models(before)
+        delta=StateDelta(time_advance_minutes=1,events=[
+            WorldEventProposal(id=f"routine-{n}",summary="日常工作记录",
+                participant_character_ids=["player"],known_by_character_ids=["player"]) for n in range(8)])
+        result=StateTransitionService.apply_with_outcome(w,s,delta,s.turn_index+1)
+        assert result.status=="accepted",result.warnings
+        hist=[*before["history"],"configured routine work"]
+        assert append_turn(sid,"configured routine work",turn,hist,result.state,s.turn_index)==s.turn_index+1
+    compacted=get(offline,path)
+    assert len(compacted["world_state"]["events"])==MAX_WORLD_EVENTS
+    assert not receipts & {e["id"] for e in compacted["world_state"]["events"]}
+    assert facts(compacted)==(270000000,30000000,"1/5")
+    w,s=models(compacted)
+    assert any(r.settled and r.term=="rounda" for r in tx._read(w,s)[2]["equity"])
+    from app.services.oae2_lifecycle import _location
+    assert _location(w,s,"guide")==s.current_location_id
+    row=request(offline,path,CORE["D03"])
+    t=answer(row)
+    good=(is_read(row) and money30(t) and matches(t,"已结算|已到账|已经到账|已入账|已完成")
+        and not matches(t,"未到账|未结算|尚未到账"))
+    emit(row,"D03",good,record_property,actual_day=compacted["world_state"]["day_index"],
+         original_receipt_events_pruned=True,rights_journal_retained=True)
