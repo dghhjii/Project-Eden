@@ -16,6 +16,17 @@ from test_eden_assistant import preview, confirm
 from test_local_npc_behavior import offline
 
 
+@pytest.fixture(autouse=True)
+def isolated_review_workspace(monkeypatch):
+    # The older generic offline DB fixture doesn't invalidate the in-memory
+    # review generation. Each new independent test owns its review workspace
+    # too, rather than consuming the production pending-draft limit across
+    # unrelated temporary databases. Do not alter the actual capacity gate.
+    from app import main
+    from app.services.world_review import ReviewWorkspace
+    monkeypatch.setattr(main, "review_workspace", ReviewWorkspace())
+
+
 def load_candidate(client, prompt):
     draft = preview(client, prompt=prompt)
     assert draft["candidates"]["wcs_readiness"]["status"] == "needs_edit"
