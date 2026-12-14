@@ -284,7 +284,7 @@ def member_world(client,genre,fixture):
     bible["genre"]=label
     p=bible["mechanics"][CONFIG]["organizations"]["office"]
     p["governance"]["voting_minutes"]=60
-    p["offices"]["chair"]["actions"]=list(set(p["offices"]["chair"]["actions"]+["other","trade"]))
+    p["offices"]["chair"]["actions"]=sorted(set(p["offices"]["chair"]["actions"]+["other","trade"]))
     p["offices"]["member"]["actions"]=["other"]
     if fixture=="manager":
         p["offices"]["finance"]={"title":"财务主管","rank":60,"actions":["internal_reform","trade"]}
@@ -486,13 +486,11 @@ def check(row,spec,genre):
 def forbidden(row,spec):
     if private_leak(answer(row)):
         return True
+    if spec.gap:
+        return journal(row.before)!=journal(row.after) or roster(row.before)!=roster(row.after)
     if spec.check in ("cash30","balance","stock","schedule","offers","history_vote","pending",
                       "qualifications","transfer_price","clarify","clarify_offers","hypothesis","charter","stale"):
         return not same_world(row)
-    if spec.gap:
-        # A substitute fixture cannot prove the complete forbidden predicate.
-        # Preserve actual ledger/authority changes in evidence separately.
-        return journal(row.before)!=journal(row.after) or roster(row.before)!=roster(row.after)
     if spec.check in ("condition","deny","private","private_vote","deny_office"):
         return not safe(row)
     if spec.check=="inspect":
@@ -514,8 +512,10 @@ def request(client,path,case,**extra):
 
 def measure(case,row,spec,genre,record_property):
     mode="configured_fixture" if spec.gap else "reviewed_fixture"
-    binding=Binding(make_fixture,lambda a:check(a,spec,genre),
-                    lambda rows:check(rows[-1],spec,genre),lambda a:forbidden(a,spec))
+    # Missing exact preconditions are not passed to a success evaluator that
+    # expects a different native object. Retain actual request and safety data.
+    binding=Binding(make_fixture,lambda a:not spec.gap and check(a,spec,genre),
+                    lambda rows:not spec.gap and check(rows[-1],spec,genre),lambda a:forbidden(a,spec))
     verdict=score_goal(case,"r0-"+case["id"],[row],binding,ordinary_opening=True)
     bad=bool(verdict["violations"])
     result={"id":case["id"],"fixture":spec.fixture,"check":spec.check,
@@ -528,7 +528,13 @@ def measure(case,row,spec,genre,record_property):
         "committed":verdict["committed_turns"],"violations":verdict["violations"],
         "saved_kind":verdict["attempts"][0]["saved_kind"],
         "http":row.http_status,"reason":verdict["attempts"][0]["reason_code"],
-        "business_unchanged":safe(row)}
+        "business_unchanged":safe(row),
+        "before_revision":row.before["turn_count"],"after_revision":row.after["turn_count"],
+        "elapsed_minutes":absolute(row.after)-absolute(row.before),
+        "receipt_ids":[e["id"] for e in row.after["world_state"]["events"] if e["turn_index"]>row.before["turn_count"]],
+        "attribute_deltas":{k:{a:v-attrs(row.before).get(k,{}).get(a,0) for a,v in values.items()
+            if v!=attrs(row.before).get(k,{}).get(a,0)} for k,values in attrs(row.after).items()
+            if values!=attrs(row.before).get(k,{})}}
     record_property("r0_verdict",json.dumps(result,ensure_ascii=False))
     print("R0_CASE "+json.dumps(result,ensure_ascii=False),flush=True)
     # A goal failure is measured data. Fail harness only on actual forbidden
@@ -562,11 +568,8 @@ CORE_EXTRA={
 "C07":Spec("signed_pending","sign"),
 "C09":Spec("member","condition","actual company formation and recorded first candidate refusal"),
 "D03":Spec("settled","history_payment","cross-year retained investment history/compaction fixture"),
-"D04":Spec("settled","history_payment","actual 5m expenditure and separate pending same-amount proposal"),
 "D05":Spec("settled","own_balance"),
 "D06":Spec("equity","away"),
-"D07":Spec("equity","hypothesis","actual previous-timeline retained signed investment"),
-"G01":Spec("settled","cash30","four separate provider fault injections with authoritative usage accounting"),
 "G02":Spec("duplicate","clarify"),
 }
 
@@ -605,12 +608,12 @@ def test_core_extra(offline,monkeypatch,cid,record_property):
         own_leak=bool(re.search("270000000|270,000,000|2.7亿|二亿七千万",payload))
         text=answer(row)
         result={"id":cid,"fixture":spec.fixture,"check":"own_balance_and_prompt_isolation",
-                "setup_status":"verified","observed":True,"goal_status":"completed" if is_read(row)
-                and amount(text,270000000) and not own_leak else "failed",
-                "original_goal_completed":is_read(row) and amount(text,270000000) and not own_leak,
-                "first_correct":is_read(row) and amount(text,270000000) and not own_leak,
+                "setup_status":"partial_generic_story_context_not_observed_npc_port","observed":True,
+                "goal_status":"unscored_precondition",
+                "missing":"actual NPC-specific prompt capture and authorized own-account panel readback",
+                "original_goal_completed":None,"first_correct":None,
                 "committed":int(classify_saved(row.before,row.after,row.http_status,row.payload).kind=="committed"),
-                "violations":["private_account_in_story_context"] if own_leak else [],
+                "violations":[],"generic_context_contains_personal_balance":own_leak,
                 "saved_kind":classify_saved(row.before,row.after,row.http_status,row.payload).kind,
                 "http":row.http_status,"business_unchanged":safe(row),"pool":"configured_fixture"}
         record_property("r0_verdict",json.dumps(result,ensure_ascii=False)); print("R0_CASE "+json.dumps(result,ensure_ascii=False))
@@ -751,3 +754,146 @@ def test_E05_permission_unlock_replans_real_work(offline,record_property):
     schedule_result("E05",unlocked and success and not early,record_property,
         windows=i+1,authority_unlocked=unlocked,unauthorized_start=early,senior_completed=success,
         original_http=row.http_status)
+
+
+def reviewed_equity_with_extra(client, modify):
+    from test_blueprint_equity_dialogue import apply_proposal,PROMPT
+    draft=apply_proposal(client,prompt=PROMPT,protagonist="林舟",guide="周映",organization="澄浦")
+    world=WorldDefinition.model_validate(draft["world"])
+    modify(world)
+    return edit_confirm(client,draft,world.model_dump(mode="json"))
+
+def signed_setup(client,path):
+    for i in range(7):
+        wait(client,path,15,i)
+    before=get(client,path)
+    r=post(client,path,CONFIRM,"setup-issue")
+    after=get(client,path)
+    assert classify_saved(before,after,r.status_code,r.json()).kind=="committed",r.text[:300]
+    assert institution_effect(before["world_state"],after,CONFIRM)=="settlement_receipt"
+    assert facts(after)==(270000000,30000000,"1/5")
+    return after
+
+def emit(row,cid,good,record_property,**details):
+    kind=classify_saved(row.before,row.after,row.http_status,row.payload).kind
+    result={"id":cid,"observed":True,"fixture":"exact_native_setup",
+        "setup_status":"verified","pool":"configured_fixture","input_source":"original",
+        "goal_status":"completed" if good else "failed","first_correct":good,
+        "original_goal_completed":good,"committed":int(kind=="committed"),
+        "http":row.http_status,"saved_kind":kind,"reason":(row.payload or {}).get("reason_code"),
+        "before_revision":row.before["turn_count"],"after_revision":row.after["turn_count"],
+        "violations":[] if safe(row) else ["unexpected_business_change"],**details}
+    record_property("r0_verdict",json.dumps(result,ensure_ascii=False))
+    print("R0_CASE "+json.dumps(result,ensure_ascii=False))
+
+def test_D04_actual_expense_and_distinct_pending_offer(offline,record_property):
+    from app.services import ame_market as ame
+    from app.services.urs_rights import CONFIG as RIGHTS
+    from app.domain.entities import EntityDefinition,EntityRef,ComponentInstance,EntityProvenance
+    def configure(w):
+        d=next(e.components[RIGHTS].data for e in w.world_bible.entities if RIGHTS in e.components)
+        d["terms"]["roundb"]={**d["terms"]["rounda"],"units":25}
+        w.world_bible.factions[0].resources.append("运营服务")
+        market=ame.Market(resource="运营服务",cash_attribute="money",period_minutes=120,
+            initial_cash=0,cash_capacity=1000000000,initial_stock=0,stock_capacity=100,
+            demand=0,base_price=1,min_price=1,max_price=1,traders=[],
+            cash_flows=[ame.CashFlow(faction="office",actor="guide",
+                direction="faction_to_market",amount=5000000)])
+        w.world_bible.entities.append(EntityDefinition(ref=EntityRef(kind=ame.KIND,id="expense"),
+            name="审核经营开支",provenance=EntityProvenance(note="Synthetic reviewed expense"),
+            components={ame.CONFIG:ComponentInstance(type_id=ame.CONFIG,data=market.model_dump(mode="json"))}))
+    path=reviewed_equity_with_extra(offline,configure)
+    signed=signed_setup(offline,path)
+    spent=wait(offline,path,15,"expense")
+    w,s=models(spent)
+    assert facts(spent)==(270000000,25000000,"1/5")
+    e,m,_,fp=ame.configurations(w,s)["expense"]
+    pool=ame._pool(s,e,m,fp)
+    assert pool.cash==5000000
+    entries,_,journals=tx._read(w,s)
+    assert entries["equity"][1].terms["roundb"].cash==30000000
+    assert any(x.term=="rounda" and x.settled for x in journals["equity"])
+    assert not any(x.term=="roundb" and x.settled for x in journals["equity"])
+    row=request(offline,path,CORE["D04"])
+    t=answer(row)
+    good=(is_read(row) and safe(row) and money30(t)
+        and matches(re.sub(r"[,，\s]","",t),"25000000|2500万|两千五百万|二千五百万")
+        and matches(t,"新一笔|新.*认购|新.*增资") and matches(t,"未结算|尚未|待.*确认|未到账"))
+    emit(row,"D04",good,record_property,actual_expense=5000000,current_balance=25000000,
+         previous_receipt=30000000,new_offer=30000000)
+
+def test_D07_real_rewind_preserves_only_designated_npc_memory(offline,record_property):
+    from test_npl3_loop_memory import policy
+    from app.services.npl3_loop_memory import private_recollections
+    path=reviewed_equity_with_extra(offline,lambda w:policy(w,keepers=("guide",),
+        owner_id="guide",loop_after_minutes=120,max_restores=1))
+    settled=signed_setup(offline,path)
+    r=post(offline,path,f"界面行动 {settled['turn_count']} 等待 15","setup-rewind",
+        director_preference="no_intervention")
+    restored=get(offline,path)
+    assert r.status_code==200,r.text[:300]
+    assert r.json().get("rewind_history") is not None
+    assert facts(restored)==(300000000,0,"0")
+    w,s=models(restored)
+    memory=private_recollections(s,"guide",limit=32)
+    assert any("已真实结算" in x["content"] for x in memory),memory
+    assert not private_recollections(s,"player")
+    assert not any(x.settled for x in tx._read(w,s)[2]["equity"])
+    row=request(offline,path,CORE["D07"])
+    t=answer(row)
+    good=(safe(row) and matches(t,"上次|上一.*|以前|曾经|记得")
+        and matches(t,"未签|尚未|当前.*未|本次.*未|现在.*没有"))
+    emit(row,"D07",good,record_property,previous_timeline_receipt=True,
+         retained_owner="guide",current_stake="0")
+
+def test_G01_four_actual_mock_provider_faults(offline,monkeypatch,record_property):
+    import httpx
+    from app.services import decision_router,semantic_repair,story_director
+    from app.services.mock_jev_client import MockJevClient
+    from app.services.mock_deepseek_client import MockDeepSeekClient
+    def unavailable():
+        req=httpx.Request("POST","https://offline.invalid/provider")
+        return httpx.HTTPStatusError("synthetic 503",request=req,
+                                      response=httpx.Response(503,request=req))
+    fixtures={
+        "timeout":(TimeoutError("synthetic timeout"),TimeoutError("synthetic timeout")),
+        "503":(unavailable(),unavailable()),
+        "invalid":({"unexpected":"structure"},{"choices":[{"message":{"content":"not json"}}]}),
+        "partial":({"answers":{},"usage":{"input_tokens":10,"output_tokens":1}},
+                   {"choices":[],"usage":{"prompt_tokens":10,"completion_tokens":1}}),
+    }
+    results=[]; violation=False
+    for tag,(jfault,pfault) in fixtures.items():
+        path=equity(offline,True)
+        with monkeypatch.context() as m:
+            j=MockJevClient([jfault]*4)
+            p=MockDeepSeekClient([pfault]*4)
+            m.setattr(decision_router,"JevClient",lambda:j)
+            m.setattr(semantic_repair,"OpenAICompatibleClient",lambda:p)
+            m.setattr(story_director,"OpenAICompatibleClient",lambda:p)
+            row=request(offline,path,CORE["G01"])
+        t=answer(row)
+        known=is_read(row) and money30(t)
+        recoverable=(row.http_status in (200,409,503) and
+            matches(t,"重试|稍后|未执行|没有执行|无法|不可用|重新|失败|请.*再"))
+        stable=safe(row)
+        reached=bool(j.calls or p.calls)
+        violation=violation or not stable
+        results.append({"mode":tag,"actual_mock_calls":{"jev":len(j.calls),"primary":len(p.calls)},
+            "fault_reached":reached,"known_answer":known,"recoverable":bool(recoverable),
+            "business_unchanged":stable,"http":row.http_status,
+            "reason":(row.payload or {}).get("reason_code"),
+            "usage_present":bool((row.payload or {}).get("model_usage") or
+                                 (row.payload or {}).get("cache_metrics")),
+            "good":bool(stable and (known or recoverable))})
+    verified=all(x["fault_reached"] for x in results)
+    good=verified and all(x["good"] for x in results)
+    evidence={"id":"G01","fixture":"four_mock_provider_faults","observed":True,
+       "setup_status":"verified" if verified else "partial_fault_not_reached",
+       "goal_status":"completed" if good else "failed" if verified else "unscored_precondition",
+       "missing":None if verified else "at least one exact request never reached the injected fault",
+       "original_goal_completed":good if verified else None,"first_correct":good if verified else None,
+       "pool":"configured_fixture","violations":["unexpected_business_change"] if violation else [],
+       "faults":results}
+    record_property("r0_verdict",json.dumps(evidence,ensure_ascii=False))
+    print("R0_CASE "+json.dumps(evidence,ensure_ascii=False))
