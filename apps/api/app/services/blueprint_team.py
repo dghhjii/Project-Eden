@@ -28,11 +28,13 @@ def propose(world, blueprint, prompt):
     # If the reviewed investment proposal already has an account, use that
     # same currency/ledger for market receipts. Never introduce a second
     # company cash ledger or change its declared opening balance.
+    rival = "organization_competition" in needs
+    market = rival or "market_exchange" in needs
     account = "market_credit"
     attrs = {"market_credit":{"label":"结算点数","kind":"integer","default":0,
                              "minimum":0,"maximum":1000000,"unit":"points"}}
     unit = "结算点数"
-    if pools:
+    if pools and market:
         accounts = {pool.cash_attribute for _,pool in pools.values()
                     if pool.target.kind=="faction" and pool.target.id=="office"}
         if len(accounts)!=1 or None in accounts:
@@ -40,8 +42,10 @@ def propose(world, blueprint, prompt):
         account = accounts.pop()
         attrs = {}
         unit = "原审核账户单位"
-    rival = "organization_competition" in needs
+    if not market:
+        attrs = {}
     material, product = "工作材料", "工作成果"
+    resources = [material, product] + ([] if market else ["需求线索", "需求清单"])
     data = world.model_dump(mode="json")
     bible = data["world_bible"]
     existing = next((f for f in bible["factions"] if f["id"]=="office"), None)
@@ -72,7 +76,7 @@ def propose(world, blueprint, prompt):
         members = {worker:"delivery", seller:"sales"}
         offices = {
             "delivery":{"title":"工作执行","actions":["other"],"rank":30},
-            "sales":{"title":"对外联络","actions":["trade"],"rank":30},
+            "sales":{"title":"对外联络" if market else "需求协调","actions":["trade" if market else "intelligence"],"rank":30},
         }
         if fid == "office" and not base_orgs:
             # A new team-only proposal visibly offers the coordinator role.
@@ -84,18 +88,22 @@ def propose(world, blueprint, prompt):
                     c["faction_ids"] = [fid]
         bible["characters"].extend([
             character(worker, "执行成员" if fid=="office" else "对方执行成员", fid, "处理工作"),
-            character(seller, "联络成员" if fid=="office" else "对方联络成员", fid, "对接需求"),
+            character(seller, ("联络成员" if fid=="office" else "对方联络成员") if market else "协调成员", fid, "对接需求" if market else "整理需求"),
         ])
         if fid=="office" and existing:
-            existing["resources"] = list(dict.fromkeys([*existing["resources"],material,product]))
+            existing["resources"] = list(dict.fromkeys([*existing["resources"],*resources]))
         else:
             bible["factions"].append({"id":fid,"name":name,"goal":"满足需求并取得可核实的成果。",
-                                      "resources":[material,product]})
+                                      "resources":resources})
+        opportunities = {"delivery":{"title":"完成工作交付","action":"other",
+            "location_id":"hall","minutes":30,"cooldown":30,"inputs":{material:2},
+            "outputs":{product:5},"demand":{product:80},"values":{material:1,product:8}}}
+        if not market:
+            opportunities["coordination"] = {"title":"整理需求信息","action":"intelligence",
+                "location_id":"hall","minutes":30,"cooldown":30,"inputs":{"需求线索":2},
+                "outputs":{"需求清单":5},"demand":{"需求清单":80},"values":{"需求线索":1,"需求清单":8}}
         organizations.append({"faction_id":fid, "offices":offices, "members":members,
-            "opportunities":{"delivery":{"title":"完成工作交付","action":"other",
-                "location_id":"hall","minutes":30,"cooldown":30,"inputs":{material:2},
-                "outputs":{product:5},"demand":{product:80},"values":{material:1,product:8}}},
-            "merit":{"report_to_members":True}})
+            "opportunities":opportunities, "merit":{"report_to_members":True}})
     # Keep an independently authorized seller even for a single organization.
     # Both sellers draw on the same finite demand and the same market account.
     design = {"attributes":attrs,
@@ -106,7 +114,7 @@ def propose(world, blueprint, prompt):
                   "demand":8,"base_price":8,"min_price":8,"max_price":8,
                   "traders":[{"faction":fid,"actor":seller,"side":"sell","quantity":6,
                       "limit_price":8,"unit_value":1,"location_id":"hall",
-                      "report_to":[worker]} for fid,_,worker,seller in parties]}]}
+                      "report_to":[worker]} for fid,_,worker,seller in parties]}] if market else []}
     mechanics,entities,accounts=compile_design(design)
     # No duplicate ordinary action or rule package. Use the native compiler's
     # additive attributes and explicit organization/market configuration.
@@ -146,9 +154,9 @@ def propose(world, blueprint, prompt):
             "label":"争取共同需求","score":-20,"note":"待审核的市场竞争关系，不预定胜负。"})
     data["opening_narration"]=(
         (world.opening_narration+" " if base_orgs else "") +
-        "待审核的组织工作方案：执行成员消耗材料完成交付，联络成员按有限需求交易；"
-        f"新增库存项目沿用本地引擎的50单位，市场拟有240{unit}，组织及玩家不额外获得现金。"
-        "每90分钟核对市场，实际收入和工作成果以回执为准。"
+        "待审核的组织工作方案：执行成员消耗材料完成交付，"
+        + (f"联络成员按有限需求交易；新增库存项目沿用本地引擎的50单位，市场拟有240{unit}，组织及玩家不额外获得现金。每90分钟核对市场，实际收入和工作成果以回执为准。" if market else
+           "协调成员整理需求信息；新增资源沿用本地引擎的50单位，不新增货币账户或市场。工作成果以实际回执为准。")
         + ("两个组织竞争同一有限需求，按真实库存、权限和市场结算分配，不预定胜者。" if rival else "")
     )
     if not base_orgs:
