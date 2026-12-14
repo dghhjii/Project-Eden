@@ -178,6 +178,11 @@ def candidates(world, request, blueprint, previous=None, *, editable=True):
     proposal = investment_candidate(blueprint, request, world)
     if not proposal:
         proposal = governance_candidate(blueprint, request, world)
+    if not proposal:
+        from app.services.blueprint_team import propose as propose_team
+        team = propose_team(world, blueprint, request.prompt)
+        if team is not None:
+            proposal = {"team_candidate": team.model_dump(mode="json", exclude_none=True)}
     return {
         **proposal,
         "provenance_bindings":[asdict(item) for item in bindings],
