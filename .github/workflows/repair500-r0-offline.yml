@@ -1,0 +1,41 @@
+name: Repair500 R0 offline evidence and baseline
+on:
+  push:
+    branches: ['repair/eden-500-integration']
+    paths: ['.github/workflows/repair500-r0-offline.yml']
+permissions:
+  contents: read
+env:
+  PRODUCT_SHA: '334a1cdd04f106c16a7320d385387a54792997dd'
+  LLM_API_KEY: ''
+  LLM_BASE_URL: ''
+  JEV_API_KEY: ''
+  JEV_ENABLED: 'false'
+  EDEN_RUN_LIVE_JEV_STRESS: '0'
+  EDEN_TEST_API_KEY: ''
+jobs:
+  r0:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: apps/api
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: '334a1cdd04f106c16a7320d385387a54792997dd'
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: apps/api/requirements.txt
+      - run: test "$(git rev-parse HEAD)" = "$PRODUCT_SHA" && python -m pip install -r requirements.txt
+      - name: R0 scorer, real synthetic HTTP controls and baseline defects
+        run: >-
+          python -m pytest -q -ra --durations=10
+          tests/test_repair500_goal_evidence.py
+          tests/test_repair500_baseline.py
+          tests/test_f10_turn_evidence.py
+          tests/test_f10_story_delivery.py
+          tests/test_f10_story_continuity.py
