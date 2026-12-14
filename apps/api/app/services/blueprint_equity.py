@@ -31,9 +31,9 @@ def configure(design, prompt, blueprint):
         return ""
     if blueprint.meeting_required:
         return "本次保留会议身份，尚未配置外部投资人。请在审核中核对账户和股权。"
-    if re.search(r"(?:玩家|主角)[^，。；]{0,8}(?:不|没有|未|不能)(?:携带|带着|持有现金)", prompt):
+    if re.search(r"(?:玩家|主角)[^，。；]{0,8}(?:不|没有|未|不能)(?:携带|带着|带|持有现金)", prompt):
         return "玩家资金存在否定条件，请手动核对现金和股权。"
-    balances = re.findall(r"(?:^|[，。；：、\s]|我|玩家|主角)(?:玩家[\u4e00-\u9fff]{0,6})?(?:携带|带着|持有现金|初始资金为?)" + _AMOUNT, prompt)
+    balances = re.findall(r"(?:^|[，。；：、\s]|我|玩家|主角)(?:玩家[\u4e00-\u9fff]{0,6})?(?:携带|带着|带|持有现金|初始资金为?)" + _AMOUNT, prompt)
     if len(balances) != 1 or not 0 < (cash := _amount(balances[0])) <= 10**9:
         return "未识别唯一的玩家资金。请在开局写明“我携带三亿元人民币”，再核对股权条件。"
     design["attributes"]["money"] = dict(label="现金", kind="integer", default=0,
