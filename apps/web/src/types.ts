@@ -608,6 +608,7 @@ export interface ReviewDraft {
     equity_candidate?: WorldDefinition;
     governance_candidate?: WorldDefinition;
     team_candidate?: WorldDefinition;
+    team_hint?: string;
     equity_hint?: string;
     blueprint?: { version:number; fields:Record<string,unknown>; previous:Record<string,unknown>|null; editable:boolean };
   };
