@@ -69,7 +69,7 @@ def propose(world, blueprint, prompt):
     # Keep an independently authorized seller even for a single organization.
     # Both sellers draw on the same finite demand and the same market account.
     design = {"attributes":{"market_credit":{"label":"结算点数","kind":"integer","default":0,
-                  "minimum":0,"maximum":1000000,"unit":"点"}},
+                  "minimum":0,"maximum":1000000,"unit":"points"}},
               "organizations":organizations,
               "markets":[{"id":"shared-demand","name":"共同需求市场","resource":product,
                   "cash_attribute":"market_credit","period_minutes":90,"initial_cash":240,
