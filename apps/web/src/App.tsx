@@ -1527,6 +1527,7 @@ function WorldPreview({ world, review, busy, error, onBack, onEdit, onAbandon, m
           }}>载入账户与股权方案</button>
           <p>载入后仍需确认开局。也可以手动修订。</p>
         </section>}
+        {review?.candidates.team_hint && <p role="status">{review.candidates.team_hint}</p>}
         {review?.candidates.team_candidate && <section aria-label="自治团队开局审核">
           <h2>自治团队及需求市场待审核</h2>
           <p>{review.candidates.team_candidate.opening_narration}</p>
@@ -1534,7 +1535,7 @@ function WorldPreview({ world, review, busy, error, onBack, onEdit, onAbandon, m
             const proposed = review.candidates.team_candidate;
             if (proposed) void onEdit(proposed);
           }}>载入团队与需求市场方案</button>
-          <p>成员、职责、库存和结算点数是待审核的开局配置；不代表已发生工作或成交。</p>
+          <p>成员、职责、库存和市场账户是待审核的开局配置；不代表已发生工作或成交。若同时存在基础投资或成员制治理方案，这项组合保留其既有身份和权限。</p>
           <details><summary>查看具体待审核配置</summary><pre style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere",maxHeight:420,overflow:"auto"}}>{JSON.stringify(review.candidates.team_candidate.world_bible,null,2)}</pre></details>
         </section>}
         {review?.candidates.governance_candidate && <section aria-label="成员制治理开局审核">
