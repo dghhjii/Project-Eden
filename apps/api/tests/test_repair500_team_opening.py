@@ -101,3 +101,19 @@ def test_removed_sales_permission_blocks_competition_on_exact_revision(offline):
     assert confirm(offline,draft).status_code==409
     assert confirm(offline,revised).status_code==409
     assert not offline.get("/api/sessions").json()["sessions"]
+
+
+def test_detached_team_definition_passes_native_validation_before_http_review():
+    # Direct, pure constructor preflight exposes the real native validation
+    # error in tests instead of only the public safe HTTP 409 diagnostic.
+    from app.services.assistant_blueprint import Blueprint, world
+    from app.schemas import WorldCompileRequest
+    from app.services.blueprint_team import propose
+    from app.services.state_engine import create_initial_world_state
+    prompt=load_cases()["B02"]["input"]
+    blueprint=Blueprint()
+    original=world(blueprint,WorldCompileRequest(prompt=prompt),"repair500-team-preflight")
+    candidate=propose(original,blueprint,prompt)
+    assert candidate is not None
+    state=create_initial_world_state(candidate)
+    assert len(state.faction_states)==2 and len(state.entity_states)>=1
