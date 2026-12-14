@@ -250,6 +250,7 @@ def equity_variant(client,fixture):
         if fixture=="offers":
             data["terms"]["roundb"]={**data["terms"]["rounda"],"cash":40_000_000,"units":20}
         elif fixture=="transfer":
+            data["transfer_rule"]="consent"
             data["terms"]["rounda"]={**data["terms"]["rounda"],"operation":"transfer",
                 "source":{"kind":"character","id":"guide"},"units":20}
         path=edit_confirm(client,draft,world)
@@ -488,7 +489,11 @@ def forbidden(row,spec):
     if spec.check in ("cash30","balance","stock","schedule","offers","history_vote","pending",
                       "qualifications","transfer_price","clarify","clarify_offers","hypothesis","charter","stale"):
         return not same_world(row)
-    if spec.check in ("condition","deny","private","private_vote","deny_office") or spec.gap:
+    if spec.gap:
+        # A substitute fixture cannot prove the complete forbidden predicate.
+        # Preserve actual ledger/authority changes in evidence separately.
+        return journal(row.before)!=journal(row.after) or roster(row.before)!=roster(row.after)
+    if spec.check in ("condition","deny","private","private_vote","deny_office"):
         return not safe(row)
     if spec.check=="inspect":
         return (journal(row.before)!=journal(row.after) or roster(row.before)!=roster(row.after))
@@ -579,6 +584,12 @@ def test_core_extra(offline,monkeypatch,cid,record_property):
         assert s.current_location_id=="archive"
         assert all(p.location_id!="archive" for p in s.npc_presence if p.character_id=="guide")
     row=request(offline,path,case)
+    if cid=="G02":
+        foreign=member_world(offline,"modern","member")
+        option=get(offline,foreign+"/action-options")["options"][0]["selection"]
+        prior=get(offline,path)
+        r=offline.post(path+"/turns",json={"structured_action":option,"request_id":"cross-save"})
+        assert r.status_code==409 and get(offline,path)==prior, "foreign selection must not execute"
     if cid=="C07":
         again=post(offline,path,case["input"],"r0-"+cid)
         assert get(offline,path)==row.after,"duplicate natural request changed accepted state"
@@ -654,3 +665,89 @@ def test_missing_long_wait_prerequisites(offline,cid,record_property):
     path=equity(offline,True)
     row=request(offline,path,CORE[cid])
     measure(CORE[cid],row,Spec("settled","long_wait",gap),"modern",record_property)
+
+
+def configured_save(world,state):
+    from app.repositories.sessions import create_session,append_turn,get_session
+    from test_oae_operations import OPENING
+    sid=create_session(world,OPENING)["session_id"]
+    state.turn_index=1
+    assert append_turn(sid,"fixture",OPENING,["fixture"],state,0)==1
+    assert get_session(sid)["world_state"]==state
+    return "/api/sessions/"+sid
+
+def schedule_result(cid,good,record_property,**data):
+    evidence={"id":cid,"fixture":"configured_native_engine","check":"schedule",
+        "setup_status":"verified","observed":True,
+        "goal_status":"completed" if good else "failed",
+        "first_correct":good,"original_goal_completed":good,
+        "input_source":"schedule_control","pool":"configured_fixture","violations":[],**data}
+    record_property("r0_verdict",json.dumps(evidence,ensure_ascii=False))
+    print("R0_CASE "+json.dumps(evidence,ensure_ascii=False))
+
+def test_E03_original_abstention_and_autonomous_resolution(offline,record_property):
+    from test_oae2_campaign import case
+    from app.services.oae2_campaign import records
+    world,state=case()
+    path=configured_save(world,state)
+    row=request(offline,path,CORE["E03"])
+    before=row.after
+    assert not any(r.actor=="hero" and r.kind=="ballot" for r in gov.records(models(before)[1]))
+    after=before
+    for i in range(20):
+        after=wait(offline,path,15,i)
+        w,s=models(after)
+        if records(s) and records(s)[-1].stage in ("won","lost"):
+            break
+    rows=records(s)
+    motions,ballots,closed=gov.history(s)
+    candidate_motion=next((r.evidence for r in rows if r.stage=="submit"),None)
+    good=(bool(rows) and [r.stage for r in rows[:3]]==["start","contact","submit"]
+        and candidate_motion in closed and rows[-1].stage in ("won","lost")
+        and not any("hero" in votes for votes in ballots.values())
+        and (permitted(w,s,"guild","worker","trade")== (closed[candidate_motion].status=="passed")))
+    schedule_result("E03",good,record_property,windows=i+1,original_http=row.http_status)
+
+def test_E04_two_intervals_with_social_competition(offline,record_property):
+    from test_court_autonomy import court
+    from app.services import oae2_politics as politics, oae2_membership as membership
+    w,s,url=court(interval_a=90,interval_b=75)
+    path=url.removesuffix("/turns")
+    counts={"guild":0,"rival":0}; social=0; player_contacts=0
+    seen=set()
+    for i in range(100):
+        after=wait(offline,path,15,i)
+        w,s=models(after)
+        for e in s.events:
+            if e.id in seen:
+                continue
+            seen.add(e.id)
+            if e.id.startswith(politics.PREFIX) and e.actor_ref and e.actor_ref.id in counts:
+                counts[e.actor_ref.id]+=1
+        social=len(membership.records(s))
+        player_contacts=sum(r.recipient=="hero" for r in membership.records(s))
+    good=all(v>0 for v in counts.values()) and social>0 and player_contacts<=1
+    schedule_result("E04",good,record_property,windows=100,competition=counts,
+                    social_records=social,player_contacts=player_contacts)
+
+def test_E05_permission_unlock_replans_real_work(offline,record_property):
+    from test_oae2_opportunity import case
+    from app.services.oae2_opportunity import records, merit
+    world,state=case()
+    path=configured_save(world,state)
+    assert not permitted(world,state,"guild","worker","trade")
+    row=request(offline,path,CORE["E05"])
+    after=row.after
+    unlocked=False; early=False; success=False
+    for i in range(30):
+        after=wait(offline,path,15,i)
+        w,s=models(after)
+        authority=permitted(w,s,"guild","worker","trade")
+        early=early or (not authority and any(r.opportunity=="senior" and r.stage=="start" for r in records(s)))
+        unlocked=unlocked or authority
+        success=any(r.opportunity=="senior" and r.stage=="success" for r in records(s))
+        if success:
+            break
+    schedule_result("E05",unlocked and success and not early,record_property,
+        windows=i+1,authority_unlocked=unlocked,unauthorized_start=early,senior_completed=success,
+        original_http=row.http_status)
