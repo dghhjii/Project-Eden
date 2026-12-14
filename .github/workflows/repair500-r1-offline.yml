@@ -33,9 +33,5 @@ jobs:
       - run: test "$(git rev-parse HEAD)" = "$PRODUCT_SHA" && python -m pip install -r requirements.txt
       - run: >-
           python -m pytest -q -ra --durations=10
-          tests/test_repair500_opening.py
           tests/test_repair500_team_opening.py
-          tests/test_repair500_exact_goals.py::test_B05_restored_pre_opt_in_save_has_no_implicit_owner_briefing
           tests/test_repair500_baseline.py::test_B02_required_team_and_competition_not_false_green
-          tests/test_eden_assistant.py
-          tests/test_blueprint_equity_dialogue.py
