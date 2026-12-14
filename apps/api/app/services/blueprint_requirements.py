@@ -38,7 +38,11 @@ REQUIREMENTS = (
                 r"推选|改选|选举|竞选|(?:提议|投票|表决).{0,12}(?:任命|负责人|主事|社长|掌门)",
                 "请审核成员、职位、表决制度和提案资格；没有合法提案时不能直接更换职位。"),
 )
-BY_CAPABILITY = {row.capability: row for row in REQUIREMENTS}
+INVESTMENT_REQUIREMENT = Requirement(
+    "equity_negotiation", "权益投资商谈", "URS/OAE",
+    "urs_transactions.player_choices", ("出资主体", "目标权益", "双方账户", "合法代表"),
+    "", "请恢复经过审核的出资主体、目标权益、双方账户和有权代表；未确认的交易不能结算。")
+BY_CAPABILITY = {row.capability: row for row in (*REQUIREMENTS, INVESTMENT_REQUIREMENT)}
 _REQUEST = re.compile(r"(?:我(?:想|要|希望|打算|准备|计划|愿意)|希望|请|需要|要求|想要|还要|并且要|必须|创建|建立|模拟|设定)")
 _OPTIONAL_OR_NEGATED = re.compile(r"不(?:想|要|需要|用|必|考虑|打算|希望)|无需|不要|无须|仅(?:仅)?讨论|只是(?:讨论|询问|了解)|如果|假如|倘若|以后再|可选|也许|暂不|暂时不")
 
@@ -67,6 +71,9 @@ def requested(prompt):
         for spec in REQUIREMENTS:
             if re.search(spec.pattern, clause):
                 result.setdefault(spec.capability, spec)
+    from app.services.blueprint_equity import explicit_request
+    if explicit_request(prompt):
+        result.setdefault(INVESTMENT_REQUIREMENT.capability, INVESTMENT_REQUIREMENT)
     return tuple(result.values())
 
 
@@ -175,10 +182,40 @@ def _election_candidates(world, state, configs):
     return True, False
 
 
+def _equity_candidates(world, state, configs):
+    from app.services.urs_rights import current_entries
+    from app.services.urs_transactions import actor_for
+    from app.services.oae2_lifecycle import _player, _location
+    player = _player(world)
+    declared = {(a.entity_kind, a.entity_id, a.attribute_id): a.value
+                for a in world.initial_accounts}
+    configured = False
+    for _, pool in current_entries(world, state).values():
+        if (pool.target.kind != "faction" or pool.mode != "share"
+                or "ownership" not in pool.rights or not pool.cash_attribute
+                or pool.target.id not in configs):
+            continue
+        fid, attribute = pool.target.id, pool.cash_attribute
+        configured = True
+        if (("character", player, attribute) not in declared
+                or ("faction", fid, attribute) not in declared
+                or type(state.entity_attributes.get("character:" + player, {}).get(attribute)) is not int
+                or type(state.entity_attributes.get("faction:" + fid, {}).get(attribute)) is not int):
+            continue
+        representative = actor_for(world, state, pool, pool.target)
+        if (representative and representative != player
+                and _location(world, state, representative) == state.current_location_id):
+            # A negotiation can begin without fixed price or share count.
+            # Only a reviewed term and the existing consent chain can settle.
+            return True, True
+    return configured, False
+
+
 _CHECKS = {
     "autonomous_work": _work_candidates,
     "organization_competition": _competition_candidates,
     "governance_election": _election_candidates,
+    "equity_negotiation": _equity_candidates,
 }
 
 
