@@ -194,6 +194,8 @@ def candidates(world, request, blueprint, previous=None, *, editable=True):
     else:
         if team is not None:
             proposal["team_candidate"] = team.model_dump(mode="json", exclude_none=True)
+            from app.services.ame_market import configurations as markets
+            proposal["team_has_market"] = bool(markets(team))
     return {
         **proposal,
         "provenance_bindings":[asdict(item) for item in bindings],
