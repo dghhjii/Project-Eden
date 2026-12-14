@@ -188,13 +188,14 @@ def _trust(state,actor,other):
     return r.trust+r.respect//2-r.tension if r is not None else 0
 
 
-def _rep(world,state,faction,*,exclude=None,near=None):
+def _rep(world,state,faction,*,exclude=None,near=None,prefer_npc=False):
     from app.services.oae_organization import organization_roster,permitted,policies
     members,offices=organization_roster(world,state,faction)
     p=policies(world)[faction]
     eligible=[x for x in members if x!=exclude and permitted(world,state,faction,x,"internal_reform")
               and (near is None or _present(world,state,near,x))]
-    return min(eligible,key=lambda x:(-p.offices[offices[x]].rank,x)) if eligible else None
+    player = _player(world) if prefer_npc else None
+    return min(eligible,key=lambda x:(-p.offices[offices[x]].rank,x==player,x)) if eligible else None
 
 
 def _roster(world,state,faction):
@@ -444,7 +445,7 @@ def settle(world,state,actor,command,*,autonomous=False):
             if (other==faction or not p.allow_alliance or q is None or not q.allow_alliance
                     or not _known_faction(world,state,actor,other) or not _permitted(world,state,faction,actor)):
                 raise ValueError("illegal alliance offer")
-            recipient=_rep(world,state,other,exclude=actor,near=actor)
+            recipient=_rep(world,state,other,exclude=actor,near=actor,prefer_npc=autonomous)
             if recipient is None:
                 raise ValueError("no independent alliance representative")
             pair=tuple(sorted((faction,other)))
@@ -473,7 +474,7 @@ def settle(world,state,actor,command,*,autonomous=False):
             prior=alliances.get(pair)
             if prior is None or prior.expires<=now or not _permitted(world,state,faction,actor):
                 raise ValueError("no active alliance to end")
-            recipient=_rep(world,state,other,exclude=actor,near=actor)
+            recipient=_rep(world,state,other,exclude=actor,near=actor,prefer_npc=autonomous)
             if recipient is None:
                 raise ValueError("no independent alliance recipient")
             offer=identity(prior)
@@ -603,6 +604,23 @@ def autonomous_candidate(world,previous,state):
                 return actor,(candidate,(key,))
             except (ValueError,TypeError,KeyError,AttributeError,StopIteration):
                 continue
+    # Back off across both forms of solicitation. An unanswered invitation
+    # cannot be bypassed by offering an alliance to the same recipient.
+    now=clock(state)
+    blocked=set()
+    misses={}
+    for key,o in sorted(offers.items(),key=lambda item:item[1].turn):
+        if not o.autonomous:
+            continue
+        pair=(o.faction,o.recipient)
+        answer=answers.get(key)
+        if answer and answer.operation=="accept":
+            misses.pop(pair,None)
+            continue
+        since=answer.minute if answer else o.expires
+        misses[pair]=min(3,misses.get(pair,0)+1)
+        if now < since + 360 * 2**(misses[pair]-1):
+            blocked.add(pair)
     candidates=[]
     people={c.id:c for c in world.world_bible.characters}
     fids=sorted(policies(world))
@@ -634,7 +652,7 @@ def autonomous_candidate(world,previous,state):
         if rep==player or not _live(world,state,rep):
             continue
         # Only own relationships and shared physical presence guide invitations.
-        contacts=sorted((x for x in people if x!=rep and x not in members and _relation(state,rep,x) is not None
+        contacts=sorted((x for x in people if x!=rep and x not in members and (fid,x) not in blocked and _relation(state,rep,x) is not None
                          and _present(world,state,rep,x)),key=lambda x:(-_trust(state,rep,x),x))[:8]
         for actor in contacts:
             score=_trust(state,rep,actor)+_personal(people[rep],state,"internal_reform")
@@ -654,8 +672,8 @@ def autonomous_candidate(world,previous,state):
                 q=policy_for(world,state,other)
                 if q is None or not q.allow_alliance:
                     continue
-                partner=_rep(world,state,other,exclude=rep,near=rep)
-                if partner and _trust(state,rep,partner)>=p.min_trust:
+                partner=_rep(world,state,other,exclude=rep,near=rep,prefer_npc=True)
+                if partner and (fid,partner) not in blocked and _trust(state,rep,partner)>=p.min_trust:
                     candidates.append((_trust(state,rep,partner),rep,("alliance_offer",(fid,other))))
     for _,actor,cmd in sorted(candidates,key=lambda x:(-x[0],x[1],x[2]))[:12]:
         try:

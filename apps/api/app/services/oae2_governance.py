@@ -642,6 +642,36 @@ def autonomous_candidate(world,previous,state):
                             candidates.append((-abs(evaluation),proposer,(op,args)))
                         except (ValueError,TypeError,KeyError,AttributeError,StopIteration):
                             continue
+        # Campaign goals remain the normal path to office. A displaced
+        # incumbent may seek one return vote per handover, after regrouping.
+        if p.campaign and rule.mode=="vote":
+            for key,resolution in closed.items():
+                original=motions[key]
+                motion=original.motion
+                actor=motion.incumbent
+                incumbent=motion.candidate
+                if (original.faction!=fid or motion.operation!="transfer" or resolution.status!="passed"
+                        or actor==player or actor not in members or actor in working or actor in offices
+                        or offices.get(incumbent)!=motion.office or dead(world,state,actor)
+                        or people[actor].simulation_tier=="background"
+                        or clock(state)-resolution.minute<max(240,p.campaign.retry_minutes)):
+                    continue
+                if any(o.faction==fid and o.turn>resolution.turn and o.motion.operation=="transfer"
+                       and (o.actor==actor or o.motion.incumbent==incumbent and k in closed and closed[k].status=="passed")
+                       for k,o in motions.items()):
+                    continue
+                # Use the former holder's own relationships, never secret ballots.
+                support=max((_trust(state,actor,a) for a in members if a not in {actor,incumbent,player}
+                             and not dead(world,state,a)),default=0)
+                score=support+_personal(people[actor],state,"internal_reform")-_trust(state,actor,incumbent)
+                if support<30 or score<0:
+                    continue
+                args=(fid,incumbent,actor)
+                try:
+                    _motion(world,state,actor,"transfer",args)
+                except (ValueError,TypeError,KeyError,AttributeError,StopIteration):
+                    continue
+                candidates.append((-score,actor,("transfer",args)))
         for incumbent,office in ([] if p.campaign else sorted(offices.items())[:8]):
             for actor in sorted(members)[:16]:
                 if (actor==player or actor==incumbent or actor in working or offices.get(actor)==office

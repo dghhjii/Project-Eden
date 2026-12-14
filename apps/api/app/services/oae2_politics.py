@@ -99,7 +99,7 @@ def proposals_for(world, previous, state):
     from app.services.npl3_life import dead_ids
     if state.turn_index != previous.turn_index+1 or not 0 < clock(state)-clock(previous) <= 720:
         return ()
-    if any(e.turn_index==state.turn_index and e.id.startswith(("oae2-life-","oae2-social-","oae2-gov-","oae2-campaign-","oae2-authority-",PREFIX))
+    if any(e.turn_index==state.turn_index and e.id.startswith(PREFIX)
            for e in state.events):
         return ()
     # Avoid projecting old/unconfigured worlds merely for an optional consumer.
@@ -121,7 +121,8 @@ def proposals_for(world, previous, state):
     for event in state.events:
         if event.turn_index != state.turn_index:
             continue
-        if event.event_type in {"npc_action","npc_interaction","faction_action","rule_action"}:
+        # A political event elsewhere does not reserve the whole world.
+        if event.event_type in {"npc_action","npc_interaction","faction_action","rule_action"} or event.id.startswith("oae2-"):
             busy.update(event.participant_character_ids)
             refs = [event.actor_ref,*event.target_refs]
             busy_factions.update(ref.id for ref in refs if ref is not None and ref.kind=="faction")
