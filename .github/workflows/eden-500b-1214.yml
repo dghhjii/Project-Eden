@@ -1,0 +1,242 @@
+name: Eden Second Lifetime 500 player turns over 50 years
+on:
+  push:
+    branches: ['test/eden-500b-20261214']
+    paths: ['.github/workflows/eden-500b-1214.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  probe:
+    if: github.run_attempt == 1 && github.run_number == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 355
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - working-directory: apps/api
+        run: python -m pip install -q -r requirements.txt && python -m pytest -q tests/test_blueprint_equity_dialogue.py
+      - name: Verify one lifetime run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/eden-500b-1214.yml/runs" -f branch="$GITHUB_REF_NAME" | jq -e '.total_count == 1'
+      - name: Prepare encrypted backups
+        run: |
+          echo 'LS0tLS1CRUdJTiBDRVJUSUZJQ0FURS0tLS0tCk1JSUVCekNDQW0rZ0F3SUJBZ0lVVzVURm45dlNVL0d2SGc1WWkwOUdKY1p6eFE4d0RRWUpLb1pJaHZjTkFRRUwKQlFBd0V6RVJNQThHQTFVRUF3d0lSV1JsYmpVd01FSXdIaGNOTWpZeE1qRTBNRFV6TXpBNVdoY05NamN3TXpFMApNRFV6TXpBNVdqQVRNUkV3RHdZRFZRUUREQWhGWkdWdU5UQXdRakNDQWFJd0RRWUpLb1pJaHZjTkFRRUJCUUFECmdnR1BBRENDQVlvQ2dnR0JBTDRQVXNXK0x3K2V2YXpSOG8vR1FSQ0V3Z0FCSThOQlhDanByNnVhUDFkbU0zeEQKQ25pS2JvTUxxcUtwUUYzQ0ZBN2JIcXQ1Tk0xSjZwYlVnNzI1ZVArR1RaT1BEaGlGQUo0K1h5b0xNRHVhRWFnWQpGdkx2WUtGOTRsajU0N01VdDRWOXBYdnBvT0JCUC9UbWFVRVkxTHFCRUhVTkRrUmM2Y2xyWnNybzFUQmtLTUV5CktJOHlHOE1SRTVkeWwyVVhRemp2YTVKSENaNUZiYnRBUGM0aUdqSjl2UFMvdjlXSDVZa05ETVdaRFJqVm4vb0QKUmc4LzlrTVVRS1dJRjNCVDl5Zm03OTgrUmxlS1pQOHUvSStPaGZoT0FlcVI2M25TRDE5L3MxeVpHcUozaWJKQgpHN0lyZTY4YjVyRytLUkFSaVZ3T3BQWWVwSmtBMGlCcDJGSHduQU9uazFiclZtVjA4aktCbG9yTTNaZndwVFVSCjlPUUVxWXN3VVhQRWJNNEpOMHRhK0xIV25vcHprSXNDNit5ZmJNdUdsR3VhVVJsWUJON3kvZmxwMU1Xa1AvcC8KTEdwd2o0Z28rVHV4T3lQN3dwZkpjKzdBcVlHaGREcm1zeE1YN2daaEttdU52cERJcHZFUFdWV1hmalFaS1lXdApOQUl6RFVsRHBpeDUvUFJGY1FJREFRQUJvMU13VVRBZEJnTlZIUTRFRmdRVUp0RVVNRUZPeExONmRlMEdVc0h3ClFWcE85azB3SHdZRFZSMGpCQmd3Rm9BVUp0RVVNRUZPeExONmRlMEdVc0h3UVZwTzlrMHdEd1lEVlIwVEFRSC8KQkFVd0F3RUIvekFOQmdrcWhraUc5dzBCQVFzRkFBT0NBWUVBa05aaGo3eThpc0hUcHczV2V3ZVB4bFRVN0xUcAozMzUrcHlGRTFaUzUrbTFLdHZBdGFyenRjMTE3THNYSXF3aG5vNTdQVzNHVnNBOVVjNVNQbzIzS2toQUtsODlCCk1MYVNEQ0k1S3RSWGNoNGplQkdOd24vMTNiYkJtRmtReWt5clhrUmJmQkpORG02SDhNZysyYnYxTGtDVGlNQ3UKaHFDZ2hsK1BENm8xQ2piR25nUVlyb0FacFdCOElSaFduRFFZN1dJa3llSkdYSnFpbVVhNGlZQ05MQ1NreWcvaApQK2k2NC9WaVpPNjU3WisrWmM5WEpQTnZhWGl0SGNldzZ5VysxckFjOVpmSUh3NVFxQWpNNzZqT2VwTk1KNmRBCmtJSmhIMnFmcnRtMzdhTjU5ZzdwbVc3aHJzQUZFaStTL09LMDZLeUtCTWptWHJJdXVyamNZN3UreWQrT1pjT1YKVlVhT1U2a2VPMmxuUk5IQ0c3SnNvZWc3aWdKNGhMeG9Ibll4TVJMZ3FiZEdYOXBsUzdpUVZPOGh4NlBUMzArWAp3azBBMEZydnJYQ2wzVWYwWjdlN1hJTlppelhWZmRYRUtVeEliK09PYnNTUUtrMDJUbDVOQmZCaDJlUjBiQzBvCmp1UllMTDh4elFjY1lRc21CczhDL3hPUzhmY2hWcVo5WE5BMAotLS0tLUVORCBDRVJUSUZJQ0FURS0tLS0tCg==' | base64 -d > "$RUNNER_TEMP/life.pem"
+          echo "EDEN_OUT=$RUNNER_TEMP/life" >> "$GITHUB_ENV"
+      - name: Play through turn 50
+        id: play50
+        working-directory: apps/api
+        env:
+          LLM_API_KEY: ${{ secrets.EDEN_TEST_API_KEY }}
+          STOP_AFTER: '50'
+        run: python -u -m scripts.fifty_years
+      - name: Seal 50
+        if: always() && steps.play50.outcome != 'skipped'
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          tar czf life.tgz life
+          openssl cms -encrypt -binary -aes-256-gcm -outform DER -in life.tgz -out life50.cms life.pem
+      - uses: actions/upload-artifact@v4
+        if: always() && steps.play50.outcome != 'skipped'
+        with:
+          name: eden500b-50
+          path: ${{ runner.temp }}/life50.cms
+          retention-days: 14
+          if-no-files-found: error
+      - name: Play through turn 100
+        id: play100
+        working-directory: apps/api
+        env:
+          LLM_API_KEY: ${{ secrets.EDEN_TEST_API_KEY }}
+          STOP_AFTER: '100'
+        run: python -u -m scripts.fifty_years
+      - name: Seal 100
+        if: always() && steps.play100.outcome != 'skipped'
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          tar czf life.tgz life
+          openssl cms -encrypt -binary -aes-256-gcm -outform DER -in life.tgz -out life100.cms life.pem
+      - uses: actions/upload-artifact@v4
+        if: always() && steps.play100.outcome != 'skipped'
+        with:
+          name: eden500b-100
+          path: ${{ runner.temp }}/life100.cms
+          retention-days: 14
+          if-no-files-found: error
+      - name: Play through turn 150
+        id: play150
+        working-directory: apps/api
+        env:
+          LLM_API_KEY: ${{ secrets.EDEN_TEST_API_KEY }}
+          STOP_AFTER: '150'
+        run: python -u -m scripts.fifty_years
+      - name: Seal 150
+        if: always() && steps.play150.outcome != 'skipped'
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          tar czf life.tgz life
+          openssl cms -encrypt -binary -aes-256-gcm -outform DER -in life.tgz -out life150.cms life.pem
+      - uses: actions/upload-artifact@v4
+        if: always() && steps.play150.outcome != 'skipped'
+        with:
+          name: eden500b-150
+          path: ${{ runner.temp }}/life150.cms
+          retention-days: 14
+          if-no-files-found: error
+      - name: Play through turn 200
+        id: play200
+        working-directory: apps/api
+        env:
+          LLM_API_KEY: ${{ secrets.EDEN_TEST_API_KEY }}
+          STOP_AFTER: '200'
+        run: python -u -m scripts.fifty_years
+      - name: Seal 200
+        if: always() && steps.play200.outcome != 'skipped'
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          tar czf life.tgz life
+          openssl cms -encrypt -binary -aes-256-gcm -outform DER -in life.tgz -out life200.cms life.pem
+      - uses: actions/upload-artifact@v4
+        if: always() && steps.play200.outcome != 'skipped'
+        with:
+          name: eden500b-200
+          path: ${{ runner.temp }}/life200.cms
+          retention-days: 14
+          if-no-files-found: error
+      - name: Play through turn 250
+        id: play250
+        working-directory: apps/api
+        env:
+          LLM_API_KEY: ${{ secrets.EDEN_TEST_API_KEY }}
+          STOP_AFTER: '250'
+        run: python -u -m scripts.fifty_years
+      - name: Seal 250
+        if: always() && steps.play250.outcome != 'skipped'
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          tar czf life.tgz life
+          openssl cms -encrypt -binary -aes-256-gcm -outform DER -in life.tgz -out life250.cms life.pem
+      - uses: actions/upload-artifact@v4
+        if: always() && steps.play250.outcome != 'skipped'
+        with:
+          name: eden500b-250
+          path: ${{ runner.temp }}/life250.cms
+          retention-days: 14
+          if-no-files-found: error
+      - name: Play through turn 300
+        id: play300
+        working-directory: apps/api
+        env:
+          LLM_API_KEY: ${{ secrets.EDEN_TEST_API_KEY }}
+          STOP_AFTER: '300'
+        run: python -u -m scripts.fifty_years
+      - name: Seal 300
+        if: always() && steps.play300.outcome != 'skipped'
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          tar czf life.tgz life
+          openssl cms -encrypt -binary -aes-256-gcm -outform DER -in life.tgz -out life300.cms life.pem
+      - uses: actions/upload-artifact@v4
+        if: always() && steps.play300.outcome != 'skipped'
+        with:
+          name: eden500b-300
+          path: ${{ runner.temp }}/life300.cms
+          retention-days: 14
+          if-no-files-found: error
+      - name: Play through turn 350
+        id: play350
+        working-directory: apps/api
+        env:
+          LLM_API_KEY: ${{ secrets.EDEN_TEST_API_KEY }}
+          STOP_AFTER: '350'
+        run: python -u -m scripts.fifty_years
+      - name: Seal 350
+        if: always() && steps.play350.outcome != 'skipped'
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          tar czf life.tgz life
+          openssl cms -encrypt -binary -aes-256-gcm -outform DER -in life.tgz -out life350.cms life.pem
+      - uses: actions/upload-artifact@v4
+        if: always() && steps.play350.outcome != 'skipped'
+        with:
+          name: eden500b-350
+          path: ${{ runner.temp }}/life350.cms
+          retention-days: 14
+          if-no-files-found: error
+      - name: Play through turn 400
+        id: play400
+        working-directory: apps/api
+        env:
+          LLM_API_KEY: ${{ secrets.EDEN_TEST_API_KEY }}
+          STOP_AFTER: '400'
+        run: python -u -m scripts.fifty_years
+      - name: Seal 400
+        if: always() && steps.play400.outcome != 'skipped'
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          tar czf life.tgz life
+          openssl cms -encrypt -binary -aes-256-gcm -outform DER -in life.tgz -out life400.cms life.pem
+      - uses: actions/upload-artifact@v4
+        if: always() && steps.play400.outcome != 'skipped'
+        with:
+          name: eden500b-400
+          path: ${{ runner.temp }}/life400.cms
+          retention-days: 14
+          if-no-files-found: error
+      - name: Play through turn 450
+        id: play450
+        working-directory: apps/api
+        env:
+          LLM_API_KEY: ${{ secrets.EDEN_TEST_API_KEY }}
+          STOP_AFTER: '450'
+        run: python -u -m scripts.fifty_years
+      - name: Seal 450
+        if: always() && steps.play450.outcome != 'skipped'
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          tar czf life.tgz life
+          openssl cms -encrypt -binary -aes-256-gcm -outform DER -in life.tgz -out life450.cms life.pem
+      - uses: actions/upload-artifact@v4
+        if: always() && steps.play450.outcome != 'skipped'
+        with:
+          name: eden500b-450
+          path: ${{ runner.temp }}/life450.cms
+          retention-days: 14
+          if-no-files-found: error
+      - name: Play through turn 500
+        id: play500
+        working-directory: apps/api
+        env:
+          LLM_API_KEY: ${{ secrets.EDEN_TEST_API_KEY }}
+          STOP_AFTER: '500'
+        run: python -u -m scripts.fifty_years
+      - name: Seal 500
+        if: always() && steps.play500.outcome != 'skipped'
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          tar czf life.tgz life
+          openssl cms -encrypt -binary -aes-256-gcm -outform DER -in life.tgz -out life500.cms life.pem
+      - uses: actions/upload-artifact@v4
+        if: always() && steps.play500.outcome != 'skipped'
+        with:
+          name: eden500b-500
+          path: ${{ runner.temp }}/life500.cms
+          retention-days: 14
+          if-no-files-found: error

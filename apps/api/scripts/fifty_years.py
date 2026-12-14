@@ -208,7 +208,14 @@ def run(client, result, target=500, planner=None):
     from app.database import create_database_backup, restore_database_backup
 
     OUT.mkdir(parents=True, exist_ok=True)
-    sid = opening(client)
+    target=int(os.getenv("STOP_AFTER",target))
+    prior=None
+    if (OUT/"resume.json").exists():
+        prior=json.loads((OUT/"resume.json").read_text())
+        restore_database_backup((OUT/"save.sqlite3").read_bytes())
+        sid=prior["sid"]
+    else:
+        sid=opening(client)
     path = "/api/sessions/" + sid
     before = audit.get(client, path)
     start = (before["world_state"]["day_index"] - 1) * 1440 + before["world_state"][
@@ -220,7 +227,13 @@ def run(client, result, target=500, planner=None):
     attempts = 0
     counts = Counter()
     starttime = time.monotonic()
-    for n in range(1, target + 1):
+    if prior:
+        start=prior["start"]
+        assert before["turn_count"]==prior["revision"]
+        assert (before["world_state"]["day_index"]-1)*1440+before["world_state"]["minute_of_day"]==start+YEAR*(prior["n"]//10)
+        counts.update(prior["counts"])
+        recent,annual=prior["recent"],prior["annual"]
+    for n in range(counts["committed"]+1, target + 1):
         y = (n - 1) // 10
         i = (n - 1) % 10
         focus = FOCUS[y % len(FOCUS)]
@@ -230,7 +243,7 @@ def run(client, result, target=500, planner=None):
         pending = None
         for trial in range(6):
             attempts += 1
-            if attempts > 850 or time.monotonic() - starttime > 19400:
+            if attempts > 6*target or time.monotonic() - starttime > 19400:
                 raise RuntimeError("time or attempt limit")
             rev = before["turn_count"]
             options = runner.shortlist(
@@ -269,6 +282,8 @@ def run(client, result, target=500, planner=None):
             try:
                 if pending and trial:
                     label, body = pending
+                elif trial>=2:
+                    label,body="",{}
                 else:
                     pred = ask(SYSTEM, ctx, 2048)
                     label, body = runner.pick(pred, options)
@@ -291,21 +306,21 @@ def run(client, result, target=500, planner=None):
                     raise
                 label = f"我找周映当面谈谈{focus.split('、')[0]}，想听听她的看法。"
                 body = {"player_action": label}
-            if trial >= 3 and not pending:
+            if trial >= 2 and not pending:
                 label = (
                     f"我对周映说：「咱们聊聊{focus.split('、')[0]}吧，你有什么打算？」"
-                    if trial == 3
+                    if trial == 2
                     else f"我找周映谈谈{focus}，请她说说最近的变化。"
                 )
                 body = {"player_action": label}
-                if trial == 5 and options:
+                if trial >= 4 and options:
                     allowed = [
                         x
                         for x in options
                         if "structured_action" in x[1] or x[0].startswith("前往")
                     ]
                     if allowed:
-                        label, body = allowed[n % len(allowed)]
+                        label, body = allowed[(n+trial) % len(allowed)]
             mode = (
                 "button"
                 if "structured_action" in body or any(body == o[1] for o in options)
@@ -335,6 +350,7 @@ def run(client, result, target=500, planner=None):
                 n=n,
                 year=y + 2018,
                 trial=trial,
+                scripted_retry=trial>=2 and not pending,
                 focus=focus,
                 action=label,
                 mode=mode,
@@ -448,6 +464,7 @@ def run(client, result, target=500, planner=None):
                 )
                 before = restored
                 counts["restores"] += 1
+                write("resume.json",dict(sid=sid,n=n,start=start,revision=before["turn_count"],counts=counts,recent=recent[-5:],annual=annual,cost=(prior or {}).get("cost",0)+sum(runner.rate_cost(r) for r in audit.CALLS)))
             write(
                 "summary.json",
                 dict(
@@ -490,7 +507,8 @@ def play(client, result):
     finally:
         from app.database import create_database_backup
 
-        (OUT / "last.sqlite3").write_bytes(create_database_backup())
+        if not (OUT/"save.sqlite3").exists() or not (OUT/"resume.json").exists() or json.loads((OUT/"resume.json").read_text())["n"]!=int(os.getenv("STOP_AFTER","500")):
+            (OUT / "last.sqlite3").write_bytes(create_database_backup())
         write(
             "cost.json",
             dict(
@@ -501,4 +519,6 @@ def play(client, result):
 
 
 if __name__ == "__main__":
-    raise SystemExit(probe.main(play, 12.0, 2800))
+    spent=json.loads((OUT/"resume.json").read_text())["cost"] if (OUT/"resume.json").exists() else 0
+    if spent>=4:raise SystemExit(2)
+    raise SystemExit(probe.main(play, 4.0-spent, 850))
