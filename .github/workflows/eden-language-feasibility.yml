@@ -1,0 +1,49 @@
+name: Eden language feasibility zero-provider
+on:
+  push:
+    branches: ['experiment/eden-language-feasibility-20261214']
+    paths: ['.github/workflows/eden-language-feasibility.yml']
+permissions:
+  contents: read
+env:
+  PRODUCT_TEST_SHA: 'd32f88b32134b521445a2aadbac867e1b371d792'
+  LLM_API_KEY: ''
+  LLM_BASE_URL: ''
+  JEV_API_KEY: ''
+  JEV_ENABLED: 'false'
+  EDEN_RUN_LIVE_JEV_STRESS: '0'
+  EDEN_TEST_API_KEY: ''
+  EDEN_BUDGET_ENABLED: 'false'
+jobs:
+  feasibility:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    defaults:
+      run:
+        working-directory: apps/api
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 'd32f88b32134b521445a2aadbac867e1b371d792'
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: apps/api/requirements.txt
+      - name: Verify frozen test tree and install
+        run: |
+          test "$(git rev-parse HEAD)" = "$PRODUCT_TEST_SHA"
+          test "$(git rev-parse HEAD^)" = "673c03719f9c62c7931ac35188b41420b20532e1"
+          test -z "$LLM_API_KEY$JEV_API_KEY$LLM_BASE_URL"
+          python -m pip install -r requirements.txt
+      - name: Run twelve fixed examples and independent controls
+        run: python -m pytest -q -s -ra --durations=10 -o junit_family=xunit1 tests/test_language_feasibility_step1.py --junitxml=../../eden-language-feasibility.xml
+      - name: Retain evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: eden-language-feasibility
+          path: eden-language-feasibility.xml
+          retention-days: 5
