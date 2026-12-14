@@ -30,8 +30,13 @@ REQUIREMENTS = (
     Requirement("organization_competition", "组织之间的自主竞争", "OAE2/AME",
                 "oae2_politics.proposals_for / ame_market.candidate_state",
                 ("两个独立组织", "各自代表", "兼容竞争规则"),
-                r"竞争对手|竞争方|对手组织|敌对势力|派系(?:竞争|斗争)|组织(?:竞争|争夺)|同业竞争",
+                r"竞争对手|竞争方|对手组织|组织(?:竞争|争夺)|同业竞争",
                 "请审核两个独立组织、实际代表和兼容的竞争规则；竞争仍由当前关系、资格和调度决定。"),
+    Requirement("political_competition", "派系权力竞争", "OAE2",
+                "oae2_politics.proposals_for",
+                ("独立派系", "合法代表", "竞争规则", "已知关系"),
+                r"派系(?:竞争|斗争)|政治(?:竞争|斗争)|争权夺利|朝堂(?:竞争|争权|斗争)|敌对势力",
+                "请审核真实派系、代表权限、影响力竞争规则及相关关系；市场交易不能代替政治竞争。"),
     Requirement("governance_election", "组织选举与职位交接", "OAE2/URS",
                 "oae2_governance.admissible_motion",
                 ("成员", "职位", "表决制度", "合法提案资格"),
@@ -174,10 +179,7 @@ def _market_competition(world, state):
     return configured, False
 
 
-def _competition_candidates(world, state, configs):
-    market_configured, market_available = _market_competition(world,state)
-    if market_available:
-        return True, True
+def _political_competition_candidates(world, state, configs):
     from app.services.oae2_lifecycle import _player, retired
     from app.services.oae2_authority import operation_allowed
     from app.services.oae_organization import organization_roster
@@ -210,7 +212,15 @@ def _competition_candidates(world, state, configs):
                 # Actual rivalry/knowledge/utility and due-time checks belong
                 # to proposals_for; this is eligibility of reviewed channels.
                 return True, True
-    return compatible or market_configured, False
+    return compatible, False
+
+
+def _competition_candidates(world, state, configs):
+    market_configured, market_available = _market_competition(world,state)
+    if market_available:
+        return True, True
+    political_configured, political_available = _political_competition_candidates(world,state,configs)
+    return market_configured or political_configured, political_available
 
 
 def _election_candidates(world, state, configs):
@@ -265,6 +275,7 @@ def _equity_candidates(world, state, configs):
 _CHECKS = {
     "autonomous_work": _work_candidates,
     "organization_competition": _competition_candidates,
+    "political_competition": _political_competition_candidates,
     "governance_election": _election_candidates,
     "equity_negotiation": _equity_candidates,
 }
