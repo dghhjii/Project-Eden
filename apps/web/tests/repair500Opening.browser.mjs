@@ -59,18 +59,49 @@ test("Repair500 R1 ordinary browser opening: required gaps and reviewed non-shar
     ]);
     assert.equal(blocked.status(), 409);
     assert.equal((await read("/api/sessions")).sessions.length, 0);
-    await page.getByRole("button", {name: "返回修改设定"}).click();
+    await page.getByRole("region", {name:"自治团队开局审核"}).getByRole("button",
+      {name:"载入团队与需求市场方案"}).click();
+    await page.getByRole("heading", {name:"待审核 · 第 2 版"}).waitFor();
+    await page.getByRole("button", {name:/确认第 2 版并创建新存档/}).click();
+    await page.getByText("本机自动存档已开启", {exact:true}).waitFor();
+    const teamSessions=(await read("/api/sessions")).sessions;
+    assert.equal(teamSessions.length,1);
+    const teamPath="/api/sessions/"+teamSessions[0].session_id;
+    const initialTeam=await read(teamPath);
+    assert.equal(initialTeam.world_state.faction_states.length,2);
+    assert.equal(initialTeam.turn_count,0);
+    await page.getByRole("navigation", {name:"游戏导航"}).getByRole("button",
+      {name:"主动行动", exact:true}).click();
+    await page.getByLabel("等待分钟数").fill("15");
+    for(let i=0;i<6;i++){
+      const wait=page.getByRole("button",{name:"等待",exact:true});
+      const [reply]=await Promise.all([
+        page.waitForResponse(r=>r.url().endsWith(teamPath+"/turns")&&r.request().method()==="POST"),
+        wait.click(),
+      ]);
+      assert.equal(reply.status(),200,await reply.text());
+      await page.waitForFunction(async ({path,turn})=>{
+        const r=await fetch(path);return r.ok&&(await r.json()).turn_count===turn;
+      },{path:teamPath,turn:i+1});
+    }
+    const team=await read(teamPath);
+    assert.ok(team.world_state.entity_states.some(e=>e.ref.kind==="oae_opportunity"&&e.components.eden_oae2_opportunity_receipt.data.stage==="success"));
+    assert.ok(team.world_state.events.some(e=>e.id.startsWith("ame-period-")));
+    assert.equal(team.world_state.entity_attributes["faction:office"].market_credit,32);
+    assert.equal(team.world_state.entity_attributes["faction:rival"].market_credit,32);
+    await page.goto(url);
+    await page.locator(".nav-cta").click();
     await page.getByRole("textbox").first().fill("我要和社员推选新负责人。");
     await page.getByRole("button", {name: /构筑世界档案/}).click();
-    await page.getByRole("heading", {name: "待审核 · 第 2 版"}).waitFor();
+    await page.getByRole("heading", {name: "待审核 · 第 1 版"}).waitFor();
     await page.getByRole("region", {name: "成员制治理开局审核"}).getByRole("button",
       {name: "载入成员与表决方案"}).click();
-    await page.getByRole("heading", {name: "待审核 · 第 3 版"}).waitFor();
-    await page.getByRole("button", {name: /确认第 3 版并创建新存档/}).click();
+    await page.getByRole("heading", {name: "待审核 · 第 2 版"}).waitFor();
+    await page.getByRole("button", {name: /确认第 2 版并创建新存档/}).click();
     await page.getByText("本机自动存档已开启", {exact: true}).waitFor();
     const sessions = (await read("/api/sessions")).sessions;
-    assert.equal(sessions.length, 1);
-    const path = "/api/sessions/" + sessions[0].session_id;
+    assert.equal(sessions.length, 2);
+    const path = "/api/sessions/" + sessions.find(s=>s.session_id!==teamSessions[0].session_id).session_id;
     const before = await read(path);
     assert.equal(before.turn_count, 0);
     assert.ok(!before.world_state.entity_states.some(e => e.ref.kind === "rights_pool"));
