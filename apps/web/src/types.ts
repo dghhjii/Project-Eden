@@ -607,6 +607,7 @@ export interface ReviewDraft {
     wcs_readiness?: Record<string, unknown>;
     equity_candidate?: WorldDefinition;
     governance_candidate?: WorldDefinition;
+    team_candidate?: WorldDefinition;
     equity_hint?: string;
     blueprint?: { version:number; fields:Record<string,unknown>; previous:Record<string,unknown>|null; editable:boolean };
   };
