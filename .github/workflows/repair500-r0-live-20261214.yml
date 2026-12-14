@@ -19,12 +19,14 @@ jobs:
         working-directory: apps/api
     steps:
       - name: Verify one-shot authorization
+        working-directory: ${{ github.workspace }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           workflow=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --jq .workflow_id)
-          gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/$workflow/runs" -f branch="$GITHUB_REF_NAME" -f event=push -f per_page=100 | jq -e --argjson current "$GITHUB_RUN_ID" '.total_count == 1 and any(.workflow_runs[]; .id == $current)' >/dev/null
+          gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/$workflow/runs" -f branch="$GITHUB_REF_NAME" -f event=push -f per_page=100 | jq -e --argjson current "$GITHUB_RUN_ID" '.total_count == 2 and any(.workflow_runs[]; .id == $current) and any(.workflow_runs[]; .id == 49303311577 and .status == "completed" and .conclusion == "failure")' >/dev/null
+          gh api "repos/$GITHUB_REPOSITORY/actions/jobs/151701099380" | jq -e '.conclusion == "failure" and any(.steps[]; .name == "Verify one-shot authorization" and .conclusion == "failure") and all(.steps[] | select(.name == "Short synthetic real-model baseline"); .conclusion == "skipped")' >/dev/null
       - uses: actions/checkout@v4
         with:
           ref: '85ef3f5336d8d322c8c4eadde2eff12008e9649d'
