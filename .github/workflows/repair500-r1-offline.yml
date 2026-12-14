@@ -1,0 +1,57 @@
+name: Repair500 R1 focused opening capability verification
+on:
+  push:
+    branches: ['repair/eden-500-integration']
+    paths: ['.github/workflows/repair500-r1-offline.yml']
+permissions:
+  contents: read
+env:
+  PRODUCT_SHA: 'e67582c34e6b3e3b3a28e9a4d557965001970e39'
+  LLM_API_KEY: ''
+  LLM_BASE_URL: ''
+  JEV_API_KEY: ''
+  JEV_ENABLED: 'false'
+  EDEN_RUN_LIVE_JEV_STRESS: '0'
+  EDEN_TEST_API_KEY: ''
+jobs:
+  api:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    defaults:
+      run:
+        working-directory: apps/api
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 'e67582c34e6b3e3b3a28e9a4d557965001970e39'
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: apps/api/requirements.txt
+      - run: test "$(git rev-parse HEAD)" = "$PRODUCT_SHA" && python -m pip install -r requirements.txt
+      - run: >-
+          python -m pytest -q -ra --durations=10
+          tests/test_repair500_opening.py
+          tests/test_repair500_baseline.py::test_B02_required_team_and_competition_not_false_green
+          tests/test_eden_assistant.py
+          tests/test_world_review_candidates.py
+          tests/test_world_review_lifecycle.py
+          tests/test_blueprint_equity_dialogue.py
+  web:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    defaults:
+      run:
+        working-directory: apps/web
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 'e67582c34e6b3e3b3a28e9a4d557965001970e39'
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: test "$(git rev-parse HEAD)" = "$PRODUCT_SHA" && npm ci --no-audit --no-fund
+      - run: npm run typecheck && npm test
