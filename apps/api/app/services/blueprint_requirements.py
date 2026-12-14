@@ -156,25 +156,23 @@ def _competition_candidates(world, state, configs):
 
 
 def _election_candidates(world, state, configs):
-    from app.services.oae2_lifecycle import _player
-    from app.services.oae2_governance import admissible_motion
-    from app.services.oae_organization import organization_roster
-    actor = _player(world)
-    configured = False
-    for fid, policy in configs.items():
-        if policy.governance is None or policy.governance.mode != "vote":
-            continue
-        configured = True
-        members, offices = organization_roster(world, state, fid)
-        for incumbent in sorted(offices):
-            for candidate in sorted(members - {incumbent}):
-                try:
-                    motion = admissible_motion(world, state, actor, "transfer", (fid, incumbent, candidate))
-                except (ValueError, TypeError, KeyError, AttributeError, StopIteration):
-                    continue
-                if motion.electorate and actor in motion.electorate:
-                    return True, True
-    return configured, False
+    # Reuse the bounded, actor-visible live UI catalogue, including its
+    # independent authority probes. Do not enumerate private candidates.
+    from app.services.ui_actions import catalogue
+    configured = any(p.governance and p.governance.mode == "vote"
+                     for p in configs.values())
+    if not configured:
+        return False, False
+    menu = catalogue(world, state, all_information=False, institutions=True)
+    for action in menu["actions"]:
+        parts = action["command"].split()
+        if (len(parts) >= 4 and parts[0] == "组织治理"
+                and parts[1] in {"交接", "任命", "罢免"}
+                and parts[2] in configs
+                and configs[parts[2]].governance
+                and configs[parts[2]].governance.mode == "vote"):
+            return True, True
+    return True, False
 
 
 _CHECKS = {
