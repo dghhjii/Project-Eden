@@ -6,7 +6,7 @@ on:
 permissions:
   contents: read
 env:
-  PRODUCT_SHA: 'de2283c6e2b7abe4cbf32592fb01e272451d882d'
+  PRODUCT_SHA: '17ca83ed39951aa64c67f5dea5400c43d84dbd82'
   LLM_API_KEY: ''
   LLM_BASE_URL: ''
   JEV_API_KEY: ''
@@ -16,14 +16,14 @@ env:
 jobs:
   r0:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 15
     defaults:
       run:
         working-directory: apps/api
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 'de2283c6e2b7abe4cbf32592fb01e272451d882d'
+          ref: '17ca83ed39951aa64c67f5dea5400c43d84dbd82'
           persist-credentials: false
       - uses: actions/setup-python@v5
         with:
@@ -37,6 +37,29 @@ jobs:
           tests/test_repair500_goal_evidence.py
           tests/test_repair500_baseline.py
           tests/test_repair500_exact_goals.py
+          tests/test_repair500_matrix.py
+          tests/test_repair500_opening.py
+          tests/test_repair500_team_opening.py
+          tests/test_npc_initiative.py
+          tests/test_oae2_campaign.py
+          tests/test_saved_view_and_local_display.py
+          tests/test_urs_integration.py
+          tests/test_npl3_loop_memory.py
+          tests/test_jev_semantic_repair.py
+          tests/test_backup_restore.py
+          tests/test_session_turn_atomicity.py
+          tests/test_session_request_identity.py
+          tests/test_oae2_compaction.py
+          tests/test_f10_delivery_endurance.py
+          --junitxml=../../repair500-r0-results.xml
           tests/test_f10_turn_evidence.py
           tests/test_f10_story_delivery.py
           tests/test_f10_story_continuity.py
+      - name: Retain deterministic baseline evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: repair500-r0-offline-matrix
+          path: repair500-r0-results.xml
+          retention-days: 3
+          if-no-files-found: warn
