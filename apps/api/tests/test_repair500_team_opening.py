@@ -1,0 +1,103 @@
+"""Actual ordinary reviewed world -> autonomous work -> competing finite market.
+
+No test-side assignment, stock, event or post-confirmation injection. The
+only player operations after review are ordinary supported waits.
+"""
+import copy
+import pytest
+
+from app.schemas import WorldDefinition, WorldState
+from app.services import ame_market as ame
+from app.services.oae_organization import policies, permitted
+from app.services.oae2_opportunity import records as work_records
+from app.services.urs_rights import configurations as rights
+from scripts.repair500_goal_evidence import load_cases
+from test_eden_assistant import preview, confirm
+from test_local_npc_behavior import offline
+
+
+def load_candidate(client, prompt):
+    draft = preview(client, prompt=prompt)
+    assert draft["candidates"]["wcs_readiness"]["status"] == "needs_edit"
+    assert confirm(client, draft).status_code == 409
+    assert not client.get("/api/sessions").json()["sessions"]
+    candidate = draft["candidates"]["team_candidate"]
+    r = client.post("/api/worlds/review/" + draft["draft_id"] + "/edit",
+        json={"expected_revision_id":draft["revision"]["revision_id"], "world":candidate})
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+@pytest.mark.parametrize("prompt", [
+    load_cases()["B02"]["input"],
+    "我希望建立一支自主工作的宗门团队，还要有竞争对手。",
+    "我想组织能自主工作的社团团队，还要有竞争对手。",
+])
+def test_reviewed_team_and_shared_market_have_actual_local_receipts(offline, prompt):
+    draft = load_candidate(offline,prompt)
+    ready = draft["candidates"]["wcs_readiness"]
+    assert ready["status"] == "ready", ready
+    assert all(row["status"]=="candidate_present" and not row["execution_verified"]
+               for row in ready["gameplay_requirements"])
+    response = confirm(offline,draft)
+    assert response.status_code==200,response.text
+    path = "/api/sessions/" + response.json()["session_id"]
+    initial = offline.get(path).json()
+    world = WorldDefinition.model_validate(initial["world"])
+    before = WorldState.model_validate(initial["world_state"])
+    assert set(policies(world)) == {"office","rival"}
+    assert len(policies(world)["office"].assignments) == 3
+    assert not rights(world) and not world.initial_accounts
+    assert not work_records(before)
+    assert before.entity_attributes["character:player"]["market_credit"]==0
+    assert not permitted(world,before,"office","rival-sales","trade")
+    assert permitted(world,before,"office","sales","trade")
+    assert permitted(world,before,"office","delivery","other")
+    assert not permitted(world,before,"office","delivery","trade")
+    e,spec,_,fingerprint = ame.configurations(world)["shared-demand"]
+    pool = ame._pool(before,e,spec,fingerprint)
+    assert pool.cash == 240 and pool.last is None
+    for index in range(6):
+        response = offline.post(path+"/turns",json={
+            "player_action":f"界面行动 {index} 等待 15",
+            "request_id":f"team-window-{index}",
+            "director_preference":"no_intervention"})
+        assert response.status_code==200,response.text
+    saved = offline.get(path).json()
+    state = WorldState.model_validate(saved["world_state"])
+    assert state.turn_index==6 and state.minute_of_day==570
+    records=work_records(state)
+    successes=[r for r in records if r.stage=="success"]
+    assert {r.faction for r in successes}=={"office","rival"},records
+    assert all(r.actor!="player" and r.proof and r.changes=={"工作材料":-2,"工作成果":5}
+               for r in successes)
+    assert len({r.project for r in successes})==len(successes)
+    pool=ame._pool(state,e,spec,fingerprint)
+    assert pool.last.period==1 and pool.last.bought==8 and pool.last.offered==12
+    assert set(pool.last.trades)=={"office","rival"}
+    assert pool.cash==176
+    assert sum(state.entity_attributes["faction:"+fid]["market_credit"]
+               for fid in ("office","rival"))==64
+    assert state.entity_attributes["character:player"]["market_credit"]==0
+    for row in state.faction_states:
+        count=sum(r.faction==row.faction_id for r in successes)
+        assert row.resource_levels["工作材料"]==50-2*count
+        assert row.resource_levels["工作成果"]==50+5*count-4
+    assert saved["turn_count"]==6
+    assert any(e.id.startswith("ame-period-") for e in state.events)
+
+
+def test_removed_sales_permission_blocks_competition_on_exact_revision(offline):
+    draft=load_candidate(offline,load_cases()["B02"]["input"])
+    replacement=copy.deepcopy(draft["world"])
+    from app.services.oae_organization import CONFIG
+    replacement["world_bible"]["mechanics"][CONFIG]["organizations"]["rival"]["offices"]["sales"]["actions"]=[]
+    r=offline.post("/api/worlds/review/"+draft["draft_id"]+"/edit",
+        json={"expected_revision_id":draft["revision"]["revision_id"],"world":replacement})
+    assert r.status_code==200,r.text
+    revised=r.json()
+    rows={x["capability"]:x for x in revised["candidates"]["wcs_readiness"]["gameplay_requirements"]}
+    assert rows["organization_competition"]["status"]=="configured_blocked"
+    assert confirm(offline,draft).status_code==409
+    assert confirm(offline,revised).status_code==409
+    assert not offline.get("/api/sessions").json()["sessions"]
