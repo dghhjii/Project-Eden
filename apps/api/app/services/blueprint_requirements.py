@@ -32,6 +32,11 @@ REQUIREMENTS = (
                 ("两个独立组织", "各自代表", "兼容竞争规则"),
                 r"竞争对手|竞争方|对手组织|组织(?:竞争|争夺)|同业竞争",
                 "请审核两个独立组织、实际代表和兼容的竞争规则；竞争仍由当前关系、资格和调度决定。"),
+    Requirement("market_exchange", "自主销售与市场交易", "AME",
+                "ame_market.candidate_state",
+                ("合法交易代表", "库存", "有限需求", "结算账户"),
+                r"(?:销售|经销|交易)(?:团队|部门|业务)|市场(?:交易|买卖|经营)",
+                "请审核交易代表、商品库存、需求和可结算账户；工作交付不能代替实际成交。"),
     Requirement("political_competition", "派系权力竞争", "OAE2",
                 "oae2_politics.proposals_for",
                 ("独立派系", "合法代表", "竞争规则", "已知关系"),
@@ -131,7 +136,7 @@ def _work_candidates(world, state, configs):
     return configured, False
 
 
-def _market_competition(world, state):
+def _market_competition(world, state, *, contested=True):
     """Use the existing finite-market authorization and utility probes.
 
     This detects an eligible contested opening market, not a sale or a
@@ -139,9 +144,10 @@ def _market_competition(world, state):
     """
     from app.services import ame_market as ame
     configured = False
+    minimum = 2 if contested else 1
     for entity, spec, account, fingerprint in ame.configurations(world, state).values():
         traders = [t for t in spec.traders if t.side == "sell" and t.unit_value is not None]
-        if len({t.faction for t in traders}) < 2:
+        if len({t.faction for t in traders}) < minimum:
             continue
         configured = True
         pool = ame._pool(state, entity, spec, fingerprint)
@@ -157,7 +163,7 @@ def _market_competition(world, state):
                        - max(t.stock_target, ame._standing_order_reservations(world, state, t.faction, spec.resource))))
             if quantity:
                 offers[t.faction] = (t, reps, quantity)
-        if len(offers) < 2:
+        if len(offers) < minimum:
             continue
         funded = min(max(0, spec.demand-pool.stock), pool.cash//spec.base_price)
         price = ame._quote(spec, min(spec.demand, pool.stock)+funded,
@@ -174,9 +180,13 @@ def _market_competition(world, state):
                 eligible[fid] = actual
         capacity = min(max(0, spec.demand-pool.stock), pool.cash//price,
                        spec.stock_capacity-pool.stock)
-        if len(eligible) >= 2 and 0 < capacity < sum(eligible.values()):
+        if len(eligible) >= minimum and capacity > 0 and (not contested or capacity < sum(eligible.values())):
             return True, True
     return configured, False
+
+
+def _market_exchange_candidates(world, state, configs):
+    return _market_competition(world, state, contested=False)
 
 
 def _political_competition_candidates(world, state, configs):
@@ -276,6 +286,7 @@ _CHECKS = {
     "autonomous_work": _work_candidates,
     "organization_competition": _competition_candidates,
     "political_competition": _political_competition_candidates,
+    "market_exchange": _market_exchange_candidates,
     "governance_election": _election_candidates,
     "equity_negotiation": _equity_candidates,
 }
