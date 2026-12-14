@@ -81,9 +81,13 @@ test("Repair500 R1 ordinary browser opening: required gaps and reviewed non-shar
     // database mutation and no substitution of a story-only action.
     const motion = page.getByRole("button", {name: /交接职位给/}).first();
     await motion.waitFor();
+    await motion.click();
+    const confirmation = page.getByRole("article", {name: "制度行动确认"});
+    await confirmation.waitFor();
+    assert.equal((await read(path)).turn_count, 0, "preview must not commit");
     const [accepted] = await Promise.all([
       page.waitForResponse(r => r.url().endsWith(path + "/turns") && r.request().method() === "POST"),
-      motion.click(),
+      confirmation.getByRole("button", {name: "确认提交制度行动"}).click(),
     ]);
     assert.equal(accepted.status(), 200, await accepted.text());
     const after = await read(path);
