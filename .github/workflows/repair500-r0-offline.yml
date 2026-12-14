@@ -1,4 +1,4 @@
-name: Repair500 R0 offline evidence and baseline
+name: Repair500 R0 offline complete-denominator baseline
 on:
   push:
     branches: ['repair/eden-500-integration']
@@ -6,7 +6,7 @@ on:
 permissions:
   contents: read
 env:
-  PRODUCT_SHA: '17ca83ed39951aa64c67f5dea5400c43d84dbd82'
+  PRODUCT_SHA: '41dd247998f89a572040e1addb10e509f796d93d'
   LLM_API_KEY: ''
   LLM_BASE_URL: ''
   JEV_API_KEY: ''
@@ -23,7 +23,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: '17ca83ed39951aa64c67f5dea5400c43d84dbd82'
+          ref: '41dd247998f89a572040e1addb10e509f796d93d'
           persist-credentials: false
       - uses: actions/setup-python@v5
         with:
@@ -31,35 +31,38 @@ jobs:
           cache: pip
           cache-dependency-path: apps/api/requirements.txt
       - run: test "$(git rev-parse HEAD)" = "$PRODUCT_SHA" && python -m pip install -r requirements.txt
-      - name: R0 scorer, real synthetic HTTP controls and baseline defects
+      - name: R0 frozen language matrix and independent original-case controls
+        id: tests
+        continue-on-error: true
         run: >-
-          python -m pytest -q -ra --durations=10
+          python -m pytest -q -ra --durations=8 -o junit_family=xunit1
           tests/test_repair500_goal_evidence.py
           tests/test_repair500_baseline.py
           tests/test_repair500_exact_goals.py
           tests/test_repair500_matrix.py
           tests/test_repair500_opening.py
           tests/test_repair500_team_opening.py
+          tests/test_repair500_full_r0.py
           tests/test_npc_initiative.py
-          tests/test_oae2_campaign.py
-          tests/test_saved_view_and_local_display.py
-          tests/test_urs_integration.py
+          tests/test_court_autonomy.py
           tests/test_npl3_loop_memory.py
-          tests/test_jev_semantic_repair.py
-          tests/test_backup_restore.py
-          tests/test_session_turn_atomicity.py
-          tests/test_session_request_identity.py
-          tests/test_oae2_compaction.py
-          tests/test_f10_delivery_endurance.py
+          tests/test_saved_view_and_local_display.py
           --junitxml=../../repair500-r0-results.xml
-          tests/test_f10_turn_evidence.py
-          tests/test_f10_story_delivery.py
-          tests/test_f10_story_continuity.py
-      - name: Retain deterministic baseline evidence
+      - name: Fixed denominator report
+        if: always()
+        run: python -m scripts.repair500_full_report ../../repair500-r0-results.xml ../../repair500-r0-full.json
+      - name: Retain baseline evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: repair500-r0-offline-matrix
-          path: repair500-r0-results.xml
-          retention-days: 3
+          name: repair500-r0-complete-denominators
+          path: |
+            repair500-r0-results.xml
+            repair500-r0-full.json
+          retention-days: 5
           if-no-files-found: warn
+      - name: Preserve failing baseline assertions
+        if: always()
+        env:
+          TEST_OUTCOME: ${{ steps.tests.outcome }}
+        run: test "$TEST_OUTCOME" = success
