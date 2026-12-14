@@ -178,11 +178,20 @@ def candidates(world, request, blueprint, previous=None, *, editable=True):
     proposal = investment_candidate(blueprint, request, world)
     if not proposal:
         proposal = governance_candidate(blueprint, request, world)
-    if not proposal:
-        from app.services.blueprint_team import propose as propose_team
-        team = propose_team(world, blueprint, request.prompt)
-        if team is not None:
-            proposal = {"team_candidate": team.model_dump(mode="json", exclude_none=True)}
+    from app.services.blueprint_team import propose as propose_team
+    base = proposal.get("equity_candidate") or proposal.get("governance_candidate")
+    base_world = WorldDefinition.model_validate(base) if base else world
+    team = propose_team(base_world, blueprint, request.prompt)
+    if team is not None:
+        # Isolate the optional combined candidate from the draft. A native
+        # configuration error must not destroy an otherwise valid preview.
+        from app.services.state_engine import create_initial_world_state
+        try:
+            create_initial_world_state(team)
+        except (ValueError, TypeError, KeyError):
+            proposal["team_hint"] = "团队组合尚未通过本地配置校验；请修订成员、岗位、资源和市场条件。"
+        else:
+            proposal["team_candidate"] = team.model_dump(mode="json", exclude_none=True)
     return {
         **proposal,
         "provenance_bindings":[asdict(item) for item in bindings],
