@@ -185,3 +185,50 @@ def test_team_composes_with_reviewed_member_vote(offline):
     from app.services.ui_actions import catalogue
     assert any(a["command"].startswith("组织治理 交接 ")
                for a in catalogue(world,state,institutions=True)["actions"])
+
+
+def test_noncommercial_team_has_two_real_work_channels_and_no_market(offline):
+    draft=load_candidate(offline,"我要和社员推选新社长。我希望组织成员自主工作。")
+    assert draft["candidates"]["wcs_readiness"]["status"]=="ready"
+    response=confirm(offline,draft)
+    assert response.status_code==200,response.text
+    path="/api/sessions/"+response.json()["session_id"]
+    saved=offline.get(path).json()
+    world=WorldDefinition.model_validate(saved["world"])
+    assert not ame.configurations(world)
+    assert not rights(world) and not world.initial_accounts
+    assert "market_credit" not in world.world_bible.mechanics["attributes"]
+    for index in range(8):
+        reply=offline.post(path+"/turns",json={"player_action":f"界面行动 {index} 等待 15",
+            "request_id":f"noncommercial-{index}","director_preference":"no_intervention"})
+        assert reply.status_code==200,reply.text
+    state=WorldState.model_validate(offline.get(path).json()["world_state"])
+    successes=[r for r in work_records(state) if r.stage=="success"]
+    assert {"delivery","sales"} <= {r.actor for r in successes},successes
+    assert {tuple(sorted(r.changes.items())) for r in successes} >= {
+        (("工作成果",5),("工作材料",-2)), (("需求清单",5),("需求线索",-2))}
+    assert not any(e.id.startswith("ame-period-") for e in state.events)
+
+
+def test_shared_market_cannot_discharge_explicit_political_requirement(offline):
+    draft=load_candidate(offline,"我希望建立能自主工作的团队，还要有竞争对手，同时希望有派系斗争。")
+    ready=draft["candidates"]["wcs_readiness"]
+    rows={r["capability"]:r["status"] for r in ready["gameplay_requirements"]}
+    assert rows["autonomous_work"]=="candidate_present"
+    assert rows["organization_competition"]=="candidate_present"
+    assert rows["political_competition"]=="missing"
+    assert ready["status"]=="needs_edit"
+    assert confirm(offline,draft).status_code==409
+    assert not offline.get("/api/sessions").json()["sessions"]
+
+
+def test_explicit_sales_without_rival_gets_actual_market_channel(offline):
+    draft=load_candidate(offline,"我要建立有自主工作和销售团队的组织。")
+    ready=draft["candidates"]["wcs_readiness"]
+    rows={r["capability"]:r["status"] for r in ready["gameplay_requirements"]}
+    assert rows["autonomous_work"]==rows["market_exchange"]=="candidate_present"
+    assert "organization_competition" not in rows
+    assert ready["status"]=="ready"
+    world=WorldDefinition.model_validate(draft["world"])
+    assert set(policies(world))=={"office"}
+    assert ame.configurations(world)
