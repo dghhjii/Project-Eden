@@ -1468,7 +1468,7 @@ function WorldPreview({ world, review, busy, error, onBack, onEdit, onAbandon, m
   const accounts=(Array.isArray(proposals?.initial_accounts)?proposals.initial_accounts:[]) as NonNullable<WorldDefinition["initial_accounts"]>;
   const readiness=review?.candidates.wcs_readiness||proposals;
   const capabilityRows=(Array.isArray(readiness?.capability_coverage)?readiness.capability_coverage:[]) as {capability:string;status:string;authority:string}[];
-  const requirementRows=(Array.isArray(readiness?.gameplay_requirements)?readiness.gameplay_requirements:[]) as {description:string;status:string;required:boolean}[];
+  const requirementRows=(Array.isArray(readiness?.gameplay_requirements)?readiness.gameplay_requirements:[]) as {description:string;status:string;required:boolean;detail?:string}[];
   const capabilityNames:Record<string,string>={organization:"创设组织",organization_meeting:"既有组织会议",market:"市场",rights:"权益",technology:"技术",finance:"融资",long_projects:"长期项目",recovery:"恢复"};
   const canImportAccounts=proposals?.initial_accounts_status==="pending_review";
   const edges=(Array.isArray(proposals?.relationships)?proposals.relationships:[]) as {source_kind:string;source_id:string;target_kind:string;target_id:string;relation_type:string;evidence:string;status:string}[];
@@ -1527,6 +1527,15 @@ function WorldPreview({ world, review, busy, error, onBack, onEdit, onAbandon, m
           }}>载入账户与股权方案</button>
           <p>载入后仍需确认开局。也可以手动修订。</p>
         </section>}
+        {review?.candidates.governance_candidate && <section aria-label="成员制治理开局审核">
+          <h2>成员制治理方案待审核</h2>
+          <p>{review.candidates.governance_candidate.opening_narration}</p>
+          <button disabled={busy || editing} onClick={() => {
+            const proposed = review.candidates.governance_candidate;
+            if (proposed) void onEdit(proposed);
+          }}>载入成员与表决方案</button>
+          <p>可以修改成员、职位和制度，载入后仍需确认；不代表已经任命或表决。</p>
+        </section>}
         {review?.candidates.blueprint && !review.candidates.blueprint.editable && <p>开局预览 · {world.opening_narration}</p>}
         <div className="preview-meta">
           <span>{bible.genre}</span><i />
@@ -1545,7 +1554,7 @@ function WorldPreview({ world, review, busy, error, onBack, onEdit, onAbandon, m
           {row.invalid?<small>配置格式无效，请修订原始数据。</small>:<small>地区 {row.region??"未绑定"} · 群体 {row.cohorts??0} · 技术 {row.technologies??0} · 合同 {row.obligations??0}{row.credit?" · 信用":""}{row.adaptive?" · 条件政策":""}{(row.catchup_limit??1)>1?" · 有限补算":""}</small>}
         </article>)}
       </section>}
-      {requirementRows.length>0&&<section className="preview-card"><h3>构筑需求核对</h3><ul>{requirementRows.map((row,i)=><li key={i} className={row.required&&row.status!=="candidate_present"?"form-error":""}>{row.required?"必需":"可选"}：{row.description} · {row.status==="candidate_present"?"同类配置待审核，尚未验证这项具体玩法":row.status==="unmapped"?"尚未匹配本地机制":"尚缺合法候选配置"}</li>)}</ul></section>}
+      {requirementRows.length>0&&<section className="preview-card"><h3>构筑需求核对</h3><ul>{requirementRows.map((row,i)=><li key={i} className={row.required&&row.status!=="candidate_present"?"form-error":""}>{row.required?"必需":"可选"}：{row.description} · {row.status==="candidate_present"?"同类配置待审核，尚未验证这项具体玩法":row.status==="unmapped"?"尚未匹配本地机制":row.status==="configured_blocked"?"已配置，当前条件未满足":"尚缺合法候选配置"}{row.detail&&<small> · {row.detail}</small>}</li>)}</ul></section>}
       {!proposals&&openingRulePreview&&<p>当前审核版本开局预检：{openingRulePreview.status==="unavailable"?"尚无法验证":openingRulePreview.count+" 项行动通过绑定检查"}。尚未实际结算。</p>}
       {proposals&&<section className="preview-card"><h2>待审核制度与关系建议</h2><p>选择需要纳入修订的候选。关系数值默认中性，可在 JSON 中修改。候选没有自动获得权限，须经过后端校验、生成修订版及最终确认。制度内的职位必须与所选组织隶属关系相符。</p>{openingRulePreview&&openingRulePreview.status!=="not_configured"&&<p className={openingRulePreview.count===0?"form-error":""}>开局规则预检：{openingRulePreview.status==="unavailable"?"尚无法验证":openingRulePreview.count+" 项可执行行动"}。此为候选预检，最终以确认后存档为准。</p>}{localCandidateIssues.length>0&&<div className="form-error">本地候选预检发现 {localCandidateIssues.length} 项问题，请修订后确认。<ul>{localCandidateIssues.map((issue,i)=><li key={i}>{issue}</li>)}</ul></div>}{membershipIndices.length>0&&<p><button className="button-quiet" disabled={busy||editing} onClick={()=>setSelectedEdges(old=>[...new Set([...old,...membershipIndices])])}>选中全部组织隶属候选（仍需审核）</button></p>}{edges.map((e,i)=><p key={i}><label><input type="checkbox" disabled={busy||!supported(e)} checked={selectedEdges.includes(i)} onChange={v=>setSelectedEdges(old=>v.target.checked?[...old,i]:old.filter(x=>x!==i))}/>{e.source_id} → {e.target_id} · {e.relation_type} {supported(e)?"":"（不可直接导入）"}</label></p>)}<label><input type="checkbox" checked={includeMechanics} disabled={busy} onChange={e=>setIncludeMechanics(e.target.checked)}/>将候选制度及实体配置载入编辑器（仍需审查）</label>{capabilityRows.length>0&&<div><h3>所需玩法候选</h3>{capabilityRows.map(row=><p key={row.capability}>{capabilityNames[row.capability]||row.capability} · {row.status==="candidate_present"?"已有候选，仍需审核":"尚缺合法配置"}</p>)}</div>}
       {accounts.length>0&&<div><h3>初始资金分配 · 待审核</h3><p>这些是各实体的开局余额，而非额外转账。请同时选择相应的数值制度，确认账户与数额；未选中不会导入。</p>{!canImportAccounts&&<p className="form-error">候选账户存在校验问题，请在原始数据中修订。</p>}{accounts.map((row,i)=><p key={i}><label><input type="checkbox" disabled={busy||!canImportAccounts} checked={selectedAccounts.includes(i)} onChange={e=>setSelectedAccounts(old=>e.target.checked?[...old,i]:old.filter(x=>x!==i))}/>{row.entity_kind==="character"?"人物":"组织"} {row.entity_id} · {row.attribute_id} = {row.value} {row.note}</label></p>)}</div>}
