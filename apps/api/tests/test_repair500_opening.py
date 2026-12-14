@@ -87,7 +87,7 @@ def test_B02_original_requirements_survive_manual_premise_edit(offline):
     draft = preview(offline, prompt=load_cases()["B02"]["input"])
     readiness = draft["candidates"]["wcs_readiness"]
     assert {row["capability"] for row in readiness["gameplay_requirements"]} == {
-        "autonomous_work", "organization_competition"}
+        "autonomous_work", "organization_competition", "market_exchange"}
     assert readiness["status"] == "needs_edit"
     replacement = copy.deepcopy(draft["world"])
     replacement["premise"] = "只核对档案"
