@@ -1,3 +1,80 @@
+# R0 coverage ledger — consolidated 2026-12-14
+
+All 36 original case IDs and all 120 frozen utterances were observed in the
+offline baseline. Original inputs are retained; controls and probes with
+missing exact prerequisites are not counted as successful natural-language
+goals. No live-model accuracy claim. No product change, production data,
+migration, main merge or deployment in this increment.
+
+## Actual evidence
+
+- Product code unchanged from `cb25e8dda3b390230b4e62c564ecda4af15394fa`.
+- Full scoped baseline [49315059441](https://github.com/dghhjii/Project-Eden/actions/runs/49315059441),
+  exact test tree `02cbb3ea976ff04e774064ba81ef208b5109329f`: 205 passed,
+  17 failed, 1 warning, no skipped or setup errors; 108.03s.
+- Targeted D03/G01 retest and consolidation
+  [49316368598](https://github.com/dghhjii/Project-Eden/actions/runs/49316368598),
+  exact test tree `cd704a979d520b86be34e0d04c7c74b3df31b23a`:
+  both targeted pytest probes passed (2 passed, 1 warning, 6.59s);
+  their original goal outcomes failed. Consolidated report gate deliberately
+  exits nonzero because exact prerequisites remain incomplete.
+  Download artifact `repair500-r0-consolidated` from that run.
+- First expanded run [49313504385](https://github.com/dghhjii/Project-Eden/actions/runs/49313504385):
+  three incorrect gap evaluators raised on absent equity journals; corrected
+  before the full scoped baseline. These were fixture errors, not product defects.
+- Earlier authorized real-provider diagnostic
+  [49303493279](https://github.com/dghhjii/Project-Eden/actions/runs/49303493279)
+  separately measured 1/7 completed, 6 failed, 10 model calls,
+  estimated USD 0.01151183. No new real-provider calls.
+
+| Pool | Fixed denominator | Observed | Scored | Completed | Failed | Exact prerequisite unverified |
+|---|---:|---:|---:|---:|---:|---:|
+| Core | 36 | 36 | 26 | 11 | 15 | 10 |
+| Frozen utterances | 120 | 120 | 65 | 13 | 52 | 55 |
+
+Core completed: B01–B05, C08, E01–E03, E05, G02.
+Core failed: A01, A03, C03, C04, C06, C07, C10, D01–D04, D06, D07, E04, G01.
+Core unscored: A02, C01, C02, C05, C09, D05, F01–F04.
+All 120 frozen IDs are explicitly mapped in
+`apps/api/tests/test_repair500_full_r0.py` (MATRIX); each is actually
+submitted in a separately configured synthetic saved HTTP fixture.
+The 55 unscored entries retain explicit missing prerequisites (including
+all 24 draft cases). A gap is not proof that a product capability does not
+exist. `apps/api/scripts/repair500_full_report.py` emits case-level evidence,
+strata and independent control/goal outcomes; use the consolidated report
+rather than adding overlapping pytest counts.
+
+## Specific new findings
+
+- D03: actual reviewed investment settles across configured calendar year
+  boundary; native F3 events prune old URS receipts while rights journal
+  retains settlement. Current historical query fails.
+- D04: actual native AME expense reduces company balance from 30m to 25m
+  while a separate same-amount offer remains pending; query fails.
+- D07: actual NPL3 rewind restores current rights and retains old signed
+  receipt only for configured guide; historical query fails.
+- E03: independent campaign succeeds without player ballot; E04:
+  7 guild / 17 rival competition records plus 22 social records,
+  original bounded-contact oracle fails; E05 authority unlock/replanning passes.
+- G01: actual JEV adapter exercised through fake HTTP only, all four
+  faults reached; recoverable replies and unchanged business state.
+  Journal reports timeout/503 status unknown with nonzero charged_usd
+  (8.282e-05), failing current strict unknown-charge predicate; invalid
+  and partial usage modes meet that predicate. Investigate whether this
+  field is intended conservative budget reservation versus confirmed
+  provider charge before classifying as a billing defect. No actual billing.
+- D05: generic director-context observation is not proof of addressed
+  NPC data leakage; exact comparison remains unscored.
+
+**R0 baseline probing and fixed-denominator reporting are complete; formal
+R0 exit remains OPEN.** 10 core and 55 frozen exact prerequisites still
+need verified binding. No permission to lower the gate, drop rows, replace
+natural instructions with buttons, or run the paid 500-round acceptance.
+Retain the original test IDs and repair prerequisites under the approved
+plan; do not introduce further redundant test catalogs.
+
+## Historical partial ledger (superseded by consolidated counts above)
+
 # R0 coverage ledger (2026-12-14)
 
 This ledger identifies test **bindings**, not successful results. All 36 core
