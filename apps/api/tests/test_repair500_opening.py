@@ -36,7 +36,10 @@ def test_B01_original_investor_opening_is_reviewable_and_has_no_transfer(offline
                            EntityRef(kind="faction",id="office"), "ownership") == 0
     assert all("player" not in p.assignments for p in policies(world).values())
     assert configurations(world)
-    assert not state.events
+    from app.services.urs_transactions import _read
+    assert not any(_read(world, state)[2].values())
+    assert state.turn_index == 0
+    assert all(e.turn_index == 0 and e.source_action_id is None for e in state.events)
 
 
 @pytest.mark.parametrize("prompt", [
@@ -122,3 +125,25 @@ def test_existing_work_policy_probe_is_pure_and_not_an_execution_receipt(genre):
     assert result[0]["status"] == "candidate_present", result
     assert result[0]["execution_verified"] is False
     assert world.model_dump_json() == old_world and state.model_dump_json() == old_state
+
+
+def test_B04_removing_representative_binding_invalidates_old_review(offline):
+    # No fixed terms are required to negotiate. Removing the sole authorized
+    # representative from the pool is a valid detached definition, but it
+    # must not still be advertised as a usable investment opening.
+    draft = apply_proposal(offline, prompt=load_cases()["B01"]["input"])
+    replacement = copy.deepcopy(draft["world"])
+    from app.services.urs_rights import CONFIG
+    pool = next(e for e in replacement["world_bible"]["entities"]
+                if CONFIG in e["components"])
+    pool["components"][CONFIG]["data"]["representatives"] = {}
+    response = offline.post("/api/worlds/review/" + draft["draft_id"] + "/edit", json={
+        "expected_revision_id": draft["revision"]["revision_id"], "world": replacement})
+    assert response.status_code == 200, response.text
+    revised = response.json()
+    assert revised["revision"]["revision_id"] != draft["revision"]["revision_id"]
+    assert revised["candidates"]["wcs_readiness"]["status"] == "needs_edit"
+    assert "equity_negotiation" in {gap["code"] for gap in revised["candidates"]["wcs_readiness"]["gaps"]}
+    assert confirm(offline, draft).status_code == 409
+    assert confirm(offline, revised).status_code == 409
+    assert not offline.get("/api/sessions").json()["sessions"]
