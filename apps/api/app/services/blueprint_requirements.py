@@ -27,8 +27,8 @@ REQUIREMENTS = (
                 ("成员", "职责", "工作机会", "投入产出", "排班"),
                 r"自治(?:经营|工作|团队)|自主(?:经营|运作|行动|工作)|(?:经营|管理|建立|组织|带领|有|拥有).{0,24}(?:团队|班底|部属|门人|工作人员|社员)|(?:团队|部属|门人|成员).{0,12}(?:分工|独立工作|自主行动|自治)",
                 "请审核至少两名实际成员、职责和可执行的工作机会，并配置必要的地点、排班和资源。"),
-    Requirement("organization_competition", "组织之间的自主竞争", "OAE2",
-                "oae2_politics.proposals_for",
+    Requirement("organization_competition", "组织之间的自主竞争", "OAE2/AME",
+                "oae2_politics.proposals_for / ame_market.candidate_state",
                 ("两个独立组织", "各自代表", "兼容竞争规则"),
                 r"竞争对手|竞争方|对手组织|敌对势力|派系(?:竞争|斗争)|组织(?:竞争|争夺)|同业竞争",
                 "请审核两个独立组织、实际代表和兼容的竞争规则；竞争仍由当前关系、资格和调度决定。"),
@@ -126,7 +126,58 @@ def _work_candidates(world, state, configs):
     return configured, False
 
 
+def _market_competition(world, state):
+    """Use the existing finite-market authorization and utility probes.
+
+    This detects an eligible contested opening market, not a sale or a
+    guarantee of a future allocation. No projection is committed.
+    """
+    from app.services import ame_market as ame
+    configured = False
+    for entity, spec, account, fingerprint in ame.configurations(world, state).values():
+        traders = [t for t in spec.traders if t.side == "sell" and t.unit_value is not None]
+        if len({t.faction for t in traders}) < 2:
+            continue
+        configured = True
+        pool = ame._pool(state, entity, spec, fingerprint)
+        # A common finite demand/budget, not two independent scripted sales.
+        if spec.demand <= 0 or pool.cash <= 0:
+            continue
+        offers = {}
+        for t in traders:
+            reps = ame._representatives(world, state, state, entity, t, set())
+            if not reps:
+                continue
+            quantity = min(t.quantity, max(0, ame._goods(state, t.faction, spec)
+                       - max(t.stock_target, ame._standing_order_reservations(world, state, t.faction, spec.resource))))
+            if quantity:
+                offers[t.faction] = (t, reps, quantity)
+        if len(offers) < 2:
+            continue
+        funded = min(max(0, spec.demand-pool.stock), pool.cash//spec.base_price)
+        price = ame._quote(spec, min(spec.demand, pool.stock)+funded,
+                           pool.stock+sum(q for _,_,q in offers.values()))
+        selected, eligible = set(), {}
+        for fid, (t, reps, quantity) in sorted(offers.items()):
+            if price < t.limit_price:
+                continue
+            quantity = min(quantity, (account.maximum-ame._cash(state,fid,spec,account))//price)
+            actor, actual = ame._choose(world,state,state,entity,
+                [x for x in reps if x.actor not in selected], quantity, spec.resource, price, "sell")
+            if actor is not None and actual:
+                selected.add(actor.actor)
+                eligible[fid] = actual
+        capacity = min(max(0, spec.demand-pool.stock), pool.cash//price,
+                       spec.stock_capacity-pool.stock)
+        if len(eligible) >= 2 and 0 < capacity < sum(eligible.values()):
+            return True, True
+    return configured, False
+
+
 def _competition_candidates(world, state, configs):
+    market_configured, market_available = _market_competition(world,state)
+    if market_available:
+        return True, True
     from app.services.oae2_lifecycle import _player, retired
     from app.services.oae2_authority import operation_allowed
     from app.services.oae_organization import organization_roster
@@ -159,7 +210,7 @@ def _competition_candidates(world, state, configs):
                 # Actual rivalry/knowledge/utility and due-time checks belong
                 # to proposals_for; this is eligibility of reviewed channels.
                 return True, True
-    return compatible, False
+    return compatible or market_configured, False
 
 
 def _election_candidates(world, state, configs):
