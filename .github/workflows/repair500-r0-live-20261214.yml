@@ -1,0 +1,53 @@
+name: Repair500 R0 authorized short live baseline
+on:
+  push:
+    branches: ['repair/eden-500-integration']
+    paths: ['.github/workflows/repair500-r0-live-20261214.yml']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: repair500-r0-live-once-20261214
+  cancel-in-progress: false
+jobs:
+  baseline:
+    if: github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    defaults:
+      run:
+        working-directory: apps/api
+    steps:
+      - name: Verify one-shot authorization
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          workflow=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --jq .workflow_id)
+          gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/$workflow/runs" -f branch="$GITHUB_REF_NAME" -f event=push -f per_page=100 | jq -e --argjson current "$GITHUB_RUN_ID" '.total_count == 1 and any(.workflow_runs[]; .id == $current)' >/dev/null
+      - uses: actions/checkout@v4
+        with:
+          ref: '85ef3f5336d8d322c8c4eadde2eff12008e9649d'
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: apps/api/requirements.txt
+      - run: test "$(git rev-parse HEAD)" = '85ef3f5336d8d322c8c4eadde2eff12008e9649d' && python -m pip install -r requirements.txt
+      - run: python -m py_compile scripts/repair500_live_baseline.py
+      - name: Short synthetic real-model baseline
+        env:
+          LLM_API_KEY: ${{ secrets.EDEN_TEST_API_KEY }}
+          EDEN_F10_REPORT: ${{ runner.temp }}/repair500-r0-summary.json
+          EDEN_F10_CALL_LIMIT: '24'
+          GITHUB_SHA: '85ef3f5336d8d322c8c4eadde2eff12008e9649d'
+        run: python -m scripts.repair500_live_baseline
+      - name: Upload only sanitized evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: repair500-r0-live-summary
+          path: ${{ runner.temp }}/repair500-r0-summary.json
+          retention-days: 3
+          if-no-files-found: warn
