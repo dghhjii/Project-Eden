@@ -1,0 +1,72 @@
+name: Repair500 R0 final targeted baseline consolidation
+on:
+  push:
+    branches: ['repair/eden-500-integration']
+    paths: ['.github/workflows/repair500-r0-final-targeted.yml']
+permissions:
+  contents: read
+  actions: read
+env:
+  PRODUCT_SHA: 'cd704a979d520b86be34e0d04c7c74b3df31b23a'
+  LLM_API_KEY: ''
+  LLM_BASE_URL: ''
+  JEV_API_KEY: ''
+  JEV_ENABLED: 'false'
+  EDEN_RUN_LIVE_JEV_STRESS: '0'
+  EDEN_TEST_API_KEY: ''
+jobs:
+  r0:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: apps/api
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 'cd704a979d520b86be34e0d04c7c74b3df31b23a'
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: apps/api/requirements.txt
+      - name: Verify prior evidence and unchanged production tree
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$PRODUCT_SHA"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/49315059441" | jq -e '.head_sha == "7f9f0fe530108fa5b25a273458fc4b3699b650eb" and .status == "completed"' >/dev/null
+          git diff --name-only 02cbb3ea976ff04e774064ba81ef208b5109329f..HEAD | sort > "$RUNNER_TEMP/changed"
+          test -z "$(grep -vE '^(apps/api/tests/test_repair500_full_r0.py|apps/api/scripts/repair500_full_report.py|.github/workflows/repair500-r0-offline.yml)$' "$RUNNER_TEMP/changed")"
+          gh run download 49315059441 --repo "$GITHUB_REPOSITORY" -n repair500-r0-complete-denominators -D "$RUNNER_TEMP/r0-prior"
+          test -s "$RUNNER_TEMP/r0-prior/repair500-r0-full.json"
+          python -m pip install -r requirements.txt
+      - name: Native cross-year compaction and real adapter fake-transport faults
+        id: tests
+        continue-on-error: true
+        run: >-
+          python -m pytest -q -ra -o junit_family=xunit1
+          tests/test_repair500_full_r0.py::test_D03_actual_cross_year_and_pruned_receipt
+          tests/test_repair500_full_r0.py::test_G01_four_actual_mock_provider_faults
+          --junitxml=../../repair500-r0-targeted.xml
+      - name: Consolidate independent evidence without recounting prior tests
+        if: always()
+        run: python -m scripts.repair500_full_report ../../repair500-r0-targeted.xml ../../repair500-r0-final.json "$RUNNER_TEMP/r0-prior/repair500-r0-full.json"
+      - name: Retain report and targeted evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: repair500-r0-consolidated
+          path: |
+            repair500-r0-targeted.xml
+            repair500-r0-final.json
+          retention-days: 5
+          if-no-files-found: warn
+      - name: Preserve actual targeted test failure
+        if: always()
+        env:
+          TEST_OUTCOME: ${{ steps.tests.outcome }}
+        run: test "$TEST_OUTCOME" = success
