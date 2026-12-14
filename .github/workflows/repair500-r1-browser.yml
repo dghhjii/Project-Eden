@@ -6,7 +6,7 @@ on:
 permissions:
   contents: read
 env:
-  PRODUCT_SHA: '97e666d8c5d151e5f19ecdf6af77bc4da9768438'
+  PRODUCT_SHA: 'e14d7936da664ca0594930ce85cb48d094450d57'
   LLM_API_KEY: ''
   LLM_BASE_URL: ''
   JEV_API_KEY: ''
@@ -22,7 +22,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: '97e666d8c5d151e5f19ecdf6af77bc4da9768438'
+          ref: 'e14d7936da664ca0594930ce85cb48d094450d57'
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
