@@ -58,7 +58,7 @@ class Start(Blueprint, WorldCompileRequest):
         return self
 
 
-def world(blueprint: Blueprint, request: WorldCompileRequest, world_id: str, *, propose=False) -> WorldDefinition:
+def world(blueprint: Blueprint, request: WorldCompileRequest, world_id: str, *, propose=False, propose_governance=False) -> WorldDefinition:
     if blueprint.protagonist == blueprint.guide or blueprint.location == blueprint.archive:
         raise ValueError("开局人物或地点名称不能重名。")
     from app.services.wcs_design_compiler import compile_design
@@ -70,6 +70,16 @@ def world(blueprint: Blueprint, request: WorldCompileRequest, world_id: str, *, 
                         "clerk":{"title":"记录员","actions":["other"],"rank":50}},
             "members":{"player":"chair","guide":"clerk"},
         })
+    if propose_governance:
+        if not organizations:
+            organizations.append({
+                "faction_id": "office",
+                "offices": {"chair":{"title":"负责人","actions":["internal_reform"],"rank":75},
+                            "member":{"title":"成员","actions":["other"],"rank":20}},
+                "members":{"guide":"chair","player":"member"},
+            })
+        organizations[0]["governance"] = {"mode":"vote","autonomous":False,
+                                           "default_weight":1,"offices":["chair"]}
     design = {
         "attributes": {
             "energy":{"label":"精力","kind":"integer","default":8,"minimum":0,"maximum":10},
@@ -97,8 +107,11 @@ def world(blueprint: Blueprint, request: WorldCompileRequest, world_id: str, *, 
     return WorldDefinition(
         id=world_id,initial_accounts=accounts,title=blueprint.title,tagline="本地审核蓝图",premise=premise,
         setting=premise,protagonist_name=blueprint.protagonist,protagonist_role=blueprint.identity,
-        opening_narration=note or f"{blueprint.protagonist}来到{blueprint.location}。桌上有两份等待核对的档案。",
-        opening_line="先核对尽调资料，认购和到账以实际回执为准。" if investment else "我们先核对这两份记录，再决定接下来怎么办。",
+        opening_narration=note or ("待审核的成员制组织：成员各有一票，负责人职位交接需通过表决；尚未提出议案、投票或产生任命。"
+                                if propose_governance else f"{blueprint.protagonist}来到{blueprint.location}。桌上有两份等待核对的档案。"),
+        opening_line=("先核对尽调资料，认购和到账以实际回执为准。" if investment else
+                      "先核对成员资格和章程，再决定是否依法提出议案。" if propose_governance else
+                      "我们先核对这两份记录，再决定接下来怎么办。"),
         opening_location_id="hall",opening_speaker_id="guide",opening_present_ids=["player","guide"],
         choices=[{"id":"ask","label":"询问两份记录的来历"}],
         world_bible={
@@ -113,7 +126,7 @@ def world(blueprint: Blueprint, request: WorldCompileRequest, world_id: str, *, 
             ],
             "characters":[
                 {"id":"player","name":blueprint.protagonist,"role":blueprint.identity,"faction_ids":[] if investment else membership},
-                {"id":"guide","name":blueprint.guide,"role":"创始人兼公司代表" if investment else "记录员","faction_ids":membership,
+                {"id":"guide","name":blueprint.guide,"role":"创始人兼公司代表" if investment else "负责人" if propose_governance and not blueprint.meeting_required else "记录员","faction_ids":membership,
                  "daily_schedule":[{"id":"opening-watch","start_minute":480,"end_minute":720,"location_id":"hall",
                                     "activity":"核对尽调材料" if investment else "值班核对档案","weekdays":blueprint.weekdays}]},
             ],
@@ -163,6 +176,8 @@ def candidates(world, request, blueprint, previous=None, *, editable=True):
     source=build_compilation_source_input(request.source_text)
     bindings=classify_world_provenance(world,source)
     proposal = investment_candidate(blueprint, request, world)
+    if not proposal:
+        proposal = governance_candidate(blueprint, request, world)
     return {
         **proposal,
         "provenance_bindings":[asdict(item) for item in bindings],
@@ -188,3 +203,25 @@ def investment_candidate(blueprint, request, draft):
     if proposed.opening_narration != draft.opening_narration:
         return {"equity_hint": proposed.opening_narration}
     return {}
+
+
+def governance_candidate(blueprint, request, draft):
+    """An optional explicit, editable membership-vote design, never a grant.
+
+    No shares, fabricated votes, predetermined winner or paid model call.
+    It must be loaded as a new reviewed revision and confirmed normally.
+    """
+    from app.services.blueprint_equity import matches
+    from app.services.blueprint_requirements import requested
+    if matches(request.prompt) or not any(
+            spec.capability == "governance_election" for spec in requested(request.prompt)):
+        return {}
+    defaults = Blueprint()
+    labels = {"title":"组织议事", "identity":"参与成员",
+              "guide":"现任负责人", "organization":"议事组织"}
+    updates = {key: value for key, value in labels.items()
+               if getattr(blueprint,key) == getattr(defaults,key)
+               and value != blueprint.protagonist}
+    proposed = world(blueprint.model_copy(update=updates), request, draft.id,
+                     propose_governance=True)
+    return {"governance_candidate": proposed.model_dump(mode="json", exclude_none=True)}
