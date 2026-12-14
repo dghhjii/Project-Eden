@@ -14,19 +14,46 @@ def propose(world, blueprint, prompt):
     from app.services.wcs_design_compiler import compile_design
     from app.services.oae_organization import CONFIG
     needs = {r.capability for r in requested(prompt)}
-    if "autonomous_work" not in needs or matches(prompt) or CONFIG in world.world_bible.mechanics:
-        # Don't replace reviewed institutions, combine external investment
-        # with management, or override a specifically chosen meeting office.
+    if "autonomous_work" not in needs:
         return None
+    from app.services.urs_rights import configurations as rights
+    from app.services.oae_organization import policies
+    base_orgs = policies(world)
+    # Only extend our bounded starter, not an arbitrary reviewed world.
+    if set(base_orgs)-{"office"} or any(p.opportunities for p in base_orgs.values()):
+        return None
+    pools = rights(world)
+    if matches(prompt) and not pools:
+        return None
+    # If the reviewed investment proposal already has an account, use that
+    # same currency/ledger for market receipts. Never introduce a second
+    # company cash ledger or change its declared opening balance.
+    account = "market_credit"
+    attrs = {"market_credit":{"label":"结算点数","kind":"integer","default":0,
+                             "minimum":0,"maximum":1000000,"unit":"points"}}
+    unit = "结算点数"
+    if pools:
+        accounts = {pool.cash_attribute for _,pool in pools.values()
+                    if pool.target.kind=="faction" and pool.target.id=="office"}
+        if len(accounts)!=1 or None in accounts:
+            return None
+        account = accounts.pop()
+        attrs = {}
+        unit = "原审核账户单位"
     rival = "organization_competition" in needs
-    # Shared labels are abstract game units, not real currency or promises.
     material, product = "工作材料", "工作成果"
-    parties = [("office", blueprint.organization, "delivery", "sales")]
-    if rival:
-        name = "竞争组织" if blueprint.organization != "竞争组织" else "另一竞争组织"
-        parties.append(("rival", name, "rival-delivery", "rival-sales"))
     data = world.model_dump(mode="json")
     bible = data["world_bible"]
+    existing = next((f for f in bible["factions"] if f["id"]=="office"), None)
+    if bool(existing)!=bool(base_orgs):
+        return None
+    name = existing["name"] if existing else blueprint.organization
+    parties = [("office", name, "delivery", "sales")]
+    if rival:
+        rival_name = "竞争组织" if name!="竞争组织" else "另一竞争组织"
+        parties.append(("rival", rival_name, "rival-delivery", "rival-sales"))
+    if {c["id"] for c in bible["characters"]}&{cid for _,_,a,b in parties for cid in (a,b)}:
+        return None
     used_names = {c["name"] for c in bible["characters"]}
     def unique(label):
         name, n = label, 2
@@ -47,9 +74,9 @@ def propose(world, blueprint, prompt):
             "delivery":{"title":"工作执行","actions":["other"],"rank":30},
             "sales":{"title":"对外联络","actions":["trade"],"rank":30},
         }
-        if fid == "office":
-            # Review gives the requested organization a coordinator, not a
-            # cash account or equity stake for the player.
+        if fid == "office" and not base_orgs:
+            # A new team-only proposal visibly offers the coordinator role.
+            # Existing investor/meeting/voting identities are never changed.
             offices["chair"] = {"title":"协调负责人","actions":["internal_reform"],"rank":75}
             members["player"] = "chair"
             for c in bible["characters"]:
@@ -59,8 +86,11 @@ def propose(world, blueprint, prompt):
             character(worker, "执行成员" if fid=="office" else "对方执行成员", fid, "处理工作"),
             character(seller, "联络成员" if fid=="office" else "对方联络成员", fid, "对接需求"),
         ])
-        bible["factions"].append({"id":fid,"name":name,"goal":"满足需求并取得可核实的成果。",
-                                  "resources":[material,product]})
+        if fid=="office" and existing:
+            existing["resources"] = list(dict.fromkeys([*existing["resources"],material,product]))
+        else:
+            bible["factions"].append({"id":fid,"name":name,"goal":"满足需求并取得可核实的成果。",
+                                      "resources":[material,product]})
         organizations.append({"faction_id":fid, "offices":offices, "members":members,
             "opportunities":{"delivery":{"title":"完成工作交付","action":"other",
                 "location_id":"hall","minutes":30,"cooldown":30,"inputs":{material:2},
@@ -68,11 +98,10 @@ def propose(world, blueprint, prompt):
             "merit":{"report_to_members":True}})
     # Keep an independently authorized seller even for a single organization.
     # Both sellers draw on the same finite demand and the same market account.
-    design = {"attributes":{"market_credit":{"label":"结算点数","kind":"integer","default":0,
-                  "minimum":0,"maximum":1000000,"unit":"points"}},
+    design = {"attributes":attrs,
               "organizations":organizations,
               "markets":[{"id":"shared-demand","name":"共同需求市场","resource":product,
-                  "cash_attribute":"market_credit","period_minutes":90,"initial_cash":240,
+                  "cash_attribute":account,"period_minutes":90,"initial_cash":240,
                   "cash_capacity":1000000,"initial_stock":0,"stock_capacity":100,
                   "demand":8,"base_price":8,"min_price":8,"max_price":8,
                   "traders":[{"faction":fid,"actor":seller,"side":"sell","quantity":6,
@@ -82,11 +111,30 @@ def propose(world, blueprint, prompt):
     # No duplicate ordinary action or rule package. Use the native compiler's
     # additive attributes and explicit organization/market configuration.
     target=bible["mechanics"]
-    if "market_credit" in target.get("attributes",{}):
+    new_attributes=mechanics.pop("attributes",{})
+    if set(new_attributes)&set(target.get("attributes",{})):
         return None
-    target.setdefault("attributes",{}).update(mechanics.pop("attributes"))
+    target.setdefault("attributes",{}).update(new_attributes)
     mechanics.pop("actions",None)
     mechanics.pop("version",None)
+    if base_orgs:
+        # Merge just the additional offices, assignments and work recipes;
+        # all existing rights, signers, rules, accounts and office powers stay.
+        orgs=target[CONFIG]["organizations"]
+        additional=mechanics.pop(CONFIG)["organizations"]
+        for fid,extra in additional.items():
+            if fid not in orgs:
+                orgs[fid]=extra
+                continue
+            current=orgs[fid]
+            for key in ("offices","assignments","opportunities"):
+                old=current.setdefault(key,{})
+                new=extra.get(key,{})
+                if set(old)&set(new):
+                    return None
+                old.update(new)
+            if current.get("merit") is None:
+                current["merit"]=extra.get("merit")
     if set(mechanics)&set(target):
         return None
     target.update(mechanics)
@@ -97,12 +145,14 @@ def propose(world, blueprint, prompt):
             "kind":"faction","source_id":"office","target_id":"rival",
             "label":"争取共同需求","score":-20,"note":"待审核的市场竞争关系，不预定胜负。"})
     data["opening_narration"]=(
+        (world.opening_narration+" " if base_orgs else "") +
         "待审核的组织工作方案：执行成员消耗材料完成交付，联络成员按有限需求交易；"
-        "每项初始库存沿用本地引擎的50单位，市场拟有240结算点数，组织及玩家不额外获得现金。"
+        f"新增库存项目沿用本地引擎的50单位，市场拟有240{unit}，组织及玩家不额外获得现金。"
         "每90分钟核对市场，实际收入和工作成果以回执为准。"
         + ("两个组织竞争同一有限需求，按真实库存、权限和市场结算分配，不预定胜者。" if rival else "")
     )
-    data["opening_line"]="先核对岗位、材料、需求和排班。实际工作由成员按规则自主决定。"
+    if not base_orgs:
+        data["opening_line"]="先核对岗位、材料、需求和排班。实际工作由成员按规则自主决定。"
     # The base opening remains a real present guide and player. Extra NPCs
     # are scheduled, not inserted into the live state after review.
     return WorldDefinition.model_validate(data)
