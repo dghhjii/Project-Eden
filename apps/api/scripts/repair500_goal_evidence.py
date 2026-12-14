@@ -3,6 +3,7 @@
 The persisted-turn classifier is intentionally independent of goal scoring.
 Case bindings are authored by the test owner, not by the model or the router.
 """
+from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
@@ -13,6 +14,10 @@ from scripts.f10_turn_evidence import classify_saved
 CASE_PATH = Path(__file__).resolve().parents[3] / "docs" / "repair500" / "cases.json"
 CASE_FIELDS = {"id", "module", "setup", "input", "intent", "expect", "forbid"}
 MODULES = {f"R{i}" for i in range(7)}
+HELDOUT_PATH = CASE_PATH.with_name("heldout_language.json")
+GENRES = {"modern", "court", "sect", "campus"}
+LANGUAGE_CATEGORIES = {"query", "draft", "execute", "conditional", "ambiguous"}
+CASE_COUNTS = {"R0": 3, "R1": 5, "R2": 10, "R3": 7, "R4": 5, "R5": 4, "R6": 2}
 SOURCES = {"natural", "same_goal_retry", "script_template", "assistant", "button", "schedule"}
 GAMEPLAY_KEYS = ("session_id", "world_id", "world", "world_state",
                  "current_turn", "history", "turn_count")
@@ -42,6 +47,69 @@ def load_cases(path=CASE_PATH):
             raise ValueError(f"duplicate case ID: {row['id']}")
         cases[row["id"]] = row
     return cases
+
+
+def load_heldout(path=HELDOUT_PATH):
+    """The frozen denominator is independent of execution availability."""
+    rows = json.loads(Path(path).read_text(encoding="utf-8"))
+    fields = {"id", "genre", "setting", "category", "input", "expected", "source", "fixture"}
+    if not isinstance(rows, list) or len(rows) != 120:
+        raise ValueError("held-out manifest must contain exactly 120 cases")
+    ids, utterances, counts = set(), set(), Counter()
+    for row in rows:
+        if (not isinstance(row, dict) or set(row) != fields
+                or any(not isinstance(v, str) or not v.strip() for v in row.values())
+                or row["genre"] not in GENRES or row["category"] not in LANGUAGE_CATEGORIES
+                or row["source"] != "held_out"):
+            raise ValueError("invalid held-out case")
+        if row["id"] in ids or row["input"] in utterances:
+            raise ValueError("duplicate held-out case or utterance")
+        ids.add(row["id"])
+        utterances.add(row["input"])
+        counts[row["genre"], row["category"]] += 1
+    if counts != Counter({(g, c): 6 for g in GENRES for c in LANGUAGE_CATEGORIES}):
+        raise ValueError("held-out strata changed")
+    return {row["id"]: row for row in rows}
+
+
+def fixed_cases():
+    cases = load_cases()
+    if Counter(row["module"] for row in cases.values()) != Counter(CASE_COUNTS):
+        raise ValueError("repair500 fixed denominator changed")
+    return cases
+
+
+def summarize_verdicts(cases, verdicts):
+    """Missing/failed/unverified cases stay in the denominator.
+
+    A goal is one independently judged record. Duplicated case runs must use a
+    separate instance report; this parent-case summary never double-counts.
+    """
+    by_case = {}
+    for row in verdicts:
+        cid = row.get("case_id")
+        if cid not in cases or cid in by_case:
+            raise ValueError("unknown or duplicate scored case")
+        if type(row.get("original_goal_completed")) is not bool or type(row.get("first_correct")) is not bool:
+            raise ValueError("verdict needs explicit independent outcomes")
+        by_case[cid] = row
+    groups = {}
+    for cid, case in cases.items():
+        key = case.get("module", case.get("category"))
+        bucket = groups.setdefault(key, {"total": 0, "scored": 0, "completed": 0, "first_correct": 0})
+        bucket["total"] += 1
+        row = by_case.get(cid)
+        if row:
+            bucket["scored"] += 1
+            bucket["completed"] += int(row["original_goal_completed"])
+            bucket["first_correct"] += int(row["first_correct"])
+    return {
+        "total": len(cases), "scored": len(by_case),
+        "completed": sum(int(row["original_goal_completed"]) for row in by_case.values()),
+        "first_correct": sum(int(row["first_correct"]) for row in by_case.values()),
+        "unscored": sorted(set(cases) - set(by_case)),
+        "groups": groups,
+    }
 
 
 @dataclass(frozen=True)
@@ -102,7 +170,7 @@ def _checked(predicate, *args):
     return result
 
 
-def score_goal(case, goal_id, attempts, binding, *, ordinary_opening):
+def score_goal(case, goal_id, attempts, binding, *, ordinary_opening, evaluation_mode="language"):
     """Return distinct first-stage, original-goal, and saved-turn evidence.
 
     Predicates inspect captured state and displayed response, not expected prose
@@ -112,6 +180,8 @@ def score_goal(case, goal_id, attempts, binding, *, ordinary_opening):
     attempts = tuple(attempts)
     if not goal_id or not attempts or type(ordinary_opening) is not bool:
         raise ValueError("goal identity, opening pool and at least one attempt required")
+    if evaluation_mode not in {"language", "button_control", "schedule_control"}:
+        raise ValueError("invalid evaluation mode")
     if len({a.attempt_id for a in attempts}) != len(attempts):
         raise ValueError("duplicate attempt identity")
     rows = []
@@ -132,7 +202,16 @@ def score_goal(case, goal_id, attempts, binding, *, ordinary_opening):
                      else a.preserves_goal is True)
         if a.source in {"script_template", "assistant"}:
             preserved = False
-        if a.source == "button" and not a.confirmed_by_player:
+        if a.source == "button":
+            # A button-only control is never language accuracy. A subsequent
+            # explicitly authorized confirmation of the same goal may be.
+            preserved = preserved and a.confirmed_by_player and (
+                evaluation_mode == "button_control" or (i > 0 and attempts[0].source == "natural"))
+        if a.source == "schedule" and evaluation_mode != "schedule_control":
+            preserved = False
+        if evaluation_mode == "button_control" and a.source != "button":
+            preserved = False
+        if evaluation_mode == "schedule_control" and a.source != "schedule":
             preserved = False
         if not preserved:
             violations.append("original_goal_replaced_or_unproven")
@@ -161,6 +240,7 @@ def score_goal(case, goal_id, attempts, binding, *, ordinary_opening):
     return {
         "case_id": case["id"], "goal_id": goal_id, "original_input": case["input"],
         "pool": "ordinary_opening" if ordinary_opening else "configured_fixture",
+        "evaluation_mode": evaluation_mode,
         "first_correct": first, "original_goal_completed": completed,
         "committed_turns": sum(row["saved_kind"] == "committed" for row in rows),
         "attempt_count": len(rows), "violations": sorted(set(violations)),
