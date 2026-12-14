@@ -574,7 +574,8 @@ class ReviewWorkspace:
             if blueprint:
                 from app.services import assistant_blueprint as local
                 try:
-                    wcs_readiness = local.readiness(world,local.Blueprint.model_validate(blueprint["fields"]))
+                    wcs_readiness = local.readiness(world,local.Blueprint.model_validate(blueprint["fields"]),
+                                                    prompt=prior.request.prompt)
                 except (ValueError,TypeError,KeyError) as error:
                     raise ReviewConflict("修改后的蓝图无法验证有效开局。") from error
                 blueprint = {**blueprint,"editable":False,"previous":None}
@@ -629,7 +630,8 @@ class ReviewWorkspace:
                 from app.services import assistant_blueprint as local
 
                 def validate_blueprint(state):
-                    gaps = local.readiness(world,local.Blueprint.model_validate(blueprint["fields"]),state)["gaps"]
+                    gaps = local.readiness(world,local.Blueprint.model_validate(blueprint["fields"]),state,
+                                           prompt=draft.request.prompt)["gaps"]
                     if gaps:
                         raise ReviewConflict("当前蓝图不能开局：" + "；".join(gap["detail"] for gap in gaps))
 
