@@ -26,16 +26,32 @@ def matches(prompt):
     return re.search(r"股权投资|投资.{0,12}(?:股权|入股)|认购新增", prompt)
 
 
+def carried_cash(prompt):
+    """The same explicit source-of-funds recognizer used in preview and recheck."""
+    if re.search(r"(?:玩家|主角|我)[^，。；]{0,8}(?:不|没有|未|不能)(?:携带|带着|带|持有现金)", prompt):
+        return None
+    balances = re.findall(r"(?:^|[，。；：、\s]|我|玩家|主角)(?:玩家[\u4e00-\u9fff]{0,6})?(?:携带|带着|带|持有现金|初始资金为?)" + _AMOUNT, prompt)
+    if len(balances) != 1:
+        return None
+    cash = _amount(balances[0])
+    return cash if 0 < cash <= 10**9 else None
+
+
+def explicit_request(prompt):
+    if not matches(prompt) or carried_cash(prompt) is None:
+        return False
+    # A request to discuss not investing does not require a share pool.
+    return not re.search(r"(?:不|无需|不要|暂不)(?:想|愿意|准备|进行|考虑|需要|做)?(?:股权投资|投资|认购)", prompt)
+
+
 def configure(design, prompt, blueprint):
     if not matches(prompt):
         return ""
     if blueprint.meeting_required:
         return "本次保留会议身份，尚未配置外部投资人。请在审核中核对账户和股权。"
-    if re.search(r"(?:玩家|主角)[^，。；]{0,8}(?:不|没有|未|不能)(?:携带|带着|带|持有现金)", prompt):
-        return "玩家资金存在否定条件，请手动核对现金和股权。"
-    balances = re.findall(r"(?:^|[，。；：、\s]|我|玩家|主角)(?:玩家[\u4e00-\u9fff]{0,6})?(?:携带|带着|带|持有现金|初始资金为?)" + _AMOUNT, prompt)
-    if len(balances) != 1 or not 0 < (cash := _amount(balances[0])) <= 10**9:
-        return "未识别唯一的玩家资金。请在开局写明“我携带三亿元人民币”，再核对股权条件。"
+    cash = carried_cash(prompt)
+    if cash is None or not explicit_request(prompt):
+        return "未识别唯一且明确的玩家投资资金。请在开局写明资金和股权意向，再核对股权条件。"
     design["attributes"]["money"] = dict(label="现金", kind="integer", default=0,
                                          minimum=0, maximum=10**9, unit="CNY")
     design["attributes"]["progress"]["label"] = "尽调进度"
