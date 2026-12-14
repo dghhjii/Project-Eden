@@ -117,3 +117,60 @@ def test_detached_team_definition_passes_native_validation_before_http_review():
     assert candidate is not None
     state=create_initial_world_state(candidate)
     assert len(state.faction_states)==2 and len(state.entity_states)>=1
+
+
+def test_team_composes_with_external_investor_without_increasing_authority(offline):
+    from app.services.urs_rights import EntityRef, direct_fraction
+    from app.services.urs_transactions import _read
+    prompt=load_cases()["B01"]["input"]+"我还希望组织成员自主工作，还要有竞争对手。"
+    draft=preview(offline,prompt=prompt)
+    base=draft["candidates"]["equity_candidate"]
+    candidate=draft["candidates"]["team_candidate"]
+    assert candidate["initial_accounts"]==base["initial_accounts"]
+    revised=load_candidate(offline,prompt)
+    assert revised["candidates"]["wcs_readiness"]["status"]=="ready"
+    response=confirm(offline,revised)
+    assert response.status_code==200,response.text
+    path="/api/sessions/"+response.json()["session_id"]
+    saved=offline.get(path).json()
+    world=WorldDefinition.model_validate(saved["world"])
+    state=WorldState.model_validate(saved["world_state"])
+    assert "player" not in policies(world)["office"].assignments
+    assert not permitted(world,state,"office","player","internal_reform")
+    assert state.entity_attributes["character:player"]["money"]==300_000_000
+    assert state.entity_attributes["faction:office"]["money"]==0
+    assert direct_fraction(world,state,EntityRef(kind="character",id="player"),
+        EntityRef(kind="faction",id="office"),"ownership")==0
+    assert not any(_read(world,state)[2].values())
+    assert ame.configurations(world)["shared-demand"][1].cash_attribute=="money"
+    assert "market_credit" not in world.world_bible.mechanics["attributes"]
+    for index in range(6):
+        reply=offline.post(path+"/turns",json={"player_action":f"界面行动 {index} 等待 15",
+            "request_id":f"investor-team-{index}","director_preference":"no_intervention"})
+        assert reply.status_code==200,reply.text
+    after=WorldState.model_validate(offline.get(path).json()["world_state"])
+    assert after.entity_attributes["character:player"]["money"]==300_000_000
+    assert after.entity_attributes["faction:office"]["money"]==32
+    assert direct_fraction(world,after,EntityRef(kind="character",id="player"),
+        EntityRef(kind="faction",id="office"),"ownership")==0
+
+
+def test_team_composes_with_reviewed_member_vote(offline):
+    prompt="我要和社员推选新社长。我希望组织成员自主工作。"
+    draft=load_candidate(offline,prompt)
+    assert draft["candidates"]["wcs_readiness"]["status"]=="ready"
+    response=confirm(offline,draft)
+    assert response.status_code==200,response.text
+    saved=offline.get("/api/sessions/"+response.json()["session_id"]).json()
+    world=WorldDefinition.model_validate(saved["world"])
+    state=WorldState.model_validate(saved["world_state"])
+    assert not rights(world)
+    p=policies(world)["office"]
+    assert p.assignments["player"]=="member" and p.assignments["guide"]=="chair"
+    assert p.governance.mode=="vote"
+    assert set(p.assignments)=={"player","guide","delivery","sales"}
+    from app.services.oae2_governance import records
+    assert not records(state)
+    from app.services.ui_actions import catalogue
+    assert any(a["command"].startswith("组织治理 交接 ")
+               for a in catalogue(world,state,institutions=True)["actions"])
