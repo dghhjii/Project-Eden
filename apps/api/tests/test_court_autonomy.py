@@ -22,7 +22,7 @@ from app.schemas import CharacterProfile, WorldFaction, NPCRelationshipRecord
 from app.services.state_transition import migrate_world_state
 
 
-def court():
+def court(*, interval_a=90, interval_b=90):
     w, old = case()
     b = w.world_bible
     root = b.mechanics[l.CONFIG]["roots"]["guild"]
@@ -33,7 +33,7 @@ def court():
     )
     orgs = b.mechanics[CONFIG]["organizations"]
     rule = dict(
-        interval_minutes=90,
+        interval_minutes=interval_a,
         rivalry_threshold=20,
         opponent_prior=1,
         weights={"influence": 10},
@@ -58,7 +58,7 @@ def court():
     orgs["rival"] = dict(
         offices={"head": dict(title="主事", rank=60, actions=["diplomacy"])},
         assignments={"peer": "head"},
-        politics=dict(rule),
+        politics=dict(rule, interval_minutes=interval_b),
     )
     s = create_initial_world_state(w, OPENING)
     s.npc_relationships = old.npc_relationships
