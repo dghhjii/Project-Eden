@@ -123,7 +123,7 @@ def world(blueprint: Blueprint, request: WorldCompileRequest, world_id: str, *, 
     )
 
 
-def readiness(world: WorldDefinition, blueprint: Blueprint, state=None) -> dict:
+def readiness(world: WorldDefinition, blueprint: Blueprint, state=None, *, prompt=None) -> dict:
     from app.services.oae_management import can_convene_opening_meeting
     from app.services.state_engine import create_initial_world_state
     from app.services.state_transition import resolve_npc_presence
@@ -146,8 +146,14 @@ def readiness(world: WorldDefinition, blueprint: Blueprint, state=None) -> dict:
             checks.append({"minute":minute,"available":can_convene_opening_meeting(world,projected)})
         if not all(row["available"] for row in checks):
             gaps.append({"code":"meeting_shift", "detail":"必需会议未通过开场后排班或权限校验。"})
+    from app.services.blueprint_requirements import opening_checks
+    requirements = opening_checks(world, state, world.premise if prompt is None else prompt)
+    gaps.extend({"code": row["capability"], "detail": row["detail"]}
+                for row in requirements if row["status"] != "candidate_present")
     return {"status":"ready" if not gaps else "needs_edit","opening_rule_preview":original,
-            "meeting_checks":checks,"gaps":gaps}
+            "meeting_checks":checks,"gaps":gaps,
+            "gameplay_requirements": requirements,
+            "capability_coverage": requirements}
 
 
 def candidates(world, request, blueprint, previous=None, *, editable=True):
@@ -163,7 +169,7 @@ def candidates(world, request, blueprint, previous=None, *, editable=True):
         "review_candidates":asdict(build_world_review_candidates(source,world)),
         "blueprint":{"version":VERSION,"fields":blueprint.model_dump(mode="json"),
                      "previous":previous,"editable":editable},
-        "wcs_readiness":readiness(world,blueprint),
+        "wcs_readiness":readiness(world,blueprint,prompt=request.prompt),
     }
 
 def investment_candidate(blueprint, request, draft):
