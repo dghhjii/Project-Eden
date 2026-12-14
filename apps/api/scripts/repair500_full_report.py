@@ -123,6 +123,8 @@ def summary(xml, out):
     # Public console contains counts and case IDs only, not raw state or model responses.
     print("R0_FULL_SUMMARY "+json.dumps({k:v for k,v in result.items() if k not in ("results","unscored","strata","modules")},ensure_ascii=False))
     print("R0_UNSCORED "+json.dumps(result["unscored"],ensure_ascii=False))
+    print("R0_CORE "+json.dumps([{k:row.get(k) for k in ("id","goal_status","setup_status","reason","violations","faults","competition","social_records","current_balance","previous_timeline_receipt")} for row in result["results"] if row["id"] in core],ensure_ascii=False))
+    print("R0_VIOLATIONS "+json.dumps([{k:row.get(k) for k in ("id","goal_status","violations","reason")} for row in result["results"] if row.get("violations")],ensure_ascii=False))
     for genre,groups in strata.items():
         print("R0_STRATUM "+json.dumps({"genre":genre,"groups":groups},ensure_ascii=False))
     return 0 if result["exact_gate_complete"] else 1
