@@ -47,7 +47,7 @@ def state(test):
     if test.find("skipped") is not None:return "skipped"
     return "passed"
 
-def summary(xml, out):
+def summary(xml, out, base=None):
     tests=list(ET.parse(xml).getroot().iter("testcase"))
     core=fixed_cases(); held=load_heldout()
     all_cases={**core,**held}
@@ -80,6 +80,18 @@ def summary(xml, out):
                    "first_correct":good if evaluated else None,
                    "original_goal_completed":good if evaluated else None,
                    "pytest_status":",".join(status)}
+    if base:
+        prior=json.loads(Path(base).read_text(encoding="utf-8"))
+        old={r["id"]:r for r in prior["results"]}
+        if set(old)!=set(all_cases) or len(prior["results"])!=156:
+            raise ValueError("invalid previous denominator")
+        # Only this explicitly scoped retest replaces prior observations.
+        targets={"D03","G01"}
+        if set(rows)-targets:
+            raise ValueError("unexpected targeted verdict")
+        for cid,row in old.items():
+            if cid not in targets:
+                rows[cid]={**row,"evidence_run":"49315059441","tested_sha":"02cbb3ea976ff04e774064ba81ef208b5109329f"}
     for cid,case in all_cases.items():
         if cid not in rows:
             # Parameter IDs make setup failures distinguishable from not-run.
@@ -90,6 +102,8 @@ def summary(xml, out):
                        "first_correct":None,"original_goal_completed":None,
                        "pytest_status":",".join(state(t) for t in found)}
         row=rows[cid]
+        if base and cid in targets:
+            row["evidence_run"]="targeted_retest"
         row["original_input"]=case["input"]
         row["expected"]=case.get("expect",case.get("expected"))
         row["forbidden"]=case.get("forbid")
@@ -114,6 +128,8 @@ def summary(xml, out):
             "modules":{mod:bucket([cid for cid,c in core.items() if c["module"]==mod])
                        for mod in sorted({c["module"] for c in core.values()})},
             "strata":strata,"pytest":dict(Counter(state(t) for t in tests)),
+            "pytest_scope":"D03/G01 targeted retest only" if base else "full R0 scoped suite",
+            "prior_evidence_run":"49315059441" if base else None,
             "unscored":[{"id":c,"status":rows[c]["goal_status"],"missing":rows[c].get("missing")} for c in all_cases
                          if rows[c].get("original_goal_completed") is None],
             "results":[rows[c] for c in all_cases]}
@@ -130,4 +146,4 @@ def summary(xml, out):
     return 0 if result["exact_gate_complete"] else 1
 
 if __name__=="__main__":
-    raise SystemExit(summary(sys.argv[1],sys.argv[2]))
+    raise SystemExit(summary(sys.argv[1],sys.argv[2],sys.argv[3] if len(sys.argv)>3 else None))
