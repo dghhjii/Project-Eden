@@ -6,7 +6,7 @@ on:
 permissions:
   contents: read
 env:
-  PRODUCT_SHA: 'dd15af78d7e8ecdc243fc96f8dd0e439a22eaf83'
+  PRODUCT_SHA: 'ff70aa8e90af87ed4101b138f569fb2f634a2bc1'
   LLM_API_KEY: ''
   LLM_BASE_URL: ''
   JEV_API_KEY: ''
@@ -22,7 +22,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 'dd15af78d7e8ecdc243fc96f8dd0e439a22eaf83'
+          ref: 'ff70aa8e90af87ed4101b138f569fb2f634a2bc1'
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
@@ -33,6 +33,7 @@ jobs:
           cache: pip
           cache-dependency-path: apps/api/requirements.txt
       - run: test "$(git rev-parse HEAD)" = "$PRODUCT_SHA" && npm ci --no-audit --no-fund
+      - run: npm run typecheck
       - run: python -m pip install -r ../api/requirements.txt
       - run: npx playwright install chromium --with-deps
       - run: node --test tests/repair500Opening.browser.mjs
