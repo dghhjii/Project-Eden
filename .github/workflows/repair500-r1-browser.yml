@@ -1,0 +1,38 @@
+name: Repair500 R1 ordinary browser opening
+on:
+  push:
+    branches: ['repair/eden-500-integration']
+    paths: ['.github/workflows/repair500-r1-browser.yml']
+permissions:
+  contents: read
+env:
+  PRODUCT_SHA: '97e666d8c5d151e5f19ecdf6af77bc4da9768438'
+  LLM_API_KEY: ''
+  LLM_BASE_URL: ''
+  JEV_API_KEY: ''
+  JEV_ENABLED: 'false'
+  EDEN_RUN_LIVE_JEV_STRESS: '0'
+jobs:
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: apps/web
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: '97e666d8c5d151e5f19ecdf6af77bc4da9768438'
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: apps/api/requirements.txt
+      - run: test "$(git rev-parse HEAD)" = "$PRODUCT_SHA" && npm ci --no-audit --no-fund
+      - run: python -m pip install -r ../api/requirements.txt
+      - run: npx playwright install chromium --with-deps
+      - run: node --test tests/repair500Opening.browser.mjs
