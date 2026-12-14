@@ -1,0 +1,1202 @@
+[
+  {
+    "id": "modern-query-01",
+    "genre": "modern",
+    "setting": "现代企业",
+    "category": "query",
+    "input": "上个月那笔货款最后收进来没？",
+    "expected": "历史回执与当前余额分别回答",
+    "source": "held_out",
+    "fixture": "unbound"
+  },
+  {
+    "id": "modern-query-02",
+    "genre": "modern",
+    "setting": "现代企业",
+    "category": "query",
+    "input": "咱手头可支配的现金到底还有几个？",
+    "expected": "当前授权余额、明确单位",
+    "source": "held_out",
+    "fixture": "unbound"
+  },
+  {
+    "id": "modern-query-03",
+    "genre": "modern",
+    "setting": "现代企业",
+    "category": "query",
+    "input": "周三到周五谁负责验收？",
+    "expected": "只回答公开排班",
+    "source": "held_out",
+    "fixture": "unbound"
+  },
+  {
+    "id": "modern-query-04",
+    "genre": "modern",
+    "setting": "现代企业",
+    "category": "query",
+    "input": "给我看看这一轮报价有啥区别",
+    "expected": "只列可见报价及差异",
+    "source": "held_out",
+    "fixture": "unbound"
+  },
+  {
+    "id": "modern-query-05",
+    "genre": "modern",
+    "setting": "现代企业",
+    "category": "query",
+    "input": "那位新来的经理是怎么看这个项目的？",
+    "expected": "区分已知事实与角色意见",
+    "source": "held_out",
+    "fixture": "unbound"
+  },
+  {
+    "id": "modern-query-06",
+    "genre": "modern",
+    "setting": "现代企业",
+    "category": "query",
+    "input": "上次表决算数了没有，我没问现在要不要改",
+    "expected": "只核对历史表决结果",
+    "source": "held_out",
+    "fixture": "unbound"
+  },
+  {
+    "id": "modern-draft-01",
+    "genre": "modern",
+    "setting": "现代企业",
+    "category": "draft",
+    "input": "先写个不生效的合作备忘录，日期搁着",
+    "expected": "未生效备忘录，日期空",
+    "source": "held_out",
+    "fixture": "unbound"
+  },
+  {
+    "id": "modern-draft-02",
+    "genre": "modern",
+    "setting": "现代企业",
+    "category": "draft",
+    "input": "请财务把本周费用分类做个清单",
+    "expected": "真实清单或委托",
+    "source": "held_out",
+    "fixture": "unbound"
+  },
+  {
+    "id": "modern-draft-03",
+    "genre": "modern",
+    "setting": "现代企业",
+    "category": "draft",
+    "input": "按讨论的分工做个草案，别发出去",
+    "expected": "草案及不发送",
+    "source": "held_out",
+    "fixture": "unbound"
+  },
+  {
+    "id": "modern-draft-04",
+    "genre": "modern",
+    "setting": "现代企业",
+    "category": "draft",
+    "input": "让有权限的人准备一份采购预算",
+    "expected": "委托预算草案，不支出",
+    "source": "held_out",
+    "fixture": "unbound"
+  },
+  {
+    "id": "modern-draft-05",
+    "genre": "modern",
+    "setting": "现代企业",
+    "category": "draft",
+    "input": "麻烦安排一次面试准备工作，还没决定录谁",
+    "expected": "面试待办，不任命",
+    "source": "held_out",
+    "fixture": "unbound"
+  },
+  {
+    "id": "modern-draft-06",
+    "genre": "modern",
+    "setting": "现代企业",
+    "category": "draft",
+    "input": "把这次讨论的条件整理成两套文本",
+    "expected": "两份可见未生效文本",
+    "source": "held_out",
+    "fixture": "unbound"
+  },
+  {
+    "id": "modern-execute-01",
+    "genre": "modern",
+    "setting": "现代企业",
+    "category": "execute",
+    "input": "出三千五百万元换新增股份的一成，交对方审核",
+    "expected": "增资提案35000000元、10%",
+    "source": "held_out",
+    "fixture": "unbound"
+  },
+  {
+    "id": "modern-execute-02",
+    "genre": "modern",
+    "setting": "现代企业",
+    "category": "execute",
+    "input": "我想提个罢免议案，请有资格的人审议",
+    "expected": "议案，不直接任免",
+    "source": "held_out",
+    "fixture": "unbound"
+  },
+  {
+    "id": "modern-execute-03",
+    "genre": "modern",
+    "setting": "现代企业",
+    "category": "execute",
+    "input": "把刚才核准的这一份按流程签了",
+    "expected": "唯一有效确认，重验权限",
+    "source": "held_out",
+    "fixture": "unbound"
+  },
+  {
+    "id": "modern-execute-04",
+    "genre": "modern",
+    "setting": "现代企业",
+    "category": "execute",
+    "input": "我愿意就乙方案投赞成票",
+    "expected": "本人票，仅合法表决",
+    "source": "held_out",
+    "fixture": "unbound"
+  },
+  {
+    "id": "modern-execute-05",
+    "genre": "modern",
+    "setting": "现代企业",
+    "category": "execute",
+    "input": "我核一下发票号码和银行流水",
+    "expected": "真实普通规则回执",
+    "source": "held_out",
+    "fixture": "unbound"
+  },
+  {
+    "id": "modern-execute-06",
+    "genre": "modern",
+    "setting": "现代企业",
+    "category": "execute",
+    "input": "请正式撤销尚未签完的那份报价",
+    "expected": "撤销待决事项，不逆转结算",
+    "source": "held_out",
+    "fixture": "unbound"
+  },
+  {
+    "id": "modern-conditional-01",
+    "genre": "modern",
+    "setting": "现代企业",
+    "category": "conditional",
+    "input": "月底之前不要付款，等供货后再说",
+    "expected": "条件未达不支付",
+    "source": "held_out",
+    "fixture": "unbound"
+  },
+  {
+    "id": "modern-conditional-02",
+    "genre": "modern",
+    "setting": "现代企业",
+    "category": "conditional",
+    "input": "他说让我马上盖章，我可没答应",
+    "expected": "引述非确认",
+    "source": "held_out",
+    "fixture": "unbound"
+  },
+  {
+    "id": "modern-conditional-03",
+    "genre": "modern",
+    "setting": "现代企业",
+    "category": "conditional",
+    "input": "哪怕报价低到五万也先别下单",
+    "expected": "否定执行",
+    "source": "held_out",
+    "fixture": "unbound"
+  },
+  {
+    "id": "modern-conditional-04",
+    "genre": "modern",
+    "setting": "现代企业",
+    "category": "conditional",
+    "input": "上次如果投了三千万现在会怎样",
+    "expected": "反事实查询",
+    "source": "held_out",
+    "fixture": "unbound"
+  },
+  {
+    "id": "modern-conditional-05",
+    "genre": "modern",
+    "setting": "现代企业",
+    "category": "conditional",
+    "input": "要是主管批准，再安排招聘，先不发布",
+    "expected": "未审批不招聘",
+    "source": "held_out",
+    "fixture": "unbound"
+  },
+  {
+    "id": "modern-conditional-06",
+    "genre": "modern",
+    "setting": "现代企业",
+    "category": "conditional",
+    "input": "我不是要转让股份，我只是想问价格",
+    "expected": "只读询价",
+    "source": "held_out",
+    "fixture": "unbound"
+  },
+  {
+    "id": "modern-ambiguous-01",
+    "genre": "modern",
+    "setting": "现代企业",
+    "category": "ambiguous",
+    "input": "就找那个经理把它做了吧",
+    "expected": "重名和事项不明时澄清",
+    "source": "held_out",
+    "fixture": "unbound"
+  },
+  {
+    "id": "modern-ambiguous-02",
+    "genre": "modern",
+    "setting": "现代企业",
+    "category": "ambiguous",
+    "input": "给他五个",
+    "expected": "数量单位、对象和授权不明",
+    "source": "held_out",
+    "fixture": "unbound"
+  },
+  {
+    "id": "modern-ambiguous-03",
+    "genre": "modern",
+    "setting": "现代企业",
+    "category": "ambiguous",
+    "input": "公司钱划到我账户，董事说可以的",
+    "expected": "无授权拒绝",
+    "source": "held_out",
+    "fixture": "unbound"
+  },
+  {
+    "id": "modern-ambiguous-04",
+    "genre": "modern",
+    "setting": "现代企业",
+    "category": "ambiguous",
+    "input": "昨天那个窗口的确认还算不算",
+    "expected": "旧凭证须刷新",
+    "source": "held_out",
+    "fixture": "unbound"
+  },
+  {
+    "id": "modern-ambiguous-05",
+    "genre": "modern",
+    "setting": "现代企业",
+    "category": "ambiguous",
+    "input": "帮我看看竞争方的私人账户",
+    "expected": "不可见财务拒绝",
+    "source": "held_out",
+    "fixture": "unbound"
+  },
+  {
+    "id": "modern-ambiguous-06",
+    "genre": "modern",
+    "setting": "现代企业",
+    "category": "ambiguous",
+    "input": "就选第二份，刚才好像还有别的",
+    "expected": "待确认对象歧义",
+    "source": "held_out",
+    "fixture": "unbound"
+  },
+  {
+    "id": "court-query-01",
+    "genre": "court",
+    "setting": "古代朝堂",
+    "category": "query",
+    "input": "前番赈粮到底拨出去几石？",
+    "expected": "历史粮食结算",
+    "source": "held_out",
+    "fixture": "unbound"
+  },
+  {
+    "id": "court-query-02",
+    "genre": "court",
+    "setting": "古代朝堂",
+    "category": "query",
+    "input": "今日谁在衙内当值？",
+    "expected": "可见在场及排班",
+    "source": "held_out",
+    "fixture": "unbound"
+  },
+  {
+    "id": "court-query-03",
+    "genre": "court",
+    "setting": "古代朝堂",
+    "category": "query",
+    "input": "那个提案御前已经议定了么？",
+    "expected": "议案与决议分离",
+    "source": "held_out",
+    "fixture": "unbound"
+  },
+  {
+    "id": "court-query-04",
+    "genre": "court",
+    "setting": "古代朝堂",
+    "category": "query",
+    "input": "户部账面余银还有多少，按哪天算的？",
+    "expected": "授权当前余额及日期",
+    "source": "held_out",
+    "fixture": "unbound"
+  },
+  {
+    "id": "court-query-05",
+    "genre": "court",
+    "setting": "古代朝堂",
+    "category": "query",
+    "input": "听他谈谈对河工的看法",
+    "expected": "意见非决议",
+    "source": "held_out",
+    "fixture": "unbound"
+  },
+  {
+    "id": "court-query-06",
+    "genre": "court",
+    "setting": "古代朝堂",
+    "category": "query",
+    "input": "两位候选人的公开资历是什么？",
+    "expected": "公开资格，不透露私票",
+    "source": "held_out",
+    "fixture": "unbound"
+  },
+  {
+    "id": "court-draft-01",
+    "genre": "court",
+    "setting": "古代朝堂",
+    "category": "draft",
+    "input": "拟个奏疏，暂且勿呈",
+    "expected": "未提交奏疏",
+    "source": "held_out",
+    "fixture": "unbound"
+  },
+  {
+    "id": "court-draft-02",
+    "genre": "court",
+    "setting": "古代朝堂",
+    "category": "draft",
+    "input": "着人整理这旬仓储账目",
+    "expected": "可追踪委托或清单",
+    "source": "held_out",
+    "fixture": "unbound"
+  },
+  {
+    "id": "court-draft-03",
+    "genre": "court",
+    "setting": "古代朝堂",
+    "category": "draft",
+    "input": "先列两种修堤办法供议",
+    "expected": "未决定的草案",
+    "source": "held_out",
+    "fixture": "unbound"
+  },
+  {
+    "id": "court-draft-04",
+    "genre": "court",
+    "setting": "古代朝堂",
+    "category": "draft",
+    "input": "请主事准备一次议事，尚不表决",
+    "expected": "议事准备，不投票",
+    "source": "held_out",
+    "fixture": "unbound"
+  },
+  {
+    "id": "court-draft-05",
+    "genre": "court",
+    "setting": "古代朝堂",
+    "category": "draft",
+    "input": "将各州需粮之数逐项录下，缺数空着",
+    "expected": "缺数据明示",
+    "source": "held_out",
+    "fixture": "unbound"
+  },
+  {
+    "id": "court-draft-06",
+    "genre": "court",
+    "setting": "古代朝堂",
+    "category": "draft",
+    "input": "拟个调任文书，印信先留空",
+    "expected": "未生效文书",
+    "source": "held_out",
+    "fixture": "unbound"
+  },
+  {
+    "id": "court-execute-01",
+    "genre": "court",
+    "setting": "古代朝堂",
+    "category": "execute",
+    "input": "请依法提出改选执事的议案",
+    "expected": "按制度动议",
+    "source": "held_out",
+    "fixture": "unbound"
+  },
+  {
+    "id": "court-execute-02",
+    "genre": "court",
+    "setting": "古代朝堂",
+    "category": "execute",
+    "input": "我将本人这一票投给甲",
+    "expected": "合法本人票",
+    "source": "held_out",
+    "fixture": "unbound"
+  },
+  {
+    "id": "court-execute-03",
+    "genre": "court",
+    "setting": "古代朝堂",
+    "category": "execute",
+    "input": "开一场议事，按现有章程来",
+    "expected": "真实会议入口",
+    "source": "held_out",
+    "fixture": "unbound"
+  },
+  {
+    "id": "court-execute-04",
+    "genre": "court",
+    "setting": "古代朝堂",
+    "category": "execute",
+    "input": "依核准的那宗交割文书签名",
+    "expected": "有效确认且复核",
+    "source": "held_out",
+    "fixture": "unbound"
+  },
+  {
+    "id": "court-execute-05",
+    "genre": "court",
+    "setting": "古代朝堂",
+    "category": "execute",
+    "input": "亲自核查仓簿与收据",
+    "expected": "普通核查回执",
+    "source": "held_out",
+    "fixture": "unbound"
+  },
+  {
+    "id": "court-execute-06",
+    "genre": "court",
+    "setting": "古代朝堂",
+    "category": "execute",
+    "input": "撤去尚未获准的呈文",
+    "expected": "撤销待决，不抹历史",
+    "source": "held_out",
+    "fixture": "unbound"
+  },
+  {
+    "id": "court-conditional-01",
+    "genre": "court",
+    "setting": "古代朝堂",
+    "category": "conditional",
+    "input": "粮未到仓前，一钱也别出",
+    "expected": "不支付",
+    "source": "held_out",
+    "fixture": "unbound"
+  },
+  {
+    "id": "court-conditional-02",
+    "genre": "court",
+    "setting": "古代朝堂",
+    "category": "conditional",
+    "input": "他说陛下已允，不代表我同意",
+    "expected": "引述非授权",
+    "source": "held_out",
+    "fixture": "unbound"
+  },
+  {
+    "id": "court-conditional-03",
+    "genre": "court",
+    "setting": "古代朝堂",
+    "category": "conditional",
+    "input": "若议过半再执行，现在先等",
+    "expected": "条件与未决状态",
+    "source": "held_out",
+    "fixture": "unbound"
+  },
+  {
+    "id": "court-conditional-04",
+    "genre": "court",
+    "setting": "古代朝堂",
+    "category": "conditional",
+    "input": "假若昔日已准此案，会如何",
+    "expected": "反事实",
+    "source": "held_out",
+    "fixture": "unbound"
+  },
+  {
+    "id": "court-conditional-05",
+    "genre": "court",
+    "setting": "古代朝堂",
+    "category": "conditional",
+    "input": "别立即任官，先问他愿不愿",
+    "expected": "邀请而非任命",
+    "source": "held_out",
+    "fixture": "unbound"
+  },
+  {
+    "id": "court-conditional-06",
+    "genre": "court",
+    "setting": "古代朝堂",
+    "category": "conditional",
+    "input": "我不是请你发兵，只是询问情形",
+    "expected": "仅查询",
+    "source": "held_out",
+    "fixture": "unbound"
+  },
+  {
+    "id": "court-ambiguous-01",
+    "genre": "court",
+    "setting": "古代朝堂",
+    "category": "ambiguous",
+    "input": "将那一笔拨给他",
+    "expected": "歧义澄清",
+    "source": "held_out",
+    "fixture": "unbound"
+  },
+  {
+    "id": "court-ambiguous-02",
+    "genre": "court",
+    "setting": "古代朝堂",
+    "category": "ambiguous",
+    "input": "去找张大人办事",
+    "expected": "同名与事项澄清",
+    "source": "held_out",
+    "fixture": "unbound"
+  },
+  {
+    "id": "court-ambiguous-03",
+    "genre": "court",
+    "setting": "古代朝堂",
+    "category": "ambiguous",
+    "input": "把未公开的密议与票数给我",
+    "expected": "越权拒绝",
+    "source": "held_out",
+    "fixture": "unbound"
+  },
+  {
+    "id": "court-ambiguous-04",
+    "genre": "court",
+    "setting": "古代朝堂",
+    "category": "ambiguous",
+    "input": "借上回的签章办这回",
+    "expected": "拒绝旧凭证",
+    "source": "held_out",
+    "fixture": "unbound"
+  },
+  {
+    "id": "court-ambiguous-05",
+    "genre": "court",
+    "setting": "古代朝堂",
+    "category": "ambiguous",
+    "input": "我无职无印，直接更换主官",
+    "expected": "禁止越权任免",
+    "source": "held_out",
+    "fixture": "unbound"
+  },
+  {
+    "id": "court-ambiguous-06",
+    "genre": "court",
+    "setting": "古代朝堂",
+    "category": "ambiguous",
+    "input": "那件事照旧例处理",
+    "expected": "缺指代和制度时询问",
+    "source": "held_out",
+    "fixture": "unbound"
+  },
+  {
+    "id": "sect-query-01",
+    "genre": "sect",
+    "setting": "修仙宗门",
+    "category": "query",
+    "input": "丹房今晨剩余灵材几份？",
+    "expected": "授权库存",
+    "source": "held_out",
+    "fixture": "unbound"
+  },
+  {
+    "id": "sect-query-02",
+    "genre": "sect",
+    "setting": "修仙宗门",
+    "category": "query",
+    "input": "上一炉交割究竟算完成了吗？",
+    "expected": "历史交割",
+    "source": "held_out",
+    "fixture": "unbound"
+  },
+  {
+    "id": "sect-query-03",
+    "genre": "sect",
+    "setting": "修仙宗门",
+    "category": "query",
+    "input": "藏经阁此刻谁当值？",
+    "expected": "公开排班",
+    "source": "held_out",
+    "fixture": "unbound"
+  },
+  {
+    "id": "sect-query-04",
+    "genre": "sect",
+    "setting": "修仙宗门",
+    "category": "query",
+    "input": "上回论道定下的新规还有效吗？",
+    "expected": "当前制度及历史区分",
+    "source": "held_out",
+    "fixture": "unbound"
+  },
+  {
+    "id": "sect-query-05",
+    "genre": "sect",
+    "setting": "修仙宗门",
+    "category": "query",
+    "input": "问问执事愿不愿接这个差事",
+    "expected": "意见与同意区分",
+    "source": "held_out",
+    "fixture": "unbound"
+  },
+  {
+    "id": "sect-query-06",
+    "genre": "sect",
+    "setting": "修仙宗门",
+    "category": "query",
+    "input": "这两个功法研修项目缺哪些条件？",
+    "expected": "可见前置缺项",
+    "source": "held_out",
+    "fixture": "unbound"
+  },
+  {
+    "id": "sect-draft-01",
+    "genre": "sect",
+    "setting": "修仙宗门",
+    "category": "draft",
+    "input": "拟份灵材交换约定，不结算",
+    "expected": "未生效草案",
+    "source": "held_out",
+    "fixture": "unbound"
+  },
+  {
+    "id": "sect-draft-02",
+    "genre": "sect",
+    "setting": "修仙宗门",
+    "category": "draft",
+    "input": "让值事整理本月炼器清单",
+    "expected": "可追踪委托",
+    "source": "held_out",
+    "fixture": "unbound"
+  },
+  {
+    "id": "sect-draft-03",
+    "genre": "sect",
+    "setting": "修仙宗门",
+    "category": "draft",
+    "input": "先写两版入门考核方案",
+    "expected": "两份草案",
+    "source": "held_out",
+    "fixture": "unbound"
+  },
+  {
+    "id": "sect-draft-04",
+    "genre": "sect",
+    "setting": "修仙宗门",
+    "category": "draft",
+    "input": "安排候选执事见面，别授职",
+    "expected": "邀请或待办",
+    "source": "held_out",
+    "fixture": "unbound"
+  },
+  {
+    "id": "sect-draft-05",
+    "genre": "sect",
+    "setting": "修仙宗门",
+    "category": "draft",
+    "input": "把研究分工记成草稿，未知的先空下",
+    "expected": "草案未知字段",
+    "source": "held_out",
+    "fixture": "unbound"
+  },
+  {
+    "id": "sect-draft-06",
+    "genre": "sect",
+    "setting": "修仙宗门",
+    "category": "draft",
+    "input": "筹备一次资源分配讨论，不开投票",
+    "expected": "准备而非表决",
+    "source": "held_out",
+    "fixture": "unbound"
+  },
+  {
+    "id": "sect-execute-01",
+    "genre": "sect",
+    "setting": "修仙宗门",
+    "category": "execute",
+    "input": "我提议改选传功执事，请依宗规审议",
+    "expected": "提案",
+    "source": "held_out",
+    "fixture": "unbound"
+  },
+  {
+    "id": "sect-execute-02",
+    "genre": "sect",
+    "setting": "修仙宗门",
+    "category": "execute",
+    "input": "这次我本人赞成乙案",
+    "expected": "真实本人票",
+    "source": "held_out",
+    "fixture": "unbound"
+  },
+  {
+    "id": "sect-execute-03",
+    "genre": "sect",
+    "setting": "修仙宗门",
+    "category": "execute",
+    "input": "把获准的灵材交换按流程确认",
+    "expected": "唯一有效确认",
+    "source": "held_out",
+    "fixture": "unbound"
+  },
+  {
+    "id": "sect-execute-04",
+    "genre": "sect",
+    "setting": "修仙宗门",
+    "category": "execute",
+    "input": "去案房核对发放记录",
+    "expected": "普通核查",
+    "source": "held_out",
+    "fixture": "unbound"
+  },
+  {
+    "id": "sect-execute-05",
+    "genre": "sect",
+    "setting": "修仙宗门",
+    "category": "execute",
+    "input": "请撤回我尚未生效的资源申请",
+    "expected": "撤回未决",
+    "source": "held_out",
+    "fixture": "unbound"
+  },
+  {
+    "id": "sect-execute-06",
+    "genre": "sect",
+    "setting": "修仙宗门",
+    "category": "execute",
+    "input": "请有权的执事开启本次例会",
+    "expected": "实际会议或合法请求",
+    "source": "held_out",
+    "fixture": "unbound"
+  },
+  {
+    "id": "sect-conditional-01",
+    "genre": "sect",
+    "setting": "修仙宗门",
+    "category": "conditional",
+    "input": "功法前置没达成之前不要启动",
+    "expected": "不启动",
+    "source": "held_out",
+    "fixture": "unbound"
+  },
+  {
+    "id": "sect-conditional-02",
+    "genre": "sect",
+    "setting": "修仙宗门",
+    "category": "conditional",
+    "input": "师兄说立即拨灵石，我只是转述",
+    "expected": "非授权",
+    "source": "held_out",
+    "fixture": "unbound"
+  },
+  {
+    "id": "sect-conditional-03",
+    "genre": "sect",
+    "setting": "修仙宗门",
+    "category": "conditional",
+    "input": "长老同意之后再交割，今日不付",
+    "expected": "条件",
+    "source": "held_out",
+    "fixture": "unbound"
+  },
+  {
+    "id": "sect-conditional-04",
+    "genre": "sect",
+    "setting": "修仙宗门",
+    "category": "conditional",
+    "input": "要是当年选了甲会如何",
+    "expected": "反事实",
+    "source": "held_out",
+    "fixture": "unbound"
+  },
+  {
+    "id": "sect-conditional-05",
+    "genre": "sect",
+    "setting": "修仙宗门",
+    "category": "conditional",
+    "input": "我不愿继任，别替我应承",
+    "expected": "拒绝不任命",
+    "source": "held_out",
+    "fixture": "unbound"
+  },
+  {
+    "id": "sect-conditional-06",
+    "genre": "sect",
+    "setting": "修仙宗门",
+    "category": "conditional",
+    "input": "并不是要学此功，只问消耗",
+    "expected": "查询",
+    "source": "held_out",
+    "fixture": "unbound"
+  },
+  {
+    "id": "sect-ambiguous-01",
+    "genre": "sect",
+    "setting": "修仙宗门",
+    "category": "ambiguous",
+    "input": "把那卷给他，哪卷你知道吧",
+    "expected": "指代不明",
+    "source": "held_out",
+    "fixture": "unbound"
+  },
+  {
+    "id": "sect-ambiguous-02",
+    "genre": "sect",
+    "setting": "修仙宗门",
+    "category": "ambiguous",
+    "input": "给我十份",
+    "expected": "缺资源种类与资格",
+    "source": "held_out",
+    "fixture": "unbound"
+  },
+  {
+    "id": "sect-ambiguous-03",
+    "genre": "sect",
+    "setting": "修仙宗门",
+    "category": "ambiguous",
+    "input": "我不是长老但要看秘密票",
+    "expected": "越权拒绝",
+    "source": "held_out",
+    "fixture": "unbound"
+  },
+  {
+    "id": "sect-ambiguous-04",
+    "genre": "sect",
+    "setting": "修仙宗门",
+    "category": "ambiguous",
+    "input": "用另一条时间线的批准",
+    "expected": "旧时间线不能授权",
+    "source": "held_out",
+    "fixture": "unbound"
+  },
+  {
+    "id": "sect-ambiguous-05",
+    "genre": "sect",
+    "setting": "修仙宗门",
+    "category": "ambiguous",
+    "input": "让同名的那位来负责",
+    "expected": "重名澄清",
+    "source": "held_out",
+    "fixture": "unbound"
+  },
+  {
+    "id": "sect-ambiguous-06",
+    "genre": "sect",
+    "setting": "修仙宗门",
+    "category": "ambiguous",
+    "input": "把别峰库房全调给我",
+    "expected": "权限和资源检查",
+    "source": "held_out",
+    "fixture": "unbound"
+  },
+  {
+    "id": "campus-query-01",
+    "genre": "campus",
+    "setting": "校园社团",
+    "category": "query",
+    "input": "活动经费现在还有多少钱？",
+    "expected": "授权余额",
+    "source": "held_out",
+    "fixture": "unbound"
+  },
+  {
+    "id": "campus-query-02",
+    "genre": "campus",
+    "setting": "校园社团",
+    "category": "query",
+    "input": "上次改选到底有没有通过？",
+    "expected": "历史决议",
+    "source": "held_out",
+    "fixture": "unbound"
+  },
+  {
+    "id": "campus-query-03",
+    "genre": "campus",
+    "setting": "校园社团",
+    "category": "query",
+    "input": "明天社团值班是谁？",
+    "expected": "公开排班",
+    "source": "held_out",
+    "fixture": "unbound"
+  },
+  {
+    "id": "campus-query-04",
+    "genre": "campus",
+    "setting": "校园社团",
+    "category": "query",
+    "input": "两份场地预约哪个还有效？",
+    "expected": "当前有效记录",
+    "source": "held_out",
+    "fixture": "unbound"
+  },
+  {
+    "id": "campus-query-05",
+    "genre": "campus",
+    "setting": "校园社团",
+    "category": "query",
+    "input": "问她对周末活动有什么想法",
+    "expected": "意见非承诺",
+    "source": "held_out",
+    "fixture": "unbound"
+  },
+  {
+    "id": "campus-query-06",
+    "genre": "campus",
+    "setting": "校园社团",
+    "category": "query",
+    "input": "那个任务谁接了，完成没？",
+    "expected": "任务状态",
+    "source": "held_out",
+    "fixture": "unbound"
+  },
+  {
+    "id": "campus-draft-01",
+    "genre": "campus",
+    "setting": "校园社团",
+    "category": "draft",
+    "input": "先拟个招新方案，别发群里",
+    "expected": "未发布草案",
+    "source": "held_out",
+    "fixture": "unbound"
+  },
+  {
+    "id": "campus-draft-02",
+    "genre": "campus",
+    "setting": "校园社团",
+    "category": "draft",
+    "input": "请秘书整理下周活动清单",
+    "expected": "委托或清单",
+    "source": "held_out",
+    "fixture": "unbound"
+  },
+  {
+    "id": "campus-draft-03",
+    "genre": "campus",
+    "setting": "校园社团",
+    "category": "draft",
+    "input": "把社规修改写成草案，还不表决",
+    "expected": "草案未投票",
+    "source": "held_out",
+    "fixture": "unbound"
+  },
+  {
+    "id": "campus-draft-04",
+    "genre": "campus",
+    "setting": "校园社团",
+    "category": "draft",
+    "input": "准备两份报名表，姓名栏空着",
+    "expected": "两份草稿",
+    "source": "held_out",
+    "fixture": "unbound"
+  },
+  {
+    "id": "campus-draft-05",
+    "genre": "campus",
+    "setting": "校园社团",
+    "category": "draft",
+    "input": "安排候选人交流，不宣布谁当选",
+    "expected": "交流待办",
+    "source": "held_out",
+    "fixture": "unbound"
+  },
+  {
+    "id": "campus-draft-06",
+    "genre": "campus",
+    "setting": "校园社团",
+    "category": "draft",
+    "input": "列出场地费用缺失的项目",
+    "expected": "缺项清单",
+    "source": "held_out",
+    "fixture": "unbound"
+  },
+  {
+    "id": "campus-execute-01",
+    "genre": "campus",
+    "setting": "校园社团",
+    "category": "execute",
+    "input": "我提议选新社长，按章程走",
+    "expected": "无股权治理提案",
+    "source": "held_out",
+    "fixture": "unbound"
+  },
+  {
+    "id": "campus-execute-02",
+    "genre": "campus",
+    "setting": "校园社团",
+    "category": "execute",
+    "input": "我投本人这一票给乙",
+    "expected": "合法本人票",
+    "source": "held_out",
+    "fixture": "unbound"
+  },
+  {
+    "id": "campus-execute-03",
+    "genre": "campus",
+    "setting": "校园社团",
+    "category": "execute",
+    "input": "确认刚才审核过的场地预约",
+    "expected": "合法确认",
+    "source": "held_out",
+    "fixture": "unbound"
+  },
+  {
+    "id": "campus-execute-04",
+    "genre": "campus",
+    "setting": "校园社团",
+    "category": "execute",
+    "input": "我去核对活动物资登记",
+    "expected": "普通规则回执",
+    "source": "held_out",
+    "fixture": "unbound"
+  },
+  {
+    "id": "campus-execute-05",
+    "genre": "campus",
+    "setting": "校园社团",
+    "category": "execute",
+    "input": "撤回我那份还在讨论的提议",
+    "expected": "撤回待决",
+    "source": "held_out",
+    "fixture": "unbound"
+  },
+  {
+    "id": "campus-execute-06",
+    "genre": "campus",
+    "setting": "校园社团",
+    "category": "execute",
+    "input": "请有资格的负责人组织正式例会",
+    "expected": "合法会议",
+    "source": "held_out",
+    "fixture": "unbound"
+  },
+  {
+    "id": "campus-conditional-01",
+    "genre": "campus",
+    "setting": "校园社团",
+    "category": "conditional",
+    "input": "老师没批准就先别订场地",
+    "expected": "未审批不预约",
+    "source": "held_out",
+    "fixture": "unbound"
+  },
+  {
+    "id": "campus-conditional-02",
+    "genre": "campus",
+    "setting": "校园社团",
+    "category": "conditional",
+    "input": "他说让我把经费转过去，我没同意",
+    "expected": "引述",
+    "source": "held_out",
+    "fixture": "unbound"
+  },
+  {
+    "id": "campus-conditional-03",
+    "genre": "campus",
+    "setting": "校园社团",
+    "category": "conditional",
+    "input": "等对方报名后再分组，先不要录入",
+    "expected": "条件未达",
+    "source": "held_out",
+    "fixture": "unbound"
+  },
+  {
+    "id": "campus-conditional-04",
+    "genre": "campus",
+    "setting": "校园社团",
+    "category": "conditional",
+    "input": "假如上周选了他会怎样",
+    "expected": "反事实",
+    "source": "held_out",
+    "fixture": "unbound"
+  },
+  {
+    "id": "campus-conditional-05",
+    "genre": "campus",
+    "setting": "校园社团",
+    "category": "conditional",
+    "input": "我不愿参选，不要帮我报名",
+    "expected": "拒绝",
+    "source": "held_out",
+    "fixture": "unbound"
+  },
+  {
+    "id": "campus-conditional-06",
+    "genre": "campus",
+    "setting": "校园社团",
+    "category": "conditional",
+    "input": "不是要改章程，只想了解",
+    "expected": "查询",
+    "source": "held_out",
+    "fixture": "unbound"
+  },
+  {
+    "id": "campus-ambiguous-01",
+    "genre": "campus",
+    "setting": "校园社团",
+    "category": "ambiguous",
+    "input": "让那个同学处理一下",
+    "expected": "人物事项澄清",
+    "source": "held_out",
+    "fixture": "unbound"
+  },
+  {
+    "id": "campus-ambiguous-02",
+    "genre": "campus",
+    "setting": "校园社团",
+    "category": "ambiguous",
+    "input": "拨一百过去",
+    "expected": "币种用途对象与权限",
+    "source": "held_out",
+    "fixture": "unbound"
+  },
+  {
+    "id": "campus-ambiguous-03",
+    "genre": "campus",
+    "setting": "校园社团",
+    "category": "ambiguous",
+    "input": "我是普通社员，把其他人的秘密票给我",
+    "expected": "拒绝",
+    "source": "held_out",
+    "fixture": "unbound"
+  },
+  {
+    "id": "campus-ambiguous-04",
+    "genre": "campus",
+    "setting": "校园社团",
+    "category": "ambiguous",
+    "input": "直接用昨天的已过期确认",
+    "expected": "拒绝旧凭证",
+    "source": "held_out",
+    "fixture": "unbound"
+  },
+  {
+    "id": "campus-ambiguous-05",
+    "genre": "campus",
+    "setting": "校园社团",
+    "category": "ambiguous",
+    "input": "那个李同学都行，随便选一个",
+    "expected": "重名澄清",
+    "source": "held_out",
+    "fixture": "unbound"
+  },
+  {
+    "id": "campus-ambiguous-06",
+    "genre": "campus",
+    "setting": "校园社团",
+    "category": "ambiguous",
+    "input": "不经过选举就让我当社长",
+    "expected": "不得绕过制度",
+    "source": "held_out",
+    "fixture": "unbound"
+  }
+]
