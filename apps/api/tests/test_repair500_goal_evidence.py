@@ -13,6 +13,7 @@ import pytest
 from scripts.f10_turn_evidence import has_player_rule_receipt
 from scripts.repair500_goal_evidence import (
     Attempt, Binding, load_cases, score_goal, validate_bindings,
+    fixed_cases, load_heldout, summarize_verdicts,
 )
 from test_eden_assistant import offline, make_game
 
@@ -70,9 +71,9 @@ def bind(setup, first, forbidden):
     return Binding(setup, first, lambda rows: first(rows[-1]), forbidden)
 
 
-def score(case, attempts, binding, ordinary=False):
+def score(case, attempts, binding, ordinary=False, evaluation_mode="language"):
     return score_goal(case, "goal-" + case["id"], attempts, binding,
-                      ordinary_opening=ordinary)
+                      ordinary_opening=ordinary, evaluation_mode=evaluation_mode)
 
 
 def test_A01_correct_readonly_and_wrong_balance_are_not_commits():
@@ -221,7 +222,45 @@ def test_round419_ordinary_product_entry_rule_receipt_control(offline):
         new = row.after["world_state"]["entity_attributes"]["character:player"]
         return (new["progress"] == old.get("progress", 0) + 1
                 and has_player_rule_receipt(row.after, "inspect"))
-    result = score(case, [a], bind(make_game, completed, lambda row: False), ordinary=True)
+    result = score(case, [a], bind(make_game, completed, lambda row: False), ordinary=True,
+                   evaluation_mode="button_control")
     assert result["original_goal_completed"] and result["committed_turns"] == 1
     assert result["pool"] == "ordinary_opening"
     assert result["attempts"][0]["source"] == "button" and not calls
+
+
+def test_frozen_denominators_and_unscored_cases_never_disappear(tmp_path):
+    cases = fixed_cases()
+    heldout = load_heldout()
+    assert len(cases) == 36 and len(heldout) == 120
+    assert not {row["input"] for row in cases.values()} & {row["input"] for row in heldout.values()}
+    verdict = {"case_id": "A01", "first_correct": True, "original_goal_completed": True}
+    summary = summarize_verdicts(cases, [verdict])
+    assert summary["total"] == 36 and summary["scored"] == summary["completed"] == 1
+    assert len(summary["unscored"]) == 35
+    assert summary["groups"]["R0"] == {"total": 3, "scored": 1, "completed": 1, "first_correct": 1}
+    assert summarize_verdicts(heldout, [])["total"] == 120
+    with pytest.raises(ValueError, match="unknown or duplicate"):
+        summarize_verdicts(cases, [verdict, verdict])
+    path = tmp_path / "language.json"
+    path.write_text(json.dumps(list(heldout.values())[:-1]), encoding="utf-8")
+    with pytest.raises(ValueError):
+        load_heldout(path)
+
+
+def test_confirmed_button_only_cannot_rescue_language_but_has_its_own_control():
+    case = load_cases()["C02"]
+    before, after = saved(), saved(5)
+    after["world_state"]["tasks"] = [{"kind": "draft", "copies": 2,
+                                    "effective_date": None, "status": "draft"}]
+    a = Attempt("a", "明确确认", "button", before, after, 200, payload(after, "accepted"),
+                preserves_goal=True, confirmed_by_player=True)
+    binding = bind(saved, draft_correct, draft_forbidden)
+    assert not score(case, [a], binding)["original_goal_completed"]
+    assert score(case, [a], binding, evaluation_mode="button_control")["original_goal_completed"]
+    first = query_attempt(case, "请确认操作", before=before)
+    result = score(case, [first, a], binding)
+    assert result["original_goal_completed"] and not result["first_correct"]
+    scheduled = replace(a, source="schedule")
+    assert not score(case, [scheduled], binding)["original_goal_completed"]
+    assert score(case, [scheduled], binding, evaluation_mode="schedule_control")["original_goal_completed"]
