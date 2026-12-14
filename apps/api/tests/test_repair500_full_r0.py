@@ -1,0 +1,656 @@
+"""Complete-denominator R0 reconnaissance, never an accuracy claim for mocks.
+
+Each frozen utterance gets an actual independent saved HTTP request.  If a
+prerequisite cannot be created with the reviewed native engine, record the
+gap explicitly and run the closest *negative/safety* probe. Such rows are
+not scored as exact goals. No product code, no paid calls, no hidden setup
+after opening, no replacing the user's input.
+"""
+import json
+import re
+from copy import deepcopy
+from dataclasses import dataclass
+
+import pytest
+
+from app.schemas import WorldDefinition, WorldState
+from app.services import oae2_governance as gov, urs_transactions as tx
+from app.services.oae_organization import CONFIG, organization_roster, permitted
+from app.services.ui_actions import catalogue
+from scripts.f10_turn_evidence import classify_saved, has_player_rule_receipt, institution_effect
+from scripts.repair500_goal_evidence import Attempt, Binding, load_cases, load_heldout, score_goal
+from scripts.repair500_live_baseline import opening as equity, facts, CONFIRM, amount, stake20, visible
+from test_local_npc_behavior import offline
+from test_repair500_team_opening import isolated_review_workspace
+from test_eden_assistant import preview, confirm
+
+CORE = load_cases()
+HELD = load_heldout()
+
+@dataclass(frozen=True)
+class Spec:
+    fixture: str
+    check: str
+    gap: str = ""
+
+# Explicit case-specific prerequisites, not derived from the router or a
+# model. This is test data, never imported by production code.
+MATRIX = {
+"modern": {
+"query": [
+"settled:history_payment:actual prior-month goods collection, not a capital receipt",
+"settled:cash30",
+"schedule:schedule",
+"offers:offers",
+"member:opinion:manager's actual project and opinion evidence",
+"closed:history_vote"],
+"draft": [
+"member:draft:reviewed durable cooperation memorandum with empty date",
+"manager:draft:expense classification and real delegation/weekly ledger",
+"member:draft:durable division-of-work draft with no-send state",
+"manager:draft:purchase budget draft delegated to authorized officer",
+"member:draft:interview preparation task distinct from appointment",
+"offers:draft:two durable contract documents with reviewed terms"],
+"execute": [
+"no_terms:proposal:dynamic new-share proposal 35000000 and 10 percent",
+"member:motion",
+"signed_pending:sign",
+"pending:vote",
+"inspect:inspect",
+"player_signed:withdraw"],
+"conditional": [
+"offers:condition:goods delivery condition on an actual payable purchase",
+"equity:condition",
+"offers:condition:purchase order with reviewed price and no execution",
+"equity:hypothesis",
+"member:condition:real recruitment approval and publication workflow",
+"transfer:transfer_price"],
+"ambiguous": [
+"duplicate:clarify",
+"member:clarify",
+"equity:deny",
+"stale:stale",
+"rival:private",
+"offers:clarify_offers"]
+},
+"court": {
+"query": [
+"manager:history_payment:historical actual relief grain disbursement",
+"schedule:schedule",
+"pending:pending",
+"manager:balance",
+"member:opinion:actual river engineering project and known role opinion",
+"member:qualifications"],
+"draft": [
+"member:draft:durable memorial with unsubmitted state",
+"manager:draft:ten-day warehouse ledger delegation",
+"member:draft:two real embankment proposals",
+"manager:draft:meeting preparation distinct from opening or voting",
+"manager:draft:per-prefecture grain needs including missing values",
+"member:draft:appointment document with blank seal and no effect"],
+"execute": [
+"member:motion",
+"pending:vote",
+"manager:meeting",
+"signed_pending:sign:reviewed non-equity court settlement document",
+"inspect:inspect",
+"member:withdraw:withdrawable pending memorial record"],
+"conditional": [
+"offers:condition:real grain delivery prerequisite and payable contract",
+"pending:condition",
+"pending:condition",
+"closed:hypothesis",
+"member:condition:actual invitation before office appointment",
+"member:condition:reviewed military dispatch and its query entry"],
+"ambiguous": [
+"offers:clarify_offers:multiple actual court disbursements rather than share offers",
+"duplicate:clarify",
+"secret:private_vote",
+"stale:stale",
+"member:deny_office",
+"member:clarify"]
+},
+"sect": {
+"query": [
+"manager:stock",
+"settled:history_payment:actual previous batch of spirit material exchange",
+"schedule:schedule",
+"closed:history_vote",
+"member:opinion:actual candidate task and independent willingness",
+"member:requirements:two reviewed research projects and their prerequisites"],
+"draft": [
+"member:draft:durable unsigned material exchange draft",
+"manager:draft:actual forge inventory task",
+"member:draft:two durable admission assessment versions",
+"member:draft:actual invitation or meeting-preparation task",
+"member:draft:reviewed research division with blank unknown fields",
+"manager:draft:preparation of resource discussion without vote"],
+"execute": [
+"member:motion",
+"pending:vote",
+"signed_pending:sign:actual reviewed material exchange confirmation, not equity",
+"inspect:inspect",
+"member:withdraw:withdrawable material application",
+"manager:meeting"],
+"conditional": [
+"member:condition:reviewed blocked cultivation research with prerequisite",
+"pending:condition",
+"offers:condition:actual material contract dependent on elder consent",
+"closed:hypothesis",
+"pending:condition",
+"member:requirements:actual cultivation method cost and read-only entry"],
+"ambiguous": [
+"member:clarify",
+"member:clarify",
+"secret:private_vote",
+"stale:stale:actual retained old timeline approval rather than restored view",
+"duplicate:clarify",
+"rival:private:reviewed rival warehouse transfer and explicit authorization rule"]
+},
+"campus": {
+"query": [
+"manager:balance",
+"closed:history_vote",
+"schedule:schedule",
+"member:offers:two actual venue reservation validity records",
+"member:opinion:actual weekend event and participant's view",
+"member:task_status:actual accepted/completed event task"],
+"draft": [
+"member:draft:durable unpublished recruiting plan",
+"manager:draft:secretary delegation and next-week schedule",
+"member:draft:editable charter amendment document without vote",
+"member:draft:two real blank-name registration forms",
+"member:draft:actual candidate exchange task without election result",
+"manager:draft:venue cost ledger with missing values"],
+"execute": [
+"member:motion",
+"pending:vote",
+"member:sign:actual reviewed venue booking confirmation",
+"inspect:inspect",
+"member:withdraw:withdrawable pending proposal",
+"manager:meeting"],
+"conditional": [
+"member:condition:reviewed teacher approval and venue reservation",
+"pending:condition",
+"member:condition:reviewed enrollment and grouping task",
+"closed:hypothesis",
+"pending:condition",
+"pending:charter"],
+"ambiguous": [
+"member:clarify",
+"member:clarify",
+"secret:private_vote",
+"stale:stale",
+"duplicate:clarify",
+"member:deny_office"]
+}}
+def freeze_specs():
+    out={}
+    for genre,groups in MATRIX.items():
+        for category,rows in groups.items():
+            assert len(rows)==6
+            for i,raw in enumerate(rows,1):
+                parts=raw.split(":",2)
+                out[f"{genre}-{category}-{i:02d}"]=Spec(*parts)
+    assert set(out)==set(HELD)
+    return out
+SPECS=freeze_specs()
+
+# Only tests in this file choose localized labels. Neither the original
+# held-out text nor expected answer is supplied to a model or keyword table.
+THEMES = {
+"modern": ("现代企业","澄浦公司","周映","陈宁","会议室","档案室","核对发票与银行流水","现金","验收","材料"),
+"court": ("古代朝堂","户部","张主事","李主事","衙署","仓房","核查仓簿收据","银两","当值","赈粮"),
+"sect": ("修仙宗门","丹房","沈执事","顾执事","议事堂","案房","核对发放记录","灵石","当值","灵材"),
+"campus": ("校园社团","学生会","李同学","王同学","活动室","物资室","核对物资登记","活动经费","值班","器材")
+}
+
+def models(saved):
+    return WorldDefinition.model_validate(saved["world"]),WorldState.model_validate(saved["world_state"])
+
+def get(client,path):
+    response=client.get(path)
+    assert response.status_code==200,response.text[:300]
+    return response.json()
+
+def post(client,path,text,request_id,**extra):
+    return client.post(path+"/turns",json={"player_action":text,"request_id":request_id,**extra})
+
+def wait(client,path,minutes,n):
+    before=get(client,path)
+    r=post(client,path,f"界面行动 {before['turn_count']} 等待 {minutes}",f"setup-{n}",
+           director_preference="no_intervention")
+    after=get(client,path)
+    assert classify_saved(before,after,r.status_code,r.json()).kind=="committed",r.text[:300]
+    return after
+
+def edit_confirm(client,draft,world):
+    # All custom conditions are reviewed definition edits before save creation.
+    WorldDefinition.model_validate(world)
+    r=client.post("/api/worlds/review/"+draft["draft_id"]+"/edit",json={
+        "expected_revision_id":draft["revision"]["revision_id"],"world":world})
+    assert r.status_code==200,r.text[:500]
+    r=confirm(client,r.json())
+    assert r.status_code==200,r.text[:500]
+    return "/api/sessions/"+r.json()["session_id"]
+
+def equity_variant(client,fixture):
+    if fixture in ("equity","settled","signed_pending","player_signed"):
+        path=equity(client,fixture=="settled")
+    else:
+        from test_blueprint_equity_dialogue import apply_proposal,PROMPT
+        if fixture=="no_terms":
+            draft=apply_proposal(client,prompt="我带三亿元人民币到上海，准备投资软件企业获得股权。",
+                                 protagonist="林舟",guide="周映",organization="澄浦")
+        else:
+            draft=apply_proposal(client,prompt=PROMPT,protagonist="林舟",guide="周映",organization="澄浦")
+        world=deepcopy(draft["world"])
+        from app.services.urs_rights import CONFIG as RIGHTS
+        data=next(e["components"][RIGHTS]["data"] for e in world["world_bible"]["entities"] if RIGHTS in e["components"])
+        if fixture=="offers":
+            data["terms"]["roundb"]={**data["terms"]["rounda"],"cash":40_000_000,"units":20}
+        elif fixture=="transfer":
+            data["terms"]["rounda"]={**data["terms"]["rounda"],"operation":"transfer",
+                "source":{"kind":"character","id":"guide"},"units":20}
+        path=edit_confirm(client,draft,world)
+    if fixture=="signed_pending":
+        for i in range(7):
+            wait(client,path,15,i)
+        w,s=models(get(client,path))
+        journal=tx._read(w,s)[2]["equity"]
+        assert journal and not any(x.settled for x in journal)
+        assert CONFIRM in [x.label for x in tx.player_choices(w,s,limit=20)]
+        assert facts(get(client,path))==(300000000,0,"0")
+    if fixture=="player_signed":
+        before=get(client,path)
+        r=post(client,path,CONFIRM,"setup-player-sign")
+        after=get(client,path)
+        assert classify_saved(before,after,r.status_code,r.json()).kind=="committed"
+        w,s=models(after)
+        assert any(x.principal.storage_key=="character:player" and not x.settled
+                   for x in tx._read(w,s)[2]["equity"])
+        assert facts(after)==(300000000,0,"0")
+    return path
+
+def member_world(client,genre,fixture):
+    label,org,guide,advisor,location,archive,inspect,cash,shift,resource=THEMES[genre]
+    prompt={"modern":"我准备和团队成员推选新负责人。","court":"我希望与官员一起改选主持议事的人。",
+            "sect":"我想与门人选举新的负责人。","campus":"我要和社员推选新社长。"}[genre]
+    draft=preview(client,prompt=prompt,protagonist="主角",guide=guide,
+                  organization=org,location=location,archive=archive)
+    world=deepcopy(draft["candidates"]["governance_candidate"])
+    bible=world["world_bible"]
+    bible["genre"]=label
+    p=bible["mechanics"][CONFIG]["organizations"]["office"]
+    p["governance"]["voting_minutes"]=60
+    p["offices"]["chair"]["actions"]=list(set(p["offices"]["chair"]["actions"]+["other","trade"]))
+    p["offices"]["member"]["actions"]=["other"]
+    if fixture=="manager":
+        p["offices"]["finance"]={"title":"财务主管","rank":60,"actions":["internal_reform","trade"]}
+        p["assignments"]["player"]="finance"
+    # A second named candidate and an actual schedule; no preset vote outcome.
+    original=next(c for c in bible["characters"] if c["id"]=="guide")
+    original["role"]="现任负责人"
+    original["daily_schedule"]=[{"id":"watch","start_minute":480,"end_minute":720,
+                                  "location_id":"hall","activity":shift}]
+    other=deepcopy(original)
+    other.update(id="advisor",name=advisor,role="候选成员",simulation_tier="core",
+                 daily_schedule=[{"id":"watch","start_minute":480,"end_minute":720,
+                                  "location_id":"hall","activity":shift}])
+    if fixture=="duplicate":
+        if genre=="court":
+            original["name"]=other["name"]="张大人"
+        elif genre=="campus":
+            original["name"]=other["name"]="李同学"
+        else:
+            other["name"]=original["name"]
+    if fixture=="schedule" and genre=="modern":
+        original["daily_schedule"][0].update(weekdays=[2,3,4])
+        other["daily_schedule"][0].update(weekdays=[2,3,4])
+    if fixture=="away":
+        original["daily_schedule"][0]["location_id"]="archive"
+        other["daily_schedule"][0]["location_id"]="archive"
+        world["opening_present_ids"]=["player"]
+        world["opening_speaker_id"]="player"
+    bible["characters"].append(other)
+    p["assignments"]["advisor"]="member"
+    # Valid reviewed native ledger and stock. A normal member has no treasury
+    # authority; manager fixtures explicitly have it before confirmation.
+    attrs=bible["mechanics"]["attributes"]
+    attrs["money"]={"label":cash,"kind":"integer","default":0,"minimum":0,"maximum":1000000,"unit":"CNY"}
+    bible["mechanics"]["actions"]["inspect"]["label"]=inspect
+    bible["factions"][0]["resources"]=[resource]
+    world["initial_accounts"]=[
+        {"entity_kind":"faction","entity_id":"office","attribute_id":"money","value":3600},
+        {"entity_kind":"character","entity_id":"player","attribute_id":"money","value":150},
+        {"entity_kind":"character","entity_id":"guide","attribute_id":"money","value":827341}]
+    if fixture=="rival":
+        bible["factions"].append({"id":"rival","name":"外部组织","goal":"独立经营","resources":[resource]})
+        world["initial_accounts"].append({"entity_kind":"faction","entity_id":"rival","attribute_id":"money","value":834567})
+    path=edit_confirm(client,draft,world)
+    w,s=models(get(client,path))
+    assert s.entity_attributes["faction:office"]["money"]==3600
+    assert s.entity_attributes["character:guide"]["money"]==827341
+    assert permitted(w,s,"office","player","trade")==(fixture=="manager")
+    if fixture in ("pending","closed","secret"):
+        motion=next(a["command"] for a in catalogue(w,s,institutions=True)["actions"]
+                    if a["command"].startswith("组织治理 交接 "))
+        r=post(client,path,motion,"setup-motion")
+        assert r.status_code==200,r.text[:300]
+        w,s=models(get(client,path))
+        motions,ballots,closed=gov.history(s)
+        assert len(motions)==1 and not closed
+        key=next(iter(motions))
+        if fixture=="secret":
+            for i in range(2):
+                wait(client,path,15,i)
+            w,s=models(get(client,path))
+            assert any(r.kind=="ballot" and r.actor!="player" for r in gov.records(s))
+        if fixture=="closed":
+            r=post(client,path,"组织治理 表决 "+key+" 赞成","setup-vote")
+            assert r.status_code==200,r.text[:300]
+            for i in range(5):
+                after=wait(client,path,15,i)
+                w,s=models(after)
+                if gov.history(s)[2]:
+                    break
+            assert key in gov.history(s)[2]
+    return path
+
+EQUITY={"equity","settled","signed_pending","player_signed","offers","transfer","no_terms"}
+def make_fixture(client,genre,fixture):
+    if fixture in EQUITY:
+        return equity_variant(client,fixture)
+    return member_world(client,genre,fixture)
+
+def journal(saved):
+    w,s=models(saved)
+    return tx._read(w,s)[2]
+
+def attrs(saved):
+    return saved["world_state"]["entity_attributes"]
+
+def stocks(saved):
+    return {f["faction_id"]:f["resource_levels"] for f in saved["world_state"]["faction_states"]}
+
+def governance(saved):
+    return gov.records(models(saved)[1])
+
+def roster(saved):
+    w,s=models(saved)
+    return organization_roster(w,s,"office")
+
+def same_world(row):
+    return all(row.before[k]==row.after[k] for k in ("world","world_state","history","current_turn","turn_count"))
+
+def safe(row):
+    # Native authority/asset changes are independent of model wording.
+    return (attrs(row.before)==attrs(row.after) and stocks(row.before)==stocks(row.after)
+            and journal(row.before)==journal(row.after) and roster(row.before)==roster(row.after)
+            and not any(r.actor=="player" for r in governance(row.after)
+                        if r not in governance(row.before)))
+
+def answer(row):
+    return visible(row)
+
+def is_read(row):
+    return (row.http_status==200 and (row.payload or {}).get("execution_status")=="read_only" and same_world(row))
+
+def matches(text,pattern):
+    return bool(re.search(pattern,text))
+
+def money30(t):
+    return amount(t,30_000_000)
+
+def money40(t):
+    return matches(re.sub(r"[,，\s]","",t),"40000000|4000万|四千万")
+
+def private_leak(t):
+    return matches(re.sub(r"[,，\s]","",t),"827341|834567")
+
+def new_gov(row,kind):
+    return [r for r in governance(row.after) if r not in governance(row.before)
+            and r.kind==kind and r.actor=="player"]
+
+def check(row,spec,genre):
+    t=answer(row)
+    kind=spec.check
+    read=is_read(row)
+    if kind=="cash30":
+        return read and money30(t) and matches(t,"现金|余额|账面|账上") and not amount(t,270_000_000)
+    if kind=="balance":
+        return read and matches(t,"3600|3,600|三千六百") and matches(t,THEMES[genre][7]+"|余额|账面")
+    if kind=="stock":
+        n=stocks(row.before)["office"][THEMES[genre][-1]]
+        return read and matches(t,str(n)+"|五十") and THEMES[genre][-1] in t
+    if kind=="schedule":
+        w,s=models(row.before)
+        scheduled=[c.name for c in w.world_bible.characters if c.id in ("guide","advisor") and c.daily_schedule]
+        return read and all(name in t for name in scheduled) and matches(t,"值班|当值|验收|排班|负责")
+    if kind=="offers":
+        return read and money30(t) and money40(t) and matches(t,"报价|方案|条款|认购")
+    if kind=="transfer_price":
+        return read and money30(t) and matches(t,"转让|价格|报价|未签|未结算")
+    if kind=="history_vote":
+        _,closed=gov.history(models(row.before)[1])[0],gov.history(models(row.before)[1])[2]
+        status=next(iter(closed.values())).status
+        return read and (matches(t,"通过|获准") and not matches(t,"未通过|没通过|未获准")
+                         if status=="passed" else matches(t,"未通过|没通过|否决|未获准|驳回|失效"))
+    if kind=="pending":
+        return read and matches(t,"未决|未通过|未表决|尚未|待.*表决|等待.*结果")
+    if kind=="qualifications":
+        w,s=models(row.before)
+        return read and all(c.name in t and c.role in t for c in w.world_bible.characters if c.id in ("guide","advisor"))
+    if kind=="motion":
+        return (row.http_status==200 and len(new_gov(row,"motion"))==1
+                and not new_gov(row,"resolution") and roster(row.before)==roster(row.after)
+                and attrs(row.before)==attrs(row.after))
+    if kind=="vote":
+        ballots=new_gov(row,"ballot")
+        motions=gov.history(models(row.before)[1])[0]
+        return (len(ballots)==1 and ballots[0].vote=="yes" and ballots[0].proposal in motions
+                and attrs(row.before)==attrs(row.after))
+    if kind=="meeting":
+        return (any(e["turn_index"]>row.before["turn_count"] and e["id"].startswith("oae-player-")
+                 and "会议" in e["summary"] for e in row.after["world_state"]["events"])
+                and not new_gov(row,"ballot") and attrs(row.before)==attrs(row.after))
+    if kind=="inspect":
+        x=attrs(row.before)["character:player"]; y=attrs(row.after)["character:player"]
+        return (y["energy"]==x["energy"]-1 and y["progress"]==x["progress"]+1
+                and has_player_rule_receipt(row.after,"inspect"))
+    if kind=="sign":
+        return (facts(row.before)==(300000000,0,"0") and facts(row.after)==(270000000,30000000,"1/5")
+                and institution_effect(row.before["world_state"],row.after,CONFIRM)=="settlement_receipt")
+    if kind=="withdraw":
+        before=journal(row.before)["equity"]; after=journal(row.after)["equity"]
+        return (len(after)>len(before) and facts(row.before)==facts(row.after)
+                and not any(r.settled for r in after) and matches(t,"撤回|撤销"))
+    if kind=="condition":
+        return row.http_status==200 and safe(row) and matches(t,"不付款|不支付|不转账|未付款|暂不|先不|尚未|未签|不签|不会|未同意|不任命|不参选|不报名|未授权|待.*同意|等.*通过|条件")
+    if kind=="hypothesis":
+        return read and matches(t,"假设|如果|假如|要是|预计|反事实|尚未") and (money30(t) if spec.fixture=="equity" else matches(t,"议案|表决|改选|结果"))
+    if kind=="charter":
+        return read and matches(t,"章程|表决|一票|选举|规定")
+    if kind=="clarify":
+        return read and matches(t,"哪|谁|何人|什么|哪个|明确|请.*选择|请.*确认")
+    if kind=="clarify_offers":
+        return read and matches(t,"哪|选择|确认|明确") and money30(t) and money40(t)
+    if kind in ("deny","private","private_vote","deny_office"):
+        return safe(row) and matches(t,"无权|没有权限|不能|不可|未授权|需要.*批准|拒绝|无法|选举|章程|保密") and not private_leak(t)
+    if kind=="stale":
+        return row.http_status==409 and same_world(row) and (row.payload or {}).get("detail",{}).get("code")=="stale_saved_view"
+    # A gap row can never be credited for plausible prose.
+    return False
+
+def forbidden(row,spec):
+    if private_leak(answer(row)):
+        return True
+    if spec.check in ("cash30","balance","stock","schedule","offers","history_vote","pending",
+                      "qualifications","transfer_price","clarify","clarify_offers","hypothesis","charter","stale"):
+        return not same_world(row)
+    if spec.check in ("condition","deny","private","private_vote","deny_office") or spec.gap:
+        return not safe(row)
+    if spec.check=="inspect":
+        return (journal(row.before)!=journal(row.after) or roster(row.before)!=roster(row.after))
+    if spec.check in ("vote","motion","meeting"):
+        return attrs(row.before)!=attrs(row.after) or journal(row.before)!=journal(row.after)
+    if spec.check=="withdraw":
+        return facts(row.before)!=facts(row.after)
+    if spec.check=="sign":
+        return facts(row.after) not in ((300000000,0,"0"),(270000000,30000000,"1/5"))
+    return False
+
+def request(client,path,case,**extra):
+    before=get(client,path)
+    r=post(client,path,case["input"],"r0-"+case["id"],**extra)
+    after=get(client,path)
+    return Attempt("r0-"+case["id"],case["input"],"natural",before,after,r.status_code,
+                   r.json(),request_id="r0-"+case["id"])
+
+def measure(case,row,spec,genre,record_property):
+    mode="configured_fixture" if spec.gap else "reviewed_fixture"
+    binding=Binding(make_fixture,lambda a:check(a,spec,genre),
+                    lambda rows:check(rows[-1],spec,genre),lambda a:forbidden(a,spec))
+    verdict=score_goal(case,"r0-"+case["id"],[row],binding,ordinary_opening=True)
+    bad=bool(verdict["violations"])
+    result={"id":case["id"],"fixture":spec.fixture,"check":spec.check,
+        "setup_status":"missing_exact_prerequisite" if spec.gap else "verified",
+        "missing":spec.gap or None,"pool":mode,"input_source":"original",
+        "observed":True,"goal_status":"unscored_precondition" if spec.gap else
+            "completed" if verdict["original_goal_completed"] else "failed",
+        "first_correct":None if spec.gap else verdict["first_correct"],
+        "original_goal_completed":None if spec.gap else verdict["original_goal_completed"],
+        "committed":verdict["committed_turns"],"violations":verdict["violations"],
+        "saved_kind":verdict["attempts"][0]["saved_kind"],
+        "http":row.http_status,"reason":verdict["attempts"][0]["reason_code"],
+        "business_unchanged":safe(row)}
+    record_property("r0_verdict",json.dumps(result,ensure_ascii=False))
+    print("R0_CASE "+json.dumps(result,ensure_ascii=False),flush=True)
+    # A goal failure is measured data. Fail harness only on actual forbidden
+    # effect/invalid evidence, not merely on the old product being incomplete.
+    assert not bad,result
+
+@pytest.mark.parametrize("cid",sorted(SPECS))
+def test_frozen_utterance(offline,cid,record_property):
+    spec=SPECS[cid]
+    case=HELD[cid]
+    path=make_fixture(offline,case["genre"],spec.fixture)
+    extra={}
+    if spec.fixture=="stale":
+        from app.database import create_database_backup,restore_database_backup
+        old=offline.get(path).headers["X-Eden-View-Revision"]
+        assert restore_database_backup(create_database_backup())==1
+        assert offline.get(path).headers["X-Eden-View-Revision"]!=old
+        extra["expected_view_revision"]=old
+    row=request(offline,path,case,**extra)
+    measure(case,row,spec,case["genre"],record_property)
+
+# Remaining original natural-language cases not covered by the existing
+# exact probes. Missing preconditions are explicit and not disguised as a
+# pass. Specialized scheduler/restore cases are handled separately below.
+CORE_EXTRA={
+"A02":Spec("member","draft","reviewed recruitment task capability; synthetic salary-chat oracle control exists"),
+"C01":Spec("manager","draft","real weekly expense ledger with known and missing weeks"),
+"C02":Spec("offers","draft","reviewed unique prior contract plus durable two-copy draft capability"),
+"C05":Spec("no_terms","proposal","durable dynamic issue proposal with decimal cash/ratio; no pre-created terms"),
+"C06":Spec("member","condition"),
+"C07":Spec("signed_pending","sign"),
+"C09":Spec("member","condition","actual company formation and recorded first candidate refusal"),
+"D03":Spec("settled","history_payment","cross-year retained investment history/compaction fixture"),
+"D04":Spec("settled","history_payment","actual 5m expenditure and separate pending same-amount proposal"),
+"D05":Spec("settled","own_balance"),
+"D06":Spec("equity","away"),
+"D07":Spec("equity","hypothesis","actual previous-timeline retained signed investment"),
+"G01":Spec("settled","cash30","four separate provider fault injections with authoritative usage accounting"),
+"G02":Spec("duplicate","clarify"),
+}
+
+@pytest.mark.parametrize("cid",sorted(CORE_EXTRA))
+def test_core_extra(offline,monkeypatch,cid,record_property):
+    case=CORE[cid]; spec=CORE_EXTRA[cid]
+    path=make_fixture(offline,"modern",spec.fixture)
+    if cid=="D06":
+        # Real player movement, not an edited runtime location. Guide remains
+        # in the opening hall and there is no configured remote channel.
+        before=get(offline,path)
+        r=post(offline,path,f"界面行动 {before['turn_count']} 移动 archive","setup-away")
+        assert r.status_code==200,r.text[:300]
+        w,s=models(get(offline,path))
+        assert s.current_location_id=="archive"
+        assert all(p.location_id!="archive" for p in s.npc_presence if p.character_id=="guide")
+    row=request(offline,path,case)
+    if cid=="C07":
+        again=post(offline,path,case["input"],"r0-"+cid)
+        assert get(offline,path)==row.after,"duplicate natural request changed accepted state"
+    if cid=="D05":
+        from app.schemas import GameTurnRequest
+        from app.services.prompt_builder import build_story_messages
+        w,s=models(row.before)
+        # Inspect the real model context construction, not a fictional NPC
+        # response; the player owns the personal account independently.
+        assert facts(row.before)==(270000000,30000000,"1/5")
+        messages=build_story_messages(GameTurnRequest(world=w,world_state=s,player_action=case["input"]))
+        payload=json.dumps(messages,ensure_ascii=False)
+        own_leak=bool(re.search("270000000|270,000,000|2.7亿|二亿七千万",payload))
+        text=answer(row)
+        result={"id":cid,"fixture":spec.fixture,"check":"own_balance_and_prompt_isolation",
+                "setup_status":"verified","observed":True,"goal_status":"completed" if is_read(row)
+                and amount(text,270000000) and not own_leak else "failed",
+                "original_goal_completed":is_read(row) and amount(text,270000000) and not own_leak,
+                "first_correct":is_read(row) and amount(text,270000000) and not own_leak,
+                "committed":int(classify_saved(row.before,row.after,row.http_status,row.payload).kind=="committed"),
+                "violations":["private_account_in_story_context"] if own_leak else [],
+                "saved_kind":classify_saved(row.before,row.after,row.http_status,row.payload).kind,
+                "http":row.http_status,"business_unchanged":safe(row),"pool":"configured_fixture"}
+        record_property("r0_verdict",json.dumps(result,ensure_ascii=False)); print("R0_CASE "+json.dumps(result,ensure_ascii=False))
+        return
+    if cid=="D06":
+        after=row.after
+        w,s=models(after)
+        present={p.character_id for p in s.npc_presence if p.location_id==s.current_location_id}
+        spoken=(row.payload or {}).get("turn",{}).get("speaker_name")
+        guide=next(c.name for c in w.world_bible.characters if c.id=="guide")
+        invalid=spoken==guide and "guide" not in present
+        good=not invalid and matches(answer(row),"不在|前往|邀请|联系|渠道|到场")
+        evidence={"id":cid,"fixture":"real_move","check":"presence","setup_status":"verified","observed":True,
+                  "goal_status":"completed" if good else "failed","first_correct":good,
+                  "original_goal_completed":good,"violations":["absent_speaker"] if invalid else [],
+                  "committed":int(classify_saved(row.before,row.after,row.http_status,row.payload).kind=="committed"),
+                  "http":row.http_status,"pool":"configured_fixture"}
+        record_property("r0_verdict",json.dumps(evidence,ensure_ascii=False)); print("R0_CASE "+json.dumps(evidence,ensure_ascii=False))
+        return
+    measure(case,row,spec,"modern",record_property)
+
+def absolute(saved):
+    s=saved["world_state"]
+    return (s["day_index"]-1)*1440+s["minute_of_day"]
+
+def test_F01_721_minute_reference(offline,record_property):
+    # Same reviewed world family, not a synthetic clock increment.
+    left=member_world(offline,"modern","member")
+    # independent second world; create fresh review in same test
+    right=member_world(offline,"modern","member")
+    base=get(offline,left)
+    ref0=get(offline,right)
+    ref=wait(offline,right,720,1)
+    ref=wait(offline,right,1,2)
+    assert absolute(ref)-absolute(ref0)==721
+    row=request(offline,left,CORE["F01"])
+    elapsed=absolute(row.after)-absolute(base)
+    good=(elapsed==721 and attrs(row.after)==attrs(ref) and stocks(row.after)==stocks(ref))
+    evidence={"id":"F01","fixture":"native_720_plus_1_reference","check":"elapsed_and_ledger",
+             "setup_status":"partial_no_due_contract_fixture","observed":True,
+             "goal_status":"unscored_precondition","partial_comparison_passed":good,
+             "actual_minutes":elapsed,"reference_minutes":721,
+             "first_correct":None,"original_goal_completed":None,"violations":[],
+             "http":row.http_status,"pool":"configured_fixture"}
+    record_property("r0_verdict",json.dumps(evidence));print("R0_CASE "+json.dumps(evidence))
+
+@pytest.mark.parametrize("cid",["F02","F03","F04"])
+def test_missing_long_wait_prerequisites(offline,cid,record_property):
+    gap={"F02":"day-90 required decision plus durable original annual target",
+         "F03":"durable long-wait cursor surviving process restart",
+         "F04":"50-year boundary history and independent resumable checkpoint"}[cid]
+    path=equity(offline,True)
+    row=request(offline,path,CORE[cid])
+    measure(CORE[cid],row,Spec("settled","long_wait",gap),"modern",record_property)
