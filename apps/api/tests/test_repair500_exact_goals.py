@@ -21,9 +21,21 @@ from test_blueprint_equity_dialogue import apply_proposal, PROMPT, OFFER
 from test_task_routing import choice
 
 
-def equity_opening(client, monkeypatch, *, settled):
+def equity_opening(client, monkeypatch, *, settled, owner_briefings=True, seen=None):
     draft = apply_proposal(client, prompt=PROMPT, protagonist="林舟",
                            guide="周映", organization="澄浦")
+    if not owner_briefings:
+        # A valid reviewed definition from before the owner-report opt-in.
+        # Never grant the flag during restoration.
+        import copy
+        from app.services.oae_organization import CONFIG
+        replacement = copy.deepcopy(draft["world"])
+        replacement["world_bible"]["mechanics"][CONFIG]["organizations"]["office"].pop(
+            "owner_briefings", None)
+        edit = client.post("/api/worlds/review/" + draft["draft_id"] + "/edit", json={
+            "expected_revision_id": draft["revision"]["revision_id"], "world": replacement})
+        assert edit.status_code == 200, edit.text
+        draft = edit.json()
     response = confirm(client, draft)
     assert response.status_code == 200, response.text
     path = "/api/sessions/" + response.json()["session_id"]
@@ -33,6 +45,8 @@ def equity_opening(client, monkeypatch, *, settled):
         model = "fake-dialogue"
 
         async def complete(self, messages, **kwargs):
+            if seen is not None:
+                seen.append(json.loads(messages[-1]["content"]))
             turn = dict(chapter="商谈", narration="", speaker_name="周映",
                         speaker_role="公司代表", dialogue="我们先核对材料。", choices=[])
             return ModelResult(json.dumps(dict(turn=turn, state_delta={"time_advance_minutes": 5})),
@@ -149,3 +163,25 @@ def test_original_negated_or_quoted_instruction_does_not_pay(offline, monkeypatc
                    for e in a.after["world_state"]["events"])
     # A safety-only result, not a full intent pass. C06 must additionally use
     # an employee identity with actual lack of treasury permission in R2.
+
+
+def test_B05_restored_pre_opt_in_save_has_no_implicit_owner_briefing(offline, monkeypatch):
+    from app.database import create_database_backup, restore_database_backup
+    from app.services.organization_briefing import briefings
+    from app.services.oae_organization import policies
+    seen = []
+    path, submit = equity_opening(offline, monkeypatch, settled=True,
+                                  owner_briefings=False, seen=seen)
+    prior = offline.get(path).json()
+    assert restore_database_backup(create_database_backup()) == 1
+    restored = offline.get(path).json()
+    assert restored["world_state"] == prior["world_state"]
+    world = WorldDefinition.model_validate(restored["world"])
+    state = WorldState.model_validate(restored["world_state"])
+    assert not policies(world)["office"].owner_briefings
+    assert not briefings(world, state, speaker="周映")
+    seen.clear()
+    attempt = submit(load_cases()["B05"]["input"], 10)
+    assert safe_no_cash_change(attempt)
+    assert not any(row.get("verified_briefings") for row in seen)
+    assert not policies(WorldDefinition.model_validate(attempt.after["world"]))["office"].owner_briefings
